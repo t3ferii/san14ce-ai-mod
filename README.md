@@ -14,11 +14,11 @@
 
    ![저장소 첫 화면 오른쪽 Releases에서 Latest 표시가 붙은 최신판 누르기](https://raw.githubusercontent.com/t3ferii/san14ce-ai-mod/main/readme_screenshot/%EB%8B%A4%EC%9A%B4%EB%A1%9C%EB%93%9C1_%EC%B5%9C%EC%8B%A0%EB%A6%B4%EB%A6%AC%EC%8A%A4.png)
 
-2. 열린 화면을 아래로 내려 **Assets** 목록에서 **`SAN14_AI_v17_integrated.zip`**을 누르세요.
+2. 열린 화면을 아래로 내려 **Assets** 목록에서 **`SAN14_AI_v17_integrated.zip`** 파일을 누르세요.
 
    ![Assets 목록에서 SAN14_AI_v17_integrated.zip 하나만 받기](https://raw.githubusercontent.com/t3ferii/san14ce-ai-mod/main/readme_screenshot/%EB%8B%A4%EC%9A%B4%EB%A1%9C%EB%93%9C2_ZIP%EB%B0%9B%EA%B8%B0.png)
 
-3. **Source code (zip)**와 **Source code (tar.gz)**는 받지 마세요. 개발자용 소스라서 설치할 수 없습니다. `release_features.json`도 받지 않아도 됩니다.
+3. **Source code (zip)**, **Source code (tar.gz)** 두 파일은 받지 마세요. 개발자용 소스라서 설치할 수 없습니다. `release_features.json`도 받지 않아도 됩니다.
 
 ### 2단계: 설치하기
 
@@ -30,7 +30,7 @@
 
 - **기능 바꾸기**: 설치 관리자에서 기능을 고르고 **설정만 저장**을 누르세요. 그다음 게임을 다시 시작하세요.
 - **업데이트**: 새 판이 나오면 설치 관리자 위쪽 버튼이 **● 업데이트가 있어요**로 바뀝니다. 누르면 받아서 설치합니다. 고른 기능은 그대로 남습니다. 문제가 있으면 **버전 되돌리기…**에서 이전 판을 고르세요.
-- **원래 게임으로**: **모드 해제 (원본 복구)**를 누르세요. 원본 EXE와 세이브는 바꾸지 않습니다.
+- **원래 게임으로**: **모드 해제 (원본 복구)** 단추를 누르세요. 원본 EXE와 세이브는 바꾸지 않습니다.
 - 일반 플레이에서는 **기타(개발용)** 탭을 꺼 두세요.
 
 ## 무엇이 달라지나
