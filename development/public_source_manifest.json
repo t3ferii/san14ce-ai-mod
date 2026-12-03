@@ -16,20 +16,12 @@
       "sha256": "b86f0641d7dc2d5fdce0318b3a69192479fd8be2e1c7889cd4f46a25a11b8c02"
     },
     {
-      "path": "AI모드_적용.cmd",
-      "sha256": "45a6334410fe6bc6a68e4a49bef1517f6806c8d82eeb95bb823acc6d163f8882"
-    },
-    {
-      "path": "AI모드_해제_원본복구.cmd",
-      "sha256": "c572596b1c5cae56fa071f3a973f532795262f39d72d8d05d2781fe1f838bbcd"
-    },
-    {
       "path": "FeatureSelect.ps1",
       "sha256": "647d45c386f2b2691893ef7802c83f3d41bd91fbeacd5ff71279d0cb20dddb04"
     },
     {
       "path": "README.md",
-      "sha256": "47a02d72604e12bd99fae3f1102afb91e5a07886fb153ca26ee93b64b2ff91ea"
+      "sha256": "09f79697f67a3ec6c31e84f4afa1f5aca7714b7196546281cf810f24e775f3a8"
     },
     {
       "path": "SplitManage.ps1",
@@ -545,7 +537,7 @@
     },
     {
       "path": "distribution/읽어주세요.txt",
-      "sha256": "e5552ec6e6fddb9f6405895882ff1272b5ffd100daa670319987f1f31bd6f098"
+      "sha256": "f817d7383ec4a05eaebb02c596f12fc4d2f0c6b0b8e0a9974a60ec9ba6d03194"
     },
     {
       "path": "docs/ADVISOR_BRIEFING.md",
@@ -633,7 +625,7 @@
     },
     {
       "path": "docs/FEATURE_SWITCHES.md",
-      "sha256": "bcce9ee1b2fc00518aec818c53cad0d25afc899ef01457ca337f4e3e12b8eb30"
+      "sha256": "a9c2221e788dc72ee9864b2e75fd1e5ea421daa792ca765b71ca125ce4bacb92"
     },
     {
       "path": "docs/FOLDER_LAYOUT.md",
@@ -837,7 +829,7 @@
     },
     {
       "path": "docs/읽어주세요.txt",
-      "sha256": "347206c7c11c7e9764b122f634deec08b88e3c2be3da8c4ee49e7c483f1cf87a"
+      "sha256": "fc5bd18e90b092fa439abc77c8cacbb0752b3728f5ff8f5db7203fe0124da4a1"
     },
     {
       "path": "installer/InstallerGui.cs",
@@ -846,30 +838,6 @@
     {
       "path": "installer/app.manifest",
       "sha256": "4c3711b13bbd8ad09de38bb8e7de51964d16c8fd5af312b5e14d417ecc672cef"
-    },
-    {
-      "path": "optional_tools/AI모드_CPU호출스택측정_관리자.cmd",
-      "sha256": "73c9b0846315f4c8b34a6db69f756d3ab774e3d52937c57455031d0fd45cbb2d"
-    },
-    {
-      "path": "optional_tools/AI모드_기능선택.cmd",
-      "sha256": "9f3c1aed7b1e50c8d558d502558e09aea17deb96b81dad9adecce26316aec902"
-    },
-    {
-      "path": "optional_tools/AI모드_이름탐색AB측정_관리자.cmd",
-      "sha256": "41573e0a3e2bc36544e59630315556065c19cfc3e12ed85549f67fc1ee612700"
-    },
-    {
-      "path": "optional_tools/AI모드_진행성능측정.cmd",
-      "sha256": "ad8938095f631653b6a1b60e48a31cf675825a48d574f5a38497caa149366948"
-    },
-    {
-      "path": "optional_tools/AI모드_호환성진단.cmd",
-      "sha256": "bf05331596741a7c69a2d3ffa0a8fa707d9114fa37bed597c22e2475934a6a9b"
-    },
-    {
-      "path": "package_files.txt",
-      "sha256": "8d1bcd65f29d84210341d838ac62fd54ed6e5a6d1b2fb6a70f890e0724d9801c"
     },
     {
       "path": "src/advisor_ambush_bridge.h",
