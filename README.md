@@ -8,15 +8,15 @@
 
 ### 1단계: 설치 파일 내려받기
 
-받을 파일은 **`SAN14_AI_v17_integrated.zip` 하나**입니다. 판이 바뀌면 `v17` 숫자만 바뀌고, 이름은 늘 `_integrated.zip`으로 끝납니다.
+받을 파일은 **`SAN14_AI_v17.1_integrated.zip` 하나**입니다. 판이 바뀌면 `v17.1` 숫자만 바뀌고, 이름은 늘 `_integrated.zip`으로 끝납니다.
 
 1. 이 저장소 첫 화면 오른쪽 **Releases** 아래에서 초록색 **Latest** 표시가 붙은 최신판을 누르세요. 바로 가려면 [최신판 다운로드](https://github.com/t3ferii/san14ce-ai-mod/releases/latest)를 누르세요.
 
    ![저장소 첫 화면 오른쪽 Releases에서 Latest 표시가 붙은 최신판 누르기](https://raw.githubusercontent.com/t3ferii/san14ce-ai-mod/main/readme_screenshot/%EB%8B%A4%EC%9A%B4%EB%A1%9C%EB%93%9C1_%EC%B5%9C%EC%8B%A0%EB%A6%B4%EB%A6%AC%EC%8A%A4.png)
 
-2. 열린 화면을 아래로 내려 **Assets** 목록에서 **`SAN14_AI_v17_integrated.zip`** 파일을 누르세요.
+2. 열린 화면을 아래로 내려 **Assets** 목록에서 **`SAN14_AI_v17.1_integrated.zip`** 파일을 누르세요.
 
-   ![Assets 목록에서 SAN14_AI_v17_integrated.zip 하나만 받기](https://raw.githubusercontent.com/t3ferii/san14ce-ai-mod/main/readme_screenshot/%EB%8B%A4%EC%9A%B4%EB%A1%9C%EB%93%9C2_ZIP%EB%B0%9B%EA%B8%B0.png)
+   ![Assets 목록에서 SAN14_AI_v17.1_integrated.zip 하나만 받기](https://raw.githubusercontent.com/t3ferii/san14ce-ai-mod/main/readme_screenshot/%EB%8B%A4%EC%9A%B4%EB%A1%9C%EB%93%9C2_ZIP%EB%B0%9B%EA%B8%B0.png)
 
 3. **Source code (zip)**, **Source code (tar.gz)** 두 파일은 받지 마세요. 개발자용 소스라서 설치할 수 없습니다. `release_features.json`도 받지 않아도 됩니다.
 
@@ -44,19 +44,19 @@
 | 군단·내정 | 지원·내정 군단 출진 제한, 균형 자동 내정, 자동 담당관 임명 비용 0, 월간 인구 증가 4배, 교역 무장 소재 고정 |
 | 장수·인사 | 등용 가능성 표시·자동 등용(여러 명 선택), 논공 보상 강화, 명품창고, 출진 중 명품·관직 수여, 3인 의형제, 전법서 다중 습득, 전법 우선순위·출진 기억, 개성 9칸, 능력치 상한 200, 시작 전 군주 변경 |
 | 정보·연출 | 예상 피해량, 충성도 숫자, 능력치 경험치, 귀환까지 남은 일수, 담당관 초상화, 개성·전법 툴팁, 컴퓨터 전사 연출, 포획 대사, 명승지·자동점령 연출 단축, 군사의 열흘 보고 |
-| 시나리오 편집기 (v17) | 게임 지도 위에서 지형·영역·거점·무장·세력을 고쳐 새 시나리오로 저장 |
-| 따로 켜는 기능 | 조조전 병종·장수 그림과 막기·회심(실험), 건물파괴 지역 전체 피해, 릴레이 일기토(시험), 숙련 모드 설정2, 4계절 날씨·재해(「180(wprkfdid12-ux) 모드팩 호환」 탭), 2P 핫시트(시험) |
+| 시나리오 편집기 (맵에디터 탭) | 게임 지도 위에서 지형·높이·영역·거점·무장(관계·관직)·세력(색·외교·작위·군단 편제)을 고쳐 새 시나리오로 저장 |
+| 따로 켜는 기능 | 조조전 병종·장수 그림과 막기·회심(실험), 건물파괴 지역 전체 피해, 릴레이 일기토(시험), 숙련 모드 설정2 |
 
 기능별 설명과 기본값은 [전체 기능과 설정](docs/FEATURE_SWITCHES.md)에, 원작과 달라진 동작은 [원작 대비 모드 변경](docs/MOD_CHANGES_VS_ORIGINAL.md)에 있습니다.
 
-## 시나리오 편집기와 시나리오 나누기 (v17)
+## 시나리오 편집기와 시나리오 나누기
 
 시작 메뉴 조조전 위의 **시나리오 편집**을 누르고 시나리오를 고르면, 실제 전략 지도 위에서 편집합니다. **시나리오로 저장**을 누르면 원작 시나리오 목록 끝에 새 시나리오가 생깁니다. 원래 시나리오 파일은 바꾸지 않습니다.
 
 만든 시나리오는 `<게임 폴더>\AI_TacticsMod\시나리오\` 폴더의 `.s14scn` 파일 하나입니다. 이 파일만 주고받으면 됩니다.
 
 1. **보내는 사람**: 「시나리오로 저장」을 누르세요. 그다음 위 폴더의 `.s14scn` 파일을 카페·디스코드·메일 등으로 보내세요.
-2. **받는 사람**: 이 모드 v17 이상을 설치하세요(편의성 탭 「시나리오 편집기」, 기본 켜짐). 받은 파일을 같은 폴더에 넣으세요. 폴더가 없으면 만드세요. 「새로 시작」의 시나리오 목록 끝에 나옵니다. 게임이 켜져 있었다면 목록을 닫았다가 다시 여세요.
+2. **받는 사람**: 이 모드 v17.1 이상을 설치하세요(맵에디터 탭 「시나리오 편집기」, 기본 켜짐). 받은 파일을 같은 폴더에 넣으세요. 폴더가 없으면 만드세요. 「새로 시작」의 시나리오 목록 끝에 나옵니다. 게임이 켜져 있었다면 목록을 닫았다가 다시 여세요.
 
 - 받는 사람에게도 원래 시나리오가 있어야 합니다. DLC 시나리오를 고친 파일은 그 DLC가 없으면 보이지 않습니다. 영웅집결 시나리오는 편집할 수 없습니다.
 - 한 PC에 45개까지 올릴 수 있습니다. 편집 화면의 「삭제」를 누르면 파일이 `시나리오\삭제됨\` 폴더로 옮겨집니다.
@@ -84,13 +84,6 @@
 <summary><strong>조타 요격</strong> — 조타 장수가 장강의 잃은 칸을 되찾고 적 병참을 끊습니다</summary>
 
 ![조타 장수가 장강을 수복하는 장면](https://raw.githubusercontent.com/t3ferii/san14ce-ai-mod/main/readme_screenshot/%EC%A1%B0%ED%83%80_%EC%9E%A5%EA%B0%95%EC%88%98%EB%B3%B5.png)
-
-</details>
-
-<details>
-<summary><strong>4계절 날씨·홍수·결빙</strong> — 4계절 모드 일부를 프레임 저하 없이 옮겼습니다(기본 꺼짐)</summary>
-
-![4계절 날씨와 지도 색](https://raw.githubusercontent.com/t3ferii/san14ce-ai-mod/main/readme_screenshot/180%28%EC%82%BC%EA%B0%A4%ED%86%B5%ED%95%A9%ED%8C%A8%EC%B9%98%29%204%EA%B3%84%EC%A0%88%EB%AA%A8%EB%93%9C%EB%A5%BC.png)
 
 </details>
 
