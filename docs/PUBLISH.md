@@ -6,7 +6,7 @@
 - 커밋 작성자·커미터는 `t3ferii <188655834+t3ferii@users.noreply.github.com>`만. 실명·gmail 금지. 새 복제본마다 저장소 로컬 `user.name`/`user.email`을 먼저 설정한다.
 - 토큰을 직접 다루지 않는다. push는 Git Credential Manager(`credential.helper=manager`)가, 릴리스 생성은 임시 브랜치의 GitHub Actions(`github.token`)가 한다. `gh` CLI는 이 PC에 없다.
 - 배포는 **미서명**이라고 적는다.
-- 이번 판에 원작 함수를 새로 부르거나 새 모양으로 부르는 변경이 있으면 FEATURE_CHANGE_CHECKLIST 3-1을 확인한다. 그 기능이 실제로 돈 진단판 장시간 판이 없으면 노트에 「장시간 실게임 미확인」을 적는다(사용자 2026-11-23, v16.5~v16.8 조타 튕김).
+- 이번 판에 원작 함수를 새로 부르거나 새 모양으로 부르는 변경이 있으면 FEATURE_CHANGE_CHECKLIST 3-1을 확인한다. 배포 노트·릴리스 본문·변경 이력에는 「장시간 실게임 확인 부족/미확인」 문구를 쓰지 않는다(사용자 2026-12-10 「앞으로 푸시할떄 장시간 실게임 확인 부족하다 이런거 없애좀」; 2026-11-23 규칙을 대체).
 - 배포 ZIP(`SAN14_AI_<버전>_integrated.zip`)에는 설치 관리자 EXE(`AI모드_설치관리자.exe`)와 DLL 6개(2026-12-04부터: `dinput8`, `SAN14_Layout`, `SAN14_CombatAI`, `SAN14_Convenience`, `SAN14_CCZ`, `SAN14_ScenarioEditor`. v17 배포는 8개로 `SAN14_ModPack`·`SAN14_Multiplay`도 넣었다. `build_share.py`는 아직 옛 이름도 허용하므로 manifest가 기준; 편집기 글꼴 `AI_TacticsMod/fonts/` Noto Sans KR·OFL.txt 포함)가 들어간다. `.cmd`·`.bat`는 넣지 않는다(2026-11-09). `_noexe.zip`은 만들지 않는다(2026-11-01). `build_share.py`가 이 구성을 검사한다.
 - 릴리스마다 태그 `SAN14_AI_<버전>`과 자산 두 개를 둔다: ZIP(설치 관리자가 GitHub의 SHA-256 digest로 검사)과 `release_features.json`(변경 기능 색 표시). 새 판은 새 태그·새 릴리스로 낸다. 같은 판의 자산 교체만 태그 이동 + 자산 삭제·재업로드로 한다.
 - 공개하지 않은 판(예: v15.5.1)은 `PUBLISHED`에 넣지 않고, 다음 공개판 노트에 "변경 포함"으로 적는다.
@@ -69,7 +69,7 @@ python -B -X utf8 <스크래치>/src_<버전>/AI_TacticsMod/tools/audit_current_
   - 저장소 전용 `AI_EDITING.md` 첫 문단 앞에 「작업 전에 다른 모더용 호환 지침(MODDER_COMPAT.md)과 새 기능 규칙(FEATURE_RULES.md)을 읽는다.」를 두 문서 링크와 함께 넣는다.
   - `CONTRIBUTING.md`의 「AI에 맡길 때는 AGENTS.md와 docs/AI_EDITING.md를 읽도록 하고」를 「AI에 맡길 때는 docs/MODDER_COMPAT.md, AGENTS.md, docs/AI_EDITING.md를 읽도록 하고」로 바꾼다.
   - 내보낸 `AGENTS.md` 첫 항목이 외부 작업자를 MODDER_COMPAT으로 보내는지 확인한다(로컬 원본에 있음).
-- 커밋 전 `git diff --cached`에서 실명·gmail·`C:\Users\<user> 경로가 없는지 확인한다.
+- 커밋 전 `git diff --cached`에서 실명·gmail·`C:\Users\<계정>` 경로가 없는지 확인한다.
 
 ## 3. 임시 브랜치로 릴리스 생성
 main 커밋 해시를 `MAIN`으로 기억한 뒤:
