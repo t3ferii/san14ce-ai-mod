@@ -17,11 +17,11 @@
     },
     {
       "path": "FeatureSelect.ps1",
-      "sha256": "4bb8462427c5c64c0df2d5d26de4c0c590667ac11a6c4a3cd94de76f369d6901"
+      "sha256": "5c0ce5ed1ae71d162f534fdb1a264ce5346b72420707b23dd615e75bf71162bf"
     },
     {
       "path": "README.md",
-      "sha256": "87ce0dcc1ebcacd18129364af5098e233bb1d6caa5226a97837c9231f6a2308a"
+      "sha256": "98a90aa196904f93b438b90984bd69ed371055302fc2472080ab0815fa00497f"
     },
     {
       "path": "SplitManage.ps1",
@@ -237,7 +237,7 @@
     },
     {
       "path": "development/installer_map.json",
-      "sha256": "b2cf589d909286156e6bb6f7df2e4bd34df5234e6158c13bcbbe745289064ec0"
+      "sha256": "138c3ddedca36772fd57cf2c8f7da6f1e0d55ab829ef01f592309bf4ebb9bc02"
     },
     {
       "path": "development/module_catalog.json",
@@ -613,7 +613,7 @@
     },
     {
       "path": "distribution/FeatureSelect.ps1",
-      "sha256": "4bb8462427c5c64c0df2d5d26de4c0c590667ac11a6c4a3cd94de76f369d6901"
+      "sha256": "5c0ce5ed1ae71d162f534fdb1a264ce5346b72420707b23dd615e75bf71162bf"
     },
     {
       "path": "distribution/Manage.ps1",
@@ -985,7 +985,7 @@
     },
     {
       "path": "installer/InstallerGui.cs",
-      "sha256": "241e1818650a03b024bab2bc2ccd240bfa450f9eee3eb3bddda878b23932b5fa"
+      "sha256": "93c8c7bdf075fb11c1c358941455c3493574a4ff3a13252a23ddaa7ae8ee4a39"
     },
     {
       "path": "installer/app.manifest",
