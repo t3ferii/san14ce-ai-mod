@@ -232,7 +232,7 @@ static void update(Obj layout) {
 // Layout manager: the next function of each slot (the original unless R1 RegionOfficer or another mod chained first).
 static Frame next_frame,next_city_frame;static Leave next_leave,next_city_leave;static Destroy next_destroy,next_city_destroy;
 static void __fastcall frame(Obj layout) { COST_SCOPE("ro_frame"); COST_CRUMB("region_officers_layout",layout);
-    next_pick(next_frame,GA(GA_1A9250))(layout);
+    {COST_ORIG("ro_frame:original");next_pick(next_frame,GA(GA_1A9250))(layout);}
     if(InterlockedCompareExchange(&installed,0,0)){update(layout);}
 }
 static void __fastcall leave(Obj layout,Obj context) { COST_SCOPE("ro_leave"); COST_CRUMB("region_officers_layout",layout);
@@ -243,7 +243,7 @@ static Obj __fastcall destroy(Obj layout,unsigned flags) { COST_SCOPE("region_of
 }
 // City labels: same panel logic, the class's own originals.
 static void __fastcall city_frame(Obj layout) { COST_SCOPE("ro_city_frame"); COST_CRUMB("region_officers_layout",layout);
-    next_pick(next_city_frame,GA(GA_1A91A0))(layout);
+    {COST_ORIG("ro_city_frame:original");next_pick(next_city_frame,GA(GA_1A91A0))(layout);}
     if(InterlockedCompareExchange(&installed,0,0)){update(layout);}
 }
 static void __fastcall city_leave(Obj layout,Obj context) { COST_SCOPE("ro_city_leave"); COST_CRUMB("region_officers_layout",layout);

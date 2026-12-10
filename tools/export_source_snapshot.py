@@ -77,10 +77,12 @@ def cpp_tokens(text):
 # Kept out: the public repository's own workflow/site/ignore files and public
 # CURRENT.md, the reference-mod inventory (research), and backups.
 EXCLUDE_PREFIX = ('.github/', 'site/')
-EXCLUDE_FILES = {'.gitignore', '.gitattributes', 'development/CURRENT.md', 'development/reference_inventory.json', 'development/USER_REQUESTS.md'}
+EXCLUDE_FILES = {'.gitignore', '.gitattributes', 'development/CURRENT.md', 'development/reference_inventory.json', 'development/USER_REQUESTS.md', 'development/LOCAL_BUILDS.md',
+                 # Stale pre-v16 package list (still names the .cmd launchers); build_share.py writes the real one into the ZIP.
+                 'package_files.txt'}
 # Untracked (gitignored) text that the published source references. Binary
 # payloads (*.bin, images) and game-derived data/ tables stay excluded.
-EXTRA_UNTRACKED = ['assets/ccz/README.md', 'assets/ccz/ccz_catalog.json', 'assets/ccz/ccz_units.json']
+EXTRA_UNTRACKED = ['assets/ccz/README.md', 'assets/ccz/ccz_catalog.json', 'assets/ccz/ccz_units.json', 'assets/ccz/band_portraits.json']
 
 
 def tracked_text():
@@ -88,6 +90,10 @@ def tracked_text():
     out = subprocess.run(['git', '-C', str(PROJECT), 'ls-files', '-z'], capture_output=True, check=True).stdout
     for rel in filter(None, out.decode('utf-8').split('\0')):
         if rel.startswith(EXCLUDE_PREFIX) or rel in EXCLUDE_FILES or '.bak' in rel.rsplit('/', 1)[-1]:
+            continue
+        # User 2026-11-09 / 2026-12-03: no .cmd/.bat launchers in anything users download. The GitHub
+        # "Source code (zip)" is built from this snapshot, and its LF launchers only print cmd errors.
+        if rel.lower().endswith(('.cmd', '.bat')):
             continue
         path = PROJECT / rel
         if path.is_file() and b'\x00' not in path.read_bytes():

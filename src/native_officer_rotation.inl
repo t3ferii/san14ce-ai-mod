@@ -1,5 +1,13 @@
-// [personnel] local57 officer_rotation (user 2026-11-11), computer forces only (the player's force, its direct and delegated
-// corps, is never touched), off = original.
+// [combat] officer_rotation (2026-12-06 combat unification stage 3, docs/COMBAT_REDESIGN.md 10.9; 11-30 proposal G 「장수 전선 배치를
+// 편성 점수의 하위 기능으로」, 「전투 dll로 완전히 옮겨」, 「안행진은 … 전선 도시 배치에 세력의 안행진은 우선적으로 끌어모아줘」). Moved from the
+// convenience DLL ([personnel] officer_rotation, local57) to the combat DLL: it runs in each computer force's own daily AI turn
+// (retake_adjacent_tick, under policy_lock) before the sortie and retake decisions, once a month in 상순 (the first turn of a new
+// game at once). A front city is now valued by the siege roster it can field (sortie::power_roster, the departure's own score:
+// 통솔, 안행 first, 진형강화, 친애 as the original +10 % combo, trait steps); the 친애 pair bonus and the 친애 protection are gone.
+// Before the score swaps each front city takes the rear 안행 holders until its roster's wedge seats are 안행 holders
+// (gather_wedges), and 안행 holders at the front are never sent back. Schedule, lord, governor hand-over, native move command,
+// order cost and the player-force exclusion are as before. Computer forces only, off = original.
+// History (local57, user 2026-11-11):
 // "해당 세력 통솔순으로 무장들을 나열하고 통솔이 높은 무장은 공성출진/전선으로 이동하고 전선에 있는 통솔이 낮은 무장들은
 //  후방으로 ... 한번에 이동시키지 말고 매월 상순마다 조금씩 맞교환" / "군단장이나 군주가 한성에 모여 버리면 군단 설정이
 //  풀리거든? ... 군단장을 다른사람주고 이동하도록".
@@ -20,6 +28,7 @@
 // original move cost while it has 명령서 left (a corps with none still swaps; the count never goes below 0).
 #include "game_addresses.h"
 #include <algorithm>
+#include <cmath>
 #include <unordered_map>
 #include <vector>
 namespace officer_rotation {
@@ -37,9 +46,11 @@ namespace officer_rotation {
 //    the city has fewer officers than N, otherwise a swap with its weakest unprotected officer. Up to kStartMoves per force.
 //  front lost (a neighbour fell): for kDrainMonths, up to kDrainPerCity idle officers a month leave such a city one way for the
 //    front city they add most to, keeping kKeepRear officers there.
-static constexpr unsigned kPairs=4,kStartMoves=200,kStartTurns=2,kGap=10,kMaxCity=51,kAnchorLead=70;
+static constexpr unsigned kPairs=4,kStartMoves=200,kStartTurns=2,kGap=10,kMaxCity=51;
 static constexpr unsigned kUnitTroops=5000,kMinUnits=5,kMaxUnits=10,kDrainPerCity=4,kKeepRear=3;
-static constexpr int kBond=10,kSupportBonus=8,kDrainMonths=6;
+static constexpr int kDrainMonths=6;
+static constexpr unsigned kScoreOfficers=24;   // 10.9: the strongest officers of a city that are scored (a roster seats at most 7)
+static constexpr double kScoreScale=500.0;      // 10.9: city value = sqrt(roster score) / kScoreScale (about the old 통솔-sum scale)
 // Ally-area traits (condition 9 = own-force units in range, 21 = own male units): 효장 용장 강장 독장 구심 악주 명경 독려 응원.
 static constexpr unsigned kSupport[]={10,11,12,13,21,23,45,46,96};
 static constexpr int kCooldown=3;   // months a swapped officer is not picked again (no monthly back-and-forth)
@@ -184,30 +195,44 @@ static bool support(Obj p) {
     }
     return false;
 }
-struct Entry {Obj p;int lead;unsigned city;bool sup,keep,movable;};
+struct Entry {Obj p;int lead;unsigned city;bool sup,keep,movable;sortie::Officer off;sortie::Facts pf;bool wedge;};
 struct Pass {
     unsigned force=0,limit=0,swapped=0,moves=0,bonds=0,no_pay=0,no_heir=0,gap_end=0;
     int month=0;
     const bool *front=nullptr;
     std::vector<Entry> all;               // every officer of the force based in one of its cities
     unsigned units[kMaxCity+1]={};        // front cities: units the city can field
+    unsigned budget[kMaxCity+1]={};       // front cities: soldiers the roster is scored with (units x kUnitTroops)
+    sortie::Coefficients coef;            // the force's formation values and 진형강화 (sortie_coefficients)
     int base[kMaxCity+1]={};              // front cities: current score
     std::vector<Obj> touched;             // movers and new governors of this pass are not picked again
     bool used(Obj p) const {return std::find(touched.begin(),touched.end(),p)!=touched.end();}
 };
-// Score of front city c with one officer added and/or one removed (see the header).
-static int city_score(const Pass &s,unsigned c,const Entry *add,const Entry *remove) {
-    std::vector<const Entry *> m;
-    for(const Entry &e:s.all)if(e.city==c && &e!=remove)m.push_back(&e);
+// local315 (docs/PERFORMANCE_EQUIVALENCE_REVIEW.md O09): the officers of city c in s.all order. monthly and start_pass read it
+// once per city and score every candidate from it (city_score_from), since no officer changes city inside those loops.
+static void city_members(const Pass &s,unsigned c,std::vector<const Entry *> &out) {
+    out.clear();for(const Entry &e:s.all)if(e.city==c)out.push_back(&e);
+}
+// Score of front city c with one officer added and/or one removed (see the header). m = scratch, cleared here.
+// It builds the same list in the same order as reading s.all directly, so the unstable partial sort sees the same input.
+static int city_score_from(const Pass &s,unsigned c,const std::vector<const Entry *> &members,const Entry *add,
+                           const Entry *remove,std::vector<const Entry *> &m,unsigned *wedges=nullptr) {
+    m.clear();
+    for(const Entry *e:members)if(e!=remove)m.push_back(e);
     if(add)m.push_back(add);
-    const size_t k=(std::min<size_t>)(m.size(),s.units[c]);
+    const size_t k=(std::min<size_t>)(m.size(),kScoreOfficers);
     std::partial_sort(m.begin(),m.begin()+k,m.end(),[](const Entry *a,const Entry *b){return a->lead>b->lead;});
-    int v=0;bool sup=false;
-    for(size_t i=0;i<k;++i) {
-        v+=m[i]->lead;sup=sup || m[i]->sup;
-        for(size_t j=0;j<i;++j)if(likes(m[i]->p,m[j]->p))v+=kBond;
-    }
-    return v+(sup?kSupportBonus:0);
+    // 10.9: the roster this city could send now (sortie::power_roster on its strongest officers, 친애 read once per pass).
+    sortie::Officer off[kScoreOfficers];sortie::Facts pf[kScoreOfficers];unsigned char lk[kScoreOfficers*kScoreOfficers]={};
+    for(size_t i=0;i<k;++i){off[i]=m[i]->off;pf[i]=m[i]->pf;}
+    for(size_t i=0;i<k;++i)for(size_t j=i+1;j<k;++j)if(likes(m[i]->p,m[j]->p))lk[i*kScoreOfficers+j]=lk[j*kScoreOfficers+i]=1;
+    unsigned seats[7];double score=0;
+    if(!sortie::power_roster(off,pf,lk,kScoreOfficers,static_cast<unsigned>(k),s.coef,seats,s.budget[c],7,nullptr,wedges,&score))return 0;
+    return static_cast<int>(std::sqrt(score)/kScoreScale);
+}
+static int city_score(const Pass &s,unsigned c,const Entry *add,const Entry *remove) {
+    std::vector<const Entry *> members,m;city_members(s,c,members);
+    return city_score_from(s,c,members,add,remove,m);
 }
 static unsigned head_count(const Pass &s,unsigned c) {unsigned n=0;for(const Entry &e:s.all)n+=e.city==c?1u:0u;return n;}
 // Inside the N strongest of his own city (those lead its units).
@@ -225,11 +250,8 @@ static std::vector<Entry *> removable(Pass &s,unsigned c,size_t n) {
     return r;
 }
 static void rescore(Pass &s,unsigned c) {if(c && c<=kMaxCity && s.front[c])s.base[c]=city_score(s,c,nullptr,nullptr);}
-// 1 통솔, 2 친애 with someone there, 3 support trait.
-static unsigned kind_of(const Pass &s,const Entry &r,unsigned c) {
-    for(const Entry &e:s.all)if(e.city==c && &e!=&r && likes(r.p,e.p))return 2;
-    return r.sup?3:1;
-}
+// 1 roster score, 2 안행 holder, 3 support trait (10.9: the 친애 kind is gone).
+static unsigned kind_of(const Pass &,const Entry &r,unsigned) {return r.wedge?2u:r.sup?3u:1u;}
 // One swap: high (rear) goes to low's front city, low to high's rear city. 0 = done, 1 = skip high, 2 = skip low, 3 = stop.
 static int swap_pair(Pass &s,Entry &low,Entry &high,unsigned kind) { COST_SCOPE("officer_rotation:swap_pair");
     Obj front_city=city_of(low.city),rear_city=city_of(high.city);
@@ -288,17 +310,47 @@ static bool move_one(Pass &s,Entry &r,unsigned to_id,unsigned kind) { COST_SCOPE
     if(ok) {const unsigned old=r.city;r.city=to_id;rescore(s,old);rescore(s,to_id);}
     return ok;
 }
+// 10.9 (proposal G 「안행 장수 우선 모으기」): before the score swaps each front city takes the force's rear 안행 holders, strongest
+// first, until it holds as many as its roster has wedge seats; a city at its head count swaps out its weakest unprotected officer
+// (안행 holders are protected). Within the same monthly / start limit.
+static void gather_wedges(Pass &s) { COST_SCOPE("officer_rotation:gather_wedges");
+    std::vector<const Entry *> members,scratch;
+    for(unsigned c=1;c<=kMaxCity && s.swapped+s.moves<s.limit;++c) {
+        if(!s.front[c] || !s.units[c])continue;
+        city_members(s,c,members);
+        unsigned want=0;city_score_from(s,c,members,nullptr,nullptr,scratch,&want);
+        unsigned have=0;for(const Entry *e:members)if(e->wedge)++have;
+        while(have<want && s.swapped+s.moves<s.limit) {
+            Entry *best=nullptr;
+            for(Entry &r:s.all)if(r.wedge && !s.front[r.city] && r.movable && !s.used(r.p) && (!best || r.lead>best->lead))best=&r;
+            if(!best)return;   // no rear 안행 holder left for any city
+            const bool fill=head_count(s,c)<s.units[c];
+            const std::vector<Entry *> weak=fill?std::vector<Entry *>{}:removable(s,c,1);
+            bool ok=false;
+            if(!weak.empty()) {
+                const int r=swap_pair(s,*weak[0],*best,2);
+                if(r==3)return;
+                ok=r==0;
+                if(r!=0)s.touched.push_back(r==1?best->p:weak[0]->p);
+            } else ok=move_one(s,*best,c,7);
+            if(!ok)break;
+            ++have;
+        }
+    }
+}
 // Monthly: up to limit swaps, each the rear-front pair with the largest score gain.
 static void monthly(Pass &s) {
+    std::vector<const Entry *> members,scratch;   // local315 (O09)
     while(s.swapped<s.limit) {
         int best=static_cast<int>(kGap)-1;Entry *bf=nullptr,*br=nullptr;unsigned bc=0;
         for(unsigned c=1;c<=kMaxCity;++c) {
             if(!s.front[c] || !s.units[c])continue;
             const std::vector<Entry *> weak=removable(s,c,3);
+            city_members(s,c,members);
             for(Entry &r:s.all) {
                 if(s.front[r.city] || !r.movable || s.used(r.p))continue;
                 for(Entry *f:weak) {
-                    const int g=city_score(s,c,&r,f)-s.base[c];
+                    const int g=city_score_from(s,c,members,&r,f,scratch)-s.base[c];
                     if(g>best) {best=g;bf=f;br=&r;bc=c;}
                 }
             }
@@ -314,18 +366,20 @@ static void start_pass(Pass &s,const unsigned *threat) {
     std::vector<unsigned> order;
     for(unsigned c=1;c<=kMaxCity;++c)if(s.front[c] && s.units[c])order.push_back(c);
     std::stable_sort(order.begin(),order.end(),[threat](unsigned a,unsigned b){return threat[a]>threat[b];});
-    for(bool progress=true;progress && s.moves+s.swapped<s.limit;) {
-        progress=false;
+    std::vector<const Entry *> members,scratch;   // local315 (O09)
+    for(bool gained=true;gained && s.moves+s.swapped<s.limit;) {
+        gained=false;
         for(unsigned c:order) {
             if(s.moves+s.swapped>=s.limit)break;
             const bool fill=head_count(s,c)<s.units[c];
             const std::vector<Entry *> weak=fill?std::vector<Entry *>{}:removable(s,c,1);
             Entry *f=weak.empty()?nullptr:weak[0];
             int best=f?static_cast<int>(kGap)-1:0;Entry *br=nullptr;
+            city_members(s,c,members);
             for(Entry &r:s.all) {
                 if(r.city==c || !r.movable || s.used(r.p))continue;
                 if(s.front[r.city] && (r.keep || in_group(s,r)))continue;   // another front city keeps its own group
-                const int g=city_score(s,c,&r,f)-s.base[c];
+                const int g=city_score_from(s,c,members,&r,f,scratch)-s.base[c];
                 if(g>best) {best=g;br=&r;}
             }
             if(!br)continue;
@@ -337,7 +391,7 @@ static void start_pass(Pass &s,const unsigned *threat) {
                 if(r==3)return;
                 if(r!=0)s.touched.push_back(r==1?br->p:f->p);
             } else ok=move_one(s,*br,c,4);
-            progress=progress || ok || br;
+            gained=gained || ok || br;
         }
     }
 }
@@ -416,27 +470,35 @@ static unsigned rotate_force(unsigned force,const bool *front,const unsigned *th
         const unsigned home=word(p,0xE2);
         if(!home || home>kMaxCity || force_of_city(city_of(home))!=force)continue;
         const bool movable=p[0xE6]!=1 && idle_at_home(p) && !cooling(p,month);
-        s.all.push_back({p,lead(p),home,support(p),false,movable});
+        // 10.9: the roster facts of sortie_departure_from (female officers only as the 1,000 support seat)
+        const int capacity=fn<int(__fastcall *)(Obj)>(GA(GA_232C00))(p);
+        const unsigned cheer=sortie_support(p);
+        sortie::Officer off{word(p,0x10),dword(p,0x12C),capacity>0?static_cast<unsigned>(capacity):0u,cheer,lead(p)};
+        if(p[0xA9]==1) {if(cheer)off.capacity=1000;else off.mask=0;}
+        const bool wedge=(off.mask&(1u<<3))!=0 && off.capacity>=1500;
+        s.all.push_back({p,lead(p),home,support(p),false,movable,off,sortie_power_facts(p),wedge});
     }
+    s.coef=sortie_coefficients(force<52?table(0xDF30,force,51):nullptr);
     for(unsigned c=1;c<=kMaxCity;++c) {
         if(!front[c])continue;
         Obj city=city_of(c);
         if(!valid(city) || force_of_city(city)!=force)continue;
         const unsigned troops=dword(city,0x3C);
         s.units[c]=(std::max)(kMinUnits,(std::min)(kMaxUnits,troops/kUnitTroops));
+        s.budget[c]=s.units[c]*kUnitTroops;
     }
-    // Protected at the front: a support-trait holder, or in 친애 with an anchor of his city.
+    // Protected at the front (10.9): a support-trait holder or an 안행 holder (the 친애 protection is gone).
     [[maybe_unused]] unsigned kept=0,idle_front=0,idle_rear=0;
     for(Entry &e:s.all) {
         if(!front[e.city])continue;
-        e.keep=e.sup;
-        for(const Entry &q:s.all)if(!e.keep && &q!=&e && q.city==e.city && q.lead>=static_cast<int>(kAnchorLead) && likes(q.p,e.p))e.keep=true;
+        e.keep=e.sup || e.wedge;
         kept+=e.keep && e.movable?1u:0u;
     }
     for(unsigned c=1;c<=kMaxCity;++c)rescore(s,c);
     helm_place(s);
     for(const Entry &e:s.all)if(e.movable)(front[e.city]?idle_front:idle_rear)+=1;
     if(!start)drain(s);
+    gather_wedges(s);   // 10.9: 안행 holders to the front first
     if(start)start_pass(s,threat); else monthly(s);
 #ifndef NO_RUNTIME_LOG
     // Front cities after the pass: city | units <<8 | head count <<16 | threat <<24 ; score ; troops.
@@ -453,81 +515,78 @@ static unsigned rotate_force(unsigned force,const bool *front,const unsigned *th
 #endif
     return s.swapped+s.moves;
 }
-// Demo play (데모 플레이) hands the player's force to the computer: the controlling-force field (game +0x3A) is 0
-// while 2350F0 still names the old player corps, so that force must not be excluded then.
-static bool demo_play() {Obj root=world();Obj ctx=root?pointer(root,0x871E8):nullptr;return ctx && ctx[0x3A]==0;}
-static unsigned player_force() {
-    if(demo_play())return 0;
-    for(unsigned i=0;i<0x34;++i) {
-        Obj c=corps_at(i);
-        if(c && fn<int(__fastcall *)(Obj)>(GA(GA_2350F0))(c)!=0)return c[0x10];
-    }
-    return 0;
-}
-// Domestic-tick subscriber (pre): the first tick of a month's 상순 runs every computer force once.
-void tick(Obj) { COST_SCOPE("officer_rotation:tick");
-    if(!mod_features.officer_rotation)return;
+static bool start_world;                                        // this world's first month: the start arrangement
+static int force_month[46];                                     // the month each force last ran
+static bool month_front[kMaxCity+1];static unsigned month_threat[kMaxCity+1];   // front cities of this month
+// 10.9: one computer force's daily AI turn (retake_adjacent_tick, under policy_lock; the player's force and tribes never reach
+// it). The first force of a month's 상순 (or any day of a new game's first month) refreshes the month's bookkeeping, then each
+// force rotates its own officers once that month.
+void tick_force(unsigned own) { COST_SCOPE("officer_rotation:tick_force");
+    if(!mod_features.officer_rotation || !own || own>45)return;
     Obj root=world();Obj save=root?pointer(root,0x871E8):nullptr;if(!save)return;
     Obj d=save+0x34;
     const int day=static_cast<signed char>(d[3]),month=static_cast<int>(*reinterpret_cast<short *>(d))*12+static_cast<signed char>(d[2]);
     // A world still being built (scenario load: year 0, garbage force ids) is not a game yet.
     if(*reinterpret_cast<short *>(d)<100)return;
-    // A new game (fresh world, 순 counter G+0x454 of the date state still <= kStartTurns) is arranged at once on its first
-    // tick, whatever the 순. G = world+0x871E8 (the date is at G+0x34..0x37, CVariableGetGameDataNode 8EB70).
-    const bool start=done_world!=root && dword(save,0x454)<=kStartTurns;
+    if(done_world!=root) {
+        // A new game (fresh world, 순 counter G+0x454 of the date state still <= kStartTurns) is arranged at once in its first month,
+        // whatever the 순. G = world+0x871E8 (the date is at G+0x34..0x37, CVariableGetGameDataNode 8EB70).
+        done_world=root;done_month=-1;start_world=dword(save,0x454)<=kStartTurns;
+        moved.clear();std::fill(std::begin(drain_left),std::end(drain_left),0);prev_valid=false;
+        std::fill(std::begin(force_month),std::end(force_month),-1);
 #ifndef NO_RUNTIME_LOG
-    if(done_world!=root)log_event("officer_rotation_world",dword(save,0x454),static_cast<unsigned>(month),start?1u:0u);
+        log_event("officer_rotation_world",dword(save,0x454),static_cast<unsigned>(month),start_world?1u:0u);
 #endif
-    if(!start && (day<1 || day>10))return;
-    if(done_world==root && done_month==month)return;
-    if(done_world!=root) {moved.clear();std::fill(std::begin(drain_left),std::end(drain_left),0);prev_valid=false;}
-    done_world=root;done_month=month;
-    // Movers settled in another city than the one this module sent them to (home != target, not travelling) were moved
-    // again by the original AI: do not fight it, hold them for kHeld months.
-    for(Moved &m:moved) {
-        const int age=month-m.month;
-        if(age<1 || m.held)continue;
-        Obj p=table(0x158,m.id,6000);
-        if(!valid(p))continue;
-        const unsigned home=word(p,0xE2),loc=word(p,0xE4);
+    }
+    if(done_month!=month) {
+        if(done_month!=-1)start_world=false;   // the start arrangement belongs to the first month only
+        if(!start_world && (day<1 || day>10))return;
+        done_month=month;
+        // Movers settled in another city than the one this module sent them to (home != target, not travelling) were moved
+        // again by the original AI: do not fight it, hold them for kHeld months.
+        for(Moved &m:moved) {
+            const int age=month-m.month;
+            if(age<1 || m.held)continue;
+            Obj p=table(0x158,m.id,6000);
+            if(!valid(p))continue;
+            const unsigned home=word(p,0xE2),loc=word(p,0xE4);
 #ifndef NO_RUNTIME_LOG
-        // Where last month's movers are now: target | home <<8 | location <<16 ; months since the move.
-        if(age==1)log_event("officer_rotation_followup",m.id,m.target|(home<<8)|(loc<<16),1);
+            // Where last month's movers are now: target | home <<8 | location <<16 ; months since the move.
+            if(age==1)log_event("officer_rotation_followup",m.id,m.target|(home<<8)|(loc<<16),1);
 #endif
-        if(home && home!=m.target && loc==home) {
-            m.held=true;
+            if(home && home!=m.target && loc==home) {
+                m.held=true;
 #ifndef NO_RUNTIME_LOG
-            log_event("officer_rotation_held",m.id,m.target|(home<<8),static_cast<unsigned>(age));
+                log_event("officer_rotation_held",m.id,m.target|(home<<8),static_cast<unsigned>(age));
 #endif
+            }
         }
-    }
-    moved.erase(std::remove_if(moved.begin(),moved.end(),[month](const Moved &m){return month-m.month>=span(m);}),moved.end());
-    bool front[kMaxCity+1]={};
-    unsigned threat[kMaxCity+1]={};
-    front_cities(front,threat);
-    // A city that was front last month and is not now (its neighbour fell) sends officers forward for kDrainMonths.
-    for(unsigned c=1;c<=kMaxCity;++c) {
-        if(drain_left[c]>0)--drain_left[c];
-        if(prev_valid && prev_front[c] && !front[c]) {
-            drain_left[c]=kDrainMonths;
+        moved.erase(std::remove_if(moved.begin(),moved.end(),[month](const Moved &m){return month-m.month>=span(m);}),moved.end());
+        std::fill(std::begin(month_front),std::end(month_front),false);
+        std::fill(std::begin(month_threat),std::end(month_threat),0u);
+        front_cities(month_front,month_threat);
+        // A city that was front last month and is not now (its neighbour fell) sends officers forward for kDrainMonths.
+        for(unsigned c=1;c<=kMaxCity;++c) {
+            if(drain_left[c]>0)--drain_left[c];
+            if(prev_valid && prev_front[c] && !month_front[c]) {
+                drain_left[c]=kDrainMonths;
 #ifndef NO_RUNTIME_LOG
-            log_event("officer_rotation_front_lost",c,force_of_city(city_of(c)),static_cast<unsigned>(month));
+                log_event("officer_rotation_front_lost",c,force_of_city(city_of(c)),static_cast<unsigned>(month));
 #endif
+            }
+            prev_front[c]=month_front[c];
         }
-        prev_front[c]=front[c];
+        prev_valid=true;
     }
-    prev_valid=true;
-    const unsigned player=player_force();
-    bool seen[46]={};
-    [[maybe_unused]] unsigned forces=0,pairs=0;
-    for(unsigned id=1;id<=kMaxCity;++id) {
-        const unsigned f=force_of_city(city_of(id));
-        if(!f || f>45 || f==player || seen[f])continue;
-        seen[f]=true;++forces;
-        pairs+=rotate_force(f,front,threat,month,start);
-    }
+    if(!start_world && (day<1 || day>10))return;
+    if(force_month[own]==month)return;
+    force_month[own]=month;
+    bool holds=false;
+    for(unsigned id=1;id<=kMaxCity && !holds;++id)holds=force_of_city(city_of(id))==own;
+    if(!holds)return;
+    [[maybe_unused]] const unsigned changed=rotate_force(own,month_front,month_threat,month,start_world);
 #ifndef NO_RUNTIME_LOG
-    log_event("officer_rotation_month",static_cast<unsigned>(month),forces|(start?0x100u:0u),pairs);
+    log_event("officer_rotation_month",static_cast<unsigned>(month),own|(start_world?0x100u:0u),changed);
 #endif
 }
 }

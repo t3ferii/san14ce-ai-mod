@@ -30,12 +30,13 @@ static bool campaign_commit_castle(Obj army,Progress &p,unsigned city,unsigned r
         *reinterpret_cast<unsigned short *>(native_group+0x16)=static_cast<unsigned short>(city);
     }
     // Skip reissuing an already correct order; the native path owns travel.
-    unsigned action=city<=51?4:5,kind=city<=51?5:6;
-    if(army[0x37]!=action || army[0x38]!=kind || word(army,0x3A)!=city) {
+    // local354: a gate target is the gate number - 51 (1..10), as 61F10/69AB0/66AE0 write it (native_sortie sortie_assault too).
+    unsigned action=city<=51?4:5,kind=city<=51?5:6,target=city<=51?city:city-51;
+    if((army[0x37]!=action || army[0x38]!=kind || word(army,0x3A)!=target) && order_layer::allow(army,order_layer::kCampaign,12)) {
         fn<void(__fastcall *)(Obj)>(GA(GA_A3370))(army);
         fn<void(__fastcall *)(Obj,int)>(GA(GA_2ECEA0))(army,static_cast<int>(action));
-        fn<void(__fastcall *)(Obj,int,int)>(GA(GA_2ECF00))(army,static_cast<int>(kind),static_cast<int>(city));
-        fn<void(__fastcall *)(Obj)>(GA(GA_26E260))(army);
+        fn<void(__fastcall *)(Obj,int,int)>(GA(GA_2ECF00))(army,static_cast<int>(kind),static_cast<int>(target));
+        {COST_EXTRA("mod_repath:campaign_assault");fn<void(__fastcall *)(Obj)>(GA(GA_26E260))(army);}
     }
 #ifdef SORTIE_FORMATION
     AcquireSRWLockExclusive(&sortie_state_lock);sortie_escorts[army_id(army)]={};ReleaseSRWLockExclusive(&sortie_state_lock);
@@ -52,7 +53,7 @@ static void campaign_prepare_group_march(Obj a,Progress &m,unsigned city) { COST
     a[0x46]=0;*reinterpret_cast<unsigned short *>(a+0x42)=48400;*reinterpret_cast<unsigned *>(a+0x1F0)&=~10u;
     // Even a failed formation path must leave a valid native order after
     // cancelling construction. Its current tile is always a real destination.
-    if(was_building) {
+    if(was_building && order_layer::allow(a,order_layer::kCampaign,13)) {
         unsigned here=word(a,0x2A);
         fn<void(__fastcall *)(Obj)>(GA(GA_A3370))(a);
         fn<void(__fastcall *)(Obj,int)>(GA(GA_2ECEA0))(a,1);

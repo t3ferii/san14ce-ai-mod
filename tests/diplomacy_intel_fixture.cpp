@@ -69,7 +69,7 @@ static void __fastcall mock_cleanup(Obj) {++cleanups;actors_live=false;footer_vi
 static void __fastcall mock_phase(Obj s) {
     ++phase_calls;hide_ui();
     number(button_mem,0x40)&=~2;number(child_mem,0x40)&=~2;
-    if(simulate_ai){int raw=number(s,0x594);simulated_spent+=ai_response(11,cmd_mem,0,&raw);number(s,0x594)=raw;}
+    if(simulate_ai){int raw=number(s,0x594);simulated_spent+=mock_ai(11,cmd_mem,0,&raw);number(s,0x594)=raw;}   // the native AI response (no mod hook since 2026-12-07)
     const int result=resolve(force_mem,person_mem,target_mem,command_kind,cmd_mem,number(s,0x594),0);
     number(s,0x4F8)=result;number(s,0x4D8)=result?12:13;
     // Actual generated machine gate, followed by the native UI teardown model.
@@ -106,7 +106,7 @@ static void *fixture_function(unsigned rva) {
 }
 static void setup() {
     actors_live=true;cleanups=0;simulate_ai=false;simulated_spent=0;footer_visible=true;portrait_visible[0]=portrait_visible[1]=true;late_ui_exit=false;footer_reopens=portrait_reopens=0;hidden_mode=1;memset(cursor_mem,0,sizeof(cursor_mem));memset(actors_mem,0,sizeof(actors_mem));
-    pending={};final_scope=nullptr;mod_features.diplomacy_overinvest=true;mod_features.diplomacy_counterturn=true;
+    pending={};final_scope=nullptr;mod_features.diplomacy_counterturn=true;
     memset(state_mem,0,sizeof(state_mem));memset(window_mem,0,sizeof(window_mem));
     pending.state=state_mem;pending.thread=GetCurrentThreadId();last_player=true;command_kind=8;point(state_mem,0x478,actors_mem);point(actors_mem,0x190,portrait3_mem);point(actors_mem,0x198,portrait4_mem);
     point(state_mem,0x4C0,view_mem);point(state_mem,0x4B0,cmd_mem);point(view_mem,0x188,window_mem);
@@ -139,51 +139,14 @@ int main(int argc,char **argv) {
     setup();check(tail_gate(state_mem)==1,"normal gate restores displaced MOV EDX,1");
     pending.round.deferred=true;check(tail_gate(state_mem)==2,"only the deferred current state skips UI teardown");
     check(tail_gate(window_mem)==1,"another state cannot skip native teardown");pending.round.deferred=false;
-    Coefficients c{100,100,100,1,100,0};
-    check(score(50,150,true,c)==-50,"150 points produce a 50-point defense reserve");
-    check(score(50,150,true,c,70.0)==-20 && score(50,150,true,c,0.0)==-50,"324BC0 8th argument scales the amount term by 70/100 before the coefficient ratio");
-    check(score(-50,100,true,c)==-150,"second user investment accumulates reserve");
-    check(preserve_reserve(-80,25)==-55,"AI 25-point response consumes only part of reserve");
     check(probability(-55)==0 && probability(160)==100,"final probabilities bounded");
-    check(score(50,INT32_MAX,true,c)<-1000000,"large available resource avoids native intermediate overflow");
-    check(score(50,0,true,c)==50 && score(50,-1,true,c)==50,"zero and negative investment");
-    check(score(50,100,true,{})==50,"invalid coefficients fail closed");
-    for(int base=0;base<=100;++base)for(int amount=0;amount<1000;amount+=7) {
-        const double native_value=(base-(static_cast<double>(amount)/(base/100.0+1)))*10000;
-        const int expected=static_cast<int>(std::round(native_value))/10000;
-        check(score(base,amount,true,c)==expected,"normal-range rounding matches assembly integer division");
-    }
     for(bool a:{false,true})for(bool incoming_flag:{false,true})for(bool fixed:{false,true}) {
         Round r;check(r.defer(a,incoming_flag,fixed)==(a && incoming_flag && !fixed),"counterturn eligibility matrix");
         if(r.deferred) {check(r.reopen(),"extra round opens");check(!r.defer(true,true,false),"extra cannot defer again");check(!r.reopen(),"duplicate reopen rejected");r.finish();check(!r.defer(true,true,false),"completed round cannot restart");}
     }
     setup();check(enter(state_mem)==17 && pending.state==state_mem && !pending.round.extra,"fresh negotiation resets lifetime state");
-    setup();number(state_mem,0x594)=-80;number(window_mem,0x214)=-80;number(window_mem,0x210)=INT32_MAX;
-    refresh<GA_82F490>(window_mem,0);
-    check(slider_max==10000 && slider_total==10000 && slider_value==10000 && last_lookup==0x8B,"prisoner slider uses correct IDs and available balance");
-    check(labels[0x7A]==L"10000" && labels[0x80]==L"/10000","prisoner selected and remaining labels");
-    refresh<GA_82F030>(window_mem,0);check(last_lookup==0x4D,"goodwill slider IDs");
-    refresh<GA_82EB90>(window_mem,0);check(last_lookup==0x5B,"alliance slider IDs");
-    refresh<GA_82F8F0>(window_mem,0);check(last_lookup==0x5B,"attack request slider IDs");
-    redraw<GA_8300B0>(window_mem,-1);check(labels[0x56]==L"180%","prisoner reserve is visible");
-    redraw<GA_82FD50>(window_mem,-1);check(labels[0x75]==L"180%","goodwill reserve is visible");
-    redraw<GA_830410>(window_mem,-1);check(labels[0x83]==L"180%","alliance/request reserve is visible");
-    check(rate(force_mem,person_mem,target_mem,8,-50,100,1,0)==-150,"native rate wrapper preserves reserve");
-    {   // local10 G4: the 8-argument form (synthetic global holding 70)
-        number(image,0x3000)=70;rate_reduce=0x3000;rate_reduced_seen=-1;
-        check(rate(force_mem,person_mem,target_mem,8,-50,100,1,1)==-120,"reduced investment term (70 percent) in the modified rate");
-        check(rate(force_mem,person_mem,target_mem,8,-50,100,1,0)==-150,"unreduced call keeps the full term");
-        mod_features.diplomacy_overinvest=false;rate_reduced_seen=-1;
-        check(rate(force_mem,person_mem,target_mem,8,50,10,1,1)==40 && rate_reduced_seen==1,"unmodified rate forwards the 8th argument to the original");
-        mod_features.diplomacy_overinvest=true;number(image,0x3000)=0;
-        check(rate(force_mem,person_mem,target_mem,8,-50,100,1,1)==-150 && rate_reduced_seen==1,"non-positive reduction falls back to the native call");
-    }
-    const unsigned before_paint=paints;mod_features.diplomacy_overinvest=false;refresh<GA_82F490>(window_mem,0);check(paints==before_paint+1,"disabled investment feature uses native painter");
-    check(rate(force_mem,person_mem,target_mem,8,50,10,1,0)==40,"disabled rate forwards to original");
     setup();last_player=false;check(!incoming(window_mem),"player-initiated negotiation excluded");
     setup();command_kind=7;check(!incoming(window_mem),"surrender excluded");
-    setup();number(window_mem,0x220)=1;check(!over(window_mem),"fixed result excludes overinvestment");
-    setup();final_scope=state_mem;int raw=-80;check(ai_response(11,cmd_mem,0,&raw)==100 && raw==-55,"actual AI wrapper preserves excess after native decision");final_scope=nullptr;
     setup();phase_calls=resolves=events=0;number(state_mem,0x594)=60;
     final_phase(state_mem);
     check(phase_calls==1 && resolves==0 && events==0,"first final AI phase defers both RNG and close event");
@@ -198,7 +161,7 @@ int main(int argc,char **argv) {
     for(int k:{4,5,8,9}) for(int mode:{1,2}) {
         setup();command_kind=k;hidden_mode=mode;hide_ui();mock_generic_footer(cursor_mem);
         check(!footer_visible,"regression: generic footer open skips both native hidden modes");
-        phase_calls=resolves=events=ai_calls=0;simulate_ai=true;number(state_mem,0x594)=-80;
+        phase_calls=resolves=events=ai_calls=0;simulate_ai=true;number(state_mem,0x594)=40;
         final_phase(state_mem);
         check(footer_visible && portrait_visible[0] && portrait_visible[1] && actors_live,"extra turn restores both round buttons and both negotiators for every incoming kind");
         unsigned opens=portrait_reopens,footer_opens=footer_reopens;late_ui_exit=true;frame(state_mem,nullptr,nullptr,nullptr);
@@ -210,13 +173,13 @@ int main(int argc,char **argv) {
         check(!actors_live && !footer_visible && !portrait_visible[0] && !portrait_visible[1] && portrait_reopens==opens && footer_reopens==footer_opens && cleanups==1 && resolves==1,"final choice exits once and frame guard never resurrects completed UI");
     }
     for(int k:{4,5,8,9}) {
-        setup();command_kind=k;simulate_ai=true;number(state_mem,0x594)=-80;
+        setup();command_kind=k;simulate_ai=true;number(state_mem,0x594)=40;
         phase_calls=resolves=events=ai_calls=0;
         final_phase(state_mem);
-        check(ai_calls==1 && simulated_spent==100 && number(state_mem,0x594)==-55,"AI spends once and absorbs only part of the 180-percent defense reserve");
-        check(pending.round.extra && actors_live && (number(button_mem,0x40)&2) && number(window_mem,0x214)==-55,"all four incoming negotiation kinds retain actors, decision button and excess on the extra turn");
-        number(state_mem,0x594)=-155;number(state_mem,0x4D8)=11;final_phase(state_mem);
-        check(phase_calls==1 && ai_calls==1 && simulated_spent==100 && resolves==1 && last_resolve==0,"extra overinvestment resolves once with bounded probability and no repeated AI spend");
+        check(ai_calls==1 && simulated_spent==100 && number(state_mem,0x594)==65,"AI spends once before the extra turn");
+        check(pending.round.extra && actors_live && (number(button_mem,0x40)&2) && number(window_mem,0x214)==65,"all four incoming negotiation kinds retain actors, decision button and the latest probability on the extra turn");
+        number(state_mem,0x594)=20;number(state_mem,0x4D8)=11;final_phase(state_mem);
+        check(phase_calls==1 && ai_calls==1 && simulated_spent==100 && resolves==1 && last_resolve==20,"extra reply resolves once with no repeated AI spend");
         check(cleanups==1 && events==1 && !actors_live && pending.round.done,"each negotiation completes its UI exactly once after the player's decision");
     }
 #ifndef NO_RUNTIME_LOG
@@ -237,12 +200,6 @@ int main(int argc,char **argv) {
     auto size=input.tellg();check(size>0 && size<0x1342000,"retained text size");input.seekg(0);input.read(reinterpret_cast<char *>(image+0x1000),size);check(static_cast<bool>(input),"retained native text loaded");
     for(const auto &slot:slots)point(image,slot.rva,image+slot.original);
     check(guards_match(),"real native functions, callers, tail and slots match before installation");
-    {   // 324BC0 is the 8-argument form: cmp dword [rsp+0x68],0 at +0xA9, movd xmm0,[rip+disp] at +0xC0
-        const unsigned r=GA(GA_324BC0),g=rate_reduce_rva();
-        check(g==0x1A4B884,"8-argument form decodes the percentage global (its value 70 is read from the data section by tests/verify_diplomacy_intel.py; the fixture image holds .text only)");
-        image[r+0xC1]^=1;check(rate_reduce_rva()==0,"changed movd opcode rejects the 8-argument form");image[r+0xC1]^=1;
-        check(rate_reduce_rva()==g && guards_match(),"form restored");
-    }
     image[final_tail]^=1;check(!diplomacy_intel::install() && !final_tail_link.published,"foreign tail prevents every hook publication");image[final_tail]^=1;
     check(diplomacy_intel::install() && final_tail_link.published && image[final_tail]==0xE9,"actual native tail gate and existing hooks publish together");
     Obj installed_relay=image+sites[0].rva+5+links[0].redirected;

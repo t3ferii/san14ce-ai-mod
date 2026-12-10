@@ -12,26 +12,41 @@
  ],
  "conflicts": [],
  "owns": [
-  "src/native_lord_change.inl"
+  "src/native_lord_change.inl",
+  "src/native_officer_filter.inl",
+  "tools/build_native_panels.py"
  ],
  "sources": [
-  "src/native_lord_change.inl"
+  "src/drawn_field.h",
+  "src/native_lord_change.inl",
+  "src/native_officer_filter.inl"
  ],
  "tests": [
   "layout-registry",
-  "split-module"
+  "split-module",
+  "native-panels"
  ],
  "hook_owners": [
-  "lord_change"
+  "lord_change",
+  "officer_filter"
  ],
  "checks": [
   "layout-registry",
-  "split-module"
+  "split-module",
+  "native-panels"
  ],
  "ini": [
   {
+   "section": "diagnostics",
+   "key": "native_panel_test"
+  },
+  {
    "section": "officer_ui",
    "key": "lord_change"
+  },
+  {
+   "section": "officer_ui",
+   "key": "officer_filter"
   }
  ],
  "installer": {
@@ -39,6 +54,14 @@
    {
     "section": "officer_ui",
     "key": "lord_change"
+   },
+   {
+    "section": "officer_ui",
+    "key": "officer_filter"
+   },
+   {
+    "section": "diagnostics",
+    "key": "native_panel_test"
    }
   ]
  },
@@ -53,6 +76,26 @@
    "dll": "layout",
    "owner": "lord_change",
    "len": 8,
+   "policy": "chain",
+   "src": "src/layout_registry.h"
+  },
+  {
+   "key": "GA_2C37B1",
+   "kind": "call",
+   "via": "layout",
+   "dll": "layout",
+   "owner": "officer_filter",
+   "len": 5,
+   "policy": "chain",
+   "src": "src/layout_registry.h"
+  },
+  {
+   "key": "GA_2FD856",
+   "kind": "call",
+   "via": "layout",
+   "dll": "layout",
+   "owner": "officer_filter",
+   "len": 5,
    "policy": "chain",
    "src": "src/layout_registry.h"
   },
@@ -79,6 +122,17 @@
     "refused": "split_feature_off(mod_features.lord_change,36,5)",
     "after": [],
     "seq": 250
+   },
+   {
+    "name": "officer_filter",
+    "module": "lord-change",
+    "cond": "defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)",
+    "off_id": 101,
+    "wanted": "mod_features.officer_filter",
+    "install": "officer_filter::install()",
+    "refused": "split_feature_off(mod_features.officer_filter,101,5)",
+    "after": [],
+    "seq": 255
    }
   ],
   "subscriptions": [],

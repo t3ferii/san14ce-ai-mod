@@ -1,0 +1,120 @@
+﻿{
+    "format":  "BPOR v1",
+    "entries":  84,
+    "bytes":  22398928,
+    "sha256":  "63556d5f2031fbaae133c35947a4c24545fd6e5a215ecda2871a5de106728f0b",
+    "sources":  {
+                    "1":  {
+                              "file":  "band_01_청주병.png",
+                              "sha256":  "ae13c3d40a4fd547f8060ad5bb9ccbf1050a42378abdd32aa6d55952712df73e"
+                          },
+                    "2":  {
+                              "file":  "band_02_청주황건.png",
+                              "sha256":  "00c2565a70a4dbe30f5f713f62ebe570e09d02f9f40323948fdbbf151a01e351"
+                          },
+                    "3":  {
+                              "file":  "band_03_해적.png",
+                              "sha256":  "67736a1f72abddb3e63adf3863f862efc1968d817a890d9f7b98a1ff1a21a854"
+                          },
+                    "4":  {
+                              "file":  "band_04_호표기.png",
+                              "sha256":  "0ef8861d899c094ca9060bf0e3413d03f6797e65c5c86b568b85ca25302ad637"
+                          },
+                    "5":  {
+                              "file":  "band_05_여남황건.png",
+                              "sha256":  "ed55c7c4394cd5ec67c3f9687ff0e27aac9a1ea1991b6b81cdeb0238a2468e80"
+                          },
+                    "6":  {
+                              "file":  "band_06_백파적.png",
+                              "sha256":  "12f56f7704b2b7f2e2bbc5569841fed24c5c8e765c977c293ad5a5a13869a415"
+                          },
+                    "7":  {
+                              "file":  "band_07_흉노기병.png",
+                              "sha256":  "7c5e024b089ccf64519e202b2de57d751b08eaea4e055c6161434c988146aeeb"
+                          },
+                    "8":  {
+                              "file":  "band_08_흑산적.png",
+                              "sha256":  "bf8bd9a88476f2a38a20ab16d4c18fff375bbd2c87f06d34efbbeb51df4a9875"
+                          },
+                    "9":  {
+                              "file":  "band_09_황건적.png",
+                              "sha256":  "0da75debe3fadea2a15aef089977afe22ffc25819a58769c19e6add8bec2a51f"
+                          },
+                    "10":  {
+                               "file":  "band_10_백마의종.png",
+                               "sha256":  "16e9cb23dcb2563a9e0eb3fbfa88697dc94abb8c3f0022bd9be33610334d9d3f"
+                           },
+                    "11":  {
+                               "file":  "band_11_오환돌기.png",
+                               "sha256":  "b218dcc46349fee83c75056c891e14416a4ad3710d4d61f4736b84c352a0d0e3"
+                           },
+                    "12":  {
+                               "file":  "band_12_단양병.png",
+                               "sha256":  "dfe53907ae4274fffc530233128650278728864f57b3b2787bd361d8dfd10d67"
+                           },
+                    "13":  {
+                               "file":  "band_13_함진영.png",
+                               "sha256":  "31f07c51bb024de6720bcf370b67813df6f215f135e581c92db48867a037f006"
+                           },
+                    "14":  {
+                               "file":  "band_14_수적.png",
+                               "sha256":  "872b5a5e06fe774adcd8ad991c7d29fb66d8275c34355c607ca04f371beabffc"
+                           },
+                    "15":  {
+                               "file":  "band_15_금범적.png",
+                               "sha256":  "fa9752ee2ed28a546a7be0a8f73dba32befe4a2ec12795a93046c05a6bc861c5"
+                           },
+                    "16":  {
+                               "file":  "band_16_무릉만.png",
+                               "sha256":  "e8021e3967e7456f707ee4f201e27a66d8a5b31da0b59a2090ef2148ae870951"
+                           },
+                    "17":  {
+                               "file":  "band_17_산월.png",
+                               "sha256":  "6b6c66bb40786a3dc0db8288dc3d5c121d1bca912f64773834aec08ffe1f6f74"
+                           },
+                    "18":  {
+                               "file":  "band_18_백이병.png",
+                               "sha256":  "7a4fc77e2cc239534e56b64b036022060b6c6010f3e64bfe3e0b5009642451f7"
+                           },
+                    "19":  {
+                               "file":  "band_19_오두미도.png",
+                               "sha256":  "28ad1da2b095c34f3b341e913748f3d09df845564a286f2a1e756876408dd7e1"
+                           },
+                    "20":  {
+                               "file":  "band_20_남만병.png",
+                               "sha256":  "85e714840d11f498e1645998a0fcd61104e114dab5ecf1804095f2fcaca6a711"
+                           },
+                    "21":  {
+                               "file":  "band_21_등갑병.png",
+                               "sha256":  "7b2d94df2fe0bf7c253cf9d561d2ab87f552ac9d2703ec65bc7eba567e8c6dec"
+                           },
+                    "22":  {
+                               "file":  "band_22_맹수대.png",
+                               "sha256":  "4c9ae1458a445312d31cec3a4f4087de136a3b68c79ab6df94bdb9fd65404c76"
+                           },
+                    "23":  {
+                               "file":  "band_23_상아대.png",
+                               "sha256":  "eb72918a19ac512e0365247700eb0c69220ab957d89205ed68d1f9acdabcdc8c"
+                           },
+                    "24":  {
+                               "file":  "band_24_독사대.png",
+                               "sha256":  "fc2b9957077e3f8d91499eeb497cfe5b2a3262ab1fbb040bbb328a670e828414"
+                           },
+                    "25":  {
+                               "file":  "band_25_서량기병.png",
+                               "sha256":  "06eaad046ea508b80e5098982949f067b59ffe410eff40f6f0755bbff097ab60"
+                           },
+                    "26":  {
+                               "file":  "band_26_강족기병.png",
+                               "sha256":  "708492b3fcccc0495a1a332a613e897a735b27994cab6cf916680c3f4140e21a"
+                           },
+                    "27":  {
+                               "file":  "band_27_낙타기병.png",
+                               "sha256":  "b0416db88fed68a2151a3afdf233a4ad6db64c94a4505caeacd6bff9a167c133"
+                           },
+                    "28":  {
+                               "file":  "band_28_선비기병.png",
+                               "sha256":  "dec7b512cae8653f71f353fdb5d7d4b3502b28c4b53af2173045e61980d25c2e"
+                           }
+                }
+}

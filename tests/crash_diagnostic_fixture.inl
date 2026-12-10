@@ -18,6 +18,8 @@ static void crash_diagnostic_tests() {
         check(strcmp(native_phase,"domestic_tick")==0,"nested callback diagnostic restores enclosing phase");
     }
     check(strcmp(native_phase,"outside_mod_callback")==0,"completed callback restores idle diagnostic phase");
+    check(crash_buffer_owner==0 && crash_buffer_file==INVALID_HANDLE_VALUE && crash_buffer_used==0,
+          "local328: buffered record flushed and released before the handler returns");
     HANDLE file=CreateFileW(temporary,GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE,nullptr,OPEN_EXISTING,0,nullptr);
     LARGE_INTEGER length={};DWORD read=0;std::vector<char> contents;
     bool readable=file!=INVALID_HANDLE_VALUE && GetFileSizeEx(file,&length) && length.QuadPart>=0;

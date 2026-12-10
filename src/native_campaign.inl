@@ -110,6 +110,7 @@ static bool region_reserved(unsigned hex, Obj actor) { COST_SCOPE("campaign:regi
 }
 static void offensive_order(Obj army, unsigned city, bool clear) { COST_SCOPE("campaign:offensive_order");
     if(path_wall_locked(army,0) || path_wall_done(army,0)) return; // path_wall lock
+    if(!order_layer::allow(army,order_layer::kCampaign,4)) return;   // local360 order layer
     if (clear) fn<void(__fastcall *)(Obj)>(GA(GA_A3370))(army);
     fn<void(__fastcall *)(Obj,int)>(GA(GA_2ECEA0))(army,4);
     fn<void(__fastcall *)(Obj,int,int)>(GA(GA_2ECF00))(army,5,static_cast<int>(city));
@@ -132,6 +133,13 @@ static bool campaign_guard_priority(Obj army,Progress &p);
 static bool campaign_transit_region(unsigned id) { COST_SCOPE("campaign:campaign_transit_region");
     Obj area=table(0x6CAF0,id,500);
     return valid(area) && (fn<int(__fastcall *)(Obj)>(GA(GA_234020))(area) || fn<int(__fastcall *)(Obj)>(GA(GA_234590))(area));
+}
+// 2026-12-07 (user 「수복항구도 거점 수복부대가 점령하면 되는건데 왜 다른 규칙을 만든거야.. 지금은 항구를 점령 안하는게 문제잖아」): the
+// retake unit leaves out castle regions only (234020); a port region is a base like any other (retake_rings, the first-ring
+// tick, the wayside base, the front alert), taken by retake_go.
+static bool retake_castle_region(unsigned id) {
+    Obj area=id && id<=500?table(0x6CAF0,id,500):nullptr;
+    return valid(area) && fn<int(__fastcall *)(Obj)>(GA(GA_234020))(area);
 }
 static bool campaign_request_companion(Obj army,Progress &p,unsigned target);
 // Adjacency selects missions only; every movement path remains native.
@@ -191,6 +199,7 @@ static unsigned campaign_path_capture_hex(Obj army,unsigned destination) {
     return 48400;
 }
 static bool campaign_near_capture(Obj army,Progress &p) {
+    order_layer::Scope family_scope(order_layer::kCampaign);   // local360 order layer
     COST_SCOPE("campaign_near_capture");
     if(p.regional_worker || campaign_group_member(army) || p.operation_leader || p.facility || p.credit || p.build_chain || p.forced_return || p.returning || p.morale_recovering ||
        p.combat_target || p.combat_city || p.home_defense_city || p.guard_beneficiary || priority_mission(army,p))return false;
@@ -235,6 +244,45 @@ static bool campaign_near_capture(Obj army,Progress &p) {
 //      order with up to five relay points (2F05A0); the original path search still makes every step;
 //   3. goes home when no such way exists (a hostile army stands on or next to the base: the interception's business).
 // Decided once per turn; nothing in the save.
+// 2026-12-07 (user 「아군성의 인접성에 적이 출현해서 적의 1차인접지역에 나타나면 그떄부터 출진했으면해. 그러니까 선제적으로 출진」): the
+// enemy's front facing our first-ring region n: a neighbour region m of n, held by a hostile force, that is itself a first-ring region
+// of a hostile castle (one of m's neighbours is a castle region, 234020, held by a hostile force), with a hostile army standing in it.
+// 0 = no alert, else that region m.
+static bool retake_hostile_owner(unsigned own,unsigned owner) {
+    return owner && owner!=own && owner<52 && fn<int(__fastcall *)(unsigned,unsigned)>(GA(GA_2CC630))(own,owner)!=0;
+}
+static constexpr unsigned kRetakeFrontSoldiers=15000;
+static constexpr int kRetakeFrontHold=30;   // days an alert stays on after the armies leave the front region
+static unsigned retake_front_soldiers;      // the soldiers counted by the last alert (diagnostic)
+static unsigned retake_front_alert(unsigned own,unsigned n) { COST_SCOPE("campaign:retake_front_alert");
+    Obj area=n && n<=500?table(0x6CAF0,n,500):nullptr;if(!valid(area))return 0;
+    auto owner_of=[](Obj region)->unsigned {
+        const unsigned base=valid(region)?word(region,0x3A):48400u;Obj t=base<48400?table(0xE270,base,48399):nullptr;
+        return valid(t)?t[0x14]:0u;
+    };
+    for(unsigned i=0;i<8;++i) {
+        const unsigned m=word(area,0x56+i*2);if(!(area[0x66]&(1u<<i)) || !m || m>500 || retake_castle_region(m))continue;
+        Obj ma=table(0x6CAF0,m,500);if(!valid(ma) || !retake_hostile_owner(own,owner_of(ma)))continue;
+        bool enemy_front=false;
+        for(unsigned j=0;j<8 && !enemy_front;++j) {
+            const unsigned k=word(ma,0x56+j*2);if(!(ma[0x66]&(1u<<j)) || !k || k>500)continue;
+            Obj ka=table(0x6CAF0,k,500);
+            enemy_front=valid(ka) && fn<int(__fastcall *)(Obj)>(GA(GA_234020))(ka) && retake_hostile_owner(own,owner_of(ka));
+        }
+        if(!enemy_front)continue;
+        // 2026-12-07 (user 「인접한 적 성(장안)에서 장안의 1차인접선이 안정이랑 가까운곳(적거점)에 1만5천명이상의 군세가 포착되면 그때부터
+        // 대응해야지 (장안에서 완으로 가는 루트의 1차인접지역에 적군세가 있으면 안정에서 대응할필요는 없어)」): the hostile armies standing in m
+        // hold kRetakeFrontSoldiers or more together (one army was enough before). m touches our first-ring region n, so a hostile
+        // castle's first-ring region on the way to another castle of ours does not alert this one.
+        unsigned soldiers=0;
+        for(unsigned a=1;a<=500;++a) {
+            Obj x=table(0x7E838,a,500);if(!valid(x) || x[0x140] || !retake_hostile_owner(own,army_force(x)))continue;
+            const unsigned at=word(x,0x2A);if(at<48400 && campaign_area_id(at)==m)soldiers+=word(x,0x16);
+        }
+        if(soldiers>=kRetakeFrontSoldiers) {retake_front_soldiers=soldiers;return m;}
+    }
+    return 0;
+}
 static bool retake_hostile_near(unsigned own,unsigned hex,int range) { COST_SCOPE("campaign:retake_hostile_near");
     for(unsigned i=1;i<=500;++i) {
         Obj a=table(0x7E838,i,500);if(!valid(a))continue;
@@ -274,7 +322,7 @@ static RetakeRings retake_rings(unsigned own,unsigned city_id) { COST_SCOPE("cam
         for(unsigned i=0;i<8;++i) {
             const unsigned n=word(from,0x56+i*2);if(!(from[0x66]&(1u<<i)) || !n || n>500 || seen[n])continue;
             seen[n]=true;
-            if(!valid(table(0x6CAF0,n,500)) || campaign_transit_region(n))continue;
+            if(!valid(table(0x6CAF0,n,500)) || retake_castle_region(n))continue;
             ring.push_back(n);
         }
     };
@@ -301,7 +349,7 @@ static RetakeRings retake_rings(unsigned own,unsigned city_id) { COST_SCOPE("cam
         for(unsigned i=0;i<8;++i) {
             const unsigned n=word(from,0x56+i*2);if(!(from[0x66]&(1u<<i)) || !n || n>500 || seen[n])continue;
             seen[n]=true;
-            Obj area=table(0x6CAF0,n,500);if(!valid(area) || campaign_transit_region(n) || other_castle_line(area))continue;
+            Obj area=table(0x6CAF0,n,500);if(!valid(area) || retake_castle_region(n) || other_castle_line(area))continue;
             const unsigned base=word(area,0x3A);Obj tile=base<48400?table(0xE270,base,48399):nullptr;if(!valid(tile))continue;
             if(tile[0x10]==kRetakePortTerrain && (castle_hex>=48400 || distance(castle_hex,base)>kRetakePortReach))continue;
             r.ring2.push_back(n);
@@ -354,14 +402,36 @@ static bool retake_tower_covers(unsigned own,unsigned hex) { COST_SCOPE("campaig
     }
     return false;
 }
-// land_mul (local269): a ship's own way (helm_route, helm departures) prices every hex outside helm_water (terrain 13, 14, 24)
+// land_mul (local269): a ship's own way (helm_route, helm departures) prices every hex outside helm_water (terrain 14, 24)
 // land_mul times its terrain cost.
-// water_only (local271): every hex outside the river (13, 14, 24) and the ports (kRetakePortTerrain) is closed, except the
+// local355 (user 2026-12-01 「조타는 강타일도 못지나게해야겠어 대하랑 격류 지나게해」): a ship's way (land_mul > 1 or water_only) never
+// crosses 강 (terrain 13), except as the target; only 대하 (14) and 격류 (24) are its water. A land unit's way is unchanged.
+// water_only (local271): every hex outside the river (14, 24) and the ports (kRetakePortTerrain) is closed, except the
 // target (a bank goal): a ship already afloat never crosses land (local270 log: a land hex costing 8 times still crossed the
 // 건업 island, 3000 -> 882 soldiers, never on water).
 // why (local271): 0 found, 1 out of range (off the map, over 40 hexes, outside the box), 2 target closed (no cost, next to a
 // hostile army, threat region), 3 every neighbour of the start closed, 4 searched without a way.
 enum : unsigned {kPathFound=0,kPathRange=1,kPathTarget=2,kPathStart=3,kPathNone=4};
+// 2026-12-07 (user 「여러부대가 함께 나온다그랬는데 줄줄이 같은 루트로 여러부대가 나오니까 조금 긴장감이 떨어져」): the hexes the force's other
+// retake / detachment units stand on or head for (position, the five relays +0x2C, a hex target +0x3A) and their neighbours. retake_path
+// adds kCrowdCost there, and a plain original way through more than kCrowdPlain of them is not kept, so the units fan out.
+static constexpr unsigned kCrowdCost=600,kCrowdPlain=2;
+static __declspec(thread) Obj retake_path_self;   // the unit the way is for (its own hexes are not a crowd)
+static void retake_crowd(unsigned own,std::vector<unsigned> &out) {
+    out.clear();
+    for(unsigned i=1;i<=500;++i) {
+        Obj a=table(0x7E838,i,500);if(!valid(a) || a==retake_path_self || a[0x140] || army_force(a)!=own)continue;
+        const Progress &q=progress[i];
+        if(!(q.army==a && q.root==world() && q.commander==word(a,0x12) && q.retake))continue;
+        out.push_back(word(a,0x2A));
+        for(unsigned r=0;r<5;++r) {const unsigned h=word(a,0x2C+r*2);if(h<48400)out.push_back(h);}
+        if(a[0x38]==9 && word(a,0x3A)<48400)out.push_back(word(a,0x3A));
+    }
+}
+static bool retake_crowded(const std::vector<unsigned> &crowd,unsigned hex) {
+    for(unsigned c:crowd)if(c<48400 && distance(c,hex)<=1)return true;
+    return false;
+}
 static bool retake_path(unsigned own,unsigned from,unsigned target,std::vector<unsigned> &cells,unsigned avoid_area=0,unsigned land_mul=1,
                         bool water_only=false,unsigned *why=nullptr) { COST_SCOPE("campaign:retake_path");
     cells.clear();
@@ -380,13 +450,22 @@ static bool retake_path(unsigned own,unsigned from,unsigned target,std::vector<u
     };
     std::vector<unsigned> cost(static_cast<size_t>(w)*h,0),best(static_cast<size_t>(w)*h,0xFFFFFFFFu);
     std::vector<int> back(static_cast<size_t>(w)*h,-1);
-    std::vector<unsigned char> danger(static_cast<size_t>(w)*h,255),heavy(static_cast<size_t>(w)*h,0),tower(static_cast<size_t>(w)*h,0);
+    std::vector<unsigned char> danger(static_cast<size_t>(w)*h,255),heavy(static_cast<size_t>(w)*h,0),tower(static_cast<size_t>(w)*h,0),
+        crowded(static_cast<size_t>(w)*h,0);
+    {std::vector<unsigned> crowd;retake_crowd(own,crowd);
+     for(unsigned c:crowd) {
+         if(c>=48400)continue;
+         const int cx=static_cast<int>(c%220),cy=static_cast<int>(c/220);
+         for(int y=(std::max)(ly,cy-1);y<=(std::min)(hy,cy+1);++y)for(int x=(std::max)(lx,cx-1);x<=(std::min)(hx,cx+1);++x)
+             if(distance(c,static_cast<unsigned>(y*220+x))<=1)crowded[static_cast<size_t>((y-ly)*w+(x-lx))]=1;
+     }}
     for(int y=ly;y<=hy;++y)for(int x=lx;x<=hx;++x) {
         Obj tile=table(0xE270,static_cast<unsigned>(y*220+x),48399);
         Obj terrain=valid(tile)?fn<Obj(__fastcall *)(Obj)>(GA(GA_233310))(tile):nullptr;
         const int c=valid(terrain)?fn<int(__fastcall *)(Obj)>(GA(GA_BF1B0))(terrain):0;
         unsigned step=c>0?static_cast<unsigned>(c):0u;
-        const bool river=valid(tile) && (tile[0x10]==13 || tile[0x10]==14 || tile[0x10]==24);
+        const bool river=valid(tile) && (tile[0x10]==14 || tile[0x10]==24);
+        if(step && (water_only || land_mul>1) && valid(tile) && tile[0x10]==13 && static_cast<unsigned>(y*220+x)!=target)step=0;   // local355
         if(step && water_only && !river && !(valid(tile) && tile[0x10]==kRetakePortTerrain) && static_cast<unsigned>(y*220+x)!=target)step=0;
         if(step && land_mul>1 && !river)step*=land_mul;
         cost[static_cast<size_t>((y-ly)*w+(x-lx))]=step;
@@ -443,7 +522,8 @@ static bool retake_path(unsigned own,unsigned from,unsigned target,std::vector<u
             const int next=index(sortie::neighbor(hex,d));if(next<0)continue;
             const unsigned step=cost[static_cast<size_t>(next)],risk=danger[static_cast<size_t>(next)];
             if(!step || risk<=1 || (heavy[static_cast<size_t>(next)] && !leaving))continue;
-            const unsigned total=now.first+step+(risk==2?960u:risk==3?480u:0u)+(heavy[static_cast<size_t>(next)]?2400u:0u)+(tower[static_cast<size_t>(next)]?720u:0u);
+            const unsigned total=now.first+step+(risk==2?960u:risk==3?480u:0u)+(heavy[static_cast<size_t>(next)]?2400u:0u)+(tower[static_cast<size_t>(next)]?720u:0u)+
+                                 (crowded[static_cast<size_t>(next)]?kCrowdCost:0u);
             if(total<best[static_cast<size_t>(next)]) {best[static_cast<size_t>(next)]=total;back[static_cast<size_t>(next)]=now.second;open.push({total,next});}
         }
     }
@@ -460,8 +540,32 @@ static bool retake_path(unsigned own,unsigned from,unsigned target,std::vector<u
     std::reverse(cells.begin(),cells.end());
     return cells.size()>=2 && cells.front()==from;
 }
+#ifndef NO_RUNTIME_LOG
+// local317 diagnostic (log 2026-11-23: a retake unit got the same plain way every 순 for 40 days, never moved, then the 4-turn
+// retreat; campaign_route_order keeps an order whose first hex is adjacent without looking at that hex). A unit without a new
+// tile for 2 순 or more logs, on each re-order: retake_stuck value = days still << 16 | action << 8 | kind, hex = first hex of
+// the stored way (+0x48); retake_stuck_cell value = army on that hex (id | force << 16, 0 none), hex = terrain << 16 | building
+// kind << 8 | building force (building 0 = none). Read only.
+static void retake_stuck_log(Obj army,const Progress &p) {
+    const unsigned next=word(army,0x48);const int still=game_day()-p.motion_day;
+    log_event("retake_stuck",army_id(army),(static_cast<unsigned>((std::min)(still,0xFFFF))<<16)|(static_cast<unsigned>(army[0x37])<<8)|army[0x38],next);
+    unsigned who=0,what=0;
+    if(next<48400) {
+        for(unsigned i=1;i<=500 && !who;++i) {Obj o=table(0x7E838,i,500);if(valid(o) && o!=army && word(o,0x2A)==next)who=i|(army_force(o)<<16);}
+        Obj tile=table(0xE270,next,48399);
+        if(valid(tile)) {
+            what=static_cast<unsigned>(tile[0x10])<<16;
+            const unsigned b=word(tile,0x1A);
+            if(b && b<=3000) {Obj building=fn<Obj(__fastcall *)(Obj)>(GA(GA_2315A0))(tile);
+                if(valid(building))what|=(static_cast<unsigned>(building[0x12])<<8)|building[0x13];}
+        }
+    }
+    log_event("retake_stuck_cell",army_id(army),who,what);
+}
+#endif
 static bool retake_route_order(Obj army,Progress &p,unsigned target,unsigned avoid_area=0) { COST_SCOPE("campaign:retake_route_order");
     if(campaign_castle_locked(army) || native_search_depth || target>=48400)return false;
+    if(!order_layer::allow(army,order_layer::kRetake,5))return false;   // local360 order layer: a higher family owns the army this turn
     const int day=game_day();const unsigned own=army_force(army),here=word(army,0x2A);
     if(p.retake_day==day && army[0x37]==1 && army[0x38]==9 && word(army,0x3A)==target && word(army,0x48)<48400)return true;
     if(here==target)return true;
@@ -473,11 +577,17 @@ static bool retake_route_order(Obj army,Progress &p,unsigned target,unsigned avo
     const bool inside=valid(origin) && fn<unsigned(__fastcall *)(Obj)>(GA(GA_22F190))(origin)==here;
     if(inside && army[0x37]==1 && army[0x38]==9 && word(army,0x3A)==target && word(army,0x48)<48400)return true;
     // The original way first: kept as it is when it stays 3 or more hexes away from every hostile army.
+    retake_path_self=army;
     CampaignRoute plain=campaign_safe_route(army,target,false,true);
     bool clear=!plain.cells.empty();
     for(size_t i=1;clear && i<plain.cells.size();++i)
         clear=!retake_hostile_near(own,plain.cells[i],2) && !(avoid_area && campaign_area_id(plain.cells[i])==avoid_area) &&
               !retake_tower_covers(own,plain.cells[i]);
+    if(clear) {   // 2026-12-07: another unit's way is not taken again (retake_crowd)
+        std::vector<unsigned> crowd;retake_crowd(own,crowd);unsigned shared=0;
+        for(size_t i=1;i<plain.cells.size();++i)if(retake_crowded(crowd,plain.cells[i]))++shared;
+        if(shared>kCrowdPlain) {clear=false;army_journal::note(army,L"원작 기본 경로가 다른 수복 부대 경로와 %u칸 겹침 → 모드 경로",shared);}
+    }
     unsigned length=static_cast<unsigned>(plain.cells.size()),mode=1;
     bool ordered=clear && campaign_route_order(army,plain);
     if(!ordered) {
@@ -491,7 +601,7 @@ static bool retake_route_order(Obj army,Progress &p,unsigned target,unsigned avo
         fn<void(__fastcall *)(Obj,int)>(GA(GA_2ECEA0))(army,1);
         fn<void(__fastcall *)(Obj,int,int)>(GA(GA_2ECF00))(army,9,static_cast<int>(target));
         for(unsigned i=0;i<count;++i)fn<void(__fastcall *)(Obj,int,unsigned)>(GA(GA_2F05A0))(army,static_cast<int>(i),points[i]);
-        fn<void(__fastcall *)(Obj)>(GA(GA_26E260))(army);
+        {COST_EXTRA("mod_repath:campaign");fn<void(__fastcall *)(Obj)>(GA(GA_26E260))(army);}
         if(word(army,0x48)>=48400 || distance(here,word(army,0x48))!=1) {
             memcpy(army+0x2C,saved,sizeof(saved));*reinterpret_cast<unsigned *>(army+0x1F0)=flags;
             *reinterpret_cast<unsigned short *>(army+0x1F8)=future;
@@ -504,18 +614,131 @@ static bool retake_route_order(Obj army,Progress &p,unsigned target,unsigned avo
     p.retake_day=day;p.returning=false;
     // value = cells of the way | straight distance << 8 | (1 original way, 2 way around hostile armies) << 16
     log_event("retake_route",army_id(army),(length&0xFF)|((static_cast<unsigned>(distance(here,target))&0xFF)<<8)|(mode<<16),target);
+#ifndef NO_RUNTIME_LOG
+    if(game_day()-p.motion_day>=20)retake_stuck_log(army,p);   // local317 diagnostic
+#endif
     return true;
 }
+// local355 (user 2026-12-01 「지역 수복부대가 너무 느리고 1차인접지역위에서 가만히 있는 답답한 움직임을 그만보고싶어 지역내의 헥스에서
+// 적 타일을 뒤집으면서 병참단절각을 봐야지」): the retake unit's tour. Each step it scores every hostile tile within kTourReach hexes
+// inside its castle's regions (home, ring 1, ring 2; never the largest threat): no building, nobody on it, no hostile army
+// within 2 hexes, outside hostile 투석대/망루 range, more than kTourSpread hexes from another retake unit's goal. The straight
+// walk there scores 10 per hostile tile it turns (each step and its six neighbours, as helm_delay_pick) + kTourCutWeight per
+// supply-corridor weight on those tiles - the distance - 20 per step in tower range.
+// Supply corridors (대도서관 rules_movement_supply.md 1: an army is supplied while a hex way of tiles not hostile to it - an
+// owner, terrain cost != 0 - reaches its commander's base): for the kTourFoes nearest hostile armies within kTourFoeRange
+// hexes whose base is within kTourBaseRange, two uniform searches (army -> base, base -> army) give the shortest ways; a step
+// layer of those ways only 1 / 2 / 3 hexes wide weighs 6 / 4 / 2 (turning it cuts or lengthens that army's supply).
+// cut = the best goal with corridor weight (taken before the bases), paint = the best goal at all (after the bases).
+static constexpr int kTourReach=15,kTourFoeRange=25,kTourBaseRange=40,kTourSpread=3,kTourCutWeight=30,kTourBoxMargin=12;   // 2026-12-07: 20 -> 25, box 3 -> 12
+static constexpr unsigned kTourFoes=8;   // 2026-12-07: 4 -> 8
+struct TourPick {unsigned goal=48400,gain=0,cut=0;int score=0;unsigned foes_cut=0,troops_cut=0;bool outside=false;};
+static void retake_tour_pick(Obj army,const RetakeRings &rings,TourPick &cut,TourPick &paint,unsigned &corridors,unsigned &foes);   // after helm_towers
+static bool retake_tour_order(Obj army,Progress &p,const TourPick &pick,unsigned phase,unsigned corridors,unsigned foes,unsigned avoid);
+// local367 [combat] siege_detachments (user 「공성군세 출발하면 1000명 봉시/장사/추행진 편성할 수 있으면 (통솔높은애들 공성군세 나가고
+// 낮은 통솔 무장으로) 3부대정도 나가서 공성목표 인접거점을 한번에 동시에 서로다른 목표로 점령했으면 좋겠어」): the bases a detachment may
+// take for the siege target castle `city` - the centre of each region next to the target castle's region (region +0x56, mask +0x66),
+// not a port / castle region, hostile or unowned to `own`, no hostile army within 2 hexes of it, nobody else's goal (another army of
+// the force heading there or holding it as region_target; `self` excluded); nearest `from` first. Returns the count written to out.
+static unsigned detach_bases(unsigned own,unsigned city,unsigned from,Obj self,unsigned *out,unsigned limit) { COST_SCOPE("campaign:detach_bases");
+    Obj goal=campaign_goal(city);if(!goal || !own || from>=48400)return 0;
+    Obj home=table(0x6CAF0,campaign_area_id(fn<unsigned(__fastcall *)(Obj)>(GA(GA_22F190))(goal)),500);if(!valid(home))return 0;
+    auto reserved=[&](unsigned base) {
+        for(unsigned i=1;i<=500;++i) {
+            Obj o=table(0x7E838,i,500);if(o==self || !valid(o) || army_force(o)!=own)continue;
+            const Progress &q=progress[i];
+            if(q.army==o && q.root==world() && q.commander==word(o,0x12) && q.region_target==base)return true;
+            if(word(o,0x2C)==base && (dword(o,0x1F0)&2))return true;
+        }
+        return false;
+    };
+    std::vector<std::pair<int,unsigned>> bases;
+    for(unsigned i=0;i<8;++i) {
+        const unsigned n=word(home,0x56+i*2);if(!(home[0x66]&(1u<<i)) || !n || n>500 || campaign_transit_region(n))continue;
+        Obj area=table(0x6CAF0,n,500);if(!valid(area))continue;
+        const unsigned base=word(area,0x3A);Obj tile=base<48400?table(0xE270,base,48399):nullptr;if(!valid(tile))continue;
+        const unsigned owner=tile[0x14];
+        if(owner==own || (owner && !fn<int(__fastcall *)(unsigned,unsigned)>(GA(GA_2CC630))(own,owner)))continue;
+        if(retake_hostile_near(own,base,2) || reserved(base))continue;
+        bases.push_back({distance(from,base),base});
+    }
+    std::sort(bases.begin(),bases.end());
+    unsigned count=0;for(const auto &b:bases)if(count<limit)out[count++]=b.second;
+    return count;
+}
+// local367: a detachment's step (retake_step hands it over): its base while that stays open; once it is taken, the next open base next
+// to the siege target; none left or the target castle no longer hostile -> home (recovery_return; user 추천대로 A).
+static bool detach_step(Obj army,Progress &p) { COST_SCOPE("campaign:detach_step");
+    const unsigned own=army_force(army),here=word(army,0x2A),target=p.region_target;
+    if(hostile_city(army,p.detach_city)) {
+        const unsigned area=target<48400?campaign_area_id(target):0;
+        if(area && campaign_region_hostile(army,area) && !retake_hostile_near(own,target,2) && retake_route_order(army,p,target))return true;
+        unsigned picks[8];const unsigned n=detach_bases(own,p.detach_city,here,army,picks,8);
+        for(unsigned i=0;i<n;++i)if(picks[i]!=target && retake_route_order(army,p,picks[i])) {
+            log_event("detach_next",army_id(army),p.detach_city,picks[i]);
+            return true;
+        }
+    }
+    if(!p.returning)log_event("detach_done_return",army_id(army),p.detach_city,here);
+    return recovery_return(army,p);
+}
+// 2026-12-07 (local416 log: 378 single-base orders after the chain; user 「1.3순 이동명령이 찍혔다가 거점에 목표가 찍히고 멈추는경우」): the kept
+// base and the next base are walked with the chain beyond them (retake_go, after the chain functions).
+static bool retake_go(Obj army,Progress &p,unsigned goal);
+static bool retake_cut_line(Obj army,Progress &p);
 static bool retake_step(Obj army,Progress &p) { COST_SCOPE("campaign:retake_step");
+    // local360 order layer: a 조타 route (or a higher family) written this turn keeps the army; no land retake route on top
+    order_layer::Scope family_scope(order_layer::kRetake);
+    if(!order_layer::claim(army,order_layer::kRetake,41)) {army_journal::note(army,L"수복: 이번 순은 더 높은 계열이 맡음(명령 없음)");return true;}
     const unsigned own=army_force(army),here=word(army,0x2A);
+    // local355: the group tree and the army node both step the unit; an order written today stands (one tour pick a day)
+    if(p.retake_day==game_day() && army[0x37]==1 && army[0x38]==9 && word(army,0x3A)==p.region_target && word(army,0x48)<48400)return true;
+    if(p.detach_city)return detach_step(army,p);   // local367 siege_detachments
+    {   // 2026-12-07 diagnostic (user 「거점을 왜 수복안하는걸까?」): the unit's kept goal is a region base, it stands within a hex of it, and the
+        // base is still not ours: value = 1 next to it | 2 on it | owner << 8, hex = the base
+        const unsigned g=p.region_target;Obj gt=g<48400?table(0xE270,g,48399):nullptr;
+        Obj gr=valid(gt)?table(0x6CAF0,word(gt,0x12),500):nullptr;
+        if(valid(gr) && word(gr,0x3A)==g && gt[0x14]!=own && distance(here,g)<=1) {
+            log_event("retake_base_missed",army_id(army),(here==g?2u:1u)|(static_cast<unsigned>(gt[0x14])<<8),g);
+            army_journal::note(army,L"거점 (%u,%u) %s인데 아직 점령 안 됨 (주인 세력 %u)",g%220,g/220,here==g?L"위":L"옆",gt[0x14]);
+        }
+    }
     const RetakeRings rings=retake_rings(own,p.work_source);
     // A base worth walking to now: not ours, outside the largest threat, no hostile army within 2 hexes of it.
     auto open=[&](unsigned base) {
         const unsigned area=base<48400?campaign_area_id(base):0;
-        return area && area!=rings.threat && campaign_region_hostile(army,area) && !retake_hostile_near(own,base,2);
+        return area && campaign_region_hostile(army,area) && !retake_hostile_near(own,base,2);   // 2026-12-07: the threat region too
     };
     const unsigned target=p.region_target;
-    if(open(target) && retake_route_order(army,p,target,rings.threat))return true;
+    // local355: a supply corridor first; never while the unit is still in its castle (its departure way stands, local87)
+    Obj origin=fn<Obj(__fastcall *)(Obj)>(GA(GA_22BFE0))(army);
+    const bool inside=valid(origin) && fn<unsigned(__fastcall *)(Obj)>(GA(GA_22F190))(origin)==here;
+    // 2026-12-07 (user 「1차지역 수복부대는 아군의 1차 인접지역 점령이 최우선 목표가 되어야해 … 자꾸 1차인접지역 수복 안하는게 거슬려」): an open
+    // first-ring base (not ours, no hostile army within 2 hexes, nobody else's goal) comes before the cut line and the tour, nearest
+    // first, walked with the chain beyond it.
+    if(!inside) {
+        std::vector<std::pair<int,unsigned>> ring_bases;
+        for(unsigned n:rings.ring1) {
+            Obj r=table(0x6CAF0,n,500);if(!valid(r))continue;
+            const unsigned base=word(r,0x3A);
+            if(base<48400 && open(base) && !region_reserved(base,army))ring_bases.push_back({distance(here,base),base});
+        }
+        std::sort(ring_bases.begin(),ring_bases.end());
+        for(const auto &rb:ring_bases)if(retake_go(army,p,rb.second)) {
+            log_event("retake_ring_first",army_id(army),static_cast<unsigned>(ring_bases.size()),rb.second);
+            army_journal::note(army,L"1차 인접 거점 (%u,%u) 최우선 수복 (남은 1차 거점 %u곳)",rb.second%220,rb.second/220,static_cast<unsigned>(ring_bases.size()));
+            return true;
+        }
+    }
+    if(!inside && retake_cut_line(army,p))return true;   // 2026-12-07: a whole cut line after the first ring
+    TourPick cut,paint;unsigned corridors=0,foes=0;
+    if(!inside)retake_tour_pick(army,rings,cut,paint,corridors,foes);
+    if(retake_tour_order(army,p,cut,1,corridors,foes,0))return true;
+    // local355: the kept target only when it is a region's base (a tour goal is picked again each step: standing on it takes
+    // nothing, so it would never end)
+    const unsigned target_area=target<48400?campaign_area_id(target):0;Obj target_region=target_area?table(0x6CAF0,target_area,500):nullptr;
+    const bool target_base=valid(target_region) && word(target_region,0x3A)==target;
+    if(target_base && open(target) && retake_go(army,p,target))return true;
     // The next base: nearest first, the first ring before the second.
     std::vector<std::pair<int,unsigned>> next;
     for(const std::vector<unsigned> *ring:{&rings.ring1,&rings.ring2})for(unsigned n:*ring) {
@@ -524,17 +747,17 @@ static bool retake_step(Obj army,Progress &p) { COST_SCOPE("campaign:retake_step
         next.push_back({distance(here,base)+(ring==&rings.ring2?6:0),base});
     }
     std::sort(next.begin(),next.end());
-    for(const auto &entry:next)if(retake_route_order(army,p,entry.second,rings.threat)) {
+    for(const auto &entry:next)if(retake_go(army,p,entry.second)) {
         log_event("retake_next",army_id(army),target,entry.second);
         return true;
     }
-    // Nothing left to take: a base of ours with a hostile army within kRetakeThreat hexes is held, otherwise home.
-    Obj kept=target<48400?table(0xE270,target,48399):nullptr;
-    if(valid(kept) && kept[0x14]==own && campaign_area_id(target)!=rings.threat && retake_hostile_near(own,target,kRetakeThreat)) {
-        p.motion_day=game_day();   // standing on the base is the mission, not a stall
-        if(here==target || retake_route_order(army,p,target,rings.threat))return true;
+    // local355: no base left: hostile tiles of the regions are turned (the best walk), and only with none left the unit goes
+    // home. The hold on a threatened base of ours (local86) is gone: the user saw the units stand still on the first ring.
+    if(retake_tour_order(army,p,paint,2,corridors,foes,0))return true;
+    if(!p.returning) {
+        log_event("retake_done_return",army_id(army),word(army,0x16),here);
+        army_journal::note(army,L"수복: 남은 거점·뒤집을 적 칸 없음 → 귀환");
     }
-    if(!p.returning)log_event("retake_done_return",army_id(army),word(army,0x16),here);
     return recovery_return(army,p);
 }
 // [combat] gate_intercept (user 2026-11-13 "아군의 관문이 공격당하면 관문소속성이나 관문에서 안행진이 2000명으로 나와서 적이 관문
@@ -637,9 +860,10 @@ static constexpr int kHelmNear=15;   // local152: the attackers' penalty applies
 static constexpr int kHelmSweep=12;  // local161: farthest target (hexes); the way there is what the ship paints
 static constexpr int kHelmRingBonus=3;      // enemy tile 4..7 hexes from the attackers: counts 3+3 on the way (local162; local263 4..7)
 static constexpr int kHelmRingGoal=40;       // goal on that ring (local162)
+// local355: 대하 (14) and 격류 (24) only; 강 (13) is closed to 조타 ships (retake_path).
 static bool helm_water(unsigned hex) {
     Obj tile=hex<48400?table(0xE270,hex,48399):nullptr;
-    return valid(tile) && (tile[0x10]==13 || tile[0x10]==14 || tile[0x10]==24);
+    return valid(tile) && (tile[0x10]==14 || tile[0x10]==24);
 }
 // local169 (user 2026-11-15 "조타 장수들은 출진할때 육지에서 바다로 나가고 바다에서 다시 적 육지로 가는거 자제 ... 장강을 계속 색칠해서
 // 보급선을 유지"): the ship's goals are river water or the bank beside it (a land hex with a water neighbour); inland hexes are
@@ -657,7 +881,19 @@ static bool helm_hostile_tile(unsigned own,unsigned hex) {
     const unsigned holder=t[0x14];
     return holder && holder!=own && fn<int(__fastcall *)(unsigned,unsigned)>(GA(GA_2CC630))(own,holder)!=0;
 }
-static bool helm_goal_ok(unsigned own,unsigned hex) {return helm_water(hex) || (helm_shore(hex) && !helm_hostile_tile(own,hex));}
+// 2026-12-07 (user 「하구항 저쪽에 조타가 가면 신야쪽 항구로 아예 올라가버리는데 … 그 전체적인 방향을 조절해서 한수쪽으로 안가게끔」 → 「1. 방향 조절
+// 좋고」; local422/423 logs: 하구항 → 경릉 → 의양 → 채양항 (94,122), every hex up there a region of 신야, city 33): a 조타 ship never takes a
+// hex of a region whose home city (region +0x35) is 신야 as a goal, a relay, a pad or a patrol hex. The farther-from-the-ship bonus stays,
+// so at the 하구항 fork the 장강 west (한진항, 오림항) is the next best way.
+static constexpr unsigned kHelmNoSailCity=33;   // 신야: the 한수 above 경릉
+static bool helm_up_hansu(unsigned hex) {
+    Obj t=hex<48400?table(0xE270,hex,48399):nullptr;if(!valid(t))return false;
+    const unsigned area=word(t,0x12);Obj a=area && area<=500?table(0x6CAF0,area,500):nullptr;
+    return valid(a) && a[0x35]==kHelmNoSailCity;
+}
+static bool helm_goal_ok(unsigned own,unsigned hex) {
+    return (helm_water(hex) || (helm_shore(hex) && !helm_hostile_tile(own,hex))) && !helm_up_hansu(hex);
+}
 // local170 (user 2026-11-15 "육지의 투석대나 망루 범위에 반응 못하는 문제 ... 그걸 회피해야하는데"): hostile finished 투석대 (6,
 // range 3) and 망루 (5, range 2) (buildings world+0x6DA98: +0x10 hex, +0x12 kind, +0x13 force, +0x16 bit0 finished); goals in
 // their range are skipped and each step of the way in range costs. Siege missions are not helm ships and still land to break them.
@@ -675,6 +911,499 @@ static unsigned helm_towers(unsigned own,unsigned centre,int box,HelmTower *out,
     return n;
 }
 static bool helm_tower_hit(const HelmTower *t,unsigned n,unsigned hex) {for(unsigned i=0;i<n;++i)if(distance(hex,t[i].hex)<=t[i].range)return true;return false;}
+// local355: the retake tour (retake_step).
+static unsigned retake_tour_corridors(unsigned own,unsigned here,int lx,int ly,int w,int h,std::vector<unsigned char> &corr) {
+    COST_SCOPE("campaign:retake_tour_corridors");
+    std::pair<int,Obj> foes[64];unsigned nf=0;
+    for(unsigned i=1;i<=500 && nf<64;++i) {
+        Obj a=table(0x7E838,i,500);if(!valid(a))continue;
+        const unsigned force=army_force(a),at=word(a,0x2A);
+        if(!force || force==own || at>=48400 || distance(at,here)>kTourFoeRange)continue;
+        if(fn<int(__fastcall *)(unsigned,unsigned)>(GA(GA_2CC630))(own,force))foes[nf++]={distance(at,here),a};
+    }
+    std::sort(foes,foes+nf,[](const std::pair<int,Obj> &x,const std::pair<int,Obj> &y){return x.first<y.first;});
+    unsigned used=0;
+    for(unsigned k=0;k<nf && used<kTourFoes;++k) {
+        Obj f=foes[k].second;const unsigned force=army_force(f),fa=word(f,0x2A);
+        Obj origin=fn<Obj(__fastcall *)(Obj)>(GA(GA_22BFE0))(f);if(!valid(origin))continue;
+        const unsigned base=fn<unsigned(__fastcall *)(Obj)>(GA(GA_22F190))(origin);
+        if(base>=48400 || base==fa || distance(fa,base)>kTourBaseRange)continue;
+        ++used;
+        const int bx0=(std::max)(0,static_cast<int>((std::min)(fa%220,base%220))-kTourBoxMargin),bx1=(std::min)(219,static_cast<int>((std::max)(fa%220,base%220))+kTourBoxMargin);
+        const int by0=(std::max)(0,static_cast<int>((std::min)(fa/220,base/220))-kTourBoxMargin),by1=(std::min)(219,static_cast<int>((std::max)(fa/220,base/220))+kTourBoxMargin);
+        const int bw=bx1-bx0+1,bh=by1-by0+1;
+        auto bi=[&](unsigned q)->int {if(q>=48400)return -1;const int x=static_cast<int>(q%220),y=static_cast<int>(q/220);
+            return x<bx0 || x>bx1 || y<by0 || y>by1?-1:(y-by0)*bw+(x-bx0);};
+        signed char friendly[256];memset(friendly,-1,sizeof(friendly));
+        std::vector<unsigned char> pass(static_cast<size_t>(bw)*bh,0);
+        for(int y=by0;y<=by1;++y)for(int x=bx0;x<=bx1;++x) {
+            Obj t=table(0xE270,static_cast<unsigned>(y*220+x),48399);if(!valid(t))continue;
+            const unsigned holder=t[0x14];if(!holder)continue;   // 무주 = hostile to every force (2CC630)
+            signed char &ok=friendly[holder&0xFF];
+            if(ok<0)ok=holder==force || fn<int(__fastcall *)(unsigned,unsigned)>(GA(GA_2CC630))(force,holder)==0?1:0;
+            if(!ok)continue;
+            Obj terrain=fn<Obj(__fastcall *)(Obj)>(GA(GA_233310))(t);
+            if(valid(terrain) && fn<int(__fastcall *)(Obj)>(GA(GA_BF1B0))(terrain)>0)pass[static_cast<size_t>((y-by0)*bw+(x-bx0))]=1;
+        }
+        auto search=[&](unsigned from,unsigned to,std::vector<int> &dist) {
+            dist.assign(static_cast<size_t>(bw)*bh,-1);
+            std::vector<unsigned> queue;queue.reserve(256);queue.push_back(from);dist[static_cast<size_t>(bi(from))]=0;
+            for(size_t head=0;head<queue.size();++head) {
+                const unsigned c=queue[head];if(c==to)continue;   // the far end takes no check and leads nowhere
+                const int dc=dist[static_cast<size_t>(bi(c))];
+                for(unsigned d=0;d<6;++d) {
+                    const unsigned n=sortie::neighbor(c,d);const int ni=bi(n);
+                    if(ni<0 || dist[static_cast<size_t>(ni)]>=0 || (n!=to && !pass[static_cast<size_t>(ni)]))continue;
+                    dist[static_cast<size_t>(ni)]=dc+1;queue.push_back(n);
+                }
+            }
+        };
+        std::vector<int> da,db;search(fa,base,da);search(base,fa,db);
+        const int length=da[static_cast<size_t>(bi(base))];if(length<2)continue;   // already cut, or no hex between
+        std::vector<unsigned short> width(static_cast<size_t>(length)+1,0);
+        for(size_t i=0;i<da.size();++i)if(da[i]>0 && da[i]<length && db[i]>=0 && da[i]+db[i]==length)++width[static_cast<size_t>(da[i])];
+        for(int y=by0;y<=by1;++y)for(int x=bx0;x<=bx1;++x) {
+            const size_t i=static_cast<size_t>((y-by0)*bw+(x-bx0));
+            if(da[i]<=0 || da[i]>=length || db[i]<0 || da[i]+db[i]!=length)continue;
+            const unsigned short layer=width[static_cast<size_t>(da[i])];if(layer>3)continue;
+            if(x<lx || x>=lx+w || y<ly || y>=ly+h)continue;
+            unsigned char &c=corr[static_cast<size_t>((y-ly)*w+(x-lx))];
+            c=(std::max)(c,static_cast<unsigned char>(layer==1?6:layer==2?4:2));
+        }
+    }
+    return used;
+}
+// 2026-12-07 (user 「무항에서 타일 조금만 뒤집으면 영안의 병력들 전체 병참단절인데 왜 이걸 못볼까?」): a real cut test. The supply rule (KB
+// rules_movement_supply 1: an army is supplied while a hex way of tiles not hostile to it, terrain cost != 0, reaches its base): for a
+// candidate goal, its tile and six neighbours are taken as turned (hostile to the foe) and every foe whose way to its base is gone is
+// counted. Foes: supplied (+0x26 bit1) hostile armies within kTourFoeRange of the unit, base within kTourBaseRange; the search box is
+// the foe and its base with kTourBoxMargin around. kCutBonus per foe cut is added to the goal's score.
+static constexpr int kCutBonus=200;
+static constexpr unsigned kCutFoes=8,kCutCandidates=8;
+struct CutFoe {unsigned at,base,force,troops;unsigned id=0;};
+static unsigned retake_cut_foes(unsigned own,unsigned here,CutFoe *out) {
+    std::pair<int,unsigned> near_foes[64];unsigned nf=0;
+    for(unsigned i=1;i<=500 && nf<64;++i) {
+        Obj a=table(0x7E838,i,500);if(!valid(a) || a[0x140] || !(a[0x26]&2))continue;
+        const unsigned force=army_force(a),at=word(a,0x2A);
+        if(!retake_hostile_owner(own,force) || at>=48400 || distance(at,here)>kTourFoeRange)continue;
+        near_foes[nf++]={distance(at,here),i};
+    }
+    std::sort(near_foes,near_foes+nf);
+    unsigned n=0;
+    for(unsigned k=0;k<nf && n<kCutFoes;++k) {
+        Obj a=table(0x7E838,near_foes[k].second,500);
+        Obj origin=fn<Obj(__fastcall *)(Obj)>(GA(GA_22BFE0))(a);if(!valid(origin))continue;
+        const unsigned base=fn<unsigned(__fastcall *)(Obj)>(GA(GA_22F190))(origin),at=word(a,0x2A);
+        if(base>=48400 || distance(at,base)>kTourBaseRange || distance(at,base)<2)continue;
+        out[n++]={at,base,army_force(a),word(a,0x16),near_foes[k].second};
+    }
+    return n;
+}
+// true = the foe still reaches its base with the tiles of `turned` (count n) hostile to it
+static bool retake_supplied_without(const CutFoe &f,const unsigned *turned,unsigned n) {
+    const int bx0=(std::max)(0,static_cast<int>((std::min)(f.at%220,f.base%220))-kTourBoxMargin),bx1=(std::min)(219,static_cast<int>((std::max)(f.at%220,f.base%220))+kTourBoxMargin);
+    const int by0=(std::max)(0,static_cast<int>((std::min)(f.at/220,f.base/220))-kTourBoxMargin),by1=(std::min)(219,static_cast<int>((std::max)(f.at/220,f.base/220))+kTourBoxMargin);
+    const int bw=bx1-bx0+1,bh=by1-by0+1;
+    auto bi=[&](unsigned q)->int {if(q>=48400)return -1;const int x=static_cast<int>(q%220),y=static_cast<int>(q/220);
+        return x<bx0 || x>bx1 || y<by0 || y>by1?-1:(y-by0)*bw+(x-bx0);};
+    std::vector<unsigned char> seen(static_cast<size_t>(bw)*bh,0);
+    signed char friendly[256];memset(friendly,-1,sizeof(friendly));
+    auto pass=[&](unsigned q) {
+        for(unsigned i=0;i<n;++i)if(turned[i]==q)return false;
+        Obj t=table(0xE270,q,48399);if(!valid(t))return false;
+        const unsigned holder=t[0x14];if(!holder)return false;   // 무주 = hostile to every force (2CC630)
+        signed char &ok=friendly[holder&0xFF];
+        if(ok<0)ok=holder==f.force || fn<int(__fastcall *)(unsigned,unsigned)>(GA(GA_2CC630))(f.force,holder)==0?1:0;
+        if(!ok)return false;
+        Obj terrain=fn<Obj(__fastcall *)(Obj)>(GA(GA_233310))(t);
+        return valid(terrain) && fn<int(__fastcall *)(Obj)>(GA(GA_BF1B0))(terrain)>0;
+    };
+    std::vector<unsigned> queue;queue.reserve(512);queue.push_back(f.at);seen[static_cast<size_t>(bi(f.at))]=1;
+    for(size_t head=0;head<queue.size();++head) {
+        const unsigned c=queue[head];
+        for(unsigned d=0;d<6;++d) {
+            const unsigned nb=sortie::neighbor(c,d);const int k=bi(nb);if(k<0 || seen[static_cast<size_t>(k)])continue;
+            if(nb==f.base)return true;
+            seen[static_cast<size_t>(k)]=1;
+            if(pass(nb))queue.push_back(nb);
+        }
+    }
+    return false;
+}
+// 2026-12-07 (user 「병참단절도 하다마는 느낌」; local417: 968 corridor goals, the units painted one spot of a wide way and moved on): the cut
+// line. In a search from a foe over the tiles that supply it, the hexes at distance k form a line every way to its base crosses. The
+// narrowest such line (kCutLineMax hexes at most) whose hexes are all within the unit's reach, and whose turning really cuts the foe
+// off (retake_supplied_without), is walked hex by hex in one order (retake_chain_order). Lines found for several foes: the one cutting
+// the most foes, then the fewest hexes.
+static constexpr unsigned kCutLineMax=5;
+static bool retake_cut_line_for(const CutFoe &f,unsigned here,int reach,std::vector<unsigned> &line,unsigned own=0) {
+    line.clear();
+    const int bx0=(std::max)(0,static_cast<int>((std::min)(f.at%220,f.base%220))-kTourBoxMargin),bx1=(std::min)(219,static_cast<int>((std::max)(f.at%220,f.base%220))+kTourBoxMargin);
+    const int by0=(std::max)(0,static_cast<int>((std::min)(f.at/220,f.base/220))-kTourBoxMargin),by1=(std::min)(219,static_cast<int>((std::max)(f.at/220,f.base/220))+kTourBoxMargin);
+    const int bw=bx1-bx0+1,bh=by1-by0+1;
+    auto bi=[&](unsigned q)->int {if(q>=48400)return -1;const int x=static_cast<int>(q%220),y=static_cast<int>(q/220);
+        return x<bx0 || x>bx1 || y<by0 || y>by1?-1:(y-by0)*bw+(x-bx0);};
+    signed char friendly[256];memset(friendly,-1,sizeof(friendly));
+    auto pass=[&](unsigned q) {
+        Obj t=table(0xE270,q,48399);if(!valid(t))return false;
+        const unsigned holder=t[0x14];if(!holder)return false;
+        signed char &ok=friendly[holder&0xFF];
+        if(ok<0)ok=holder==f.force || fn<int(__fastcall *)(unsigned,unsigned)>(GA(GA_2CC630))(f.force,holder)==0?1:0;
+        if(!ok)return false;
+        Obj terrain=fn<Obj(__fastcall *)(Obj)>(GA(GA_233310))(t);
+        return valid(terrain) && fn<int(__fastcall *)(Obj)>(GA(GA_BF1B0))(terrain)>0;
+    };
+    std::vector<int> dist(static_cast<size_t>(bw)*bh,-1);
+    std::vector<unsigned> queue;queue.reserve(1024);queue.push_back(f.at);dist[static_cast<size_t>(bi(f.at))]=0;
+    int base_d=-1;
+    for(size_t head=0;head<queue.size();++head) {
+        const unsigned c=queue[head];const int dc=dist[static_cast<size_t>(bi(c))];
+        for(unsigned d=0;d<6;++d) {
+            const unsigned nb=sortie::neighbor(c,d);const int k=bi(nb);if(k<0 || dist[static_cast<size_t>(k)]>=0)continue;
+            if(nb==f.base) {dist[static_cast<size_t>(k)]=dc+1;if(base_d<0)base_d=dc+1;continue;}
+            if(!pass(nb))continue;
+            dist[static_cast<size_t>(k)]=dc+1;queue.push_back(nb);
+        }
+    }
+    if(base_d<3)return false;   // not supplied, or no line between
+    std::vector<std::vector<unsigned>> layer(static_cast<size_t>(base_d));
+    for(unsigned q:queue) {const int d=dist[static_cast<size_t>(bi(q))];if(d>0 && d<base_d)layer[static_cast<size_t>(d)].push_back(q);}
+    size_t best=0;
+    for(int k=1;k<base_d;++k) {
+        const std::vector<unsigned> &L=layer[static_cast<size_t>(k)];
+        if(L.empty() || L.size()>kCutLineMax || (best && L.size()>=layer[best].size()))continue;
+        bool within=true;   // (near is a Windows macro) in reach, and 3+ hexes from the foe (a unit never walks next to it)
+        // 2026-12-07 (local423 log: 84 line orders refused, 66 of them «target closed»): retake_path closes every hex within 1 of ANY
+        // hostile army and every hex of terrain cost 0, so such a hex in the line made the whole order fail. A line hex is also 2+ hexes
+        // from every hostile army and walkable (own = the unit's force; 0 = the fixture's map test without them).
+        auto walkable=[](unsigned q) {
+            Obj t=table(0xE270,q,48399);Obj terrain=valid(t)?fn<Obj(__fastcall *)(Obj)>(GA(GA_233310))(t):nullptr;
+            return valid(terrain) && fn<int(__fastcall *)(Obj)>(GA(GA_BF1B0))(terrain)>0;
+        };
+        for(unsigned q:L)within=within && distance(here,q)<=reach && distance(f.at,q)>2 && (!own || (walkable(q) && !retake_hostile_near(own,q,1)));
+        if(!within || retake_supplied_without(f,L.data(),static_cast<unsigned>(L.size())))continue;
+        best=static_cast<size_t>(k);
+    }
+    if(!best)return false;
+    // walk order: nearest first, then the nearest of the rest
+    std::vector<unsigned> rest=layer[best];unsigned c=here;
+    while(!rest.empty()) {
+        size_t pick=0;for(size_t i=1;i<rest.size();++i)if(distance(c,rest[i])<distance(c,rest[pick]))pick=i;
+        line.push_back(rest[pick]);c=rest[pick];rest.erase(rest.begin()+static_cast<long>(pick));
+    }
+    return true;
+}
+static bool retake_chain_order(Obj army,Progress &p,unsigned first,const std::vector<unsigned> &more);
+static int retake_reach(Obj army);
+static void retake_chain_from(unsigned own,unsigned work_source,Obj self,unsigned here,unsigned first,int reach,std::vector<unsigned> &more);
+static bool retake_cut_line(Obj army,Progress &p) { COST_SCOPE("campaign:retake_cut_line");
+    const unsigned own=army_force(army),here=word(army,0x2A);if(here>=48400)return false;
+    CutFoe foes[kCutFoes];const unsigned nf=retake_cut_foes(own,here,foes);if(!nf)return false;
+    const int reach=retake_reach(army);
+    std::vector<unsigned> best_line,line,kept_line;unsigned best_cut=0,best_troops=0,best_foe=0,kept_cut=0,kept_troops=0;
+    unsigned lines=0,supplied=0;
+    // 2026-12-07 (user 「방통도 바로 위에 한칸만 더가면 조조군 병참 끊는데 그걸 안가고 이상한데로 가네」; log army 84: a 5-hex line, then a new
+    // 4-hex line, then a 2-hex line refused three turns): the foe whose line the unit started is kept while its line still cuts
+    // (p.retake_cut_foe, 30 days), so the unit finishes one line instead of starting a new one each turn.
+    const bool keep=p.retake_cut_foe && game_day()-p.retake_cut_day<=30;
+    for(unsigned i=0;i<nf;++i) {
+        if(retake_supplied_without(foes[i],nullptr,0))++supplied;
+        if(!retake_cut_line_for(foes[i],here,reach,line,own))continue;
+        ++lines;
+        unsigned cut=0,troops=0;
+        for(unsigned j=0;j<nf;++j)if(retake_supplied_without(foes[j],nullptr,0) && !retake_supplied_without(foes[j],line.data(),static_cast<unsigned>(line.size()))) {++cut;troops+=foes[j].troops;}
+        if(keep && foes[i].id==p.retake_cut_foe && cut) {kept_cut=cut;kept_troops=troops;kept_line=line;}
+        if(cut>best_cut || (cut==best_cut && cut && line.size()<best_line.size())) {best_cut=cut;best_troops=troops;best_line=line;best_foe=foes[i].id;}
+    }
+    if(kept_cut) {best_cut=kept_cut;best_troops=kept_troops;best_line=kept_line;best_foe=p.retake_cut_foe;}
+    if(!best_cut) {
+        // 2026-12-07 diagnostic: value = foes near | foes still supplied << 8 | lines found << 16, hex = the unit
+        if(nf)log_event("retake_cut_none",army_id(army),nf|(supplied<<8)|(lines<<16),here);
+        p.retake_cut_foe=0;
+        return false;
+    }
+    const unsigned first=best_line[0];
+    std::vector<unsigned> more(best_line.begin()+1,best_line.end());
+    // 2026-12-07 (user 「병참단절 할때도 너무 딱 5헥스만 움직이고 … 이것도 1.3순처럼 추가 이동이 필요」): after the line, the rest of the
+    // 1.3순 walk is chained from its last hex (one order holds the first goal, five relays and the target: six goals at most).
+    unsigned extra_n=0;
+    {
+        int line_walk=0;unsigned c=here;for(unsigned q:best_line){line_walk+=distance(c,q);c=q;}
+        const unsigned last=best_line.back();
+        const int left=reach-line_walk;
+        if(left>2 && best_line.size()<6) {
+            std::vector<unsigned> extra;
+            retake_chain_from(own,p.work_source,army,here,last,distance(here,last)+left,extra);
+            for(unsigned q:extra) {
+                if(1+more.size()>=6)break;
+                bool dup=false;for(unsigned l:best_line)dup=dup || l==q;
+                if(!dup) {more.push_back(q);++extra_n;}
+            }
+        }
+    }
+    bool ordered=false;
+    if(more.empty())ordered=retake_route_order(army,p,first,0);
+    else ordered=retake_chain_order(army,p,first,more);
+    if(!ordered) {
+        // 2026-12-07: a refused line order falls back to a plain route to the line's hexes, in walk order; the reason is logged
+        // (retake_cut_fallback: value = why of the way to the first hex (kPath*) | (line hex taken + 1) << 8, 0 = none; hex = first)
+        unsigned why=0;std::vector<unsigned> probe;retake_path_self=army;retake_path(own,here,first,probe,0,1,false,&why);
+        unsigned taken=0;
+        for(size_t i=0;i<best_line.size() && !taken;++i)if(retake_route_order(army,p,best_line[i],0))taken=static_cast<unsigned>(i+1);
+        ordered=taken!=0;
+        log_event("retake_cut_fallback",army_id(army),why|(taken<<8),first);
+        if(!ordered)army_journal::note(army,L"병참 단절 선 (%u,%u) 명령 거절 (길 판정 %u) → 다른 일",first%220,first/220,why);
+    }
+    if(ordered && best_foe!=p.retake_cut_foe) {p.retake_cut_foe=static_cast<unsigned short>(best_foe);p.retake_cut_day=game_day();}
+    // army = unit | line hexes << 16, value = foes cut | troops (hundreds) << 8, hex = the first hex of the line
+    log_event(ordered?"retake_cut_line":"retake_cut_line_refused",army_id(army)|(static_cast<unsigned>(best_line.size())<<16),
+              best_cut|((std::min)(best_troops/100,16777215u)<<8),first);
+    if(ordered) {
+        wchar_t list[96]=L"";for(unsigned q:best_line) {wchar_t one[16];swprintf_s(one,L" (%u,%u)",q%220,q/220);wcscat_s(list,one);}
+        army_journal::note(army,L"병참 단절 선 %u칸 걷기:%s → 적 부대 %u개(병력 %u) 끊김%s",static_cast<unsigned>(best_line.size()),list,best_cut,best_troops,
+                           extra_n?L" · 선 뒤 이어 걷기":L"");
+    }
+    return ordered;
+}
+static void retake_tour_pick(Obj army,const RetakeRings &rings,TourPick &cut,TourPick &paint,unsigned &corridors,unsigned &foes) {
+    COST_SCOPE("campaign:retake_tour_pick");
+    cut=paint=TourPick{};corridors=foes=0;
+    const unsigned own=army_force(army),here=word(army,0x2A);if(here>=48400)return;
+    const int r=kTourReach+1,cx=static_cast<int>(here%220),cy=static_cast<int>(here/220);
+    const int lx=(std::max)(0,cx-r),hx=(std::min)(219,cx+r),ly=(std::max)(0,cy-r),hy=(std::min)(219,cy+r),w=hx-lx+1,h=hy-ly+1;
+    auto at=[&](unsigned q)->int {if(q>=48400)return -1;const int x=static_cast<int>(q%220),y=static_cast<int>(q/220);
+        return x<lx || x>hx || y<ly || y>hy?-1:(y-ly)*w+(x-lx);};
+    bool allowed[501]={};
+    if(rings.home && rings.home<=500)allowed[rings.home]=true;
+    for(const std::vector<unsigned> *ring:{&rings.ring1,&rings.ring2})for(unsigned n:*ring)if(n<=500)allowed[n]=true;
+    signed char hostile_holder[256];memset(hostile_holder,-1,sizeof(hostile_holder));
+    auto hostile=[&](unsigned q) {
+        Obj t=q<48400?table(0xE270,q,48399):nullptr;if(!valid(t))return false;
+        const unsigned holder=t[0x14];if(!holder || holder==own)return false;
+        signed char &c=hostile_holder[holder&0xFF];
+        if(c<0)c=fn<int(__fastcall *)(unsigned,unsigned)>(GA(GA_2CC630))(own,holder)!=0?1:0;
+        return c!=0;
+    };
+    std::vector<unsigned char> corr(static_cast<size_t>(w)*h,0),occupied(static_cast<size_t>(w)*h,0);
+    foes=retake_tour_corridors(own,here,lx,ly,w,h,corr);
+    for(unsigned char c:corr)if(c)++corridors;
+    unsigned foe_at[64];const unsigned nn=intercept_attackers(own,here,kTourReach+3,foe_at,64);
+    unsigned others[32];unsigned no=0;
+    for(unsigned i=1;i<=500;++i) {
+        Obj a=table(0x7E838,i,500);if(!valid(a) || a==army)continue;
+        const int k=at(word(a,0x2A));if(k>=0)occupied[static_cast<size_t>(k)]=1;
+        const Progress &q=progress[i];
+        if(no<32 && army_force(a)==own && q.army==a && q.root==world() && q.retake && q.region_target<48400)others[no++]=q.region_target;
+    }
+    HelmTower towers[64];const unsigned nt=helm_towers(own,here,kTourReach+3,towers,64);
+    std::vector<unsigned> stamp(static_cast<size_t>(w)*h,0);unsigned mark=0;
+    std::vector<TourPick> candidates;   // 2026-12-07: scored first, then the cut test
+    for(int y=ly;y<=hy;++y)for(int x=lx;x<=hx;++x) {
+        const unsigned q=static_cast<unsigned>(y*220+x);const int dist=distance(here,q);
+        if(q==here || dist>kTourReach)continue;
+        Obj t=table(0xE270,q,48399);if(!valid(t) || word(t,0x1A) || occupied[static_cast<size_t>(at(q))])continue;
+        const unsigned area=word(t,0x12);if(!area || area>500 || !hostile(q))continue;
+        const bool outside=!allowed[area];   // 2026-12-07: outside the castle's regions = a candidate only when it cuts a foe off
+        Obj terrain=fn<Obj(__fastcall *)(Obj)>(GA(GA_233310))(t);
+        if(!valid(terrain) || fn<int(__fastcall *)(Obj)>(GA(GA_BF1B0))(terrain)<=0 || helm_tower_hit(towers,nt,q))continue;
+        bool skip=false;
+        for(unsigned i=0;i<nn && !skip;++i)skip=distance(foe_at[i],q)<=2;
+        for(unsigned i=0;i<no && !skip;++i)skip=distance(others[i],q)<=kTourSpread;
+        if(skip)continue;
+        ++mark;unsigned gain=0,cut_weight=0;int tower_steps=0;
+        auto add=[&](unsigned c) {
+            const int k=at(c);if(k<0 || stamp[static_cast<size_t>(k)]==mark)return;
+            stamp[static_cast<size_t>(k)]=mark;
+            if(hostile(c)) {++gain;cut_weight+=corr[static_cast<size_t>(k)];}
+        };
+        unsigned c=here;
+        for(int step=0;step<kTourReach && c!=q;++step) {
+            unsigned next=c;int nd=distance(c,q);
+            for(unsigned d=0;d<6;++d) {const unsigned n=sortie::neighbor(c,d);if(n<48400 && distance(n,q)<nd) {nd=distance(n,q);next=n;}}
+            if(next==c)break;
+            c=next;add(c);for(unsigned d=0;d<6;++d)add(sortie::neighbor(c,d));
+            if(helm_tower_hit(towers,nt,c))++tower_steps;
+        }
+        const int score=10*static_cast<int>(gain)+kTourCutWeight*static_cast<int>(cut_weight)-dist-20*tower_steps;
+        TourPick cand{q,gain,cut_weight,score};cand.outside=outside;candidates.push_back(cand);
+    }
+    // 2026-12-07: the real cut test on the best candidates (corridor weight first, then score); a goal that cuts foes off gains
+    // kCutBonus each and counts as a cut goal even without corridor weight.
+    CutFoe cut_foes[kCutFoes];const unsigned ncf=retake_cut_foes(own,here,cut_foes);
+    bool baseline[kCutFoes]={};
+    for(unsigned i=0;i<ncf;++i)baseline[i]=retake_supplied_without(cut_foes[i],nullptr,0);
+    std::vector<size_t> order(candidates.size());for(size_t i=0;i<order.size();++i)order[i]=i;
+    std::sort(order.begin(),order.end(),[&](size_t a,size_t b){return candidates[a].cut!=candidates[b].cut?candidates[a].cut>candidates[b].cut:candidates[a].score>candidates[b].score;});
+    // the outside candidates are tested too (they have no other use): the best inside ones, then the best outside ones
+    unsigned best_cut_foes=0,best_cut_troops=0,best_cut_goal=48400;
+    unsigned tested_in=0,tested_out=0;
+    for(size_t k=0;k<order.size() && ncf;++k) {
+        TourPick &c=candidates[order[k]];
+        unsigned &tested=c.outside?tested_out:tested_in;
+        if(tested>=kCutCandidates)continue;
+        ++tested;
+        unsigned turned[7];turned[0]=c.goal;for(unsigned d=0;d<6;++d)turned[d+1]=sortie::neighbor(c.goal,d);
+        unsigned cut_n=0,cut_troops=0;
+        for(unsigned i=0;i<ncf;++i)if(baseline[i] && !retake_supplied_without(cut_foes[i],turned,7)) {++cut_n;cut_troops+=cut_foes[i].troops;}
+        if(!cut_n)continue;
+        c.score+=kCutBonus*static_cast<int>(cut_n);c.cut=(std::max)(c.cut,1u);c.foes_cut=cut_n;c.troops_cut=cut_troops;
+        if(cut_n>best_cut_foes) {best_cut_foes=cut_n;best_cut_troops=cut_troops;best_cut_goal=c.goal;}
+    }
+    for(const TourPick &c:candidates) {
+        if(c.outside && !c.foes_cut)continue;
+        if(c.score>paint.score)paint=c;
+        if(c.cut && c.score>cut.score)cut=c;
+    }
+    // army = unit | foes tested << 16, value = foes cut | troops cut (hundreds) << 8, hex = the goal
+    if(best_cut_foes)log_event("retake_cut_found",army_id(army)|(ncf<<16),best_cut_foes|((std::min)(best_cut_troops/100,16777215u)<<8),best_cut_goal);
+}
+// retake_tour: value = gain | cut weight << 8 | corridor hexes << 16 (capped 255) | phase << 24 (1 corridor before the bases,
+// 2 painting after them), hex = goal. Army = unit | hostile armies searched << 16.
+// 2026-12-07 (user 추천 A 「수복부대 반응이 너무 느리고」; log: 3,892 of 4,452 re-orders exactly 10 days apart, the unit stood after its one
+// goal until the next 순): after the tour goal, more hostile tiles are chained while the walk stays within the unit's 1.3순 reach
+// (retake_reach, the helm rule on land): from the last point, the hostile tile within kChainStep hexes of the castle's regions (home,
+// ring 1, ring 2), nobody on it and no building, no hostile army within 2 hexes, more than kTourSpread hexes from another unit's goal
+// and 2 hexes from the chain, with the best 10 x hostile neighbours - 3 x distance. One order: the way's relays, the goals, the last
+// goal as its target (five relays at most).
+static constexpr int kChainStep=6;
+static int retake_reach(Obj army);   // after helm_reach
+// 2026-12-07 (user 「가까운 거점은 중계점에 포함」): a region base (unowned or hostile) of those regions scores kChainBase more.
+// retake_chain_from serves the first departure too (no army yet: self = nullptr, reach given).
+static constexpr int kChainBase=200,kDepartureReach=16;
+static void retake_chain_from(unsigned own,unsigned work_source,Obj self,unsigned here,unsigned first,int reach,std::vector<unsigned> &more) {
+    COST_SCOPE("campaign:retake_chain");
+    more.clear();
+    Obj army=self;
+    if(first>=48400 || here>=48400)return;
+    const RetakeRings rings=retake_rings(own,work_source);
+    bool allowed[501]={};
+    if(rings.home && rings.home<=500)allowed[rings.home]=true;
+    for(const std::vector<unsigned> *ring:{&rings.ring1,&rings.ring2})for(unsigned n:*ring)if(n<=500)allowed[n]=true;
+    unsigned others[32];unsigned no=0;
+    for(unsigned i=1;i<=500 && no<32;++i) {
+        Obj a=table(0x7E838,i,500);if(!valid(a) || a==army || army_force(a)!=own)continue;
+        const Progress &q=progress[i];
+        if(q.army==a && q.root==world() && q.retake && q.region_target<48400)others[no++]=q.region_target;
+    }
+    auto hostile=[&](unsigned q) {Obj t=q<48400?table(0xE270,q,48399):nullptr;return valid(t) && retake_hostile_owner(own,t[0x14]);};
+    auto base_of=[&](Obj t,unsigned q) {Obj r=table(0x6CAF0,word(t,0x12),500);return valid(r) && word(r,0x3A)==q;};
+    int walk=distance(here,first);unsigned c=first;
+    while(walk<reach && more.size()<4) {
+        unsigned best=48400;int best_score=-1000000;
+        const int cx=static_cast<int>(c%220),cy=static_cast<int>(c/220);
+        for(int y=(std::max)(0,cy-kChainStep);y<=(std::min)(219,cy+kChainStep);++y)for(int x=(std::max)(0,cx-kChainStep);x<=(std::min)(219,cx+kChainStep);++x) {
+            const unsigned q=static_cast<unsigned>(y*220+x);const int d=distance(c,q);
+            if(d<2 || d>kChainStep || walk+d>reach+kChainStep/2)continue;
+            Obj t=table(0xE270,q,48399);if(!valid(t) || word(t,0x1A))continue;
+            const bool base=base_of(t,q);
+            if(!hostile(q) && !(base && !t[0x14]))continue;   // a hostile tile, or an unowned region base
+            const unsigned area=word(t,0x12);if(!area || area>500)continue;
+            const int outside=allowed[area]?0:15;   // 2026-12-07: beyond the castle's regions too, a little behind them
+            if(distance(q,first)<2 || distance(q,here)<2)continue;
+            bool skip=false;
+            for(unsigned m:more)skip=skip || distance(m,q)<2;
+            for(unsigned i=0;i<no && !skip;++i)skip=distance(others[i],q)<=kTourSpread;
+            if(skip || retake_hostile_near(own,q,2))continue;
+            int gain=0;for(unsigned k=0;k<6;++k)gain+=hostile(sortie::neighbor(q,k))?1:0;
+            const int score=10*gain-3*d+(base?kChainBase:0)-outside;
+            if(score>best_score) {best_score=score;best=q;}
+        }
+        if(best>=48400)break;
+        more.push_back(best);walk+=distance(c,best);c=best;
+    }
+}
+static void retake_chain(Obj army,Progress &p,unsigned first,std::vector<unsigned> &more) {
+    retake_chain_from(army_force(army),p.work_source,army,word(army,0x2A),first,retake_reach(army),more);
+}
+static bool retake_chain_order(Obj army,Progress &p,unsigned first,const std::vector<unsigned> &more) { COST_SCOPE("campaign:retake_chain_order");
+    if(more.empty() || campaign_castle_locked(army) || native_search_depth)return false;
+    if(!order_layer::allow(army,order_layer::kRetake,5))return false;
+    const unsigned own=army_force(army),here=word(army,0x2A);
+    Obj origin=fn<Obj(__fastcall *)(Obj)>(GA(GA_22BFE0))(army);
+    if(valid(origin) && fn<unsigned(__fastcall *)(Obj)>(GA(GA_22F190))(origin)==here)return false;   // local87: inside, the departure stands
+    retake_path_self=army;
+    std::vector<unsigned> cells;
+    if(here==first || !retake_path(own,here,first,cells))return false;
+    unsigned points[5];unsigned r=campaign_relay_points(cells,static_cast<unsigned>(cells.size()-1),points);
+    if(r>3)r=3;   // the first leg keeps up to three relays; the rest of the slots carry the chain
+    if(r+more.size()>5)r=more.size()>=5?0u:static_cast<unsigned>(5-more.size());   // 2026-12-07: a cut line keeps all its hexes
+    unsigned relay[5];unsigned nr=0;
+    for(unsigned i=0;i<r;++i)relay[nr++]=points[i];
+    if(nr<5 && (nr==0 || relay[nr-1]!=first))relay[nr++]=first;
+    unsigned final_goal=first;
+    for(size_t i=0;i<more.size();++i) {
+        if(i+1==more.size() || nr==5) {final_goal=more[i];break;}
+        relay[nr++]=more[i];
+    }
+    if(final_goal==first)return false;
+    unsigned char saved[0x34];memcpy(saved,army+0x2C,sizeof(saved));
+    const unsigned flags=dword(army,0x1F0);const unsigned short future=word(army,0x1F8);
+    fn<void(__fastcall *)(Obj)>(GA(GA_A3370))(army);
+    fn<void(__fastcall *)(Obj,int)>(GA(GA_2ECEA0))(army,1);
+    fn<void(__fastcall *)(Obj,int,int)>(GA(GA_2ECF00))(army,9,static_cast<int>(final_goal));
+    for(unsigned i=0;i<nr;++i)fn<void(__fastcall *)(Obj,int,unsigned)>(GA(GA_2F05A0))(army,static_cast<int>(i),relay[i]);
+    {COST_EXTRA("mod_repath:campaign");fn<void(__fastcall *)(Obj)>(GA(GA_26E260))(army);}
+    if(word(army,0x48)>=48400 || distance(here,word(army,0x48))!=1) {
+        memcpy(army+0x2C,saved,sizeof(saved));*reinterpret_cast<unsigned *>(army+0x1F0)=flags;
+        *reinterpret_cast<unsigned short *>(army+0x1F8)=future;
+        return false;
+    }
+    *reinterpret_cast<unsigned *>(army+0x1F0)|=2;
+    p.region_target=static_cast<unsigned short>(first);p.region_owner=table(0xE270,first,48399)[0x14];
+    p.retake_day=game_day();p.returning=false;
+    // value = relays | chained goals << 8 | 1.3순 reach << 16, hex = the last goal
+    log_event("retake_chain",army_id(army),nr|(static_cast<unsigned>(more.size())<<8)|(static_cast<unsigned>(retake_reach(army))<<16),final_goal);
+    return true;
+}
+// 2026-12-07 (user 「1차인접지역 수복부대가 거점을 중계점으로 찍거나 그러지 않는게 조금 화나네. 가까운 거점은 중계점에 포함」): an open region
+// base of the castle's regions (home, ring 1, ring 2; not ours, no hostile army within 2 hexes, nobody else's goal) within 6 hexes whose
+// detour to the tour goal is 3 hexes or less is walked first, the tour goal and its chain after it. 48400 = none.
+static bool region_reserved(unsigned base,Obj self);
+static unsigned retake_wayside_base(Obj army,Progress &p,unsigned goal) { COST_SCOPE("campaign:retake_wayside_base");
+    const unsigned own=army_force(army),here=word(army,0x2A);
+    if(here>=48400 || goal>=48400)return 48400;
+    const RetakeRings rings=retake_rings(own,p.work_source);
+    unsigned best=48400;int best_d=1000;
+    auto look=[&](unsigned n) {
+        Obj r=n && n<=500?table(0x6CAF0,n,500):nullptr;if(!valid(r) || retake_castle_region(n))return;
+        const unsigned base=word(r,0x3A);Obj t=base<48400?table(0xE270,base,48399):nullptr;if(!valid(t) || base==goal || base==here)return;
+        if(t[0x14]==own || (t[0x14] && !retake_hostile_owner(own,t[0x14])))return;
+        const int d=distance(here,base);
+        if(d>6 || d+distance(base,goal)>distance(here,goal)+3 || d>=best_d)return;
+        if(retake_hostile_near(own,base,2) || region_reserved(base,army))return;
+        best=base;best_d=d;
+    };
+    look(rings.home);
+    for(const std::vector<unsigned> *ring:{&rings.ring1,&rings.ring2})for(unsigned n:*ring)look(n);
+    return best;
+}
+static bool retake_tour_order(Obj army,Progress &p,const TourPick &pick,unsigned phase,unsigned corridors,unsigned foes,unsigned avoid) {
+    if(pick.goal>=48400)return false;
+    std::vector<unsigned> more;unsigned first=pick.goal;
+    const unsigned wayside=pick.foes_cut?48400u:retake_wayside_base(army,p,pick.goal);   // 2026-12-07: a cut goal goes first
+    if(wayside<48400) {
+        first=wayside;retake_chain(army,p,pick.goal,more);more.insert(more.begin(),pick.goal);
+        army_journal::note(army,L"길가 거점 (%u,%u) 먼저 들름 (우회 3칸 이하)",wayside%220,wayside/220);
+    } else retake_chain(army,p,pick.goal,more);
+    const bool chained=!more.empty() && retake_chain_order(army,p,first,more);
+    if(chained) {
+        wchar_t list[96]=L"";
+        for(unsigned m:more) {wchar_t one[16];swprintf_s(one,L" (%u,%u)",m%220,m/220);wcscat_s(list,one);}
+        army_journal::note(army,L"이어 걷기: 1.3순 사거리 %d칸 안에 적 칸 %u곳 더 →%s",retake_reach(army),static_cast<unsigned>(more.size()),list);
+    }
+    if(!chained) {   // 2026-12-07 diagnostic: why one goal only (1 nothing to chain, 2 the chained order was refused)
+        log_event("retake_chain_none",army_id(army),more.empty()?1u:2u,first);
+        army_journal::note(army,L"이어 걷기 없음: %s",more.empty()?L"1.3순 안에 이을 적 칸 없음":L"이은 명령이 거절됨(길·첫 칸)");
+    }
+    if(!chained && !retake_route_order(army,p,first,avoid))return false;
+    log_event("retake_tour",army_id(army)|(foes<<16),(std::min)(pick.gain,255u)|((std::min)(pick.cut,255u)<<8)|((std::min)(corridors,255u)<<16)|(phase<<24),pick.goal);
+    army_journal::note(army,L"수복 순회 → (%u,%u) 점수 %d = 10×뒤집는 칸 %u + %d×통로 %u + %d×끊는 적 %u − 거리·탑 · %s",pick.goal%220,pick.goal/220,
+        pick.score,pick.gain,kTourCutWeight,pick.cut,kCutBonus,pick.foes_cut,phase==1?L"통로 먼저":L"거점 뒤");
+    if(pick.foes_cut)army_journal::note(army,L"병참 단절: (%u,%u)와 둘레를 뒤집으면 적 부대 %u개(병력 %u) 보급로 끊김",pick.goal%220,pick.goal/220,
+                                        pick.foes_cut,pick.troops_cut);
+    return true;
+}
 static Obj helm_area_object(unsigned area) {Obj a=area && area<=500?table(0x6CAF0,area,500):nullptr;return valid(a)?a:nullptr;}
 // The best hex of the port region to paint: a hex of the region not held by the force (hostile 30, neutral 10), +6 for each
 // hostile neighbour, +10 on water (the 조타 ship ignores ZOC there), -200 within 3 hexes of a hostile army, minus 2 per hex
@@ -749,7 +1478,7 @@ static unsigned helm_pick(unsigned own,unsigned area_id,unsigned here,Obj self,i
             Obj t=table(0xE270,h,48399);
             if(!valid(t) || word(t,0x12)!=area_id || t[0x14]==own || !helm_goal_ok(own,h) || helm_tower_hit(towers,nt,h))continue;   // local170
             ++count;
-            if(water_only && !helm_water(h))continue;   // local273: relays are water hexes (count = the region's hexes left, banks too)
+            if((water_only && !helm_water(h)) || helm_up_hansu(h))continue;   // local273: relays are water hexes (count = the region's hexes left, banks too)
             if(!intercept_open(h,self))continue;
             if(here<48400 && distance(here,h)>reach) {   // out of one sweep (e.g. the castle at departure): nearest first
                 const int far_score=-1000+(hostile(h)?30:10)-2*distance(here,h);
@@ -818,6 +1547,7 @@ static bool helm_in_castle(Obj army,unsigned here) {
 static constexpr int kHelmLaunchScan=6;
 static constexpr unsigned kHelmLaunchTries=8;
 static constexpr unsigned kHelmPicks=3;   // local271: picks tried in a day before the ship holds
+static constexpr int kHelmReconnect=12;   // 2026-12-07: a cut ship looks this far for an own water hex
 static constexpr int kHelmTopUp=16;       // local271: a kept order with this many hexes or fewer left goes on past its goal
 static unsigned helm_launch(unsigned own,unsigned here,unsigned *steps) { COST_SCOPE("campaign:helm_launch");
     if(steps)*steps=0;
@@ -831,7 +1561,7 @@ static unsigned helm_launch(unsigned own,unsigned here,unsigned *steps) { COST_S
                 const unsigned h=static_cast<unsigned>(y*220+x);
                 if(distance(here,h)!=d || !helm_water(h))continue;
                 ++tries;
-                if(retake_path(own,here,h,cells) && cells.size()<len) {len=cells.size();best=h;}
+                if(retake_path(own,here,h,cells,0,kHelmLandMul) && cells.size()<len) {len=cells.size();best=h;}   // local355: a ship way (no 강)
             }
         if(best<48400) {if(steps)*steps=static_cast<unsigned>(len-1);return best;}
     }
@@ -846,6 +1576,7 @@ static unsigned helm_points_ahead(Obj army,unsigned goal,unsigned *out) {
     return n;
 }
 static void helm_order_write(Obj army,const unsigned *pts,unsigned np,std::vector<unsigned> *trace) {
+    if(!order_layer::allow(army,order_layer::kHelm,6))return;   // local360 order layer
     fn<void(__fastcall *)(Obj)>(GA(GA_A3370))(army);
     fn<void(__fastcall *)(Obj,int)>(GA(GA_2ECEA0))(army,1);
     fn<void(__fastcall *)(Obj,int,int)>(GA(GA_2ECF00))(army,9,static_cast<int>(pts[np-1]));
@@ -856,7 +1587,7 @@ static void helm_order_write(Obj army,const unsigned *pts,unsigned np,std::vecto
     CampaignChainProbe probe{word(army,0x2A),pts,np,trace,false};
     auto prior=campaign_native_trace;auto prior_probe=campaign_chain_probe;
     campaign_native_trace=np==1?trace:nullptr;campaign_chain_probe=trace && np>1?&probe:nullptr;
-    fn<void(__fastcall *)(Obj)>(GA(GA_26E260))(army);
+    {COST_EXTRA("mod_repath:campaign");fn<void(__fastcall *)(Obj)>(GA(GA_26E260))(army);}
     campaign_native_trace=prior;campaign_chain_probe=prior_probe;
 #ifndef NO_RUNTIME_LOG
     // value = probe answered (the matching 185710 call came) | chain cells << 1 | points << 13; hex = the ship
@@ -876,6 +1607,95 @@ static unsigned helm_dry_leg(const std::vector<unsigned> &trace,unsigned here,co
     }
     return leg<np?leg:np;
 }
+// local359 (user 2026-12-01 「조타도 최종목적지가 1순안에 오면 더멀리 찍으면 되잖아」; an order goes out once per 순, so it must fill the 순):
+// the hexes the ship sails in 1.3순, read as 71270 reads a way (helm_policy::reach_hexes): its water formation's mobility (2B2550(army,
+// formation, 1, 0, 0), through the mod's movement hook as 71270's own call sites) against the cost 2304F0 of the water hex it is on
+// (or its next one). Never below the older fixed 16 hexes, at most five relays (30 hexes).
+static int helm_reach(Obj army) { COST_SCOPE("campaign:helm_reach");
+    const unsigned here=word(army,0x2A),next=word(army,0x48);
+    const unsigned water=helm_water(here)?here:next<48400 && helm_water(next)?next:48400u;
+    Obj tile=water<48400?table(0xE270,water,48399):nullptr;
+    Obj formation=table(0x77428,army[0x1C],20);
+    if(!valid(tile) || !valid(formation) || !ga::known(GA_2304F0) || !ga::known(GA_2B2550))return kHelmTopUp;
+    const int mobility=static_cast<int>(
+#ifdef SORTIE_FORMATION
+        sortie_movement(army,formation,1,0,nullptr)
+#else
+        fn<float(__fastcall *)(Obj,Obj,int,int,Obj)>(GA(GA_2B2550))(army,formation,1,0,nullptr)
+#endif
+    );
+    return helm_policy::reach_hexes(mobility,fn<int(__fastcall *)(Obj)>(GA(GA_2304F0))(tile),kHelmTopUp,kHelmRelays*kHelmStride);
+}
+// 2026-12-07: the hexes a land unit walks in 1.3순 (the helm_reach rule with its land formation +0x1B and the cost of its hex).
+static int retake_reach(Obj army) { COST_SCOPE("campaign:retake_reach");
+    const unsigned here=word(army,0x2A);
+    Obj tile=here<48400?table(0xE270,here,48399):nullptr;
+    Obj formation=table(0x77428,army[0x1B],20);
+    if(!valid(tile) || !valid(formation) || !ga::known(GA_2304F0) || !ga::known(GA_2B2550))return 12;
+    const int mobility=static_cast<int>(
+#ifdef SORTIE_FORMATION
+        sortie_movement(army,formation,1,0,nullptr)
+#else
+        fn<float(__fastcall *)(Obj,Obj,int,int,Obj)>(GA(GA_2B2550))(army,formation,1,0,nullptr)
+#endif
+    );
+    return helm_policy::reach_hexes(mobility,fn<int(__fastcall *)(Obj)>(GA(GA_2304F0))(tile),8,30);
+}
+// 2026-12-07 (user 「이어걷기는 그냥 목표지점보다 멀기만하면 아무칸이나 찍으면 되는데 실제로 이동하지 않을거라서」): with no hostile hex to chain
+// after the goal, a pass hex beyond it is the final goal (the goal becomes a relay): farther from the unit than the goal, 2 to 3
+// hexes past it within the 1.3순 reach, walkable (terrain cost > 0), not a mountain, no hostile army within 2. The unit so walks its
+// whole move; the next turn re-plans before it gets there.
+static bool retake_pass_beyond(Obj army,Progress &p,unsigned goal) {
+    const unsigned own=army_force(army),here=word(army,0x2A);if(here>=48400 || goal>=48400 || here==goal)return false;
+    const int dg=distance(here,goal),left=retake_reach(army)-dg;if(left<2)return false;
+    const int past=(std::min)(left,3);
+    unsigned best=48400;int best_score=-1000;
+    const int gx=static_cast<int>(goal%220),gy=static_cast<int>(goal/220);
+    for(int y=(std::max)(0,gy-past);y<=(std::min)(219,gy+past);++y)for(int x=(std::max)(0,gx-past);x<=(std::min)(219,gx+past);++x) {
+        const unsigned q=static_cast<unsigned>(y*220+x);const int dq=distance(goal,q);
+        if(dq<2 || dq>past || distance(here,q)<=dg || campaign_mountain(q))continue;
+        Obj t=table(0xE270,q,48399);if(!valid(t))continue;
+        Obj terrain=fn<Obj(__fastcall *)(Obj)>(GA(GA_233310))(t);
+        if(!valid(terrain) || fn<int(__fastcall *)(Obj)>(GA(GA_BF1B0))(terrain)<=0 || retake_hostile_near(own,q,2))continue;
+        const int score=distance(here,q)*2-dq;   // straight on past the goal first
+        if(score>best_score) {best_score=score;best=q;}
+    }
+    if(best>=48400)return false;
+    const std::vector<unsigned> more{best};
+    if(!retake_chain_order(army,p,goal,more))return false;
+    log_event("retake_chain_pass",army_id(army),static_cast<unsigned>(distance(goal,best)),best);
+    army_journal::note(army,L"거점 (%u,%u) 너머 통과 칸 (%u,%u)까지 걷기 (1.3순 이동 채우기)",goal%220,goal/220,best%220,best/220);
+    return true;
+}
+static bool retake_go(Obj army,Progress &p,unsigned goal) {
+    {   // 2026-12-07: a port base is taken when its garrison reaches 0 (KB rules_combat): a hostile port base with a garrison
+        // gets the original attack order (the port found by its hex among bases 1..51); none found = walked onto like any base (local150: standing on a port base takes it).
+        Obj gt=goal<48400?table(0xE270,goal,48399):nullptr;const unsigned own=army_force(army);
+        Obj gr=valid(gt)?table(0x6CAF0,word(gt,0x12),500):nullptr;
+        if(valid(gr) && word(gr,0x3A)==goal && fn<int(__fastcall *)(Obj)>(GA(GA_234590))(gr) && retake_hostile_owner(own,gt[0x14])) {
+            for(unsigned id=1;id<=51;++id) {
+                Obj b=fn<Obj(__fastcall *)(Obj,unsigned)>(GA(GA_32E3B0))(world(),id);
+                if(!valid(b) || fn<unsigned(__fastcall *)(Obj)>(GA(GA_22F190))(b)!=goal)continue;
+                const unsigned garrison=dword(b,0x3C);
+                if(!garrison || !order_layer::allow(army,order_layer::kRetake,4))break;
+                offensive_order(army,id,true);{COST_EXTRA("mod_repath:campaign");fn<void(__fastcall *)(Obj)>(GA(GA_26E260))(army);}
+                p.region_target=static_cast<unsigned short>(goal);p.retake_day=game_day();
+                log_event("retake_port_go",army_id(army),id|(garrison<<8),goal);
+                army_journal::note(army,L"항구 거점 (%u,%u) 공격 (수비병 %u)",goal%220,goal/220,garrison);
+                return true;
+            }
+        }
+    }
+    std::vector<unsigned> more;retake_chain(army,p,goal,more);
+    if(!more.empty() && retake_chain_order(army,p,goal,more)) {
+        army_journal::note(army,L"거점 (%u,%u) 너머로 이어 걷기: 적 칸 %u곳",goal%220,goal/220,static_cast<unsigned>(more.size()));
+        return true;
+    }
+    log_event("retake_chain_none",army_id(army),(more.empty()?1u:2u)|0x10u,goal);   // | 0x10 = a base route
+    if(more.empty() && retake_pass_beyond(army,p,goal))return true;
+    return retake_route_order(army,p,goal,0);
+}
+static unsigned helm_site;   // local359 diagnostic: which writer called helm_route (helm_route_short)
 static bool helm_route(Obj army,Progress &p,const unsigned *ask,unsigned nask) { COST_SCOPE("campaign:helm_route");
     helm_route_why=kHelmWhyLocked;
     if(!nask || ask[nask-1]>=48400 || campaign_castle_locked(army) || native_search_depth)return false;
@@ -890,7 +1710,15 @@ static bool helm_route(Obj army,Progress &p,const unsigned *ask,unsigned nask) {
         if(to>=48400 || to==way.back() || (i+1<nask && !helm_water(to)))continue;
         const bool landing=!afloat && way.size()==1;   // local271: only the first leg of a ship on land crosses land
         unsigned why=0;
-        if(!retake_path(own,way.back(),to,leg,0,landing?kHelmLandMul:1u,!landing,&why) || leg.size()<2) {if(way.size()==1)first_why=why;break;}
+        if(!retake_path(own,way.back(),to,leg,0,landing?kHelmLandMul:1u,!landing,&why) || leg.size()<2) {
+            if(way.size()==1) {first_why=why;break;}
+            // local359 (local356 log: a top-up of 1 -> 6 points laid as a 1-hex order, the second point had no water way from the first):
+            // a later point with no water way from the one before is passed over; the way goes on to the next one.
+#ifndef NO_RUNTIME_LOG
+            log_event("helm_route_skip",army_id(army),i|(why<<8),to);   // value = asked point index | why << 8, hex = the point
+#endif
+            continue;
+        }
         way.insert(way.end(),leg.begin()+1,leg.end());
     }
     if(way.size()<2) {
@@ -915,6 +1743,8 @@ static bool helm_route(Obj army,Progress &p,const unsigned *ask,unsigned nask) {
     std::vector<unsigned> trace;
     unsigned stride=kHelmStride,tries=0,dry=0,first_dry=15;bool blocked=false;
     lay(0,stride);
+    // local314: a way that turns back to the ship's own hex within one stride lays no point (helm_order_write reads pts[np-1])
+    if(!np) {helm_route_why=kPathNone;log_event("helm_route_none",army_id(army),here|(helm_route_why<<16),end);return false;}
     for(;;) {
         helm_order_write(army,pts,np,&trace);++tries;
         if(refused())break;
@@ -946,6 +1776,16 @@ static bool helm_route(Obj army,Progress &p,const unsigned *ask,unsigned nask) {
     const unsigned last=dry>np?14u:dry==np?15u:(std::min)(dry,13u);
     log_event("helm_route",army_id(army),np|(stride<<4)|((std::min)(tries,15u)<<8)|(first_dry<<12)|(last<<16)|
               (static_cast<unsigned>((std::min)(way.size(),size_t(4095)))<<20),goal);
+    if(army_journal::on())army_journal::note(army,L"조타 이동 → (%u,%u) 중계점 %u개 · 1.3순 사거리 %d칸",goal%220,goal/220,np,helm_reach(army));
+#ifndef NO_RUNTIME_LOG
+    {   // local359: an order shorter than the ship's 1.3순: value = writer (1 delay, 2 patrol, 3 port, 4 pick, 5 launch, 6 top-up, 7 re-lay,
+        // 8 goal alone) | order hexes through its points << 8 | reach << 20, hex = goal
+        int laid=0;unsigned from=here;for(unsigned i=0;i<np;++i){laid+=distance(from,pts[i]);from=pts[i];}
+        const int reach=helm_reach(army);
+        if(laid<reach)log_event("helm_route_short",army_id(army),helm_site|(static_cast<unsigned>((std::min)(laid,4095))<<8)|(static_cast<unsigned>(reach)<<20),goal);
+    }
+#endif
+    helm_site=0;
 #ifndef NO_RUNTIME_LOG
     {unsigned q[kHelmRelays+1];for(unsigned i=0;i<kHelmRelays+1;++i)q[i]=i<np?pts[i]:48400u;
      log_event("helm_route_pts",army_id(army),q[0]|(q[1]<<16),q[2]|(q[3]<<16));
@@ -982,7 +1822,7 @@ static unsigned helm_delay_pick(unsigned own,unsigned here,Obj self,int *best_sc
         for(int x=(std::max)(0,cx-kHelmLeg);x<=(std::min)(219,cx+kHelmLeg);++x) {
             const unsigned h=static_cast<unsigned>(y*220+x);
             // local170: hostile tiles on the water only (no landing on hostile ground), never in a 투석대/망루 range
-            if(h==here || distance(here,h)>kHelmLeg || !hostile(h) || !helm_water(h) || helm_tower_hit(towers,nt,h) || !intercept_open(h,self) || retake_hostile_near(own,h,3))continue;
+            if(h==here || distance(here,h)>kHelmLeg || !hostile(h) || !helm_water(h) || helm_up_hansu(h) || helm_tower_hit(towers,nt,h) || !intercept_open(h,self) || retake_hostile_near(own,h,3))continue;
             unsigned seen[(kHelmLeg+1)*7];unsigned ns=0;int gain=0;
             auto add=[&](unsigned q) {
                 if(q>=48400)return;
@@ -1052,12 +1892,13 @@ static bool helm_delay_step(Obj army,Progress &p,int day) { COST_SCOPE("campaign
         const bool sailing=army[0x37]==1 && army[0x38]==9 && word(army,0x3A)==target && word(army,0x48)<48400;
         if(sailing && helm_sailing_ok(army,p,target))return true;
         if(sailing && p.helm_routed && p.retake_day==day)return true;   // local271: today's order stands (helm_step runs twice a day)
+        helm_site=1;
         if(helm_route(army,p,&target,1))return true;
         if(sailing && helm_water(word(army,0x48)))return true;
         p.region_target=48400;
     }
     if(helm_delay_patrol(army,p,own,here,day))return true;   // local273: nothing to turn: patrol our own water
-    if(army[0x37]!=13) {   // nothing safe to turn here: wait; the original combat fights in range
+    if(army[0x37]!=13 && order_layer::allow(army,order_layer::kHelm,7)) {   // nothing safe to turn here: wait; the original combat fights in range
         fn<void(__fastcall *)(Obj)>(GA(GA_A3370))(army);
         fn<void(__fastcall *)(Obj,int)>(GA(GA_2ECEA0))(army,13);
         fn<void(__fastcall *)(Obj,int,int)>(GA(GA_2ECF00))(army,255,0);
@@ -1168,7 +2009,7 @@ static unsigned helm_pad_pick(unsigned own,unsigned from,unsigned here,Obj self,
     for(int y=(std::max)(0,cy-kHelmLeg);y<=(std::min)(219,cy+kHelmLeg);++y)
         for(int x=(std::max)(0,cx-kHelmLeg);x<=(std::min)(219,cx+kHelmLeg);++x) {
             const unsigned h=static_cast<unsigned>(y*220+x);const int d=distance(from,h);
-            if(d<3 || d>kHelmLeg || !helm_water(h) || helm_tower_hit(tw,ntw,h) || !intercept_open(h,self))continue;
+            if(d<3 || d>kHelmLeg || !helm_water(h) || helm_up_hansu(h) || helm_tower_hit(tw,ntw,h) || !intercept_open(h,self))continue;
             if(anchor<48400 && distance(anchor,h)>reach)continue;
             bool close_to=false;for(unsigned i=0;i<navoid && !close_to;++i)close_to=distance(h,avoid[i])<=2;
             if(close_to)continue;
@@ -1207,6 +2048,7 @@ static bool helm_delay_patrol(Obj army,Progress &p,unsigned own,unsigned here,in
         }
         if(anchor>=48400)break;
     }
+    helm_site=2;
     if(!n || !helm_route(army,p,chain,n))return false;
     // value = points | hexes through them << 4 | near the port << 16; hex = the patrol goal
     log_event("helm_patrol",army_id(army),n|(static_cast<unsigned>((std::min)(total,4095))<<4)|(anchored?1u<<16:0u),p.region_target);
@@ -1246,6 +2088,9 @@ static bool helm_step(Obj army,Progress &p);
 // local170: after a region switch the ship picks and sails the same day (before, the day of the switch was spent waiting).
 static bool helm_switch_again(Obj army,Progress &p) {static int depth;if(depth>=2)return true;++depth;const bool r=helm_step(army,p);--depth;return r;}
 static bool helm_step(Obj army,Progress &p) { COST_SCOPE("campaign:helm_step");
+    // local360 order layer: the ship is the helm's for this turn; a higher family (a return) that already wrote keeps it
+    order_layer::Scope family_scope(order_layer::kHelm);
+    if(!order_layer::claim(army,order_layer::kHelm,40))return true;
     const unsigned own=army_force(army),here=word(army,0x2A);const int day=game_day();
 #ifndef NO_RUNTIME_LOG
     if(p.helm_seen_day!=day) {   // local269 (user 2026-11-19 "여전히 한턴에 짧게 움직여 (주창 추적해봐)"): one line per ship and turn (orders
@@ -1290,6 +2135,63 @@ static bool helm_step(Obj army,Progress &p) { COST_SCOPE("campaign:helm_step");
     }
 #endif
     if(p.returning) {recovery_return(army,p);return true;}
+    // 2026-12-07 (user 「조타부대는 가끔 엄청 멀리 가버리더라고 조타 부대가 병참단절에 빠지면 가까운 아군 타일에 병참 잇기를 중계점으로」,
+    // 「조타수복부대 지금 맘에 드는데 병참단절 당했을때 원래 출진성으로 보급을 안잇고 이상한데로 가는게 문제」): a ship whose supply is cut
+    // (+0x26 bit1 clear) sails back to the castle's supply net: a search from its castle over the force's own hexes only (terrain
+    // cost != 0) - the line the supply really runs on - and the ship goes to the net's water hex nearest to it (a bank hex of the
+    // net when it has no water), with no distance cap, and stops there: the old goal waits until the supply is joined (the next
+    // turn re-plans as usual). The sail itself turns the hostile hexes between, so the line is mended. local421 had counted allied
+    // and neutral hexes as the net and gone on to the far goal after the join hex (log army 40, day 75810: join (200,75), goal
+    // (201,74), both up the 한수). No castle (lost) = the nearest own water hex within kHelmReconnect hexes, as before.
+    Obj helm_origin=fn<Obj(__fastcall *)(Obj)>(GA(GA_22BFE0))(army);
+    const unsigned helm_home=valid(helm_origin)?fn<unsigned(__fastcall *)(Obj)>(GA(GA_22F190))(helm_origin):48400u;
+    if(!(army[0x26]&2) && here<48400) {
+        unsigned best=48400,bank=48400;int best_d=1<<30,bank_d=1<<30;
+        const int cx=static_cast<int>(here%220),cy=static_cast<int>(here/220);
+        if(helm_home<48400) {   // the castle's own supply net, in the box around the ship and the castle
+            const int rx0=(std::max)(0,(std::min)(cx,static_cast<int>(helm_home%220))-kHelmReconnect);
+            const int ry0=(std::max)(0,(std::min)(cy,static_cast<int>(helm_home/220))-kHelmReconnect);
+            const int rx1=(std::min)(219,(std::max)(cx,static_cast<int>(helm_home%220))+kHelmReconnect);
+            const int ry1=(std::min)(219,(std::max)(cy,static_cast<int>(helm_home/220))+kHelmReconnect);
+            const int rw=rx1-rx0+1,rh=ry1-ry0+1;
+            std::vector<unsigned char> reached(static_cast<size_t>(rw)*rh,0);
+            auto ri=[&](unsigned q)->int {const int x=static_cast<int>(q%220),y=static_cast<int>(q/220);
+                return x<rx0 || x>rx1 || y<ry0 || y>ry1?-1:(y-ry0)*rw+(x-rx0);};
+            std::vector<unsigned> queue{helm_home};reached[static_cast<size_t>(ri(helm_home))]=1;
+            for(size_t head=0;head<queue.size();++head)for(unsigned d=0;d<6;++d) {
+                const unsigned nb=sortie::neighbor(queue[head],d);const int k=nb<48400?ri(nb):-1;if(k<0 || reached[static_cast<size_t>(k)])continue;
+                Obj t=table(0xE270,nb,48399);if(!valid(t) || t[0x14]!=own)continue;
+                Obj terrain=fn<Obj(__fastcall *)(Obj)>(GA(GA_233310))(t);
+                if(!valid(terrain) || fn<int(__fastcall *)(Obj)>(GA(GA_BF1B0))(terrain)<=0)continue;
+                reached[static_cast<size_t>(k)]=1;queue.push_back(nb);
+                const int dist=distance(here,nb);if(dist<1 || nb==helm_home)continue;
+                if(helm_water(nb)) {if(dist<best_d) {best=nb;best_d=dist;}}
+                else if(helm_shore(nb) && dist<bank_d) {bank=nb;bank_d=dist;}
+            }
+            if(best>=48400)best=bank;
+        } else {
+            for(int y=(std::max)(0,cy-kHelmReconnect);y<=(std::min)(219,cy+kHelmReconnect);++y)
+                for(int x=(std::max)(0,cx-kHelmReconnect);x<=(std::min)(219,cx+kHelmReconnect);++x) {
+                    const unsigned q=static_cast<unsigned>(y*220+x);const int d=distance(here,q);
+                    if(d<1 || d>kHelmReconnect || d>=best_d || !helm_water(q))continue;
+                    Obj t=table(0xE270,q,48399);if(!valid(t) || t[0x14]!=own)continue;
+                    best=q;best_d=d;
+                }
+        }
+        if(best>=48400) {   // no hex of the castle's net found: the mission goes on
+            log_event("helm_reconnect_none",army_id(army),0,helm_home);
+            army_journal::note(army,L"병참 끊김: 출진 성 보급망 칸을 찾지 못함 → 임무 계속");
+        } else {
+            unsigned ask[1]={best};
+            helm_site=9;
+            if(helm_route(army,p,ask,1)) {
+                log_event("helm_reconnect",army_id(army),best,helm_home);   // value = the join hex, hex = the castle
+                army_journal::note(army,L"병참 끊김 → 출진 성 보급망 칸 (%u,%u)로 돌아가 잇기 (%d칸)",best%220,best/220,distance(here,best));
+                return true;
+            }
+            log_event("helm_reconnect_noway",army_id(army),helm_route_why,best);
+        }
+    }
     if(p.helm_delay)return helm_delay_step(army,p,day);
     if(helm_home_call(army,p,own,here))return helm_switch_again(army,p);   // local186
     Obj area=helm_area_object(p.helm_area);
@@ -1318,8 +2220,9 @@ static bool helm_step(Obj army,Progress &p) { COST_SCOPE("campaign:helm_step");
         else {
             if(p.helm_area!=lost_area) {log_event("helm_port_retake",army_id(army),p.helm_area|(lost_area<<16),lost_base);p.helm_area=static_cast<unsigned short>(lost_area);}
             p.region_target=static_cast<unsigned short>(lost_base);
+            helm_site=3;
             if(here!=lost_base && helm_route(army,p,&lost_base,1))return true;   // local269 (was retake_route_order)
-            if(army[0x37]!=13) {   // on the base or no way there today: wait and fight in range
+            if(army[0x37]!=13 && order_layer::allow(army,order_layer::kHelm,8)) {   // on the base or no way there today: wait and fight in range
                 fn<void(__fastcall *)(Obj)>(GA(GA_A3370))(army);
                 fn<void(__fastcall *)(Obj,int)>(GA(GA_2ECEA0))(army,13);
                 fn<void(__fastcall *)(Obj,int,int)>(GA(GA_2ECF00))(army,255,0);
@@ -1332,6 +2235,8 @@ static bool helm_step(Obj army,Progress &p) { COST_SCOPE("campaign:helm_step");
     // local271 (user 2026-11-20 "주창 내가 봤는데 3칸인가 4칸 움직인 날이 있어.. 조타는 매순마다 끊임없이 움직여야하는데.."; local270
     // log: a ship stood the rest of a 순 at its goal, two 순 on the river when its pick had no way, and one walked the 건업 island
     // for three 순): the relay chain after its first points, for a new pick and for the top-up of a kept goal.
+    // local359: the ship's 1.3순 reach (never below the older 15 / 16 hexes) replaces the fixed pad and top-up thresholds
+    const int reach=helm_reach(army),pad_total=(std::max)(reach,kHelmPadTotal);
     auto grow=[&](unsigned *chain,unsigned n,unsigned *avoid,unsigned navoid,unsigned origin)->unsigned {
         while(n<kHelmRelays+1) {   // local273: relays on water only (local272: 소호 bank relays walked the ships ashore)
             const unsigned next=helm_pick(own,p.helm_area,chain[n-1],army,nullptr,nullptr,kHelmLeg,avoid,navoid,false,0,true);
@@ -1360,10 +2265,10 @@ static bool helm_step(Obj army,Progress &p) { COST_SCOPE("campaign:helm_step");
             if(n>before)log_event("helm_chain_extend",army_id(army),before|(n<<8),chain[n-1]);
         }
         int total=0;for(unsigned i=0;i<n;++i)total+=distance(i?chain[i-1]:origin,chain[i]);
-        if(total<kHelmPadTotal && n<kHelmRelays+1) {   // local171: a short chain goes on over our own water
+        if(total<pad_total && n<kHelmRelays+1) {   // local171: a short chain goes on over our own water
             HelmTower tw[64];const unsigned ntw=helm_towers(own,chain[n-1],kHelmLeg*3,tw,64);
             const unsigned before=n;
-            while(n<kHelmRelays+1 && total<kHelmPadTotal) {
+            while(n<kHelmRelays+1 && total<pad_total) {
                 const unsigned next=helm_pad_pick(own,chain[n-1],origin,army,avoid,navoid,tw,ntw);
                 if(next>=48400)break;
                 total+=distance(chain[n-1],next);chain[n++]=next;avoid[navoid++]=next;
@@ -1371,6 +2276,15 @@ static bool helm_step(Obj army,Progress &p) { COST_SCOPE("campaign:helm_step");
             if(n>before)log_event("helm_chain_pad",army_id(army),before|(n<<8)|(static_cast<unsigned>(total)<<16),chain[n-1]);
         }
         return n;
+    };
+    // local359 (local356 log: 7 one-point orders of 1..5 hexes laid again to a kept goal, the ship stood the rest of the 순): a chain
+    // shorter than the reach goes on past its goal before it is laid again.
+    auto grow_short=[&](unsigned *chain,unsigned n)->unsigned {
+        int total=0;for(unsigned i=0;i<n;++i)total+=distance(i?chain[i-1]:here,chain[i]);
+        // a land goal (a landing) stays the last point: helm_route passes over a non-last point off the water
+        if(!n || n>=kHelmRelays+1 || total>=reach || !helm_water(chain[n-1]))return n;
+        unsigned avoid[kHelmRelays+4],navoid=0;avoid[navoid++]=here;for(unsigned i=0;i<n;++i)avoid[navoid++]=chain[i];
+        return grow(chain,n,avoid,navoid,here);
     };
     if(!why && p.helm_pick_day!=day) {
         p.helm_pick_day=day;
@@ -1437,6 +2351,7 @@ static bool helm_step(Obj army,Progress &p) { COST_SCOPE("campaign:helm_step");
                 if(launch<48400) {avoid[navoid++]=launch;if(best!=launch)chain[n++]=launch;}
                 chain[n++]=best;avoid[navoid++]=best;
                 if(distance(from,best)<=kHelmSweep)n=grow(chain,n,avoid,navoid,from);   // local263: relays after a first point up to kHelmSweep on
+                helm_site=4;
                 if(helm_route(army,p,chain,n)) {p.helm_stuck=0;return true;}   // local269 (was helm_chain_order)
                 const unsigned failed=helm_route_why;tried[ntried++]=best;last_failed=failed;
                 no_way=no_way && (failed==kPathNone || failed==kPathTarget || failed==kPathRange);
@@ -1447,6 +2362,7 @@ static bool helm_step(Obj army,Progress &p) { COST_SCOPE("campaign:helm_step");
                 log_event("helm_retry",army_id(army),best|(failed<<16),next);   // value = the pick with no way | why << 16, hex = next pick
                 best=next;
             }
+            helm_site=5;
             if(launch<48400 && helm_route(army,p,&launch,1)) {p.helm_stuck=0;return true;}
             route_failed=true;
             // local273 (user 2026-11-20 "(3) 도 적용해"; local272 log: picks in the 소호 lake, a water body the ship's river does
@@ -1484,10 +2400,11 @@ static bool helm_step(Obj army,Progress &p) { COST_SCOPE("campaign:helm_step");
             unsigned chain[kHelmRelays+1];unsigned n=helm_points_ahead(army,target,chain);
             int ahead=0;for(unsigned i=0;i<n;++i)ahead+=distance(i?chain[i-1]:here,chain[i]);
             if(n==kHelmRelays+1) {chain[0]=target;n=1;}   // six points within kHelmTopUp hexes are a short-stride way: laid again from the goal
-            if(n && ahead<=kHelmTopUp) {
+            if(n && ahead<=reach) {   // local359: the ship's 1.3순 (was kHelmTopUp, 16)
                 unsigned avoid[kHelmRelays+4],navoid=0;avoid[navoid++]=here;for(unsigned i=0;i<n;++i)avoid[navoid++]=chain[i];
                 const unsigned before=n;n=grow(chain,n,avoid,navoid,here);
                 // value = hexes left | points before << 8 | points after << 12, hex = the new goal
+                helm_site=6;
                 if(n>before && helm_route(army,p,chain,n)) {
                     log_event("helm_topup",army_id(army),static_cast<unsigned>(ahead)|(before<<8)|(n<<12),p.region_target);
                     p.helm_stuck=0;return true;
@@ -1504,7 +2421,9 @@ static bool helm_step(Obj army,Progress &p) { COST_SCOPE("campaign:helm_step");
     // and on a later 순 it is laid again through the relays still ahead, never the goal alone.
     if(!why && target<48400 && here!=target && army[0x37]==1 && army[0x38]==9 && word(army,0x3A)==target && word(army,0x48)<48400) {
         if(helm_sailing_ok(army,p,target) || (p.helm_routed && p.retake_day==day)) {p.helm_stuck=0;return true;}
-        unsigned ahead[kHelmRelays+1];const unsigned na=helm_points_ahead(army,target,ahead);
+        unsigned ahead[kHelmRelays+1];unsigned na=helm_points_ahead(army,target,ahead);
+        na=grow_short(ahead,na);   // local359
+        helm_site=7;
         if(helm_route(army,p,ahead,na) || helm_water(word(army,0x48))) {p.helm_stuck=0;return true;}
         route_failed=true;
     }
@@ -1519,12 +2438,16 @@ static bool helm_step(Obj army,Progress &p) { COST_SCOPE("campaign:helm_step");
         log_event("helm_delay_start",army_id(army),word(army,0x16),static_cast<unsigned>(p.helm_delay_until));
         return helm_delay_step(army,p,day);
     }
-    if(!route_failed && target<48400 && here!=target && helm_route(army,p,&target,1)) {p.helm_stuck=0;return true;}   // local269 (was retake_route_order)
+    if(!route_failed && target<48400 && here!=target) {   // local269 (was retake_route_order)
+        unsigned chain[kHelmRelays+1]={target};const unsigned n=grow_short(chain,1);   // local359: past a near goal
+        helm_site=8;
+        if(helm_route(army,p,chain,n)) {p.helm_stuck=0;return true;}
+    }
     if(target<48400 && here!=target) {   // local161: no way there today: pick again tomorrow (local169: counts as a stuck day)
         p.region_target=48400;
         if(p.helm_ring && p.helm_pick_day==day && ++p.helm_stuck>=kHelmStuckDays) {log_event("helm_stuck_return",army_id(army),word(army,0x16),p.helm_area);recovery_return(army,p);return true;}
     }
-    if(army[0x37]!=13) {   // nothing safe to paint now: wait; the original combat fights in range
+    if(army[0x37]!=13 && order_layer::allow(army,order_layer::kHelm,9)) {   // nothing safe to paint now: wait; the original combat fights in range
         fn<void(__fastcall *)(Obj)>(GA(GA_A3370))(army);
         fn<void(__fastcall *)(Obj,int)>(GA(GA_2ECEA0))(army,13);
         fn<void(__fastcall *)(Obj,int,int)>(GA(GA_2ECF00))(army,255,0);
@@ -1534,6 +2457,8 @@ static bool helm_step(Obj army,Progress &p) { COST_SCOPE("campaign:helm_step");
 }
 static bool intercept_step(Obj army,Progress &p) { COST_SCOPE("campaign:intercept_step");
     if(p.helm)return helm_step(army,p);
+    order_layer::Scope family_scope(order_layer::kCampaign);   // local360 order layer: the gate intercept counts as 원정
+    if(!order_layer::claim(army,order_layer::kCampaign,42))return true;
     const unsigned own=army_force(army),here=word(army,0x2A);const int day=game_day();
     if(p.returning) {recovery_return(army,p);return true;}
     Obj gate=intercept_gate_object(p.intercept_gate);
@@ -1566,7 +2491,7 @@ static bool intercept_step(Obj army,Progress &p) { COST_SCOPE("campaign:intercep
     }
     p.motion_day=day;   // standing behind the gate is the mission, not a stall
     if(target<48400 && here!=target && retake_route_order(army,p,target))return true;
-    if(army[0x37]!=13) {   // at the stand (or no way to it today): wait there; the original combat fights in range
+    if(army[0x37]!=13 && order_layer::allow(army,order_layer::kCampaign,10)) {   // at the stand (or no way to it today): wait there; the original combat fights in range
         fn<void(__fastcall *)(Obj)>(GA(GA_A3370))(army);
         fn<void(__fastcall *)(Obj,int)>(GA(GA_2ECEA0))(army,13);
         fn<void(__fastcall *)(Obj,int,int)>(GA(GA_2ECF00))(army,255,0);
@@ -1574,31 +2499,48 @@ static bool intercept_step(Obj army,Progress &p) { COST_SCOPE("campaign:intercep
     }
     return true;
 }
-// wall_age_siege (user 2026-11-21, docs/NEUTRAL_WALL_AGE.md 5절): the siege-weapon unit. It first marches on its departure way
-// (move order with the relay points around hostile armies); within kWallSiegeNear hexes of its wall, or once that move order is
-// over, it takes the wall order - the route_hook breach entry (assign_siege, put back by daily/after like every breach). While
-// the wall stands the entry holds; when it fell or the entry ended, the same wall again if it still stands, else the next target
-// within kWallSiegeRetarget hexes (round robin); none, the switch off, under 1,000 soldiers or a retreat = home by the intercept
-// units' return (recovery_return). On the way home the unit no longer counts towards the ten.
-static constexpr int kWallSiegeRetarget=30,kWallSiegeNear=6;
+// path_wall_siege (local316, user 2026-11-23, docs/NEUTRAL_WALL_AGE.md 5절): a 충차·투석 companion. It first marches on its
+// departure way (move order with the relay points around hostile armies); within kWallSiegeNear hexes of its wall, or once that
+// move order is over, it takes the wall order - the route_hook breach entry (assign_siege, put back by daily/after like every
+// breach). While the wall stands the entry holds. When it fell or the entry ended: the same wall again if it still stands, else
+// the next finished neutral wall within 1 hex of the fallen one (route_hook::siege_chain, user 「중립건물 파괴하고나서 인접한
+// 1헥스이내에 중립건물 있으면 계속 파괴」); none, the switch off, under 1,000 soldiers or a retreat = home by the intercept units'
+// return (recovery_return). Morale is no reason to go home: route_hook::siege_morale recovers it first (a band hold or a band
+// it builds). On the way home the unit no longer counts towards the ten.
+static constexpr int kWallSiegeNear=6;
 static bool wall_siege_step(Obj army,Progress &p) { COST_SCOPE("campaign:wall_siege_step");
     if(p.returning) {recovery_return(army,p);return true;}
     unsigned why=0;
-    if(!mod_features.wall_age_siege)why=1;
+    if(!mod_features.path_wall_siege)why=1;
     else if(word(army,0x16)<1000)why=2;
     else if(army[0x37]==11 || army[0x37]==12)why=3;
-    // a hit-response breach or a morale stop (route_hook hold) first, a status (+0x140) waits: no retarget or way home for that
+    // the morale recovery (band hold or our band build) first: no wall order meanwhile
+    if(!why && !army[0x140] && route_hook::siege_morale(army,p)) {p.motion_day=game_day();return true;}
+    // a hit-response breach or a status (+0x140) waits: no next wall or way home for that
     if(!why && !route_hook::siege_holding(army) && (army[0x140] || (route_hook_owns && route_hook_owns(army)))) {p.motion_day=game_day();return true;}
     if(!why && !route_hook::siege_holding(army)) {
+        const unsigned here=word(army,0x2A);
         const unsigned wall_hex=p.siege_wall?route_hook::siege_wall_hex(p.siege_wall):48400u;
-        if(wall_hex<48400 && army[0x37]==1 && distance(word(army,0x2A),wall_hex)>kWallSiegeNear) {p.motion_day=game_day();return true;}   // on the way
-        unsigned next=wall_hex<48400 && route_hook::assign_siege(army,p.siege_wall,false)?p.siege_wall:0u;
+        const bool standing=wall_hex<48400 && wall_hex==p.siege_hex;   // the same building (an id is reused after a fall)
+        // on the way: the fifth army usually reaches the wall first, so a wall that fell meanwhile is no reason to leave the
+        // departure way (a breach order written far away drops its relays); the next wall is looked for on arrival. A move
+        // order whose target hex is the one it stands on is over (after a band hold, say), not on the way.
+        const bool moving=army[0x37]==1 && !(army[0x38]==9 && word(army,0x3A)==here);
+        if(moving && here<48400 && p.siege_hex<48400 && distance(here,standing?wall_hex:p.siege_hex)>kWallSiegeNear) {p.motion_day=game_day();return true;}
+        unsigned next=standing && route_hook::assign_siege(army,p.siege_wall,false)?p.siege_wall:0u;
         if(!next) {
-            next=route_hook::siege_retarget(army,kWallSiegeRetarget,p.siege_wall);
-            // value = army, hex = old wall | new wall << 16, third = army hex
-            if(next)log_event("wall_siege_retarget",army_id(army),p.siege_wall|(next<<16),word(army,0x2A));
+            const unsigned anchor=standing?wall_hex:p.siege_hex;
+#ifndef NO_RUNTIME_LOG
+            // value = wall | still standing << 16, hex = hexes from the unit to that wall's hex
+            log_event("path_wall_siege_wall_end",army_id(army),p.siege_wall|(standing?1u<<16:0u),
+                      here<48400 && anchor<48400?static_cast<unsigned>(distance(here,anchor)):65535u);
+#endif
+            next=route_hook::siege_chain(army,anchor,p.siege_wall);
+            // value = old wall | new wall << 16, hex = new wall hex
+            if(next)log_event("path_wall_siege_chain",army_id(army),p.siege_wall|(next<<16),route_hook::siege_wall_hex(next));
         }
-        if(next)p.siege_wall=static_cast<unsigned short>(next);else why=4;
+        if(next) {p.siege_wall=static_cast<unsigned short>(next);p.siege_hex=static_cast<unsigned short>(route_hook::siege_wall_hex(next));}
+        else why=4;
     }
     if(why) {
         // value = army, hex = last wall, third = reason (1 switch off, 2 under 1,000, 3 retreat, 4 no wall left) | soldiers << 8
@@ -1658,6 +2600,7 @@ static unsigned next_region(Obj army, Progress &p, unsigned city_hex,bool sequen
 }
 static void prepare_local_build(Obj army, Progress &p) { COST_SCOPE("campaign:prepare_local_build");
     if(p.facility || p.credit || p.build_chain)return;
+    if(mod_build_ledger::retire_old_writers && computer_side_army(army))return;   // 10.9 stage 1: no build credit for a computer army (its old builds are retired)
     Obj area=army_area(army);if(!valid(area))return;
     unsigned hex=word(area,0x3A);Obj center=table(0xE270,hex,48399);
     Obj goal=p.campaign?campaign_goal(p.city):nullptr;
@@ -1669,7 +2612,7 @@ static void prepare_local_build(Obj army, Progress &p) { COST_SCOPE("campaign:pr
     // standing on its own ground within 10 hexes of that castle may build, and only while the region
     // around it has none of the siege facilities (fort 4, catapult 6, band 7, camp 3) of its force,
     // including ones another army is already building. Passing friendly regions build nothing.
-    if(mod_features.mission_v2 && !p.regional_worker && !builder_force(army_force(army))) {
+    if(mod_features.mission_v2 && !p.regional_worker) {
         if(!goal || !hostile_city(army,p.city) || !valid(standing) || standing[0x14]!=army_force(army) ||
            castle>=48400 || distance(word(army,0x2A),castle)>10)return; // 8 -> 10 (user 2026-11-01)
         // local53: no longer stops at the first siege facility; try_build builds catapult/watchtower and fort/camp up to
@@ -1693,6 +2636,7 @@ static void prepare_local_build(Obj army, Progress &p) { COST_SCOPE("campaign:pr
     p.build_chain=true;p.build_center=static_cast<unsigned short>(hex);p.cycle_mask=0;
 }
 static bool recovery_return(Obj army, Progress &p) { COST_SCOPE("campaign:recovery_return");
+    order_layer::Scope family_scope(order_layer::kReturn);   // local360 order layer: the top family, whoever calls it
     Obj origin=fn<Obj(__fastcall *)(Obj)>(GA(GA_22BFE0))(army);
     unsigned hex=valid(origin)?fn<unsigned(__fastcall *)(Obj)>(GA(GA_22F190))(origin):48400;
     Obj tile=table(0xE270,hex,48399);
@@ -1708,6 +2652,7 @@ static bool recovery_return(Obj army, Progress &p) { COST_SCOPE("campaign:recove
         if(!origin)return false;
     }
     if(word(army,0x2A)==hex) {p.returning=false;return false;}
+    if(!order_layer::allow(army,order_layer::kReturn,11))return false;   // local360 order layer (the top family: refused by nobody)
     fn<void(__fastcall *)(Obj)>(GA(GA_A3370))(army);
     // A gate home (base 52..61) takes the original gate-retreat form: action 12, target kind 6, gate
     // number base-51 (611C0). The former city form (11/5/base) was rejected by daily processing every
@@ -1716,7 +2661,7 @@ static bool recovery_return(Obj army, Progress &p) { COST_SCOPE("campaign:recove
     if(p.returning && army[0x37]!=(gate?12:11))log_event("return_order_not_kept",army_id(army),army[0x37],base);
     fn<void(__fastcall *)(Obj,int)>(GA(GA_2ECEA0))(army,gate?12:11);
     fn<void(__fastcall *)(Obj,int,int)>(GA(GA_2ECF00))(army,gate?6:5,static_cast<int>(gate?base-51:base));
-    fn<void(__fastcall *)(Obj)>(GA(GA_26E260))(army);
+    {COST_EXTRA("mod_repath:campaign");fn<void(__fastcall *)(Obj)>(GA(GA_26E260))(army);}
     if(!p.returning)log_event(p.forced_return?"forced_return_home":"idle_return_home",army_id(army),word(army,0x16),hex);
     p.returning=true;p.recovery_hex=static_cast<unsigned short>(hex);p.campaign=false;
     p.region_target=48400;p.staging_hex=48400;return true;
@@ -1749,11 +2694,33 @@ static unsigned siege_tile_distance(unsigned a,unsigned b) { COST_SCOPE("campaig
     if(a>=48400 || b>=48400)return 9999u;
     return static_cast<unsigned>(distance(a,b));
 }
+#ifndef NO_RUNTIME_LOG
+// Diagnostic only (user 2026-11-24 「추행진이 관문 너머(적소속이라 통과불가)의 건물을 파괴하느라 병력을 허비」): the log cannot show
+// whether a gate stands between a native fort assault (action 6, kind 11) and its building. An army whose distance to the
+// building has not shrunk for 10 days logs fort_assault_stall (army, building hex, army hex) once per 10 days; the hexes are
+// matched against the gate tiles offline. No order is touched.
+static void fort_assault_stall_probe(Obj army,unsigned building,unsigned building_hex) { COST_SCOPE("campaign:fort_assault_stall_probe");
+    const unsigned id=army_id(army);const unsigned here=word(army,0x2A);
+    if(!id || id>500 || building_hex>=48400 || here>=48400)return;
+    static struct {Obj root;unsigned building;unsigned best;int since,day;} rows[501];
+    auto &r=rows[id];const int day=game_day();
+    if(r.root==world() && r.building==building && r.day==day)return;
+    const unsigned d=static_cast<unsigned>(distance(here,building_hex));
+    if(r.root!=world() || r.building!=building) {r={world(),building,d,day,day};return;}
+    r.day=day;
+    if(d<r.best) {r.best=d;r.since=day;return;}
+    if(day-r.since>=10 && d>1) {log_event("fort_assault_stall",id,building_hex,here);r.since=day;}
+}
+#endif
 static bool native_on_mission(Obj army) { COST_SCOPE("campaign:native_on_mission");
     Obj troops=table(0x7F8D8,word(army,0x58),500);if(!valid(troops) || !attack_mode(word(troops,0x14)))return false;
-    if(native_fort_assault(army)) {
+    unsigned fort_hex=48400;
+    if(native_fort_assault(army,&fort_hex)) {
         static volatile LONG samples;
         if(InterlockedIncrement(&samples)<=200)log_event("native_fort_assault",army_id(army),word(army,0x3A),word(army,0x2A));
+#ifndef NO_RUNTIME_LOG
+        fort_assault_stall_probe(army,word(army,0x3A),fort_hex);
+#endif
         return true;
     }
     unsigned goal=word(troops,0x16);
@@ -1841,6 +2808,7 @@ static bool targetless(Obj army) { COST_SCOPE("campaign:targetless");
     return true;
 }
 static bool recover_idle(Obj army, Progress &p) { COST_SCOPE("campaign:recover_idle");
+    order_layer::Scope family_scope(order_layer::kCampaign);   // local360 order layer
     if(!p.forced_return && p.returning && word(army,0x16)>=1000) {p.returning=false;return false;}
     if(p.returning)return recovery_return(army,p);
     if(!targetless(army) || p.facility || priority_mission(army,p))return false;
@@ -1882,6 +2850,7 @@ static bool recover_idle(Obj army, Progress &p) { COST_SCOPE("campaign:recover_i
 // Keep the old per-unit marker cleared; there is no assembly gate in v5.
 static void pause_assembly(Progress &p) {p.staging_hex=48400;}
 static bool campaign_step(Obj army, Progress &p, Obj node=nullptr, Obj context=nullptr) { COST_SCOPE("campaign:campaign_step");
+    order_layer::Scope family_scope(order_layer::kCampaign);   // local360 order layer
     Obj goal=campaign_goal(p.city);
     if(!goal || !hostile_city(army,p.city)) {p.campaign=false;return false;}
     unsigned hex=fn<unsigned(__fastcall *)(Obj)>(GA(GA_22F190))(goal);
@@ -1898,13 +2867,14 @@ static bool campaign_step(Obj army, Progress &p, Obj node=nullptr, Obj context=n
     p.credit=false;p.build_chain=false;p.region_blocked_day=-1;
     offensive_order(army,p.city,true);
     (void)node;(void)context;
-    fn<void(__fastcall *)(Obj)>(GA(GA_26E260))(army);
+    {COST_EXTRA("mod_repath:campaign");fn<void(__fastcall *)(Obj)>(GA(GA_26E260))(army);}
     log_event("campaign_city_last_fallback",army_id(army),p.city,hex);
     return true;
 }
 static bool campaign_morale_priority(Obj army,Progress &p);
 // AI-CONTRACT [writer order]: Ordering is behavior. Audit competing command writers, same-day callbacks, goal capture, identity reuse and direct-player ownership before moving a branch; compare campaign priority/operation fixtures.
 static bool campaign_individual_priority(Obj army,Progress &p) { COST_SCOPE("campaign:campaign_individual_priority");
+    order_layer::Scope family_scope(order_layer::kCampaign);   // local360 order layer
     if(campaign_forced_siege_priority(army,p))return true;
     const CampaignHit &hit=campaign_hits[army_id(army)];
     bool recent_hit=hit.present && hit.root==world() && hit.victim==army && hit.commander==word(army,0x12) &&
@@ -1930,11 +2900,24 @@ static bool campaign_individual_priority(Obj army,Progress &p) { COST_SCOPE("cam
     // A route_hook correction (morale hold / wall breach) is the only mod writer for this army; holding still is intended.
     if(route_hook_owns && route_hook_owns(army)) {p.motion_day=game_day();return true;}
     if(mod_features.stationary_retreat && !p.forced_return && game_day()-p.motion_day>=campaign_stationary_days) {
+#ifndef NO_RUNTIME_LOG
+        // local317 diagnostic: what the army was doing when the forty days ran out, read before the retreat clears it.
+        // four_turn_detail value = action << 24 | kind << 16 | order target, hex = mod work: facility kind (0..255) | 0x100 regional
+        // worker | 0x200 retake | 0x400 campaign | 0x800 intercept | 0x1000 morale recovery | 0x2000 credit | 0x4000 build chain |
+        // 0x8000 siege city set | p.city << 16.
+        const unsigned stall_order=(static_cast<unsigned>(army[0x37])<<24)|(static_cast<unsigned>(army[0x38])<<16)|word(army,0x3A);
+        const unsigned stall_work=(p.facility&0xFFu)|(p.regional_worker?1u<<8:0u)|(p.retake?1u<<9:0u)|(p.campaign?1u<<10:0u)|
+            (p.intercept?1u<<11:0u)|(p.morale_recovering?1u<<12:0u)|(p.credit?1u<<13:0u)|(p.build_chain?1u<<14:0u)|
+            (p.siege_city?1u<<15:0u)|(static_cast<unsigned>(p.city)<<16);
+#endif
         p.forced_return=true;p.guard_beneficiary=0;p.combat_target=0;p.combat_city=0;
         p.facility=0;p.credit=false;p.build_chain=false;
         p.morale_recovering=false;p.morale_building=false;p.morale_saved=false;
         army[0x46]=0;*reinterpret_cast<unsigned short *>(army+0x42)=48400;
         log_event("four_turn_stationary_retreat",army_id(army),word(army,0x16),word(army,0x2A));
+#ifndef NO_RUNTIME_LOG
+        log_event("four_turn_detail",army_id(army),stall_order,stall_work);   // local317
+#endif
     }
     if(p.forced_return)return recovery_return(army,p);
     // Original AI owns army interception and castle retaliation. Damage is
@@ -1950,7 +2933,7 @@ static bool campaign_individual_priority(Obj army,Progress &p) { COST_SCOPE("cam
         if(campaign_area_id(h)==campaign_area_id(word(army,0x2A)))prepare_local_build(army,p);
         if(!p.credit && !p.build_chain) {
             if(campaign_near_capture(army,p))return true;
-            offensive_order(army,p.siege_city,true);fn<void(__fastcall *)(Obj)>(GA(GA_26E260))(army);return true;
+            offensive_order(army,p.siege_city,true);{COST_EXTRA("mod_repath:campaign");fn<void(__fastcall *)(Obj)>(GA(GA_26E260))(army);}return true;
         }
     }
     return false;

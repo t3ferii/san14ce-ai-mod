@@ -1,0 +1,72 @@
+{
+ "schema": 2,
+ "id": "route-display",
+ "title": "route-display",
+ "host": "convenience",
+ "build": "split",
+ "status": "active",
+ "hub": false,
+ "alias_of": "",
+ "depends": [
+  "ai"
+ ],
+ "conflicts": [],
+ "owns": [
+  "src/native_route_display.inl",
+  "src/move_days_core.inl",
+  "src/route_display.hlsl",
+  "src/route_display_vs.h",
+  "src/route_display_ps.h"
+ ],
+ "sources": [
+  "src/native_route_display.inl",
+  "src/move_days_core.inl",
+  "src/route_display.hlsl",
+  "src/route_display_vs.h",
+  "src/route_display_ps.h"
+ ],
+ "tests": [
+  "split-module"
+ ],
+ "hook_owners": [],
+ "checks": [
+  "split-module"
+ ],
+ "ini": [
+  {
+   "section": "officer_ui",
+   "key": "route_display"
+  }
+ ],
+ "installer": {
+  "items": [
+   {
+    "section": "officer_ui",
+    "key": "route_display"
+   }
+  ]
+ },
+ "ui": [],
+ "provides": [],
+ "uses": [],
+ "hooks": [],
+ "registry": {
+  "rows": [
+   {
+    "name": "route_display",
+    "module": "route-display",
+    "cond": "defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)",
+    "off_id": 0,
+    "wanted": "mod_features.route_display",
+    "install": "(route_display::install(),true)",
+    "refused": "",
+    "after": [],
+    "seq": 168
+   }
+  ],
+  "subscriptions": [],
+  "unity": [],
+  "flags": []
+ },
+ "notes": ""
+}

@@ -14,7 +14,9 @@ inline void set_then_retain(Setter setter,Retain retain,Object node,Object perso
 constexpr size_t kMax=256;
 // User/Claude thresholds, 2026-10-25: leave RAM headroom for the game/OS on smaller PCs.
 // These are precautionary limits, not a demonstrated cause or cure of that crash.
-constexpr unsigned kMemoryLoad=85;
+// local336 (user 2026-11-25 "①+② 둘 다"): the 85 % load condition is gone. On a 32 GB PC it meant "low" below
+// 4.9 GB available, and the local335 run (87 % load, ~4.3 GB available) kept no pin and prefetched no face for the whole
+// game. Only the absolute available-RAM condition (kAvailPhys) remains; the load is still read for the log.
 // User decision 2026-10-25: one-second checks are too frequent; sample at most every 10 seconds.
 constexpr unsigned long long kAvailPhys=1536ull*1024*1024,kMemoryIntervalMs=10000;
 struct Pins {
@@ -58,13 +60,17 @@ struct Pending {
 };
 struct Memory {
     unsigned long long checked_ms=0;bool checked=false,low=false;
+    bool changed=false;unsigned last_load=0;unsigned long long last_available=0;   // local336: for the state-change log
     // read(load,available) returns false on query failure; preserve the last successful state.
     template<class Read> bool sample(unsigned long long now,Read read) {
         if(checked && now-checked_ms<kMemoryIntervalMs)return false;
         checked=true;checked_ms=now;
         unsigned load=0;unsigned long long available=0;
         if(!read(load,available))return false;
-        low=load>=kMemoryLoad || available<kAvailPhys;return true;
+        const bool was=low,first=last_available==0;
+        low=available<kAvailPhys;last_load=load;last_available=available;
+        if(first || was!=low)changed=true;
+        return true;
     }
 };
 // Callbacks execute synchronously on the caller's UI thread. An unfinished matching prefetch
@@ -100,5 +106,53 @@ inline bool prepare_pin(Pins &p,const void *table,int id,int refs,bool prefetch,
     }
     if(p.count==kMax)trim(p,1,1,waiting,count_of,release,removed);
     return p.count<kMax;   // all pins may still be waiting: leave the new face to the original
+}
+// local336 (Fable advice 1): a face the prefetch may not pin (RAM low, or every pin still waiting) is still requested,
+// with a temporary reference instead of a pin. The army flag set for it takes the original's own reference; ours is then
+// released, so the face costs no memory beyond what the original loads a few frames later anyway. A temporary no flag
+// consumed is released only after its job finished (an unfinished job is never released: local254 blank portraits).
+// At most kTemps at a time, which also bounds the requests per appear list (Pending drops beyond 256 silently).
+constexpr size_t kTemps=32;
+constexpr unsigned long long kTempAgeMs=3000;   // an unconsumed temporary older than this is released once its job is done
+struct Temps {
+    const void *table=nullptr;int ids[kTemps];const void *jobs[kTemps];unsigned long long at[kTemps];size_t count=0;
+    void reset(const void *t) {if(t!=table) {table=t;count=0;}}
+    long find(int id) const {for(size_t i=0;i<count;++i)if(ids[i]==id)return static_cast<long>(i);return -1;}
+    bool add(int id,const void *job,unsigned long long now) {
+        if(count==kTemps || find(id)>=0)return false;
+        ids[count]=id;jobs[count]=job;at[count++]=now;return true;
+    }
+    void erase(size_t i) {--count;ids[i]=ids[count];jobs[i]=jobs[count];at[i]=at[count];}
+};
+enum class Ask {Skip,Pin,Temp};
+template<class Read,class Waiting,class Count,class Release,class Removed>
+inline Ask prepare_prefetch(Pins &p,Temps &t,const void *table,int id,int refs,Memory &memory,unsigned long long now,
+                            Read read,Waiting waiting,Count count_of,Release release,Removed removed) {
+    t.reset(table);
+    if(prepare_pin(p,table,id,refs,true,memory,now,read,waiting,count_of,release,removed))return Ask::Pin;
+    if(!table || id<=0 || refs!=0 || p.has(id) || t.find(id)>=0 || t.count==kTemps)return Ask::Skip;
+    return Ask::Temp;   // unloaded, not pinned: request it without keeping it
+}
+// After the army flag set the face (the original took its reference): release ours when the count shows both.
+// Fewer than two references: keep ours (never take the flag's only reference away) and drop only the bookkeeping.
+template<class Release>
+inline unsigned consume_temp(Temps &t,int id,int refs,Release release) {
+    const long i=t.find(id);if(i<0)return 0;
+    t.erase(static_cast<size_t>(i));
+    if(refs>=2) {release(id);return 1;}
+    return 3;
+}
+// Unconsumed temporaries older than kTempAgeMs whose job finished: release (refs > 0) and forget.
+template<class Waiting,class Count,class Release,class Done>
+inline unsigned expire_temps(Temps &t,unsigned long long now,Waiting waiting,Count refs,Release release,Done done) {
+    unsigned n=0;
+    for(size_t i=0;i<t.count;) {
+        const int id=t.ids[i];
+        if(now-t.at[i]<kTempAgeMs || waiting(id,t.jobs[i])) {++i;continue;}
+        t.erase(i);
+        if(refs(id)>0) {release(id);++n;}
+        done(id);
+    }
+    return n;
 }
 }

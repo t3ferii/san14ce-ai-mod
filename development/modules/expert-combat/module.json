@@ -56,7 +56,8 @@
    },
    {
     "section": "battle_rules",
-    "key": "expert_ingame"
+    "key": "expert_ingame",
+    "retired": true
    }
   ]
  },

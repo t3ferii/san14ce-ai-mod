@@ -162,6 +162,36 @@
    "src": "src/module_pointers.inl"
   },
   {
+   "key": "GA_1349260",
+   "kind": "vt",
+   "via": "direct",
+   "dll": "combat",
+   "owner": "combat_ai:corps_build_area_node",
+   "len": 8,
+   "policy": "refuse_if_changed",
+   "src": "src/module_pointers.inl"
+  },
+  {
+   "key": "GA_1349F48",
+   "kind": "vt",
+   "via": "direct",
+   "dll": "combat",
+   "owner": "combat_ai:corps_build_candidate_node",
+   "len": 8,
+   "policy": "refuse_if_changed",
+   "src": "src/module_pointers.inl"
+  },
+  {
+   "key": "GA_134A000",
+   "kind": "vt",
+   "via": "direct",
+   "dll": "combat",
+   "owner": "combat_ai:corps_build_hex_node",
+   "len": 8,
+   "policy": "refuse_if_changed",
+   "src": "src/module_pointers.inl"
+  },
+  {
    "key": "GA_134B390",
    "kind": "vt",
    "via": "direct",

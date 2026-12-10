@@ -29,6 +29,7 @@ static void *function(unsigned);
 template<class T> static T fn(unsigned rva) {return reinterpret_cast<T>(function(rva));}
 #define TERRAIN_FOAM_FIXTURE_LOOKUP() (++lookups)
 #define COST_SCOPE(x)
+#define COST_ORIG(x)
 #include "../src/native_terrain_foam.inl"
 static unsigned char objects[terrain_foam::Count][0xF0],handles[terrain_foam::Count][0x28];
 static bool __fastcall original_create(Obj a,Obj b,Obj c,Obj handle,Obj properties) {

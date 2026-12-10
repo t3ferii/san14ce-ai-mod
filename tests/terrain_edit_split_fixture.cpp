@@ -63,6 +63,9 @@ int main() {
         mod_features.terrain_edit=false;require(!split_pointer_enabled(p),"off publishes no terrain slot");
         reset();mod_features.trace_original=true;require(!split_pointer_enabled(p),"trace original skips terrain");
         reset();mod_features.convenience=false;require(!split_pointer_enabled(p),"group off skips terrain");
+        // 2026-12-04 standalone editor: with the group and 부동산 개발 off the editor keeps only the engine's trees slot
+        reset();mod_features.convenience=mod_features.terrain_edit=false;mod_features.scenario_editor=true;
+        require(split_pointer_enabled(p)==(p.slot==terrain_trees::Slot),"editor alone: only the engine's trees slot");
         reset();*reinterpret_cast<Obj *>(image+p.slot)=image+0x1234;split_feature_guards();
         if(p.slot==terrain_trees::Slot)require(mod_features.terrain_edit && !terrain_trees::permitted && mod_features.damage_preview,"foreign placement slot disables trees only (user 2026-10-29)");
         else require(!mod_features.terrain_edit && mod_features.damage_preview,"foreign slot disables only terrain");

@@ -1,6 +1,8 @@
 // User/Claude 2026-10-29: standalone fixture instrumentation declaration.
 #ifndef COST_SCOPE
 #define COST_SCOPE(name) do {} while(0)
+#define COST_ORIG(name) do {} while(0)
+#define COST_EXTRA(name) do {} while(0)
 #endif
 // User 2026-10-29 R2b: real WARP resources, production wrapper and UI boundary.
 #define WIN32_LEAN_AND_MEAN
@@ -57,6 +59,7 @@ static unsigned gpu_pixel(ID3D11Device *device,ID3D11DeviceContext *context,ID3D
 }
 int main() {
     using namespace terrain_render;
+    natural_edges=false;   // 2026-12-05: R2b pins the strict queue and pixels (natural edges: terrain_render_r2_fixture end)
     ui_thread=GetCurrentThreadId();tile0[0x10]=tile1[0x10]=1;
     ID3D11Device *device=nullptr;ID3D11DeviceContext *context=nullptr;
     require(SUCCEEDED(D3D11CreateDevice(nullptr,D3D_DRIVER_TYPE_WARP,nullptr,0,nullptr,0,D3D11_SDK_VERSION,&device,nullptr,&context)),"real software D3D11 device");

@@ -98,6 +98,10 @@
   },
   {
    "section": "extensions",
+   "key": "duel_relay_cam"
+  },
+  {
+   "section": "extensions",
    "key": "duel_relay_gap"
   },
   {
@@ -138,11 +142,7 @@
    },
    {
     "section": "game_flow",
-    "key": "fast_save"
-   },
-   {
-    "section": "extensions",
-    "key": "duel_multi",
+    "key": "fast_save",
     "retired": true
    },
    {
@@ -151,11 +151,22 @@
    },
    {
     "section": "extensions",
-    "key": "duel_relay_gap"
+    "key": "duel_relay_gap",
+    "retired": true
    },
    {
     "section": "extensions",
-    "key": "duel_relay_join"
+    "key": "duel_relay_join",
+    "retired": true
+   },
+   {
+    "section": "extensions",
+    "key": "duel_relay_cam"
+   },
+   {
+    "section": "extensions",
+    "key": "duel_multi",
+    "retired": true
    },
    {
     "section": "diagnostics",
@@ -418,17 +429,6 @@
     "refused": "",
     "after": [],
     "seq": 120
-   },
-   {
-    "name": "timer_1ms",
-    "module": "convenience-misc",
-    "cond": "defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)",
-    "off_id": 0,
-    "wanted": "mod_features.timer_1ms",
-    "install": "(split_timer_1ms(),true)",
-    "refused": "",
-    "after": [],
-    "seq": 340
    },
    {
     "name": "duel_multi",

@@ -11,20 +11,34 @@
  "conflicts": [],
  "owns": [
   "src/ai_trace_nodes.h",
+  "src/ai_trace_turn_hooks.h",
   "src/native_ai_trace.inl",
   "tests/ai_trace_fixture.cpp",
   "tests/verify_ai_trace_nodes.py",
   "tools/analyze_ai_trace.py",
   "tools/build_ai_trace.ps1",
-  "tools/gen_ai_trace_nodes.py"
+  "tools/check_bt.py",
+  "tools/check_replay.py",
+  "tools/gen_ai_trace_nodes.py",
+  "tools/gen_ai_trace_turn_hooks.py",
+  "src/ai_capture.h",
+  "tests/ai_capture_fixture.cpp",
+  "tools/capture_ledger.py"
  ],
  "sources": [
   "src/native_ai_trace.inl",
   "src/ai_trace_nodes.h",
+  "src/ai_trace_turn_hooks.h",
   "tools/gen_ai_trace_nodes.py",
   "tools/analyze_ai_trace.py",
   "tests/ai_trace_fixture.cpp",
-  "tools/build_ai_trace.ps1"
+  "tools/build_ai_trace.ps1",
+  "tools/check_replay.py",
+  "tools/check_bt.py",
+  "tools/gen_ai_trace_turn_hooks.py",
+  "src/ai_capture.h",
+  "tests/ai_capture_fixture.cpp",
+  "tools/capture_ledger.py"
  ],
  "tests": [
   "ai-trace",
@@ -37,9 +51,31 @@
   "split-module",
   "native"
  ],
- "ini": [],
+ "ini": [
+  {
+   "section": "diagnostics",
+   "key": "ai_trace_capture"
+  },
+  {
+   "section": "diagnostics",
+   "key": "ai_trace_original"
+  },
+  {
+   "section": "diagnostics",
+   "key": "ai_trace_seed"
+  }
+ ],
  "installer": {
-  "items": []
+  "items": [
+   {
+    "section": "diagnostics",
+    "key": "ai_trace_capture"
+   },
+   {
+    "section": "diagnostics",
+    "key": "ai_trace_seed"
+   }
+  ]
  },
  "ui": [],
  "provides": [],

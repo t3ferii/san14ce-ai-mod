@@ -28,6 +28,23 @@ inline void crash_decimal(char *line,unsigned &used,unsigned value) {
 }
 #endif
 #ifndef NO_RUNTIME_LOG
+// local328 (user 2026-11-24 "진단 렉 정리"): one record used to be ~20,000 single-line WriteFile calls (seconds on the
+// faulting thread). Lines now go to a static buffer written in large blocks. One record owns the buffer at a time; a
+// concurrent record on another thread (other file handle) still writes directly. No heap, locks or CRT formatting.
+inline char crash_buffer[1<<18];inline unsigned crash_buffer_used;inline HANDLE crash_buffer_file=INVALID_HANDLE_VALUE;
+inline volatile LONG crash_buffer_owner;
+inline void crash_flush() {
+    if(crash_buffer_used && crash_buffer_file!=INVALID_HANDLE_VALUE) {DWORD written=0;WriteFile(crash_buffer_file,crash_buffer,crash_buffer_used,&written,nullptr);}
+    crash_buffer_used=0;
+}
+inline void crash_write(HANDLE file,const char *text,unsigned n) {
+    if(file!=INVALID_HANDLE_VALUE && file==crash_buffer_file && n<=sizeof(crash_buffer)) {
+        if(crash_buffer_used+n>sizeof(crash_buffer))crash_flush();
+        for(unsigned i=0;i<n;++i)crash_buffer[crash_buffer_used+i]=text[i];
+        crash_buffer_used+=n;return;
+    }
+    DWORD written=0;WriteFile(file,text,n,&written,nullptr);
+}
 // Walk a local copy of the fault context using Windows unwind metadata.
 // No writes to game memory, symbols, game calls, retry or exception suppression.
 using CrashLookup=PRUNTIME_FUNCTION(WINAPI *)(DWORD64,PDWORD64,PUNWIND_HISTORY_TABLE);
@@ -50,7 +67,7 @@ inline void crash_stack(HANDLE file,const CONTEXT &fault) {
         crash_text(line,used," image=");crash_hex(line,used,base);
         crash_text(line,used," rva=");crash_hex(line,used,base?current.Rip-base:0);
         crash_text(line,used," rsp=");crash_hex(line,used,current.Rsp);crash_text(line,used,"\r\n");
-        DWORD written=0;WriteFile(file,line,used,&written,nullptr);
+        crash_write(file,line,used);
         DWORD64 prior_ip=current.Rip,prior_sp=current.Rsp;
         if(entry) {PVOID data=nullptr;DWORD64 establisher=0;
             unwind(0,base,current.Rip,entry,&current,&data,&establisher,nullptr);
@@ -80,7 +97,7 @@ inline CrashCczRing cached_ccz_ring;
 }
 inline CrashCczRing crash_ccz_ring() {return cached_ccz_ring;}
 inline bool crash_rings(HANDLE file,const costprofile::CrumbRing *rings,uintptr_t match,const char *prefix,const char *reg=nullptr) {
-    if(!rings)return false;bool found=false;DWORD current=GetCurrentThreadId();
+    if(!rings)return false;bool found=false;DWORD current=GetCurrentThreadId();unsigned shown=0;
     for(unsigned i=0;i<64;++i) {
         LONG owner=0,end=0;
         if(!crash_read(const_cast<const LONG *>(&rings[i].thread),&owner,sizeof(owner)) || !crash_read(const_cast<const LONG *>(&rings[i].index),&end,sizeof(end)) || end<=0)continue;
@@ -93,6 +110,7 @@ inline bool crash_rings(HANDLE file,const costprofile::CrumbRing *rings,uintptr_
             if((match || reg) && entry.value!=match)continue;
             if(match)found=true;
             if(file==INVALID_HANDLE_VALUE)continue;
+            if(reg && ++shown>32)return found;   // local328: at most 32 lines per register (was thousands for small values)
             char name[128]={};for(unsigned j=0;j<sizeof(name)-1;++j)if(!crash_read(entry.name+j,&name[j],1) || !name[j])break;
             char line[768];unsigned used=0;
             if(reg) {crash_text(line,used,"reg_match=");crash_text(line,used,reg);crash_text(line,used,":");crash_text(line,used,name);}
@@ -103,7 +121,7 @@ inline bool crash_rings(HANDLE file,const costprofile::CrumbRing *rings,uintptr_
                 crash_text(line,used,name);crash_text(line,used," value=");crash_hex(line,used,entry.value);
                 crash_text(line,used," repeat=");crash_decimal(line,used,static_cast<unsigned>(entry.repeat));
             }
-            crash_text(line,used,"\r\n");DWORD written=0;WriteFile(file,line,used,&written,nullptr);
+            crash_text(line,used,"\r\n");crash_write(file,line,used);
         }
     }
     return found;
@@ -181,7 +199,9 @@ inline LONG CALLBACK observe_native_exception(EXCEPTION_POINTERS *info) {
     crash_text(line,used,"\r\n");
     HANDLE file=CreateFileW(log_path,FILE_APPEND_DATA,FILE_SHARE_READ|FILE_SHARE_WRITE,
                             nullptr,OPEN_ALWAYS,FILE_ATTRIBUTE_NORMAL,nullptr);
-    if(file!=INVALID_HANDLE_VALUE) {DWORD written=0;WriteFile(file,line,used,&written,nullptr);
+    const bool buffered=file!=INVALID_HANDLE_VALUE && InterlockedCompareExchange(&crash_buffer_owner,1,0)==0;
+    if(buffered){crash_buffer_file=file;crash_buffer_used=0;}
+    if(file!=INVALID_HANDLE_VALUE) {DWORD written=0;crash_write(file,line,used);
         if(info->ContextRecord)crash_stack(file,*info->ContextRecord);
 #ifdef RUNTIME_COST_PROFILE
         CrashCczRing ccz=crash_ccz_ring();
@@ -200,10 +220,11 @@ inline LONG CALLBACK observe_native_exception(EXCEPTION_POINTERS *info) {
                 crash_text(details,n," readable=");crash_hex(details,n,ok?1:0);
                 if(ok) {crash_text(details,n," qword=");crash_hex(details,n,value);
                     if(value>=base && value-base<crash_image_size) {crash_text(details,n," image_rva=");crash_hex(details,n,value-base);}}
-                crash_text(details,n,"\r\n");WriteFile(file,details,n,&written,nullptr);
+                crash_text(details,n,"\r\n");crash_write(file,details,n);
             }
 #ifdef RUNTIME_COST_PROFILE
             for(const auto &reg:regs) {
+                if(reg.value<0x10000)continue;   // local328: small values (0, ids, counters) matched thousands of crumbs
                 crash_rings(file,costprofile::crumb_rings,reg.value,"native_crumb",reg.name);
                 crash_rings(file,ccz.rings,reg.value,"native_crumb_ccz",reg.name);
             }
@@ -227,13 +248,14 @@ inline LONG CALLBACK observe_native_exception(EXCEPTION_POINTERS *info) {
             crash_text(details,n," ccz_match=");crash_hex(details,n,crash_ccz_crumbs(INVALID_HANDLE_VALUE,ccz,display)?1:0);
 #endif
             crash_text(details,n,"\r\n");
-            (void)readable;WriteFile(file,details,n,&written,nullptr);
+            (void)readable;crash_write(file,details,n);
         }
         crash_crumbs(file);
 #ifdef RUNTIME_COST_PROFILE
         crash_ccz_crumbs(file,ccz,0);
 #endif
-        CloseHandle(file);}
+        if(buffered){crash_flush();crash_buffer_file=INVALID_HANDLE_VALUE;InterlockedExchange(&crash_buffer_owner,0);}
+        (void)written;CloseHandle(file);}
     return EXCEPTION_CONTINUE_SEARCH;
 #endif
 }

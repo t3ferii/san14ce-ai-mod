@@ -99,7 +99,7 @@ python -B -X utf8 AI_TacticsMod/tools/run_checks.py --routes split-module --keep
 
 미퇴역으로 남긴 것: `verify_callsite_compat.py`(split-module `v_callsite`, 14초 병렬 단계) — 구 이미지 기반이라 R13/R14로 대체할 계획이나 의미 검사를 현재 이미지로 옮기는 1-E(fixture 이미지 전환) 뒤로 미룸. 그 전에 지우면 sortie 호출 지점 표(49/21/79개) 단언이 사라진다.
 
-## SESSION_RULES §4 제안 문구 (제안만, 총괄 세션·사용자 승인 후 반영)
+## SESSION_RULES §4 제안 문구 (제안만, 사용자 승인 후 반영)
 
 > 개발 중: `tools/check_feature.ps1 -Changed`(작업본은 `-Changed -Base main`). 설치·배포 전: `-Feature dll-split -Build` 1회(캐시 없음). 새 모듈·훅은 features.json owns·hook_owners·tests·depends에 등록하고 `tools/hook_map.py --probe`로 먼저 확인. 겹침 결정은 hook_policy.json·foreign_hooks.json에 이유·날짜. 기능마다 교차 검사 스크립트를 새로 만들지 않는다.
 

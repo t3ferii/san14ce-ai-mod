@@ -32,7 +32,7 @@ DLL_ROOTS = (   # (dll, root file, extra defines)  - flags per tools/build_split
 )
 DEFAULT_FLAGS = ('MERIT_CANDIDATE', 'RECRUITMENT_UI_CANDIDATE', 'HIDDEN_LOYALTY', 'INJURY_PROTECTION', 'AWARD_WAREHOUSE',
                  'SORTIE_FORMATION', 'LAYOUT_OWNS_PRESENT')
-LAYOUT_FILES_HINT = ('native_layout_core.inl', 'native_layout_ui.inl', 'native_layout_present.inl', 'layout_main.cpp')
+LAYOUT_FILES_HINT = ('native_layout_core.inl', 'native_layout_ui.inl', 'native_layout_present.inl', 'native_layout_input.inl', 'layout_main.cpp')
 
 
 # ------------------------------------------------------------------ source loading

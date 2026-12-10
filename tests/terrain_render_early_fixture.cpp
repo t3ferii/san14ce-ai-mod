@@ -1,6 +1,8 @@
 // User/Claude 2026-10-29: standalone fixture instrumentation declaration.
 #ifndef COST_SCOPE
 #define COST_SCOPE(name) do {} while(0)
+#define COST_ORIG(name) do {} while(0)
+#define COST_EXTRA(name) do {} while(0)
 #endif
 // User 2026-10-29 R1b: early hardware probe, no window/swapchain, late fallback.
 #define WIN32_LEAN_AND_MEAN

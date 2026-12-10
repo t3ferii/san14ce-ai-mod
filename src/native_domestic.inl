@@ -10,8 +10,8 @@ static Obj domestic_direct_district() {
     return context?fn<Obj(__fastcall *)(Obj)>(GA(GA_330B50))(context):nullptr;
 }
 // User rule (v12.10): balanced development applies to delegated player corps
-// and computer corps; the ruler's direct 1st corps only with [domestic]
-// domestic_direct=1. Free appointment cost never applies to the 1st corps.
+// and computer corps, never to the ruler's direct 1st corps (domestic_direct, the
+// 1st-corps option, archived 2026-12-07). Free appointment cost never applies to the 1st corps.
 // The native automatic-domestic option (3329B0) does not decide either.
 static bool domestic_direct_officer(Obj officer) {
     if(!valid(officer))return false;
@@ -33,7 +33,7 @@ static uint64_t __fastcall domestic_selection_node(Obj node,Obj context,Obj subj
     Obj store=fn<Obj(__fastcall *)(Obj)>(GA(GA_1137FF0))(context),area=nullptr;
     if(!fn<unsigned char(__fastcall *)(Obj,unsigned,Obj *,int)>(GA(GA_B28D20))(store,dword(node,0x38),&area,0) ||
        !valid(area))return 2;
-    if(!mod_features.domestic_direct && domestic_direct_officer(table(0x158,word(area,0x36),6000)))
+    if(domestic_direct_officer(table(0x158,word(area,0x36),6000)))
         return next_or<Execute>(next_domestic_selection,GA(GA_7B0B0))(node,context,subject);
     unsigned selection=balanced_development(area);
     if(selection && area[0x72]==selection && valid(table(0x158,word(area,0x36),6000)))selection=0;
@@ -45,7 +45,7 @@ static uint64_t __fastcall domestic_officer_node(Obj node,Obj context,Obj subjec
     if(!enabled)return original(node,context,subject);
 #if defined(PERSONNEL_CANDIDATE) || defined(INJURY_PROTECTION)
     if(!personnel_healthy_actor(node,context,0x3C))return 2;
-    // 1st corps: native cost and budget path, whatever domestic_direct says.
+    // 1st corps: native cost and budget path.
     if(domestic_direct_officer(personnel_context_object(node,context,0x3C)))return original(node,context,subject);
 #endif
     uint64_t result;
@@ -61,19 +61,19 @@ static unsigned __fastcall domestic_command_cost() { COST_SCOPE("domestic_comman
     }
     return dword(image,GA(GA_1A4B428));
 }
-static bool automated_domestic_district(Obj district,bool include_direct=false) {
+static bool automated_domestic_district(Obj district) {
     if(!valid(district))return false;
     Obj root=world(),context=root?pointer(root,0x871E8):nullptr;
     if(!context)return false;
-    // Player-delegated corps and computer corps; the ruler's direct corps only on request.
-    return include_direct || district!=domestic_direct_district();
+    // Player-delegated corps and computer corps; never the ruler's direct corps.
+    return district!=domestic_direct_district();
 }
 static void synchronize_domestic(Obj city) {
     COST_SCOPE("synchronize_domestic");
     if(!valid(city) || word(city,0x4E)>51)return;
     auto district_getter=*reinterpret_cast<Obj(__fastcall **)(Obj)>(pointer(city,0)+0x80);
     Obj district=district_getter(city);
-    if(!automated_domestic_district(district,mod_features.domestic_direct))return;
+    if(!automated_domestic_district(district))return;
     auto owner_getter=*reinterpret_cast<unsigned(__fastcall **)(Obj)>(pointer(city,0)+0xB0);
     unsigned owner=owner_getter(city);
     if(!owner || owner>=52)return;

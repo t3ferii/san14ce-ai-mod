@@ -37,7 +37,7 @@ def write_current_split(manifest,state,share,share_check,pair):
         '| 원본 EXE/manifest 기준 해시 | '+str(digest(GAME/'SAN14CE_KO.exe') in set([manifest.get('supported_original_exe_sha256'),*manifest.get('supported_original_exe_sha256_all',[])]))+' |','',
         '설치 기록과 Apply 버전이 다르면 준비/승격 중 상태일 수 있다. 해시가 같아도 설치 완료로 추정하지 않는다.','',
         '## 현재 기능과 검사 기록','',
-        '- DLL '+str(len(manifest['split_modules']['files']))+'개(로더·Layout·전투·편의·조조전·ModPack). 설치기 기능 '+str(manifest.get('feature_switches',{}).get('count','미기록'))+'개, 종속 키는 부모와 AND.',
+        '- DLL '+str(len(manifest['split_modules']['files']))+'개(로더·Layout·전투·편의·조조전·시나리오 편집기; ModPack·Multiplay는 2026-12-04 퇴역). 설치기 기능 '+str(manifest.get('feature_switches',{}).get('count','미기록'))+'개, 종속 키는 부모와 AND.',
         '- 최신 공유 ZIP 검사 기록: '+str(share_check.get('checks'))+'개 ('+str(share_check.get('status'))+'). 이번 생성에서 재실행하지 않음.',
         '- 사용자 설정 보존(해당 release proof 기록): '+str(proof.get('settings_preserved'))+'.','',
         '## 실게임 확인 범위','',

@@ -95,7 +95,7 @@ struct Goal {unsigned char next,original;bool known,queued,waiting;};
 static Goal goals[HexCount]={};
 static unsigned short dirty[HexCount];
 static unsigned head=0,dirty_count=0;
-bool active() {return installed && permitted && enabled && mod_features.convenience && terrain_core_on() && !(mod_features.terrain_diag_mode & 1u);}
+bool active() {return installed && permitted && enabled && terrain_core_group() && terrain_core_on() && !(mod_features.terrain_diag_mode & 1u);}
 struct CaptureFields {Obj object;float pos[3],quat[4],scale[3];};
 static bool capture_fields(Obj handle,CaptureFields &out) {
     // 2026-11-02 trace: one zoom frame spent 523ms in 222 post-create probes,
@@ -294,12 +294,14 @@ static uint64_t __fastcall time_update(Obj a,uintptr_t b,uintptr_t c,uintptr_t d
     TERRAIN_SCOPE(FoamTime);
     if(watch)observe(a,true);
     TERRAIN_SCOPE(FoamTimeNative);
+    COST_ORIG("time_update:original");   // the original water-effect time update (E1DC80); the mod part is observe()
     return fn<Callback>(GA(GA_E1DC80))(a,b,c,d,e,f,g,h);
 }
 static uint64_t __fastcall render(Obj a,uintptr_t b,uintptr_t c,uintptr_t d,uintptr_t e,uintptr_t f,uintptr_t g,uintptr_t h) { COST_SCOPE("render");
     TERRAIN_SCOPE(FoamRender);
     if(watch)observe(a,false);
     TERRAIN_SCOPE(FoamRenderNative);
+    COST_ORIG("render:original");   // the original water-effect render (E1BB60)
     return fn<Callback>(GA(GA_E1BB60))(a,b,c,d,e,f,g,h);
 }
 void restore() {
@@ -318,7 +320,7 @@ void restore() {
     }
 }
 void install() {
-    if(installed || !permitted || !enabled || !mod_features.convenience || !terrain_core_on() || (mod_features.terrain_diag_mode & 1u))return;
+    if(installed || !permitted || !enabled || !terrain_core_group() || !terrain_core_on() || (mod_features.terrain_diag_mode & 1u))return;
     if(!guards_match()) {permitted=false;log_event("foam_guard_mismatch",31,0,0);return;}
     for(auto &h:hooks) {
         auto slot=reinterpret_cast<void **>(image+h.slot);DWORD old=0,ignored=0;

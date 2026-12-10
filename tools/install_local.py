@@ -17,14 +17,20 @@ from package_mod import atomic_write, no_game, ORIGINAL_SHA, KNOWN_ORIGINAL_SHAS
 from install_damage_preview import exports, windows_script
 
 P=Path(__file__).resolve().parents[1]; G=P.parent
-NAMES={'loader':'dinput8.dll','combat':'SAN14_CombatAI.dll','convenience':'SAN14_Convenience.dll','ccz':'SAN14_CCZ.dll','layout':'SAN14_Layout.dll','modpack':'SAN14_ModPack.dll'}
+NAMES={'loader':'dinput8.dll','combat':'SAN14_CombatAI.dll','convenience':'SAN14_Convenience.dll','ccz':'SAN14_CCZ.dll','layout':'SAN14_Layout.dll','modpack':'SAN14_ModPack.dll','multiplay':'SAN14_Multiplay.dll','editor':'SAN14_ScenarioEditor.dll'}
+# 2026-12-02 user exception: SAN14_ScenarioEditor.dll (8th DLL) = in-game scenario editor, loaded by the loader after Layout.
+# 2026-11-24 user: SAN14_Multiplay.dll (7th DLL) = 2P / network play state, loaded by the convenience module.
 # 2026-11-13 user: SAN14_ModPack.dll (6th DLL) = other authors' patches (4계절 규칙 first), loaded by the convenience module.
 # 2026-11-05 user exception: SAN14_Layout.dll (5th DLL) and the dinput8 loader (loads Layout first) are modules too.
 # 'loader' = dinput8.dll only; it is bundled with 'layout' in practice (loader + layout + the three feature DLLs = all five).
 EXPORTS={'loader':['DirectInput8Create'],'layout':['SAN14LayoutGetApi','SAN14LayoutInitialize','SAN14LayoutPublish'],
-         'combat':['AIInitialize','SAN14CombatAmbush','SAN14CombatGetApi','SAN14CombatSeasonMobility','SAN14CombatTraceStep','SAN14CombatWallAge'],
-         'convenience':['AIInitialize','SAN14ConvenienceInitialize'],'ccz':['SAN14CczGetApi'],'modpack':['SAN14ModPackGetApi']}
+         'combat':['AIInitialize','SAN14CombatAmbush','SAN14CombatDescribeArmy','SAN14CombatGetApi','SAN14CombatRoutePanel','SAN14CombatSeasonMobility','SAN14CombatTraceStep','SAN14CombatWallAge'],
+         'convenience':['AIInitialize','SAN14ConvenienceInitialize','SAN14ConvenienceOverlayInstall','SAN14TerrainEditorMark','SAN14TerrainEditorMarks','SAN14TerrainEditorSync'],'ccz':['SAN14CczGetApi'],'modpack':['SAN14ModPackGetApi'],'multiplay':['SAN14MultiplayGetApi'],'editor':['SAN14EditorExtraTrait','SAN14EditorInitialize','SAN14EditorReady','SAN14EditorSessionActive','SAN14EditorTitleIdle','SAN14EditorTitleRequest']}
 DIAG_EXPORTS={'ccz':['SAN14CczDiagCrumbs']}   # diagnostic-only crash breadcrumb export (2026-11-04)
+# 2026-12-04 user (멀티플레이·180 모드팩 탭 퇴역, 「그 둘은 코드로 남겨서 나중에 업그레이드」): still built, no longer staged or installed.
+# install leaves them out of the package; the guarded Apply removes the owned copies; rollback puts the backed-up copies back.
+RETIRED={'modpack','multiplay'}
+RETIRED_NAMES={NAMES[k] for k in RETIRED}
 def exports_ok(found,key): return found==EXPORTS[key] or sorted(found)==sorted(EXPORTS[key]+DIAG_EXPORTS.get(key,[]))
 DIAG=P/'build/development/loader_split_diagnostic'; RELEASE=P/'build/development/loader_split'; GUI_BUILD=P/'build/development/installer'
 def sha(p): return hashlib.sha256(p.read_bytes()).hexdigest()
@@ -95,15 +101,18 @@ def prepare(a):
     no_game(); proof=proof_path(a.version)
     assert not proof.exists() or read(proof)['status']!='installed_and_verified','Version already installed'
     modules=[m for m in a.modules.split(',') if m]; assert modules or a.gui or a.layout,'Nothing to install'
-    assert all(m in EXPORTS for m in modules),'Modules: loader, layout, combat, convenience, ccz, modpack'
+    assert all(m in EXPORTS for m in modules),'Modules: loader, layout, combat, convenience, ccz, editor'
+    assert not set(modules)&RETIRED,'Retired modules (modpack, multiplay) are no longer installed'
     assert sha(G/'SAN14CE_KO.exe')==ORIGINAL_SHA
     state=read(P/'backup/input_state.json'); manifest=read(P/'build/input_package/manifest.json')
     # 2026-11-05 user: a fresh install over a NOT installed baseline (a Steam update removed the mod DLLs; the install record says
     # installed:false) is supported. Every module is then new, rollback = remove the mod files, other mods' files are never touched.
     fresh=not state['installed']
-    assert state['release_version']==manifest['release_version'],'Install record and Apply package versions differ'
+    # 2026-12-04: the installer's Restore (SplitManage, v16.3.1) records release_version null once the mod is removed. A fresh install
+    # over that record keeps the Apply package as its baseline and the record's own version for recovery / rollback (state_version).
+    assert state['release_version']==manifest['release_version'] or (fresh and state['release_version'] is None),'Install record and Apply package versions differ'
     if fresh:
-        assert set(modules)>=set(NAMES),'Fresh install needs every module: --modules loader,layout,combat,convenience,ccz,modpack'
+        assert set(modules)>=set(NAMES)-RETIRED,'Fresh install needs every module: --modules loader,layout,combat,convenience,ccz,editor'
         assert not any((G/n).exists() for n in NAMES.values()),'Mod DLL already present although the record says not installed'
     # 2026-11-01: SAN14_CCZ.dll is new; a baseline without it is installed with it once 'ccz' is listed.
     # A user may have manually installed a newer local DLL (2026-11-01 local14 CCZ). Never
@@ -120,7 +129,8 @@ def prepare(a):
         assert key in modules,'Installed DLL differs from Apply package: '+name
         assert exports_ok(exports(G/name),key),'Modified selected DLL has unexpected exports: '+name
         selected_overrides[name]={'sha256':actual,'package_sha256':expected,'size':(G/name).stat().st_size}
-    assert fresh or all(n in manifest['split_modules']['files'] or k in modules for k,n in NAMES.items()),'Add the new module: --modules ...,ccz,layout'
+    # 2026-12-04: retired modules (modpack, multiplay) are no longer in the package; the first install after local386 hit this.
+    assert fresh or all(n in manifest['split_modules']['files'] or k in modules for k,n in NAMES.items() if k not in RETIRED),'Add the new module: --modules ...,ccz,layout'
     settings()
     backup=P/'backup'/('local_install_'+uuid.uuid4().hex); backup.mkdir()
     paths=[*(G/n for n in NAMES.values()),G/manifest['gui_installer']['file'],G/'0002/ScreenLayout.rdb',
@@ -146,7 +156,7 @@ def prepare(a):
         m=read(stage/'manifest.json'); m['layout_patch'].update(bank_sha256=j['bank_sha256'],json_sha256=sha(stage/'traits9_layout.json'),
             merge=str(len(j['records']))+' ktid entries'); save(stage/'manifest.json',m)
         layout=dict(source=a.layout,bank_sha256=j['bank_sha256'],records=len(j['records']))
-    save(proof,dict(status='prepared',version=a.version,baseline_version=manifest['release_version'],modules=modules,
+    save(proof,dict(status='prepared',version=a.version,baseline_version=manifest['release_version'],state_version=state['release_version'],modules=modules,
         gui=a.gui,release=a.release,fresh=fresh,diagnostics_on=a.diagnostics_on,note=a.note,layout=layout,stage=str(stage),stage_backup=str(backup),before_hashes=hashes,sources=sources(),
         settings_before=settings(),preexisting_selected_overrides=selected_overrides,
         installed=False,code_signed=False,gameplay_verified=False))
@@ -167,9 +177,12 @@ def install(a):
         assert (sorted(exports(f))==sorted(x for x in EXPORTS[m] if x!='SAN14CombatTraceStep') if release else exports_ok(exports(f),m)),'Unexpected exports: '+f.name
         # SAN14_CCZ.dll writes through the convenience module's log_event (no day= writer of its own).
         # (the loader and Layout DLLs have no day= writer either: Layout is checked by its own diagnostic exports)
-        assert release or m in ('ccz','loader','layout','modpack') or b'day=' in f.read_bytes(),'Diagnostic variant required: '+f.name
+        assert release or m in ('ccz','loader','layout','modpack','multiplay','editor') or b'day=' in f.read_bytes(),'Diagnostic variant required: '+f.name
     if p['gui']: assert (GUI_BUILD/gui).stat().st_mtime>=newest,'Stale installer build'
     for key,name in NAMES.items():   # listed modules from the build, everything else as installed
+        if key in RETIRED:   # 2026-12-04: not in the package any more (the stage is a copy of input_package)
+            if (stage/name).exists(): (stage/name).unlink()
+            continue
         if key not in p['modules'] and not (G/name).exists(): continue   # a module never installed (e.g. layout) is not staged
         shutil.copyfile(build/name if key in p['modules'] or (release and key=='loader') else G/name,stage/name)
     shutil.copyfile(GUI_BUILD/gui if p['gui'] else G/gui,stage/gui)
@@ -192,6 +205,11 @@ def install(a):
         catalog=read(P/'assets/ccz/ccz_catalog.json')
         assert sha(P/'assets/ccz/ccz_catalog.bin')==catalog['sha256'],'CCZ catalog hash mismatch'
         manifest.setdefault('ccz_assets',{})['assets/ccz/ccz_catalog.bin']=catalog['sha256']
+    # 2026-12-09 painted band portraits (SAN14_CCZ.dll reads assets/ccz/band_portraits.bin; tools/band_portraits_build.ps1).
+    if 'ccz' in p['modules'] and (P/'assets/ccz/band_portraits.bin').exists():
+        portraits=read(P/'assets/ccz/band_portraits.json')
+        assert sha(P/'assets/ccz/band_portraits.bin')==portraits['sha256'],'band portrait asset hash mismatch'
+        manifest.setdefault('ccz_assets',{})['assets/ccz/band_portraits.bin']=portraits['sha256']
     manifest.setdefault('local_changes',[]).append(dict(version=a.version,modules=p['modules'],gui=p['gui'],note=p['note'],
         date=datetime.now(timezone.utc).isoformat()))
     manifest['region_officers']['release_proof']=proof.relative_to(P).as_posix()
@@ -200,6 +218,8 @@ def install(a):
     try:
         for q in stage.iterdir():
             if q.is_file(): atomic_write(P/'build/input_package'/q.name,q.read_bytes())
+        for name in RETIRED_NAMES:   # backed up at prepare (input_package files) and put back by rollback
+            if (P/'build/input_package'/name).exists(): (P/'build/input_package'/name).unlink()
         for target,source in (('관리.ps1','Manage.ps1'),('SplitManage.ps1','SplitManage.ps1'),('FeatureSelect.ps1','FeatureSelect.ps1')):
             windows_script(P/'distribution'/source,P/target)
         # Hand a validated manual local override to the guarded manager without relaxing its
@@ -227,6 +247,8 @@ def install(a):
         after=settings(); assert all(after.get(k)==v for k,v in expected.items()),'Existing setting changed'
         assert sha(G/'SAN14CE_KO.exe')==ORIGINAL_SHA and sha(G/gui)==manifest['gui_installer']['sha256']
         current=read(P/'backup/input_state.json'); assert current['release_version']==a.version and current['installed']
+        assert not RETIRED_NAMES&set(current.get('modules',{})),'Apply still records a retired module'
+        p['retired_removed']=sorted(n for n in RETIRED_NAMES if n in p['before_hashes'] and not (G/n).exists())
         for n in ('0002/ScreenLayout.rdb',):   # the index changes only with a new layout bank (--layout)
             # user 2026-11-05: a fresh install (mod was removed) re-applies the existing layout bank through the guarded Apply,
             # which records it in input_state['layout']; that index change is expected. Upgrades keep the strict check.
@@ -260,21 +282,22 @@ def recover_prepared(proof,p):
     no_game(); assert sha(G/'SAN14CE_KO.exe')==ORIGINAL_SHA
     backup=Path(p['stage_backup']).resolve();stage=Path(p['stage']).resolve()
     assert backup.is_relative_to((P/'backup').resolve()) and stage.is_relative_to((P/'build').resolve())
-    versions={p['version'],p['baseline_version']}
+    versions={p['version'],p['baseline_version'],p.get('state_version',p['baseline_version'])}   # 2026-12-04: + the record's own (null after a removal)
     manifest=read(P/'build/input_package/manifest.json');state=read(P/'backup/input_state.json')
     assert manifest['release_version'] in versions and state['release_version'] in versions,'Another install is current'
     owned={NAMES[m] for m in p['modules']}
     if p.get('release'): owned.add(NAMES['loader'])
-    assert all(sha(G/n)==p['before_hashes'][n] for n in NAMES.values() if n not in owned and n in p['before_hashes']),'Another module changed'
+    assert all(sha(G/n)==p['before_hashes'][n] for n in NAMES.values() if n not in owned and n in p['before_hashes'] and n not in RETIRED_NAMES),'Another module changed'
     config={'AI_TacticsMod/기능설정.ini','AI_TacticsMod/diagnostics.ini','AI_TacticsMod/progress_native.ini'}
     contents={};before={};saved_settings=settings()
     for name,h in p['before_hashes'].items():
         target=(G/name).resolve();source=(backup/'files'/name).resolve()
         assert target.is_relative_to(G.resolve()) and source.is_relative_to(backup)
         assert sha(source)==h,'Backup hash mismatch: '+name
-        current=sha(target)
+        current=sha(target) if target.exists() else None
         if current==h or name in config: continue
         allowed={h}
+        if Path(name).name in RETIRED_NAMES: allowed.add(None)   # 2026-12-04: the interrupted install already removed a retired module
         if name in owned or (p.get('gui') and name==manifest['gui_installer']['file']):
             allowed.add(sha(stage/name))
         elif name.startswith('AI_TacticsMod/build/input_package/'):
@@ -283,19 +306,21 @@ def recover_prepared(proof,p):
             assert read(target)['release_version'] in versions
             allowed.add(current)
         assert current in allowed,'Unrecognized concurrent update: '+name
-        contents[name]=source.read_bytes();before[name]=target.read_bytes()
+        contents[name]=source.read_bytes();before[name]=target.read_bytes() if target.exists() else None
     written=[]
     try:
         for name,data in contents.items():atomic_write(G/name,data);written.append(name)
         old=read(P/'build/input_package/manifest.json');old_state=read(P/'backup/input_state.json')
-        assert old['release_version']==old_state['release_version']==p['baseline_version']
+        assert old['release_version']==p['baseline_version'] and old_state['release_version']==p.get('state_version',p['baseline_version'])
         overrides=p.get('preexisting_selected_overrides',{})
         assert all(sha(P/'build/input_package'/n)==h and
             (not (G/n).exists() if p.get('fresh') else sha(G/n)==(p['before_hashes'][n] if n in overrides else h))
             for n,h in old['split_modules']['files'].items())
         assert settings()==saved_settings
     except BaseException:
-        for name in reversed(written):atomic_write(G/name,before[name])
+        for name in reversed(written):
+            if before[name] is None: (G/name).unlink()
+            else: atomic_write(G/name,before[name])
         raise
     p.update(status='rolled_back_prepared_install',installed=False,recovered_to=p['baseline_version'],recovery_settings_preserved=True)
     save(proof,p)
@@ -317,10 +342,11 @@ def rollback(a):
     owned={NAMES[m] for m in p['modules']}
     if p.get('release'): owned.add(NAMES['loader'])
     # Other modules must already equal the prior version and remain untouched.
-    assert all(p['before_hashes'][n]==p['files'][n] for n in NAMES.values() if n not in owned and n in p['before_hashes'])
+    assert all(p['before_hashes'][n]==p['files'][n] for n in NAMES.values() if n not in owned and n in p['before_hashes'] and n in p['files'])
     restore=[n for n in p['before_hashes'] if n.startswith('AI_TacticsMod/build/input_package/')]
     added=sorted(n for n in owned if n not in p['before_hashes'])   # e.g. SAN14_CCZ.dll over a baseline without it
     restore+=sorted(n for n in owned if n in p['before_hashes'])+['AI_TacticsMod/backup/input_state.json']
+    restore+=sorted(n for n in RETIRED_NAMES if n in p['before_hashes'] and n not in p['files'])   # 2026-12-04: removed by this install's Apply
     if p.get('layout') or p.get('layout_index_changed'): restore+=['0002/ScreenLayout.rdb']   # local3: also when Apply gave records back
     if p.get('gui'): restore+=[current['gui_installer']['file']]
     contents={}
@@ -330,12 +356,12 @@ def rollback(a):
         contents[name]=source.read_bytes()
     settings_before=settings()
     protected={n:sha(G/n) for n in NAMES.values() if n not in owned and (G/n).exists()}
-    before={n:(G/n).read_bytes() for n in restore+added}
+    before={n:(G/n).read_bytes() if (G/n).exists() else None for n in restore+added}   # a retired module removed by Apply: None
     try:
         for name in restore: atomic_write(G/name,contents[name])
         for name in added: (G/name).unlink()
         old=read(P/'build/input_package/manifest.json'); old_state=read(P/'backup/input_state.json')
-        assert old['release_version']==old_state['release_version']==p['baseline_version']
+        assert old['release_version']==p['baseline_version'] and old_state['release_version']==p.get('state_version',p['baseline_version'])
         overrides=p.get('preexisting_selected_overrides',{})
         assert all(sha(P/'build/input_package'/n)==h and
             (not (G/n).exists() if p.get('fresh') else sha(G/n)==(p['before_hashes'][n] if n in overrides else h))
@@ -355,7 +381,10 @@ def rollback(a):
             assert hashlib.sha256(bank).hexdigest()==layout['bank_sha256']
             for r in layout['records']:assert g1t.raw_entry(r['ktid'])==bank[r['offset']:r['offset']+r['size']]
     except BaseException:
-        for name in reversed(restore+added): atomic_write(G/name,before[name])
+        for name in reversed(restore+added):
+            if before[name] is None:
+                if (G/name).exists(): (G/name).unlink()
+            else: atomic_write(G/name,before[name])
         raise
     p.update(status='rolled_back_user_report',installed=False,rolled_back_to=p['baseline_version'],
         rollback_settings_preserved=True,rollback_protected_modules=protected)

@@ -35,7 +35,9 @@ try {
         return $null
     }
     function Assert-GameClosed {
-        if (Get-Process -Name SAN14CE_KO -ErrorAction SilentlyContinue) {
+        # 2026-12-03: a game killed while it hung can stay listed with no threads (the system keeps the process object; it runs
+        # nothing and holds no file, only a reboot clears it). Only a process with threads is a running game.
+        if (@(Get-Process -Name SAN14CE_KO -ErrorAction SilentlyContinue | Where-Object { $_.Threads.Count -gt 0 }).Count) {
             throw '게임을 완전히 종료한 뒤 다시 실행해 주세요.'
         }
     }
@@ -162,7 +164,7 @@ try {
                 foreach($taskFile in $taskSplitManifest.split_modules.files.PSObject.Properties){
                     if((Get-Digest (Join-Path $taskGame $taskFile.Name)) -ne $taskFile.Value){$taskSamePackage=$false}
                 }
-                if($taskSamePackage -and -not (Get-Process -Name SAN14CE_KO,SAN14CE -ErrorAction SilentlyContinue)) {
+                if($taskSamePackage -and -not @(Get-Process -Name SAN14CE_KO,SAN14CE -ErrorAction SilentlyContinue | Where-Object { $_.Threads.Count -gt 0 }).Count) {
                     $Mode='Apply';$NonInteractive=$true
                     Invoke-SplitPackage
                 } else {

@@ -42,13 +42,18 @@
   {
    "section": "performance",
    "key": "name_lookup"
+  },
+  {
+   "section": "progress_native",
+   "key": "profile"
   }
  ],
  "installer": {
   "items": [
    {
     "section": "performance",
-    "key": "name_lookup"
+    "key": "name_lookup",
+    "retired": true
    }
   ]
  },

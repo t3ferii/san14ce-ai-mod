@@ -1,14 +1,39 @@
 // CTitleState: native ninth menu row, original UI thread only. Existing IDs stay unchanged.
 // Layout E7A28866: 37 -> 39 nodes, node37 clones menu row32, node38 clones its art33.
+// 2026-12-02 (scenario editor v2, user 「조조전 버튼 위쪽에」): 39 -> 41 nodes, node39 = row 「시나리오 편집」 directly above 조조전, node40
+// its art. The row exists only when SAN14_ScenarioEditor.dll is loaded and its hooks stand (SAN14EditorReady); pressing it asks the
+// editor for an edit session and runs the original 새로시작 handler 4A6140 (52F8B0 case 0x14 shape: title, control, title).
 // ABI comes from retained 504670/4E81D0/50B800/4F9310 C+asm and running .text checks.
 #include "game_addresses.h"
 #include "native_ui_call_trace.inl"
 namespace ccz_title {
-const unsigned kVtable=GA(GA_13E7E98),kRoot=GA(GA_13E7D08),kPane=GA(GA_13E7F10),kButton=37,kCount=39;
-static Obj current,pane,button,initializing;static bool requested,visibility_logged,initializing_button_added;
+const unsigned kVtable=GA(GA_13E7E98),kRoot=GA(GA_13E7D08),kPane=GA(GA_13E7F10),kButton=37,kCount=39,kEditorButton=39,kEditorCount=41;
+static Obj current,pane,button,editor_pane,editor_button,initializing;static bool requested,editor_requested,visibility_logged,initializing_button_added;
 static unsigned logged_phase=~0u;
-static constexpr int menu_ids[]={13,20,22,24,26,28,30,32,37};
-static Obj intro_rows[9]={};static unsigned intro_visible[9]={};
+// Edit request in flight: 4A6140 pushes CWaitState -> scenario list onto the state stack and the title stays in phase 0x13 underneath
+// (local365 live), and between two setup screens the title is the top state (572670) for a frame or two (local366/367 live: dropped
+// at 13.5 s). So the request is given up only after the title was the top state in phase 0x13 for 2 s without a break.
+static bool editor_waiting,editor_covered;static ULONGLONG editor_click_ms,editor_idle_since;
+static constexpr int menu_ids[]={13,20,22,24,26,28,30,32,37,39};
+constexpr unsigned kMenuRows=sizeof(menu_ids)/sizeof(menu_ids[0]);
+static Obj intro_rows[kMenuRows]={};static unsigned intro_visible[kMenuRows]={};
+// SAN14_ScenarioEditor.dll (loaded by dinput8 after Layout when [scenario_editor] enabled=1): looked up once, on the first title build.
+namespace editor_link {
+using Ready=bool(__cdecl *)();using Request=bool(__cdecl *)();using Idle=void(__cdecl *)();
+static Ready ready;static Request request;static Idle idle;static bool looked;
+static bool on(){
+    if(!looked){
+        looked=true;
+        if(HMODULE m=GetModuleHandleW(L"SAN14_ScenarioEditor.dll")){
+            ready=reinterpret_cast<Ready>(GetProcAddress(m,"SAN14EditorReady"));
+            request=reinterpret_cast<Request>(GetProcAddress(m,"SAN14EditorTitleRequest"));
+            idle=reinterpret_cast<Idle>(GetProcAddress(m,"SAN14EditorTitleIdle"));
+        }
+        log_event("ccz_title_editor_link",ready?1u:0u,request && idle?1u:0u);
+    }
+    return ready && request && idle && ready();
+}
+}
 using Initialize=unsigned long long(__fastcall *)(Obj);
 using Frame=void(__fastcall *)(Obj,Obj,Obj);
 using Leave=void(__fastcall *)(Obj,Obj);
@@ -101,26 +126,28 @@ static void *callback_vtable[]={reinterpret_cast<void *>(&callback_copy),reinter
 static void clicked(Obj control){
     start_click_trace();
     ui_call_trace::run(ui_call_trace::Clicked,[&]{
-        log_event("ccz_title_clicked",control==button,current?dword(current,0x470):~0u,control?dword(control,0x40):0);
-        if(current && control==button && dword(current,0x470)==0x13 && !(dword(control,0x40)&8))requested=true;
+        log_event("ccz_title_clicked",control==button?1u:control==editor_button?2u:0u,current?dword(current,0x470):~0u,control?dword(control,0x40):0);
+        if(current && control && dword(current,0x470)==0x13 && !(dword(control,0x40)&8)){
+            if(control==button)requested=true;
+            else if(control==editor_button)editor_requested=true;
+        }
     });
 }
 static void destroy_pane(Obj object){if(object)reinterpret_cast<void(__fastcall *)(Obj,int)>(pointer(pointer(object,0),0))(object,1);}
-static bool add_button(Obj state){
-    Obj root=pointer(state,0x4B8);if(!root || pointer(root,0)!=image+kRoot || dword(root+0x130,0x10)!=kCount){log_event("ccz_title_layout_missing");return false;}
+static bool make_row(Obj root,unsigned node,const wchar_t *text,Obj &row_pane,Obj &row_button){
     Obj object=fn<Obj(__fastcall *)(size_t)>(GA(GA_3F90E0))(0x178);if(!object)return false;
     memset(object,0,0x178);fn<void(__fastcall *)(Obj)>(GA(GA_866FA0))(object);
     *reinterpret_cast<Obj *>(object)=image+GA(GA_1345530);fn<void(__fastcall *)(Obj)>(GA(GA_92D020))(object+0x130);*reinterpret_cast<Obj *>(object)=image+kPane;
-    {TraceCall trace(GA(GA_870470),kButton);fn<unsigned long long(__fastcall *)(Obj,int,int,Obj,const char *,int,unsigned long long)>(GA(GA_870470))(object,0,0,root,"02_01_menu_btn_offset_00_cn",0,0);}
-    trace_binding(1,root,kButton,object);
+    {TraceCall trace(GA(GA_870470),static_cast<int>(node));fn<unsigned long long(__fastcall *)(Obj,int,int,Obj,const char *,int,unsigned long long)>(GA(GA_870470))(object,0,0,root,"02_01_menu_btn_offset_00_cn",0,0);}
+    trace_binding(1,root,static_cast<int>(node),object);
     Obj control;
-    {TraceCall trace(GA(GA_9309C0),kButton);control=fn<Obj(__fastcall *)(Obj,int,int,int,int,int)>(GA(GA_9309C0))(object+0x130,2,0x1A,0,1,0);}
+    {TraceCall trace(GA(GA_9309C0),static_cast<int>(node));control=fn<Obj(__fastcall *)(Obj,int,int,int,int,int)>(GA(GA_9309C0))(object+0x130,2,0x1A,0,1,0);}
     if(!control){destroy_pane(object);return false;}
-    {TraceCall trace(GA(GA_930640),kButton);fn<void(__fastcall *)(Obj,int,Obj,int,int,int)>(GA(GA_930640))(root+0x130,kButton,object,8,1,0);}
-    trace_binding(2,root,kButton,object);
-    if(fn<Obj(__fastcall *)(Obj,int)>(GA(GA_92F390))(root+0x130,kButton)!=object){destroy_pane(object);return false;}
-    *reinterpret_cast<unsigned *>(control+0x80)=kButton;*reinterpret_cast<unsigned *>(control+0x84)=1;
-    reinterpret_cast<void(__fastcall *)(Obj,const wchar_t *)>(pointer(pointer(control,0),0x1D8))(control,L"조조전");
+    {TraceCall trace(GA(GA_930640),static_cast<int>(node));fn<void(__fastcall *)(Obj,int,Obj,int,int,int)>(GA(GA_930640))(root+0x130,static_cast<int>(node),object,8,1,0);}
+    trace_binding(2,root,static_cast<int>(node),object);
+    if(fn<Obj(__fastcall *)(Obj,int)>(GA(GA_92F390))(root+0x130,static_cast<int>(node))!=object){destroy_pane(object);return false;}
+    *reinterpret_cast<unsigned *>(control+0x80)=node;*reinterpret_cast<unsigned *>(control+0x84)=1;
+    reinterpret_cast<void(__fastcall *)(Obj,const wchar_t *)>(pointer(pointer(control,0),0x1D8))(control,text);
     alignas(16) unsigned char local[64]={};*reinterpret_cast<void ***>(local)=ui_callable::vtable;
 #ifndef NO_RUNTIME_LOG
     *reinterpret_cast<void ***>(local)=callback_vtable;
@@ -131,10 +158,25 @@ static bool add_button(Obj state){
     // Match native construction: input stays paused until the title menu resumes.
     *reinterpret_cast<unsigned *>(object+0x40)|=8;
     *reinterpret_cast<unsigned *>(control+0x40)|=8;
-    {TraceCall trace(GA(GA_8685C0),kButton);fn<void(__fastcall *)(Obj,int,Obj,int)>(GA(GA_8685C0))(root,kButton,object,-1);}
-    trace_binding(3,root,kButton,object);
-    current=state;pane=object;button=control;requested=false;
-    log_event("ccz_title_button_added",kButton,kCount,0);return true;
+    {TraceCall trace(GA(GA_8685C0),static_cast<int>(node));fn<void(__fastcall *)(Obj,int,Obj,int)>(GA(GA_8685C0))(root,static_cast<int>(node),object,-1);}
+    trace_binding(3,root,static_cast<int>(node),object);
+    row_pane=object;row_button=control;
+    return true;
+}
+// 조조전 row (node 37) with the 조조전 feature, editor row (node 39) on a 41-node layout with the editor ready. A 39-node layout (older
+// layout install) still gets the 조조전 row.
+static bool add_button(Obj state){
+    Obj root=pointer(state,0x4B8);
+    const unsigned count=root && pointer(root,0)==image+kRoot?dword(root+0x130,0x10):0;
+    if(count!=kCount && count!=kEditorCount){log_event("ccz_title_layout_missing",count);return false;}
+    Obj p=nullptr,b=nullptr,ep=nullptr,eb=nullptr;
+    if(mod_features.ccz_sprites && !make_row(root,kButton,L"조조전",p,b))p=b=nullptr;
+    const bool editor=count==kEditorCount && editor_link::on();
+    if(editor && !make_row(root,kEditorButton,L"시나리오 편집",ep,eb))ep=eb=nullptr;
+    log_event("ccz_title_button_added",(p?1u:0u)|(ep?2u:0u)|(editor?4u:0u),count,0);
+    if(!p && !ep)return false;
+    current=state;pane=p;button=b;editor_pane=ep;editor_button=eb;requested=editor_requested=false;
+    return true;
 }
 // The ninth row must be attached while the native title constructor is still
 // building its output tree. The original 866230 call remains first.
@@ -156,7 +198,7 @@ static unsigned long long __fastcall initialize(Obj state){ COST_SCOPE("initiali
     initializing=nullptr;return result;
 }
 static void __fastcall leave(Obj state,Obj arg){ COST_SCOPE("leave");
-    if(current==state){ccz_settings::abandon();current=pane=button=nullptr;requested=false;memset(intro_rows,0,sizeof(intro_rows));}
+    if(current==state){ccz_settings::abandon();current=pane=button=editor_pane=editor_button=nullptr;requested=editor_requested=editor_waiting=false;memset(intro_rows,0,sizeof(intro_rows));}
     next_pick(next_leave,GA(GA_4FBB70))(state,arg);   // native owns the extra pane through its layout manager
 }
 // 86F250 requires both low visibility bits. The old 0xA mask copied the
@@ -184,7 +226,9 @@ static void sync(Obj own,Obj source){
 static void intro_visibility(Obj state){
     Obj root=pointer(state,0x4B8);if(!root || pointer(root,0)!=image+kRoot)return;
     bool intro=dword(state,0x470)<12;
-    for(unsigned i=0;i<9;++i){
+    const unsigned rows=dword(root+0x130,0x10);
+    for(unsigned i=0;i<kMenuRows;++i){
+        if(static_cast<unsigned>(menu_ids[i])>=rows)continue;
         Obj row=fn<Obj(__fastcall *)(Obj,int)>(GA(GA_92F390))(root+0x130,menu_ids[i]);
         if(!row)continue;
         if(intro){
@@ -203,23 +247,60 @@ static void __fastcall frame(Obj state,Obj a,Obj b){ COST_SCOPE("frame");
     if(current==state)intro_visibility(state);
     if(ui_call_trace::sample(ui_call_trace::TitleFrame,4))ui_call_trace::call(ui_call_trace::TitleFrame,GA(GA_50DEC0),next_pick(next_frame,GA(GA_50DEC0)),state,a,b);
     else next_pick(next_frame,GA(GA_50DEC0))(state,a,b);
-    if(current!=state || !pane || !button)return;
+    if(current!=state || (!pane && !editor_pane))return;
     Obj root=pointer(state,0x4B8);if(!root)return;
     Obj peer=fn<Obj(__fastcall *)(Obj,int)>(GA(GA_92F390))(root+0x130,32);
-    sync(pane,peer);if(peer)sync(button,fn<Obj(__fastcall *)(Obj,int)>(GA(GA_92F390))(peer+0x130,2));
+    Obj peer_button=peer?fn<Obj(__fastcall *)(Obj,int)>(GA(GA_92F390))(peer+0x130,2):nullptr;
+    if(pane){sync(pane,peer);if(peer)sync(button,peer_button);}
+    if(editor_pane){sync(editor_pane,peer);if(peer)sync(editor_button,peer_button);}
     intro_visibility(state);
+    Obj shown=pane?pane:editor_pane;Obj shown_button=pane?button:editor_button;
     if(!visibility_logged && peer){
-        visibility_logged=true;log_event("ccz_title_visibility_flags",dword(peer,0x40),dword(pane,0x40),button?dword(button,0x40):0);
+        visibility_logged=true;log_event("ccz_title_visibility_flags",dword(peer,0x40),dword(shown,0x40),shown_button?dword(shown_button,0x40):0);
     }
     unsigned phase=dword(state,0x470);
     if(logged_phase!=phase){
         logged_phase=phase;phase_frames=0;
         log_event("ccz_title_phase",phase,dword(root,0x40),peer?dword(peer,0x40):0);
-        log_event("ccz_title_row_flags",phase,dword(pane,0x40),dword(button,0x40));
+        log_event("ccz_title_row_flags",phase,dword(shown,0x40),dword(shown_button,0x40));
         trace_phase(root,phase,1);
     }
     ++phase_frames;
     if(phase==19 && (phase_frames==2 || phase_frames==8 || phase_frames==30))trace_phase(root,phase,phase_frames);
+    if(editor_pane){
+        // Back at the menu with the request unused (list closed, setup or start failed): the title is the top state in phase 0x13 for
+        // 2 s without a break. The editor itself also drops it when a later list opens (a normal 새로시작) and consumes it at the
+        // session start.
+        if(editor_waiting){
+            const bool top=fn<bool(__fastcall *)(Obj)>(GA(GA_572670))(state);
+            const ULONGLONG now=GetTickCount64(),waited=now-editor_click_ms;
+            if(!top || phase!=0x13){
+                if(!top && !editor_covered)log_event("ccz_title_editor_covered",phase,static_cast<unsigned>(waited));
+                if(!top)editor_covered=true;
+                editor_idle_since=0;
+            } else if(!editor_idle_since){
+                editor_idle_since=now;
+            } else if(now-editor_idle_since>=2000){
+                editor_waiting=false;
+                log_event("ccz_title_editor_idle",editor_covered?1u:0u,static_cast<unsigned>(waited));
+                if(editor_link::idle)editor_link::idle();
+            }
+        }
+        if(editor_requested){
+            editor_requested=false;
+            if(phase==0x13 && !(dword(editor_button,0x40)&8)){
+                const bool ok=editor_link::request && editor_link::request();
+                log_event("ccz_title_editor_start",ok?1u:0u,phase);
+                if(ok){
+                    editor_waiting=true;editor_covered=false;editor_click_ms=GetTickCount64();editor_idle_since=0;
+                    fn<void(__fastcall *)(Obj,Obj,Obj,Obj)>(GA(GA_4A6140))(state,editor_button,state,nullptr);
+                    const bool still_top=fn<bool(__fastcall *)(Obj)>(GA(GA_572670))(state);
+                    log_event("ccz_title_editor_pushed",dword(state,0x470),still_top?1u:0u);
+                }
+            }
+        }
+    }
+    if(!pane)return;
     ccz_settings::tick(state);
     if(!requested)return;requested=false;
     if(dword(state,0x470)!=0x13 || (dword(button,0x40)&8))return;

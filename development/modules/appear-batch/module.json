@@ -46,7 +46,8 @@
   "items": [
    {
     "section": "performance",
-    "key": "appear_batch"
+    "key": "appear_batch",
+    "retired": true
    }
   ]
  },

@@ -13,7 +13,7 @@
   |---|---|
   | 컴퓨터 AI 판단 | `SAN14_CombatAI.dll` |
   | 조조전 탭 기능 | `SAN14_CCZ.dll` |
-  | 다른 모더 패치 이식 | `SAN14_ModPack.dll` |
+  | 다른 모더 패치 이식 | `SAN14_Convenience.dll`(2026-12-04 `SAN14_ModPack.dll` 퇴역, `modpack-v16` 기능은 편의 DLL 소속) |
   | 화면 훅 기반(레이아웃 체인) | `SAN14_Layout.dll` |
   | 그 밖의 모든 기능 | `SAN14_Convenience.dll` |
 
@@ -38,9 +38,10 @@
 ## 4. 게임과 상호작용하는 방법
 
 - 원작 함수는 게임의 UI·AI 스레드에서만 부른다. 외부 프로세스의 메모리 쓰기·원격 호출은 하지 않는다.
+- 원작 함수는 원작이 실제로 부르는 모양(인자 개수·값 범위·플래그·슬롯·순서)으로만 부른다. 새 모양이 필요하면 원작 호출자를 세고 공유 작업 공간을 끝까지 확인한다. 확인하지 못했으면 원작 모양으로 나눠 부른다(사용자 2026-11-23, 조타 길찾기 튕김, MOD_DEV_LESSONS Q).
 - 게임 효과(병력·사기·식량·지형·소식 등)는 **원작 함수에 훅을 걸어 결과를 바꾸거나, 게임 스레드에서 원작 함수를 불러서** 만든다. 게임 메모리를 직접 고쳐 효과를 내지 않는다(사용자 2026-11-13).
 - 저장: 원작 세이브 형식은 바꾸지 않는다. 기능 자료는 `src/save_host.h`의 사이드카(`SidecarPlugin`)로 따로 저장하고, 모드 없이 세이브를 불러도 안전해야 한다.
-- 구조체 오프셋·함수 의미는 `San14Sim/docs/orig` → `tools/decomp_cache.py` → `tools/ghidra_full.py` 순으로 근거를 찾는다. 의사코드는 가설이며 바이트·호출자로 확인한다. 게임 EXE에 REA는 쓰지 않는다.
+- 구조체 오프셋·함수 의미는 `San14Library/docs/orig` → `tools/decomp_cache.py` → `tools/ghidra_full.py` 순으로 근거를 찾는다. 의사코드는 가설이며 바이트·호출자로 확인한다. 게임 EXE에 REA는 쓰지 않는다.
 
 ## 5. 모듈 경계 (feature_deps)
 
@@ -92,8 +93,8 @@
 같은 변경에 포함한다.
 
 - 기능 문서(진입점·화면 흐름·꺼졌을 때 동작), [FEATURE_SWITCHES](FEATURE_SWITCHES.md) 행, [MODULES](MODULES.md)(생성).
-- 원작과 달라진 규칙·훅 지점: [MOD_CHANGES_VS_ORIGINAL](MOD_CHANGES_VS_ORIGINAL.md). 원작 사실은 `San14Sim/docs/orig`에만.
-- 시행착오: [MOD_DEV_LESSONS](MOD_DEV_LESSONS.md). 설치·배포 기록: [CHANGES_ALL](CHANGES_ALL.md), `development/CURRENT.md`(생성기).
+- 원작과 달라진 규칙·훅 지점: [MOD_CHANGES_VS_ORIGINAL](MOD_CHANGES_VS_ORIGINAL.md). 원작 사실은 `San14Library/docs/orig`에만.
+- 시행착오: [MOD_DEV_LESSONS](MOD_DEV_LESSONS.md). 배포 기록: [CHANGES_ALL](CHANGES_ALL.md)(공개판 단위만), 로컬 설치판 기록: `development/LOCAL_BUILDS.md`, `development/CURRENT.md`(생성기).
 
 ## 11. 설치와 배포
 

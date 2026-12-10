@@ -8,7 +8,7 @@ reference build, re-based by tools/addr_promote.py). Checks (standard library + 
 
  (c4a) the ga_observers[] rows equal what observer_hooks.json ("new" = RVA in the reference build 1a4a447d) and the unpacked EXE say (table not
        stale; prefix bytes as in the EXE, no relocation inside).
- (c4b) observer_hooks.json equals San14Sim/dump/profile.h (kProfiles trace[] of both builds, kTraceBase prefix lengths, Profile::entry) and
+ (c4b) observer_hooks.json equals San14Library/archive/sim_reference/dump/profile.h (kProfiles trace[] of both builds, kTraceBase prefix lengths, Profile::entry) and
        dump.cpp's 6-byte entry patch, when those files exist (skipped, not failed, when the folder is absent).
  (c4c) impact: the source guard rows `{GA(GA_x),size,GH(..)}` (and any id + offset reference) that overlap an observer prefix are exactly the
        three known ones (building_destruction GA_1F5680, advisor_briefing GA_44B090 / GA_44C340), all judged through ga::hash_ok; no source patches
@@ -23,11 +23,19 @@ import pelib
 
 HOOKS = os.path.join(A.ROOT, 'tools', 'observer_hooks.json')
 INL = os.path.join(A.ROOT, 'src', 'game_addresses_data.inl')
-SAN14SIM = os.path.join(os.path.dirname(A.ROOT), 'San14Sim', 'dump')
+SAN14SIM = os.path.join(os.path.dirname(A.ROOT), 'San14Library', 'archive', 'sim_reference', 'dump')
 KNOWN_ROW_OVERLAPS = {('building_destruction_profile.h', '1F5680'), ('advisor_briefing_profile.h', '44B090'), ('advisor_briefing_profile.h', '44C340'),
                       # 2026-11-17 종군 중립군 stage 0: native_ccz_bands.inl links the 186E60 / 278290 entries. With the San14Sim observer
                       # loaded, prepare_link's observer_conflict refuses and the whole band feature stays off (docs/NEUTRAL_BANDITS.md 11).
-                      ('native_ccz_bands.inl', '186E60'), ('native_ccz_bands.inl', '278290')}
+                      ('native_ccz_bands.inl', '186E60'), ('native_ccz_bands.inl', '278290'),
+                      # 2026-11-25 second ai_trace observation build: fn_trace (ai_trace_original=1, diagnostic builds) wraps 186E60
+                      # only when its 5 entry bytes are the plain EXE's; with the San14Sim observer (or ccz_bands) there first the
+                      # bytes differ and the target is skipped with a meta row (match 0).
+                      ('native_ai_trace.inl', '186E60'),
+                      # 2026-11-25 replay record (development/REPLAY_TRACE_PROPOSAL.md): fn_trace also wraps the RNG 3FDFF0 with the
+                      # same entry-byte guard; the San14Sim observer's RNG hook there makes the bytes differ and the target is skipped
+                      # (replay `hooks,missing` row and ai_trace_hooks log name it).
+                      ('native_ai_trace.inl', '3FDFF0')}
 fails = []
 
 
@@ -78,7 +86,7 @@ def check_table():
 def check_san14sim():
     prof = os.path.join(SAN14SIM, 'profile.h')
     if not os.path.exists(prof):
-        print('(c4b) San14Sim/dump/profile.h not found: comparison skipped')
+        print('(c4b) San14Library/archive/sim_reference/dump/profile.h not found: comparison skipped')
         return
     src = open(prof, encoding='utf-8').read()
     # Profile initialiser: {"name", timestamp, entry, world_global, {trace RVAs...}, settings}

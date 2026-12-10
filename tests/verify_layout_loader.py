@@ -9,19 +9,37 @@ import hashlib,json,shutil,subprocess,tempfile
 p=Path(__file__).resolve().parents[1];binary=p/'build/development/loader_split'
 folder=Path(tempfile.mkdtemp(prefix='layout_loader_verify_',dir=p/'build')).resolve()
 checks=0
-def ini(case):
+def ini(case,text='[groups]\r\ncombat=0\r\n'):
     (case/'AI_TacticsMod').mkdir()
-    (case/'AI_TacticsMod'/'기능설정.ini').write_bytes(('﻿[groups]\r\ncombat=0\r\n').encode('utf-16-le'))
+    (case/'AI_TacticsMod'/'기능설정.ini').write_bytes(('﻿'+text).encode('utf-16-le'))
+AI_OFF='[groups]\r\ncombat=0\r\nconvenience=0\r\nperformance=0\r\n'
+EDITOR_ON='[scenario_editor]\r\nenabled=1\r\n'
 try:
     # (name, layout dll or None, convenience present, expected convenience calls, expected order lines)
     cases=[('layout_first','LayoutMock.dll',True,1,['layout_init','convenience','layout_publish']),
            ('layout_missing',None,True,1,['convenience']),
            ('layout_initialize_fails','LayoutMockFail.dll',True,1,['layout_init','convenience']),
            ('layout_without_convenience','LayoutMock.dll',False,0,['layout_init'])]
-    for name,layout,convenience,expected,order in cases:
-        case=folder/name;case.mkdir();ini(case)
+    # 2026-12-02 user exception: SAN14_ScenarioEditor.dll loads after Layout ([scenario_editor] enabled, missing = 0) and
+    # Layout publishes once when the editor is ready even if the AI modules are off or absent.
+    # (name, layout dll, convenience present, expected convenience calls, expected order, ini text, editor dll)
+    editor_cases=[('editor_with_ai','LayoutMock.dll',True,1,['layout_init','editor_init','convenience','layout_publish'],'[groups]\r\ncombat=0\r\n'+EDITOR_ON,'EditorMock.dll'),
+           ('editor_alone_ai_off','LayoutMock.dll',False,0,['layout_init','editor_init','layout_publish'],AI_OFF+EDITOR_ON,'EditorMock.dll'),
+           ('editor_without_convenience','LayoutMock.dll',False,0,['layout_init','editor_init','layout_publish'],'[groups]\r\ncombat=0\r\n'+EDITOR_ON,'EditorMock.dll'),
+           ('editor_key_missing','LayoutMock.dll',True,1,['layout_init','convenience','layout_publish'],'[groups]\r\ncombat=0\r\n','EditorMock.dll'),
+           ('editor_init_fails','LayoutMock.dll',False,0,['layout_init','editor_init'],AI_OFF+EDITOR_ON,'EditorMockFail.dll'),
+           ('editor_without_layout',None,False,0,[],AI_OFF+EDITOR_ON,'EditorMock.dll'),
+           ('editor_and_ai_off_key_missing','LayoutMock.dll',False,0,[],AI_OFF,'EditorMock.dll'),
+           # 2026-12-04 standalone editor: a ready editor starts the convenience module with every AI group off (start menu line, ground
+           # picture); a failed editor or the key off with the groups off still loads nothing more.
+           ('editor_alone_ai_off_with_convenience','LayoutMock.dll',True,1,['layout_init','editor_init','convenience','layout_publish'],AI_OFF+EDITOR_ON,'EditorMock.dll'),
+           ('editor_init_fails_ai_off_with_convenience','LayoutMock.dll',True,0,['layout_init','editor_init'],AI_OFF+EDITOR_ON,'EditorMockFail.dll'),
+           ('editor_key_missing_ai_off_with_convenience','LayoutMock.dll',True,0,[],AI_OFF,'EditorMock.dll')]
+    for name,layout,convenience,expected,order,text,editor in [c+('[groups]\r\ncombat=0\r\n',None) for c in cases]+editor_cases:
+        case=folder/name;case.mkdir();ini(case,text)
         shutil.copy2(binary/'dinput8.dll',case/'dinput8.dll')
         if layout:shutil.copy2(binary/layout,case/'SAN14_Layout.dll')
+        if editor:shutil.copy2(binary/editor,case/'SAN14_ScenarioEditor.dll')
         if convenience:shutil.copy2(binary/'LayoutMockConvenience.dll',case/'SAN14_Convenience.dll')
         run=subprocess.run([str(binary/'loader_fixture.exe'),str(case/'dinput8.dll'),str(expected)],cwd=case,capture_output=True,timeout=20)
         assert run.returncode==0,(name,run.stdout.decode('utf-8',errors='replace'),run.stderr.decode('utf-8',errors='replace'))
@@ -37,7 +55,7 @@ try:
     run=subprocess.run([str(case/'loader_fixture.exe'),str(case/'dinput8.dll'),'0'],cwd=case,capture_output=True,timeout=20)
     assert run.returncode==0,('previous_is_self',run.stdout.decode('utf-8',errors='replace'),run.stderr.decode('utf-8',errors='replace'))
     checks+=json.loads(run.stdout)['checks']
-    record=dict(status='layout_loader_fixture_passed',checks=checks,cases=[c[0] for c in cases]+['previous_is_self'],
+    record=dict(status='layout_loader_fixture_passed',checks=checks,cases=[c[0] for c in cases+editor_cases]+['previous_is_self'],
                 loader_sha256=hashlib.sha256((binary/'dinput8.dll').read_bytes()).hexdigest(),gameplay_verified=False)
     (p/'build/layout_loader_fixture.json').write_text(json.dumps(record,indent=2)+'\n',encoding='utf-8')
     print(json.dumps(record))

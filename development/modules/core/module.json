@@ -16,6 +16,7 @@
   "src/native_core.inl",
   "src/native_patch_core.inl",
   "src/native_cost_profile.h",
+  "tools/cost_ledger_report.py",
   "src/native_crash_diagnostic.inl",
   "src/native_profile.h",
   "src/sidecar_cache.h",
@@ -28,7 +29,9 @@
   "src/computer_tactics.h",
   "src/season_mobility_shared.h",
   "src/ambush_shared.h",
-  "src/wall_age_shared.h"
+  "src/wall_age_shared.h",
+  "src/army_journal_shared.h",
+  "src/scenario_editor_link.h"
  ],
  "sources": [
   "src/native_adapter.cpp",

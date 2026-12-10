@@ -45,6 +45,10 @@
      "key": "collect2"
     },
     {
+     "section": "advisor_briefing",
+     "key": "native_hud"
+    },
+    {
      "section": "game_flow",
      "key": "advisor_briefing"
     },
@@ -61,7 +65,8 @@
      },
      {
       "section": "game_flow",
-      "key": "briefing16"
+      "key": "briefing16",
+      "retired": true
      }
     ]
    },
@@ -110,6 +115,14 @@
     "native"
    ],
    "ini": [
+    {
+     "section": "combat",
+     "key": "aggression"
+    },
+    {
+     "section": "combat",
+     "key": "ai_build_control"
+    },
     {
      "section": "combat",
      "key": "ai_catapult_block"
@@ -168,11 +181,19 @@
     },
     {
      "section": "combat",
+     "key": "military_layer"
+    },
+    {
+     "section": "combat",
      "key": "mission_v2"
     },
     {
      "section": "combat",
      "key": "morale"
+    },
+    {
+     "section": "combat",
+     "key": "neutral_wall"
     },
     {
      "section": "combat",
@@ -184,7 +205,15 @@
     },
     {
      "section": "combat",
+     "key": "officer_rotation"
+    },
+    {
+     "section": "combat",
      "key": "path_wall"
+    },
+    {
+     "section": "combat",
+     "key": "path_wall_siege"
     },
     {
      "section": "combat",
@@ -204,7 +233,15 @@
     },
     {
      "section": "combat",
+     "key": "saturated_departures"
+    },
+    {
+     "section": "combat",
      "key": "ship_repair_strike"
+    },
+    {
+     "section": "combat",
+     "key": "siege_detachments"
     },
     {
      "section": "combat",
@@ -213,6 +250,10 @@
     {
      "section": "combat",
      "key": "siege_native"
+    },
+    {
+     "section": "combat",
+     "key": "siege_no_build"
     },
     {
      "section": "combat",
@@ -261,6 +302,18 @@
     {
      "section": "combat",
      "key": "wall_hold_chase"
+    },
+    {
+     "section": "diagnostics",
+     "key": "army_mod_label"
+    },
+    {
+     "section": "officer_ui",
+     "key": "move_estimate"
+    },
+    {
+     "section": "personnel",
+     "key": "officer_rotation"
     }
    ],
    "installer": {
@@ -277,7 +330,8 @@
      },
      {
       "section": "combat",
-      "key": "stationary_retreat"
+      "key": "stationary_retreat",
+      "retired": true
      },
      {
       "section": "combat",
@@ -290,11 +344,13 @@
      },
      {
       "section": "combat",
-      "key": "mission_v2"
+      "key": "mission_v2",
+      "retired": true
      },
      {
       "section": "combat",
-      "key": "siege_stall_near"
+      "key": "siege_stall_near",
+      "retired": true
      },
      {
       "section": "combat",
@@ -303,23 +359,33 @@
      },
      {
       "section": "combat",
-      "key": "siege_ring10"
+      "key": "siege_ring10",
+      "retired": true
      },
      {
       "section": "combat",
-      "key": "siege_no_catapult"
+      "key": "siege_no_catapult",
+      "retired": true
      },
      {
       "section": "combat",
-      "key": "siege_no_watchtower"
+      "key": "siege_no_watchtower",
+      "retired": true
      },
      {
       "section": "combat",
-      "key": "siege_no_trap"
+      "key": "siege_no_trap",
+      "retired": true
      },
      {
       "section": "combat",
-      "key": "siege_fort_first"
+      "key": "siege_no_build",
+      "retired": true
+     },
+     {
+      "section": "combat",
+      "key": "siege_fort_first",
+      "retired": true
      },
      {
       "section": "combat",
@@ -327,7 +393,8 @@
      },
      {
       "section": "combat",
-      "key": "retake_build"
+      "key": "retake_build",
+      "retired": true
      },
      {
       "section": "combat",
@@ -339,7 +406,8 @@
      },
      {
       "section": "combat",
-      "key": "garrison_recall"
+      "key": "garrison_recall",
+      "retired": true
      },
      {
       "section": "combat",
@@ -347,55 +415,73 @@
      },
      {
       "section": "combat",
-      "key": "front_hire"
+      "key": "front_hire",
+      "retired": true
      },
      {
       "section": "combat",
-      "key": "ranged_facility_kill"
+      "key": "ranged_facility_kill",
+      "retired": true
      },
      {
       "section": "combat",
-      "key": "builder_ruler_fill"
+      "key": "builder_ruler_fill",
+      "retired": true
      },
      {
       "section": "combat",
-      "key": "ai_max_aggression"
+      "key": "ai_max_aggression",
+      "retired": true
      },
      {
       "section": "combat",
-      "key": "ai_wall_block"
+      "key": "ai_wall_block",
+      "retired": true
      },
      {
       "section": "combat",
-      "key": "ai_catapult_block"
+      "key": "ai_catapult_block",
+      "retired": true
      },
      {
       "section": "combat",
-      "key": "combat_cut"
+      "key": "combat_cut",
+      "retired": true
      },
      {
       "section": "combat",
-      "key": "hit_response"
+      "key": "hit_response",
+      "retired": true
      },
      {
       "section": "combat",
-      "key": "obstacle"
+      "key": "obstacle",
+      "retired": true
      },
      {
       "section": "combat",
-      "key": "path_wall"
+      "key": "path_wall",
+      "retired": true
      },
      {
       "section": "combat",
-      "key": "wall_age_pick"
+      "key": "wall_age_pick",
+      "retired": true
      },
      {
       "section": "combat",
-      "key": "wall_hold_chase"
+      "key": "path_wall_siege",
+      "retired": true
      },
      {
       "section": "combat",
-      "key": "wall_age_siege"
+      "key": "wall_hold_chase",
+      "retired": true
+     },
+     {
+      "section": "combat",
+      "key": "wall_age_siege",
+      "retired": true
      },
      {
       "section": "combat",
@@ -404,7 +490,8 @@
      },
      {
       "section": "combat",
-      "key": "supply_relay"
+      "key": "supply_relay",
+      "retired": true
      },
      {
       "section": "combat",
@@ -412,7 +499,8 @@
      },
      {
       "section": "combat",
-      "key": "tribe_terrain_path"
+      "key": "tribe_terrain_path",
+      "retired": true
      },
      {
       "section": "combat",
@@ -420,7 +508,52 @@
      },
      {
       "section": "combat",
-      "key": "recall_veto"
+      "key": "recall_veto",
+      "retired": true
+     },
+     {
+      "section": "officer_ui",
+      "key": "move_estimate"
+     },
+     {
+      "section": "combat",
+      "key": "ai_build_control",
+      "retired": true
+     },
+     {
+      "section": "combat",
+      "key": "military_layer",
+      "retired": true
+     },
+     {
+      "section": "combat",
+      "key": "siege_detachments"
+     },
+     {
+      "section": "combat",
+      "key": "saturated_departures",
+      "retired": true
+     },
+     {
+      "section": "combat",
+      "key": "officer_rotation"
+     },
+     {
+      "section": "combat",
+      "key": "aggression"
+     },
+     {
+      "section": "combat",
+      "key": "neutral_wall"
+     },
+     {
+      "section": "personnel",
+      "key": "officer_rotation",
+      "retired": true
+     },
+     {
+      "section": "diagnostics",
+      "key": "army_mod_label"
      }
     ]
    },
@@ -441,8 +574,8 @@
     }
    ],
    "hook_policy": {
-    "chain": 76,
-    "refuse_if_changed": 12
+    "chain": 77,
+    "refuse_if_changed": 13
    },
    "foreign_overlap": []
   },
@@ -458,9 +591,31 @@
     "split-module",
     "native"
    ],
-   "ini": [],
+   "ini": [
+    {
+     "section": "diagnostics",
+     "key": "ai_trace_capture"
+    },
+    {
+     "section": "diagnostics",
+     "key": "ai_trace_original"
+    },
+    {
+     "section": "diagnostics",
+     "key": "ai_trace_seed"
+    }
+   ],
    "installer": {
-    "items": []
+    "items": [
+     {
+      "section": "diagnostics",
+      "key": "ai_trace_capture"
+     },
+     {
+      "section": "diagnostics",
+      "key": "ai_trace_seed"
+     }
+    ]
    },
    "ui": [],
    "provides": [],
@@ -522,7 +677,8 @@
      },
      {
       "section": "game_flow",
-      "key": "destruction_ticket"
+      "key": "destruction_ticket",
+      "retired": true
      }
     ]
    },
@@ -562,7 +718,8 @@
     "items": [
      {
       "section": "performance",
-      "key": "appear_batch"
+      "key": "appear_batch",
+      "retired": true
      }
     ]
    },
@@ -598,7 +755,8 @@
     "items": [
      {
       "section": "performance",
-      "key": "area_index"
+      "key": "area_index",
+      "retired": true
      }
     ]
    },
@@ -610,14 +768,39 @@
    },
    "foreign_overlap": []
   },
+  "army-label": {
+   "title": "army-label",
+   "host": "convenience",
+   "status": "active",
+   "hub": false,
+   "depends": [
+    "ai"
+   ],
+   "conflicts": [],
+   "checks": [
+    "split-module"
+   ],
+   "ini": [],
+   "installer": {
+    "items": []
+   },
+   "ui": [],
+   "provides": [],
+   "uses": [],
+   "hook_policy": {},
+   "foreign_overlap": []
+  },
   "auto-commands": {
    "title": "auto-commands",
    "host": "convenience",
    "status": "active",
    "hub": false,
-   "depends": [],
+   "depends": [
+    "shared-overlay"
+   ],
    "conflicts": [],
    "checks": [
+    "auto-commands",
     "split-module"
    ],
    "ini": [
@@ -651,8 +834,7 @@
     }
    ],
    "hook_policy": {
-    "chain": 4,
-    "refuse_if_changed": 2
+    "chain": 6
    },
    "foreign_overlap": []
   },
@@ -704,18 +886,26 @@
      },
      {
       "section": "personnel",
-      "key": "awards_horse"
+      "key": "awards_horse",
+      "retired": true
      },
      {
       "section": "personnel",
-      "key": "awards_v16"
+      "key": "awards_v16",
+      "retired": true
      }
     ]
    },
-   "ui": [],
+   "ui": [
+    {
+     "owner": "award_board",
+     "entry": ""
+    }
+   ],
    "provides": [],
    "uses": [],
    "hook_policy": {
+    "chain": 2,
     "refuse_if_changed": 13
    },
    "foreign_overlap": []
@@ -848,6 +1038,10 @@
     },
     {
      "section": "ccz",
+     "key": "band_setting"
+    },
+    {
+     "section": "ccz",
      "key": "band_troops"
     },
     {
@@ -938,16 +1132,22 @@
      },
      {
       "section": "ccz",
-      "key": "band_troops"
+      "key": "band_troops",
+      "retired": true
+     },
+     {
+      "section": "ccz",
+      "key": "band_morale",
+      "retired": true
+     },
+     {
+      "section": "ccz",
+      "key": "band_setting"
      },
      {
       "section": "diagnostics",
       "key": "band_dev_spawn",
       "retired": true
-     },
-     {
-      "section": "ccz",
-      "key": "band_morale"
      },
      {
       "section": "diagnostics",
@@ -1052,6 +1252,10 @@
     },
     {
      "section": "extensions",
+     "key": "duel_relay_cam"
+    },
+    {
+     "section": "extensions",
      "key": "duel_relay_gap"
     },
     {
@@ -1092,11 +1296,7 @@
      },
      {
       "section": "game_flow",
-      "key": "fast_save"
-     },
-     {
-      "section": "extensions",
-      "key": "duel_multi",
+      "key": "fast_save",
       "retired": true
      },
      {
@@ -1105,11 +1305,22 @@
      },
      {
       "section": "extensions",
-      "key": "duel_relay_gap"
+      "key": "duel_relay_gap",
+      "retired": true
      },
      {
       "section": "extensions",
-      "key": "duel_relay_join"
+      "key": "duel_relay_join",
+      "retired": true
+     },
+     {
+      "section": "extensions",
+      "key": "duel_relay_cam"
+     },
+     {
+      "section": "extensions",
+      "key": "duel_multi",
+      "retired": true
      },
      {
       "section": "diagnostics",
@@ -1190,6 +1401,10 @@
     },
     {
      "section": "personnel",
+     "key": "governor_lead"
+    },
+    {
+     "section": "personnel",
      "key": "officer_first"
     }
    ],
@@ -1201,11 +1416,16 @@
      },
      {
       "section": "personnel",
-      "key": "ai_learn"
+      "key": "ai_learn",
+      "retired": true
      },
      {
       "section": "personnel",
       "key": "officer_first"
+     },
+     {
+      "section": "personnel",
+      "key": "governor_lead"
      }
     ]
    },
@@ -1215,7 +1435,7 @@
    ],
    "uses": [],
    "hook_policy": {
-    "refuse_if_changed": 3
+    "refuse_if_changed": 4
    },
    "foreign_overlap": []
   },
@@ -1311,7 +1531,7 @@
    "provides": [],
    "uses": [],
    "hook_policy": {
-    "refuse_if_changed": 20
+    "refuse_if_changed": 7
    },
    "foreign_overlap": []
   },
@@ -1376,7 +1596,8 @@
     "items": [
      {
       "section": "combat",
-      "key": "district_intercept_block"
+      "key": "district_intercept_block",
+      "retired": true
      }
     ]
    },
@@ -1422,7 +1643,7 @@
    "provides": [],
    "uses": [],
    "hook_policy": {
-    "refuse_if_changed": 31
+    "refuse_if_changed": 34
    },
    "foreign_overlap": []
   },
@@ -1469,11 +1690,13 @@
      },
      {
       "section": "domestic",
-      "key": "domestic_direct"
+      "key": "domestic_direct",
+      "retired": true
      },
      {
       "section": "domestic",
-      "key": "domestic_free"
+      "key": "domestic_free",
+      "retired": true
      },
      {
       "section": "domestic",
@@ -1481,7 +1704,8 @@
      },
      {
       "section": "domestic",
-      "key": "population_rate"
+      "key": "population_rate",
+      "retired": true
      }
     ]
    },
@@ -1521,7 +1745,8 @@
      },
      {
       "section": "officer_ui",
-      "key": "drag_learn_multi"
+      "key": "drag_learn_multi",
+      "retired": true
      }
     ]
    },
@@ -1563,7 +1788,8 @@
      },
      {
       "section": "battle_rules",
-      "key": "expert_ingame"
+      "key": "expert_ingame",
+      "retired": true
      }
     ]
    },
@@ -1604,11 +1830,13 @@
     "items": [
      {
       "section": "performance",
-      "key": "face_keep"
+      "key": "face_keep",
+      "retired": true
      },
      {
       "section": "performance",
-      "key": "face_prefetch"
+      "key": "face_prefetch",
+      "retired": true
      }
     ]
    },
@@ -1644,7 +1872,8 @@
     "items": [
      {
       "section": "performance",
-      "key": "fast_menu"
+      "key": "fast_menu",
+      "retired": true
      }
     ]
    },
@@ -1752,7 +1981,8 @@
      },
      {
       "section": "personnel",
-      "key": "injury_herbal"
+      "key": "injury_herbal",
+      "retired": true
      }
     ]
    },
@@ -1829,7 +2059,7 @@
    "uses": [],
    "hook_policy": {
     "chain": 3,
-    "refuse_if_changed": 2
+    "refuse_if_changed": 4
    },
    "foreign_overlap": []
   },
@@ -1882,7 +2112,8 @@
     "items": [
      {
       "section": "performance",
-      "key": "layout_keep"
+      "key": "layout_keep",
+      "retired": true
      }
     ]
    },
@@ -1905,12 +2136,21 @@
    "conflicts": [],
    "checks": [
     "layout-registry",
-    "split-module"
+    "split-module",
+    "native-panels"
    ],
    "ini": [
     {
+     "section": "diagnostics",
+     "key": "native_panel_test"
+    },
+    {
      "section": "officer_ui",
      "key": "lord_change"
+    },
+    {
+     "section": "officer_ui",
+     "key": "officer_filter"
     }
    ],
    "installer": {
@@ -1918,6 +2158,14 @@
      {
       "section": "officer_ui",
       "key": "lord_change"
+     },
+     {
+      "section": "officer_ui",
+      "key": "officer_filter"
+     },
+     {
+      "section": "diagnostics",
+      "key": "native_panel_test"
      }
     ]
    },
@@ -1925,7 +2173,7 @@
    "provides": [],
    "uses": [],
    "hook_policy": {
-    "chain": 2
+    "chain": 4
    },
    "foreign_overlap": []
   },
@@ -2000,19 +2248,22 @@
     "items": [
      {
       "section": "personnel",
+      "key": "merit_bond16",
+      "retired": true
+     },
+     {
+      "section": "personnel",
+      "key": "merit_friendship",
+      "retired": true
+     },
+     {
+      "section": "personnel",
       "key": "merit"
      },
      {
       "section": "personnel",
-      "key": "merit_bond16"
-     },
-     {
-      "section": "personnel",
-      "key": "merit_troops_level"
-     },
-     {
-      "section": "personnel",
-      "key": "merit_friendship"
+      "key": "merit_troops_level",
+      "retired": true
      }
     ]
    },
@@ -2068,11 +2319,13 @@
      },
      {
       "section": "extensions",
-      "key": "stats200"
+      "key": "stats200",
+      "retired": true
      },
      {
       "section": "extensions",
-      "key": "stats200_growth"
+      "key": "stats200_growth",
+      "retired": true
      }
     ]
    },
@@ -2104,6 +2357,42 @@
    "hook_policy": {},
    "foreign_overlap": []
   },
+  "multiplay": {
+   "title": "multiplay",
+   "host": "convenience",
+   "status": "active",
+   "hub": false,
+   "depends": [
+    "auto-commands"
+   ],
+   "conflicts": [],
+   "checks": [
+    "split-module"
+   ],
+   "ini": [
+    {
+     "section": "multiplay",
+     "key": "hotseat"
+    }
+   ],
+   "installer": {
+    "items": [
+     {
+      "section": "multiplay",
+      "key": "hotseat",
+      "retired": true
+     }
+    ]
+   },
+   "ui": [],
+   "provides": [],
+   "uses": [],
+   "hook_policy": {
+    "chain": 3,
+    "refuse_if_changed": 6
+   },
+   "foreign_overlap": []
+  },
   "name-lookup": {
    "title": "name-lookup",
    "host": "convenience",
@@ -2119,13 +2408,18 @@
     {
      "section": "performance",
      "key": "name_lookup"
+    },
+    {
+     "section": "progress_native",
+     "key": "profile"
     }
    ],
    "installer": {
     "items": [
      {
       "section": "performance",
-      "key": "name_lookup"
+      "key": "name_lookup",
+      "retired": true
      }
     ]
    },
@@ -2135,39 +2429,6 @@
    "hook_policy": {
     "refuse_if_changed": 1
    },
-   "foreign_overlap": []
-  },
-  "officer-rotation": {
-   "title": "officer-rotation",
-   "host": "convenience",
-   "status": "active",
-   "hub": false,
-   "depends": [
-    "personnel"
-   ],
-   "conflicts": [],
-   "checks": [
-    "personnel",
-    "native"
-   ],
-   "ini": [
-    {
-     "section": "personnel",
-     "key": "officer_rotation"
-    }
-   ],
-   "installer": {
-    "items": [
-     {
-      "section": "personnel",
-      "key": "officer_rotation"
-     }
-    ]
-   },
-   "ui": [],
-   "provides": [],
-   "uses": [],
-   "hook_policy": {},
    "foreign_overlap": []
   },
   "patch-next": {
@@ -2240,14 +2501,46 @@
     },
     {
      "section": "performance",
+     "key": "path_alt"
+    },
+    {
+     "section": "performance",
+     "key": "path_city_ring"
+    },
+    {
+     "section": "performance",
      "key": "path_fast"
+    },
+    {
+     "section": "performance",
+     "key": "sort_cache"
+    },
+    {
+     "section": "progress_native",
+     "key": "profile"
     }
    ],
    "installer": {
     "items": [
      {
       "section": "performance",
-      "key": "path_fast"
+      "key": "path_fast",
+      "retired": true
+     },
+     {
+      "section": "performance",
+      "key": "path_alt",
+      "retired": true
+     },
+     {
+      "section": "performance",
+      "key": "sort_cache",
+      "retired": true
+     },
+     {
+      "section": "performance",
+      "key": "path_city_ring",
+      "retired": true
      }
     ]
    },
@@ -2370,11 +2663,13 @@
     "items": [
      {
       "section": "performance",
-      "key": "distance"
+      "key": "distance",
+      "retired": true
      },
      {
       "section": "progress_native",
-      "key": "geometry"
+      "key": "geometry",
+      "retired": true
      },
      {
       "section": "progress_native",
@@ -2386,7 +2681,7 @@
    "provides": [],
    "uses": [],
    "hook_policy": {
-    "refuse_if_changed": 5
+    "refuse_if_changed": 7
    },
    "foreign_overlap": []
   },
@@ -2409,6 +2704,40 @@
    "provides": [],
    "uses": [],
    "hook_policy": {},
+   "foreign_overlap": []
+  },
+  "rank-fast": {
+   "title": "rank-fast",
+   "host": "convenience",
+   "status": "active",
+   "hub": false,
+   "depends": [],
+   "conflicts": [],
+   "checks": [
+    "rank-fast",
+    "split-module"
+   ],
+   "ini": [
+    {
+     "section": "performance",
+     "key": "rank_fast"
+    }
+   ],
+   "installer": {
+    "items": [
+     {
+      "section": "performance",
+      "key": "rank_fast",
+      "retired": true
+     }
+    ]
+   },
+   "ui": [],
+   "provides": [],
+   "uses": [],
+   "hook_policy": {
+    "refuse_if_changed": 2
+   },
    "foreign_overlap": []
   },
   "recruitment": {
@@ -2484,7 +2813,8 @@
      },
      {
       "section": "domestic",
-      "key": "region_officer_traits"
+      "key": "region_officer_traits",
+      "retired": true
      }
     ]
    },
@@ -2494,6 +2824,83 @@
    "hook_policy": {
     "chain": 6
    },
+   "foreign_overlap": []
+  },
+  "route-display": {
+   "title": "route-display",
+   "host": "convenience",
+   "status": "active",
+   "hub": false,
+   "depends": [
+    "ai"
+   ],
+   "conflicts": [],
+   "checks": [
+    "split-module"
+   ],
+   "ini": [
+    {
+     "section": "officer_ui",
+     "key": "route_display"
+    }
+   ],
+   "installer": {
+    "items": [
+     {
+      "section": "officer_ui",
+      "key": "route_display"
+     }
+    ]
+   },
+   "ui": [],
+   "provides": [],
+   "uses": [],
+   "hook_policy": {},
+   "foreign_overlap": []
+  },
+  "scenario-editor": {
+   "title": "scenario-editor",
+   "host": "editor",
+   "status": "active",
+   "hub": false,
+   "depends": [
+    "layout",
+    "shared-overlay"
+   ],
+   "conflicts": [],
+   "checks": [
+    "scenario-editor"
+   ],
+   "ini": [
+    {
+     "section": "diagnostics",
+     "key": "scenario_editor_verify"
+    },
+    {
+     "section": "groups",
+     "key": "diagnostics"
+    },
+    {
+     "section": "scenario_editor",
+     "key": "enabled"
+    }
+   ],
+   "installer": {
+    "items": [
+     {
+      "section": "scenario_editor",
+      "key": "enabled"
+     },
+     {
+      "section": "diagnostics",
+      "key": "scenario_editor_verify"
+     }
+    ]
+   },
+   "ui": [],
+   "provides": [],
+   "uses": [],
+   "hook_policy": {},
    "foreign_overlap": []
   },
   "shared-overlay": {
@@ -2586,23 +2993,28 @@
     "items": [
      {
       "section": "combat",
-      "key": "sortie_formation"
+      "key": "sortie_formation",
+      "retired": true
      },
      {
       "section": "combat",
-      "key": "attack_eval70"
+      "key": "attack_eval70",
+      "retired": true
      },
      {
       "section": "combat",
-      "key": "retreat_eval60"
+      "key": "retreat_eval60",
+      "retired": true
      },
      {
       "section": "combat",
-      "key": "siege_guard"
+      "key": "siege_guard",
+      "retired": true
      },
      {
       "section": "combat",
-      "key": "siege_guard_range"
+      "key": "siege_guard_range",
+      "retired": true
      }
     ]
    },
@@ -2694,7 +3106,8 @@
    "hub": false,
    "depends": [
     "layout",
-    "trait-hover"
+    "trait-hover",
+    "drag_learn"
    ],
    "conflicts": [],
    "checks": [
@@ -2727,7 +3140,7 @@
    "provides": [],
    "uses": [],
    "hook_policy": {
-    "chain": 3
+    "chain": 5
    },
    "foreign_overlap": []
   },
@@ -2810,23 +3223,28 @@
      },
      {
       "section": "season",
-      "key": "season_map"
+      "key": "season_map",
+      "retired": true
      },
      {
       "section": "season",
-      "key": "season_weather"
+      "key": "season_weather",
+      "retired": true
      },
      {
       "section": "season",
-      "key": "season_disaster"
+      "key": "season_disaster",
+      "retired": true
      },
      {
       "section": "season",
-      "key": "season_damage"
+      "key": "season_damage",
+      "retired": true
      },
      {
       "section": "season",
-      "key": "season_news"
+      "key": "season_news",
+      "retired": true
      },
      {
       "section": "season",
@@ -2835,7 +3253,8 @@
      },
      {
       "section": "season",
-      "key": "season_domestic"
+      "key": "season_domestic",
+      "retired": true
      },
      {
       "section": "season",
@@ -2844,11 +3263,13 @@
      },
      {
       "section": "season",
-      "key": "season_cloud"
+      "key": "season_cloud",
+      "retired": true
      },
      {
       "section": "season",
-      "key": "season_tiles"
+      "key": "season_tiles",
+      "retired": true
      }
     ]
    },
@@ -2945,7 +3366,8 @@
     "items": [
      {
       "section": "extensions",
-      "key": "traits9"
+      "key": "traits9",
+      "retired": true
      }
     ]
    },

@@ -9,7 +9,8 @@
  "alias_of": "",
  "depends": [
   "layout",
-  "trait-hover"
+  "trait-hover",
+  "drag_learn"
  ],
  "conflicts": [],
  "owns": [
@@ -94,6 +95,26 @@
   },
   {
    "key": "GA_145B8D8",
+   "kind": "vt",
+   "via": "layout",
+   "dll": "layout",
+   "owner": "tactic_priority",
+   "len": 8,
+   "policy": "chain",
+   "src": "src/layout_registry.h"
+  },
+  {
+   "key": "GA_145C718",
+   "kind": "vt",
+   "via": "layout",
+   "dll": "layout",
+   "owner": "tactic_priority",
+   "len": 8,
+   "policy": "chain",
+   "src": "src/layout_registry.h"
+  },
+  {
+   "key": "GA_145C950",
    "kind": "vt",
    "via": "layout",
    "dll": "layout",

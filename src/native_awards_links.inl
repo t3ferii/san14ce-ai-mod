@@ -38,7 +38,10 @@ static bool prepare_awards(AwardCode &code,Obj relay) { COST_SCOPE("awards_links
 }
 static bool publish_awards(AwardCode &code) { COST_SCOPE("awards_links:publish_awards");
     for(auto &link:code.links)if(!publish_link(link))return false;
-    return patch_pointer(GA(GA_134C1D0),GA(GA_54250),reinterpret_cast<void *>(&award_native_ai_command));
+    if(!patch_pointer(GA(GA_134C1D0),GA(GA_54250),reinterpret_cast<void *>(&award_native_ai_command)))return false;
+    // ui1209-103: the one-screen board's Layout owner (item screen leave). Refused = no board, the original window stays.
+    if(mod_features.awards && !award_board::install())log_event("award_board_register_rejected");
+    return true;
 }
 static void restore_awards(AwardCode &code) { COST_SCOPE("awards_links:restore_awards");
     restore_pointer(GA(GA_134C1D0),GA(GA_54250),reinterpret_cast<void *>(&award_native_ai_command));

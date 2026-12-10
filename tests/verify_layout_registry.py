@@ -28,7 +28,7 @@ reg=(src/'layout_registry.h').read_text(encoding='utf-8')
 body=reg[reg.index('const LayoutRow layout_rows[]'):reg.index('static const unsigned layout_row_count')]
 rows=[(m.group(1),m.group(2),int(m.group(3),16),int(m.group(4),16),m.group(5)) for m in
       re.finditer(r'\{"(\w+)",(LR_\w+),\s*0x([0-9A-Fa-f]+),\s*0x([0-9A-Fa-f]+),\s*([\w|]+)\}',body)]
-ok(len(rows)==389,'389 registry rows parsed (got %d)'%len(rows))   # 2026-11-22 -1 tactic_priority footer button CALL 7DE5BD (button moved to its own bottom-right pane); local283 +1 duel_multi bottom-bar owner (82AF0F); local237 +16 traits9_screens person detail tabs; local236 +66 traits9_screens (개성 9칸 범위 B); interop S7 (2026-11-16) +20 advisor_briefing state slots   # local166 +1 merit_save game-start guard (13EA960); User 2026-11-10 U35: +4 face_keep_portrait; local27 +1 layout_keep_wrap; local102 +10 normal-mode 설정3 rows; local105 +2 normal-mode frame and 확인; prior rows unchanged.
+ok(len(rows)==400,'400 registry rows parsed (got %d)'%len(rows))   # 2026-12-10 local504 tactic_priority: -1 CALL 7CA732, +2 pick dialog slots 2/73; 2026-12-09 +1 tactic_priority pick limit CALL 7CA732; 2026-12-09 +1 award_board enter 1447270; 2026-12-09 +1 award_board (CStrategyItemState leave 1447278); 2026-12-08 +2 officer_filter (CALL 2C37B1 init, 2FD856 frame); 2026-12-08 +2 auto_buttons (player frame 44EDD1, 진행 44F281: 위임 창 UI timing); 2026-11-24 +3 multiplay (CStrategyState slot 5 13DA3E0, 세력상세 slots 79/81); 2026-11-22 -1 tactic_priority footer button CALL 7DE5BD (button moved to its own bottom-right pane); local283 +1 duel_multi bottom-bar owner (82AF0F); local237 +16 traits9_screens person detail tabs; local236 +66 traits9_screens (개성 9칸 범위 B); interop S7 (2026-11-16) +20 advisor_briefing state slots   # local166 +1 merit_save game-start guard (13EA960); User 2026-11-10 U35: +4 face_keep_portrait; local27 +1 layout_keep_wrap; local102 +10 normal-mode 설정3 rows; local105 +2 normal-mode frame and 확인; prior rows unchanged.
 # 1. exe
 for owner,kind,rva,orig,flags in rows:
     if kind=='LR_VT':
@@ -89,7 +89,7 @@ for name,rva in (('native_speed_buttons.inl',0x1476FE0),('native_region_officers
     ok('#include "%s"'%name in conv,'%s is compiled into SAN14_Convenience.dll'%name)
 # 5. converted modules do not patch their UI hooks themselves
 direct=re.compile(r'\b(prepare_link|call_prepare|call_publish|publish_link|patch_pointer|restore_pointer|replace_code16|modpack_write)\s*\(')
-for name in ('native_speed_buttons.inl','native_lord_change.inl','native_region_officers.inl','native_ccz_title.inl','native_ccz_sprites.inl',
+for name in ('native_speed_buttons.inl','native_lord_change.inl','native_officer_filter.inl','native_region_officers.inl','native_ccz_title.inl','native_ccz_sprites.inl',
              'native_layout_wait.inl','native_fast_menu.inl','native_stat_exp.inl','native_dispatch_days.inl','native_damage_preview.inl',
              'native_mediation_plus.inl','native_trait_hover.inl','native_battle_deaths.inl','native_tactic_priority.inl',
              'native_modpack.inl','native_traits9.inl','native_traits9_screens.inl'):   # W6-E (F-03): stats200, collab/scenery slots and traits9 go through the manager only;    # battle_deaths (4 CALL rows + 1 span) added 2026-11-06 (docs/HISTORY.md 4-3, source arrives with S4); trait_hover (owner of 152 VT + 4 CALL rows) added 2026-11-06 (docs/HISTORY.md 4.3)

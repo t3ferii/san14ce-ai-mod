@@ -1,4 +1,4 @@
-// Faster save-block compression (기능설정.ini [features] fast_save, default on).
+// Faster save-block compression ([groups] performance = 「게임 렉 제거」 since 2026-12-09; the old [game_flow] fast_save key is retired).
 // The save writer 933BB0 builds the rank tables (9332B0) and calls the encoder
 // 9321F0(rank, progress, wparam, allocator) once (call at 933C5B). That Patricia-
 // trie encoder takes ~1.7 s per autosave on the logic thread. This replacement

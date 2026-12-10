@@ -17,7 +17,6 @@
     X(region_officers) \
     X(domestic_free) \
     X(region_officer_traits) \
-    X(domestic_direct) \
     X(ai_trace) \
     X(trace_original) \
     X(battle_rules) \
@@ -25,7 +24,6 @@
     X(terrain_edit) \
     X(building_destruction_all) \
     X(building_destruction_boost) \
-    X(diplomacy_overinvest) \
     X(diplomacy_counterturn) \
     X(damage_preview) \
     X(traits9) \
@@ -54,9 +52,7 @@
     X(distance) \
     X(name_lookup) \
     X(layout_keep) \
-    X(timer_1ms) \
     X(ai_wall_block) \
-    X(ai_catapult_block) \
     X(district_intercept_block) \
     X(combat_cut) \
     X(hit_response) \
@@ -69,7 +65,6 @@
     X(morale) \
     X(support) \
     X(mission_v2) \
-    X(builder_ruler_fill) \
     X(ai_max_aggression) \
     X(attack_recheck_fix) \
     X(ccz_sprites) \
@@ -78,13 +73,8 @@
     X(ccz_block) \
     X(ccz_critical) \
     X(ccz_far_keep) \
-    X(siege_ring10) \
-    X(siege_no_catapult) \
     X(siege_no_watchtower) \
-    X(siege_no_trap) \
-    X(siege_fort_first) \
     X(retake_adjacent) \
-    X(retake_build) \
     X(gate_intercept) \
     X(helm_intercept) \
     X(garrison_recall) \
@@ -120,4 +110,27 @@
     X(duel_relay) \
     X(wall_age_pick) \
     X(wall_hold_chase) \
-    X(wall_age_siege)
+    X(path_wall_siege) \
+    X(hotseat) \
+    X(ai_trace_capture) \
+    X(ai_build_control) \
+    X(military_layer) \
+    X(saturated_departures) \
+    X(governor_lead) \
+    X(siege_detachments) \
+    X(ai_trace_seed) \
+    X(scenario_editor) \
+    X(scenario_editor_verify) \
+    X(rank_fast) \
+    X(army_mod_label) \
+    X(aggression) \
+    X(neutral_wall) \
+    X(path_alt) \
+    X(duel_relay_cam) \
+    X(officer_filter) \
+    X(native_panel_test) \
+    X(sort_cache) \
+    X(path_city_ring) \
+    X(strategy_chain) \
+    X(move_estimate) \
+    X(route_display)

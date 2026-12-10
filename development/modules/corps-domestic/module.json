@@ -40,6 +40,10 @@
   },
   {
    "section": "personnel",
+   "key": "governor_lead"
+  },
+  {
+   "section": "personnel",
    "key": "officer_first"
   }
  ],
@@ -51,11 +55,16 @@
    },
    {
     "section": "personnel",
-    "key": "ai_learn"
+    "key": "ai_learn",
+    "retired": true
    },
    {
     "section": "personnel",
     "key": "officer_first"
+   },
+   {
+    "section": "personnel",
+    "key": "governor_lead"
    }
   ]
  },
@@ -65,6 +74,16 @@
  ],
  "uses": [],
  "hooks": [
+  {
+   "key": "GA_134C288",
+   "kind": "vt",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "corps_domestic",
+   "len": 8,
+   "policy": "refuse_if_changed",
+   "src": "src/native_corps_domestic.inl"
+  },
   {
    "key": "GA_134C580",
    "kind": "vt",

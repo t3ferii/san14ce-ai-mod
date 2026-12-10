@@ -7,25 +7,36 @@
  "status": "active",
  "hub": false,
  "alias_of": "",
- "depends": [],
+ "depends": [
+  "shared-overlay"
+ ],
  "conflicts": [],
  "owns": [
   "src/native_auto_commands.inl",
   "src/auto_commands_policy.h",
-  "tests/auto_commands_fixture.inl"
+  "tests/auto_commands_fixture.inl",
+  "tests/auto_commands_policy_fixture.cpp",
+  "tools/build_auto_commands_fixture.ps1",
+  "src/delegate_model.h"
  ],
  "sources": [
+  "src/drawn_field.h",
   "src/native_auto_commands.inl",
   "src/auto_commands_policy.h",
-  "tests/auto_commands_fixture.inl"
+  "tests/auto_commands_fixture.inl",
+  "tests/auto_commands_policy_fixture.cpp",
+  "tools/build_auto_commands_fixture.ps1",
+  "src/delegate_model.h"
  ],
  "tests": [
+  "auto-commands",
   "split-module"
  ],
  "hook_owners": [
   "auto_buttons"
  ],
  "checks": [
+  "auto-commands",
   "split-module"
  ],
  "ini": [
@@ -102,22 +113,22 @@
   {
    "key": "GA_44EDD1",
    "kind": "call",
-   "via": "direct",
-   "dll": "convenience",
-   "owner": "auto_commands",
+   "via": "layout",
+   "dll": "layout",
+   "owner": "auto_buttons",
    "len": 5,
-   "policy": "refuse_if_changed",
-   "src": "src/native_auto_commands.inl"
+   "policy": "chain",
+   "src": "src/layout_registry.h"
   },
   {
    "key": "GA_44F281",
    "kind": "call",
-   "via": "direct",
-   "dll": "convenience",
-   "owner": "auto_commands",
+   "via": "layout",
+   "dll": "layout",
+   "owner": "auto_buttons",
    "len": 5,
-   "policy": "refuse_if_changed",
-   "src": "src/native_auto_commands.inl"
+   "policy": "chain",
+   "src": "src/layout_registry.h"
   }
  ],
  "registry": {

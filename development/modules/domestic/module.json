@@ -61,11 +61,13 @@
    },
    {
     "section": "domestic",
-    "key": "domestic_direct"
+    "key": "domestic_direct",
+    "retired": true
    },
    {
     "section": "domestic",
-    "key": "domestic_free"
+    "key": "domestic_free",
+    "retired": true
    },
    {
     "section": "domestic",
@@ -73,7 +75,8 @@
    },
    {
     "section": "domestic",
-    "key": "population_rate"
+    "key": "population_rate",
+    "retired": true
    }
   ]
  },

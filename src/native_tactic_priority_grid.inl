@@ -330,8 +330,9 @@ void hide_originals(Obj state) {
     }
 }
 void skipped(unsigned reason,unsigned a=0,unsigned b=0) {log_event("tactic_priority_open_skipped",reason,a,b);}
+bool learn_open();   // sortie 「전법 추가」 popup (below)
 void open_popup(Obj state) {
-    if(pop.broken || pop.open)return;
+    if(pop.broken || pop.open || learn_open())return;
     // +0x4B0 is NOT a modal flag (CStrategyUnitMakeState+0x4B0 is a persistent confirm dialog the leave destroys, 7DC200; the original update
     // only returns while it is the active layout, 7E18E0 -> 870ED0). It is logged but never gates the popup.
     Obj main=pointer(state,0x470),tabs=pointer(state,0x488);
@@ -478,7 +479,7 @@ void apply_toggle(Obj state) {
     const int want=person?(flag?1:0):2;   // 2 = no officer
     if(want!=tog.shown) {
         tog.shown=want;tog.person=person;tog.flag=flag;
-        set_node_text(tog.pane,0,want==2?L"출진 기억":(flag?L"출진 기억 켬":L"출진 기억 끔"));
+        set_node_text(tog.pane,0,L"출진 기억");   // local492 (user 「[켬 끔] 이거 글자 지워주고 어차피 누르면 토글로 알아볼 수 있으니까」): the radio shows on/off
         select_radio(tog.control,flag);
         log_event("tactic_priority_toggle_sync",person,static_cast<unsigned>(want),0);
     }
@@ -500,8 +501,439 @@ void run_toggle(Obj state) {
     if(on)forget(record);   // next apply: restore the remembered formation and tactics at once
     tog.shown=-1;
 }
+// ---- 「전법 추가」: learn tactics in the sortie screen (user ui1209-99 「출진하기 전에 전법을 배울 수 있었으면 … 명령서가 물론 원작처럼 차감되고
+// 우리 모드처럼 여러 전법도 배울 수 있어야 해」, ui1209-100 「명령서 여유가 있는만큼만」, ui1209-104 「빈전법 슬롯에 원작 전법습득 자리처럼」,
+// ui1209-102 「전법편의성모드키에 합쳐줘」 = drag_learn; docs/SORTIE_LEARN.md) ----
+// Page +0x490 (7D4FE0) holds the officer's ten tactic cells at +0x290 (84D9D0, positions from layout nodes 0x5B.., five per row); 7F9170 fills
+// them with 22BD60(officer, i) in slot order, so the first empty cell is cell slots_used(officer). The button is a one-node pane over that cell,
+// a child of the page: the page activation (868F90) activates its children after itself, so a tab change never draws the page over it
+// (local496 lesson: whatever is activated last is drawn on top). It opens a book picker (Layout descriptor window like the grid popup); the
+// chosen books are learned with the original learning function 1F18E0{officer, book, 0, 22E450(officer)} only, which takes the book and
+// [1A4B5CC] orders itself. Orders left = 230270(source)+0x14 minus what this sortie spends from the same pool at departure (1EDC30: one per
+// unit of that corps, world+0xE0D0[person+0xE0]; 201C20: [1A4B4E8] once when state+0x538 == 2). Learned tactics go into empty unit tactic slots
+// of the page buffer when the formation can use them, then the page is refreshed the way its own callbacks do (800B00: 7F9170 + event 0).
+// Node numbers count the type-8 frame entry as node 0 (grid popup: kTabMartial=1). local497 used 0-based numbers: the title went to the
+// frame, every control one entry early (user 2026-12-09: 습득 in the tile area, a blank button right of 닫기, text over the books).
+// local501 (user 2026-12-09 「제외무장 제외도시 그리고 무장검색기 잘만들었잖아 또 왜 바보가 됐어」): the window is a list_re copy in the
+// ScreenLayout bank (tools/build_native_panels.py LEARN_PRESETS, UI_ADD_GUIDE §7) like the 제외 무장 pick window: opaque original frame,
+// caption / text records, six runs of five original radio segments (0x12 / 0x13 / 0x14 kind 1, ui_select = orange), standard buttons.
+// The descriptor window of local497~500 drew a see-through panel and tab-skin tiles with faint text.
+static const char kLearnName[]="11_01_05_00_info_area0_en";
+const int kLearnTiles=30,kLearnCols=5,kLearnX=360,kLearnY=233;
+const int kLearnTitle=37,kLearnNote=38,kLearnTile0=39,kLearnHint=69,kLearnGo=70,kLearnClose=71,kLearnNodes=72;
+static_assert(kLearnTile0+kLearnTiles==kLearnHint,"tiles 39..68");
+struct LearnBudget {unsigned orders=0,sortie=0,cost=1,left=0;bool mismatch=false;};
+struct LearnPopup {
+    Obj pane=nullptr,main=nullptr,go=nullptr,close=nullptr;Obj tile[kLearnTiles]={};
+    bool built=false,broken=false,open=false;
+    unsigned person=0,count=0,limit=0;Obj record=nullptr;
+    Obj books[kLearnTiles]={};int tactic[kLearnTiles]={};unsigned stock[kLearnTiles]={};
+    std::vector<unsigned> picked;   // tile indices in click order
+};
+struct AddButton {Obj pane=nullptr,control=nullptr,page=nullptr,main=nullptr,record=nullptr;bool raise=false,mouse_down=false;unsigned raise_wait=0,raise_why=0,units=~0u;bool built=false;unsigned tries=0;int slot=-2;int enabled=-1;unsigned key=~0u;unsigned person=0;};
+static LearnPopup lp;
+bool learn_open() {return lp.open;}
+static AddButton add;
+static volatile LONG add_pending;
+static int learn_pending[16];static unsigned learn_pending_count;
+static wchar_t learn_title[64],learn_hint[128];
+void __cdecl add_clicked(void *,void *) {InterlockedExchange(&add_pending,1);}
+void __cdecl learn_clicked(void *,void *ctx) {
+    if(learn_pending_count<sizeof(learn_pending)/sizeof(learn_pending[0]))learn_pending[learn_pending_count++]=static_cast<int>(reinterpret_cast<intptr_t>(ctx));
+}
+Obj learn_source(Obj person) {return valid(person)?fn<Obj(__fastcall *)(Obj)>(GA(GA_22E450))(person):nullptr;}
+// The sortie screen's order pool: (state+0x4B8)->vt+0x80, the object the header preview (7F3AB0 -> 7F3980(orders - records)) and the
+// officer pick limit (7CA2B0: orders - state+0x4F8, at most 9) read when they run. user 2026-12-09 「무장추가 했더니 명령서가 -1로」: local497
+// counted only the records of the pool's corps (5 of 9); the spare count is now the original's: orders - every record.
+Obj sortie_pool(Obj state) {
+    Obj base=pointer(state,0x4B8);if(!base)return nullptr;
+    __try {return reinterpret_cast<Obj(__fastcall *)(Obj)>(pointer(pointer(base,0),0x80))(base);}
+    __except(EXCEPTION_EXECUTE_HANDLER){return nullptr;}
+}
+LearnBudget learn_budget(Obj state,Obj person) {
+    LearnBudget b;
+    Obj source=learn_source(person),pool=valid(source)?fn<Obj(__fastcall *)(Obj)>(GA(GA_230270))(source):nullptr;   // the pool 1F18E0 spends
+    Obj shown=sortie_pool(state);
+    if(!valid(pool))return b;
+    b.cost=(std::max)(1u,dword(image,GA(GA_1A4B5CC)));
+    b.orders=pool[0x14];
+    uintptr_t first=0,last=0;unsigned records=0;
+    if(record_list(state,first,last))for(uintptr_t at=first;at<last;at+=8)if(*reinterpret_cast<Obj *>(at))++records;
+    if(dword(state,0x538)==2)b.sortie=records?dword(image,GA(GA_1A4B4E8)):0u;   // 201C20 takes it once for the whole departure
+    else b.sortie=records;
+    // Learning spends `pool`; the screen counts `shown`. If they are different objects the learn would not show in the screen's
+    // numbers, so nothing is learned (logged once per key).
+    if(valid(shown) && shown!=pool) {b.left=0;b.mismatch=true;return b;}
+    b.left=b.orders>b.sortie?(b.orders-b.sortie)/b.cost:0;
+    return b;
+}
+// Officers the 「+」 pick list may still add: orders of the screen's pool minus the units already listed (each costs one order; the
+// combined departure, +0x538 == 2, costs once: no clamp, -1). user 2026-12-09 「추가무장 고를때도 현재 선택된 무장합계랑해서 재계산해서
+// 명령서가 -로 못내려가게」: the original list limit 7CA2B0 is pool[0x14] - state+0x4F8, and +0x4F8 stayed 0 with 5 units listed
+// (local500 log), so after a learn it let 5 more join 3 units with 5 orders (photo 11 -> -3).
+int pick_spare(Obj state) {
+    if(!state || dword(state,0x538)==2)return -1;
+    Obj pool=sortie_pool(state);if(!valid(pool))return -1;
+    uintptr_t first=0,last=0;int records=0;
+    if(record_list(state,first,last))for(uintptr_t at=first;at<last;at+=8)if(*reinterpret_cast<Obj *>(at))++records;
+    return (std::max)(0,int(pool[0x14])-records);
+}
+// ui1210-20 (local510): the maximum the original would give the pick dialog if it built it now: 7CA2B0 (CALL 7CA732) uses the pool
+// orders [0x14] minus state+0x4F8, capped at 9. The original keeps the value from the first opening of the screen (user 「처음에 가지고
+// 들어갔던 명령서 이상으로는 못골라」); the mod's learn lowers the pool orders after that, so the live value follows them.
+int pick_limit_live(Obj state) {
+    if(!state || dword(state,0x538)==2)return -1;
+    Obj pool=sortie_pool(state);if(!valid(pool))return -1;
+    return (std::max)(0,int(pool[0x14])-int(dword(state,0x4F8)));
+}
+Obj active_grid_state() {return grid_state;}
+unsigned pick_units(Obj state) {uintptr_t first=0,last=0;unsigned n=0;if(record_list(state,first,last))for(uintptr_t at=first;at<last;at+=8)if(*reinterpret_cast<Obj *>(at))++n;return n;}
+unsigned learn_free(Obj person) {const unsigned used=drag_learn::slots_used(person);return used<10?10-used:0;}
+// Books of the officer's source with stock whose tactic he can learn (original grey-out rule, drag_learn::can_learn), table order.
+unsigned learnable_books(Obj person,Obj *books,int *tactics,unsigned *stocks,unsigned max) {
+    Obj source=learn_source(person);if(!valid(source))return 0;
+    unsigned n=0;
+    for(unsigned i=0;i<31 && n<max;++i) {
+        Obj book=pointer(world(),0x79118+i*8);if(!valid(book))continue;
+        const unsigned index=fn<unsigned(__fastcall *)(Obj)>(GA(GA_22F800))(book);
+        if(index<1 || index>30)continue;
+        const unsigned stock=word(source,0x120+index*2);
+        if(!stock || !drag_learn::can_learn(person,book))continue;
+        if(books)books[n]=book;
+        if(tactics)tactics[n]=book[0x52];
+        if(stocks)stocks[n]=stock;
+        ++n;
+    }
+    return n;
+}
+// Screen position of a widget: the +0x20/+0x24 offsets summed up the +8 parent chain (the hit test does the same, thp::contains).
+bool widget_origin(Obj w,int &x,int &y) {
+    x=y=0;unsigned n=0;
+    __try {
+        for(Obj cur=w;cur;cur=pointer(cur,8)) {if(++n>30)return false;x+=static_cast<int>(dword(cur,0x20));y+=static_cast<int>(dword(cur,0x24));}
+    }__except(EXCEPTION_EXECUTE_HANDLER){return false;}
+    return true;
+}
+bool learn_call(Obj person,Obj book,Obj source) {
+    Obj args[4]={person,book,nullptr,source};
+    __try {return fn<int(__fastcall *)(Obj *)>(GA(GA_1F18E0))(args)!=0;}
+    __except(EXCEPTION_EXECUTE_HANDLER){return false;}
+}
+bool refresh_page(Obj page) {   // 800B00: the page's own refresh callback (cells, selection) and its change event (the state copies the buffer, 7EA2D0)
+    __try {
+        fn<void(__fastcall *)(Obj)>(GA(GA_7F9170))(page);
+        fn<void(__fastcall *)(Obj,int,Obj)>(GA(GA_86CCF0))(page+0x70,0,page);
+    }__except(EXCEPTION_EXECUTE_HANDLER){return false;}
+    return true;
+}
+int add_reactivate(Obj pane) {   // vt+0x40 deactivate then vt+0x38 activate: the pane goes to the end of the draw list
+    __try {
+        reinterpret_cast<void(__fastcall *)(Obj)>(pointer(pointer(pane,0),0x40))(pane);
+        reinterpret_cast<void(__fastcall *)(Obj)>(pointer(pointer(pane,0),0x38))(pane);
+    }__except(EXCEPTION_EXECUTE_HANDLER){return 3;}
+    return 1;
+}
+void build_add(Obj state) {
+    Obj page=pointer(state,0x490);
+    if(!page || ++add.tries>600)return;
+    Obj cell=pointer(page,0x290);if(!cell)return;
+    const int w=static_cast<int>(dword(cell,0x28)),h=static_cast<int>(dword(cell,0x2C));
+    if(w<=0 || h<=0 || w>600 || h>200) {add.tries=601;log_event("sortie_learn_add_built",0,static_cast<unsigned>(w),static_cast<unsigned>(h));return;}
+    layout_client::UiScope scope(kOwner);
+    if(!scope.ok) {add.tries=601;log_event("sortie_learn_add_built",0,3,0);return;}
+    Desc desc=make_desc(2,0,0,w,h,kImageId);
+    int cx=0,cy=0,px=0,py=0;
+    if(!widget_origin(cell,cx,cy) || !widget_origin(page,px,py)) {add.tries=601;log_event("sortie_learn_add_built",0,4,0);return;}
+    // user 2026-12-09 「왜이렇게 회식으로 보여.. 뒤에그려져서그런가?」: a pane under the page is drawn greyed with the page's own
+    // controls (the 1000 button); under the main layout (as the popup and the 출진 기억 toggle) it has the normal skin. It follows the
+    // page's shown bits and is raised again after the page is activated (tab change), like the hover face of the officer list.
+    Obj main=pointer(state,0x470);int mx=0,my=0;
+    if(!main || !widget_origin(main,mx,my)) {add.tries=601;log_event("sortie_learn_add_built",0,5,0);return;}
+    Obj pane=static_cast<Obj>(layout_client::ui_window(main,cx-mx,cy-my,w,h,&desc,1));
+    if(!pane) {add.tries=601;log_event("sortie_learn_add_built",0,1,0);return;}
+    Obj control=make_control(pane,0,3,0,&add_clicked,nullptr);
+    if(!control) {add.pane=pane;add.tries=601;log_event("sortie_learn_add_built",0,2,0);return;}
+    set_button_text(control,L"습득");   // user 2026-12-09 「전법 추가말고 습득 두글자로」
+    layout_client::ui_activate(pane);
+    show_object(pane,0);
+    add.pane=pane;add.control=control;add.page=page;add.main=main;add.built=true;add.slot=-2;add.enabled=-1;add.key=~0u;add.raise=false;
+    log_event("sortie_learn_add_built",1,static_cast<unsigned>(cx-px)|(static_cast<unsigned>(cy-py)<<16),static_cast<unsigned>(w)|(static_cast<unsigned>(h)<<16));
+}
+// Wanted slot of the button for the current unit: first empty cell, -1 = no button (no officer, ten tactics, feature off).
+int add_slot(Obj state,Obj &person) {
+    person=nullptr;
+    if(!mod_features.drag_learn)return -1;
+    Obj record=current_record(state);
+    const unsigned id=record?record_person(record):0;
+    person=id?table(0x158,id,6000):nullptr;
+    if(!valid(person)){person=nullptr;return -1;}
+    const unsigned used=drag_learn::slots_used(person);
+    return used<10?static_cast<int>(used):-1;
+}
+// ui1210-8 (local506, user 2026-12-10 「배운전법수가 같은 무장끼리 서로 전환하면 습득창이 비활성화 된것처럼 보임. 전법수가 다른 무장으로
+// 넘어가면 이문제가 안생김. 같은무장을 두번클릭해도 같은현상임」): a click on the officer list makes the original activate the info page
+// again (vt+0x38 puts it at the end of the UI manager's list), so the page is drawn over the button and greys it. The button was raised
+// only when its cell moved (another tactic count); local506 raised it after every press and release (NATIVE_PANELS 3-18).
+// ui1210-14/16 (local508, user 2026-12-10 「습득 버튼눌러도 전법습득창이 안뜨는 문제가 있어.. 전법습득이 언제 뜨는지 전혀 예측할수없네」,
+// 「추가무장 출진시키려고 +버튼 누르면 습득칸이 무장선택위에도 보여」): the press edge re-activated the button one frame into its own
+// click, so most clicks on 습득 were lost (local507 log 03:49:22~33: 60 raises, no sortie_learn_open), and the 「+」 release raised it over
+// the pick dialog opened in the same frame. Now only a release (or a unit change) arms the raise, it waits two frames (the dialog or the
+// popup the click opened exists by then), and it is dropped while a popup is open or pending and deferred while the pick dialog is open.
+static ULONGLONG pick_seen_at;   // GetTickCount64 of the last pick dialog frame (pick_frame)
+void pick_seen() {pick_seen_at=GetTickCount64();}
+bool pick_open(Obj state) {
+    if(pick_seen_at && GetTickCount64()-pick_seen_at<300)return true;
+    Obj dialog=pointer(state,0x4B0);   // 7CA2B0's list dialog; 8637F0 clears +0x40 bit 0x20 first when it closes (MOD_DEV_LESSONS AZ)
+    return dialog && (dword(dialog,0x40)&0x20)!=0;
+}
+bool add_click_edge(Obj state) {
+    bool edge=false;
+    const bool down=(GetAsyncKeyState(VK_LBUTTON)&0x8000)!=0;
+    if(down!=add.mouse_down){add.mouse_down=down;if(!down)edge=true;}   // release only: never between press and release
+    Obj record=current_record(state);
+    if(record!=add.record){add.record=record;edge=true;}
+    return edge;
+}
+// ui1210-15 (local508, user 2026-12-10 「여전히 무장 3명 고르고 -> 한명 취소하고 -> 전법배우고 -> 무장 또 골라서 명령서가 -까지 떨어져」):
+// local507 log: a unit joined at 03:51:11 with 2 orders and 2 units while the list maximum was lowered to 0 (2FD830 refuses a new check
+// when the checked count is not below it). Every change of the unit count is logged with the orders and whether the pick dialog ran:
+// sortie_units_changed army = old | new << 8, value = pool orders, hex = 1 pick dialog open | 2 combined departure | 4 over the orders.
+void units_check(Obj state) {
+    uintptr_t first=0,last=0;unsigned n=0;
+    if(record_list(state,first,last))for(uintptr_t at=first;at<last;at+=8)if(*reinterpret_cast<Obj *>(at))++n;
+    if(n==add.units)return;
+    const unsigned old=add.units;add.units=n;
+    if(old==~0u)return;
+    Obj pool=sortie_pool(state);const unsigned orders=valid(pool)?pool[0x14]:0u;
+    const bool combined=dword(state,0x538)==2;
+    static volatile LONG lines;
+    if(InterlockedIncrement(&lines)<=300)log_event("sortie_units_changed",old|(n<<8),orders,(pick_open(state)?1u:0u)|(combined?2u:0u)|(!combined && n>orders?4u:0u));
+}
+// ui1210-25 (local512, user 「우측상단 명령서 3 -> -1 (-3)으로 바뀜.. 전법서로 줄인 명령서 자체를 인식 못하는듯」): the header's order count
+// (node 0xE of the header pane state+0x478) is written once when the screen opens (7D6490: 9332B0(pane+0x130, 0xE, number)); the
+// preview 7F3AB0 refreshes only node 0xF (orders - units). After a learn the left number kept the entry count. It is written again with
+// the same call when the pool orders change.
+static Obj header_state;static unsigned header_orders=~0u;
+void header_orders_check(Obj state) {
+    Obj pool=sortie_pool(state);if(!valid(pool))return;
+    const unsigned orders=pool[0x14];
+    if(state==header_state && orders==header_orders)return;
+    const bool first=state!=header_state;
+    header_state=state;header_orders=orders;
+    if(first)return;   // the original just wrote it
+    Obj pane=pointer(state,0x478);if(!pane)return;
+    wchar_t text[16];_snwprintf_s(text,16,_TRUNCATE,L"%u",orders);
+    __try {fn<void(__fastcall *)(Obj,unsigned,const wchar_t *,int)>(GA(GA_9332B0))(pane+0x130,0xE,text,1);}
+    __except(EXCEPTION_EXECUTE_HANDLER){log_event("sortie_header_orders_rejected",orders);return;}
+    log_event("sortie_header_orders",orders);
+}
+bool add_needs_work(Obj state) {
+    if(!add.built)return false;
+    units_check(state);
+    header_orders_check(state);
+    if(add.raise_wait && !add.mouse_down && --add.raise_wait==0) {
+        if(lp.open || pop.open || add_pending)add.raise_why=0;      // the popup was activated after the button: leave it on top
+        else if(pick_open(state))add.raise_wait=1;                  // the pick dialog stays on top; raise once it is gone
+        else {add.raise=true;add.raise_why=2;}
+    }
+    if(add_click_edge(state))add.raise_wait=2;
+    Obj person=nullptr;const int slot=add_slot(state,person);
+    if(slot!=add.slot)return true;
+    if(slot<0)return false;
+    if(add.raise)return true;
+    // user 2026-12-09 「전법추가 버튼이 왜 저렇게 희미하게보이지?」: the pane keeps the alpha it had when shown while the page fades in;
+    // it follows the page's alpha and shown bits like the 출진 기억 toggle follows its tab.
+    if(add.page && (((dword(add.pane,0x40)^dword(add.page,0x40))&0xBu) || dword(add.pane,0x30)!=dword(add.page,0x30)))return true;
+    const LearnBudget b=learn_budget(state,person);
+    const unsigned key=b.left|(static_cast<unsigned>(word(person,0x10))<<8)|(static_cast<unsigned>(slot)<<24);
+    return key!=add.key;
+}
+void sync_add(Obj state) {
+    Obj person=nullptr;const int slot=add_slot(state,person);
+    if(slot!=add.slot) {
+        add.slot=slot;
+        if(slot<0)show_object(add.pane,0);
+        else if(Obj cell=pointer(add.page,0x290+static_cast<unsigned>(slot)*8)) {
+            int cx=0,cy=0,mx=0,my=0;
+            if(widget_origin(cell,cx,cy) && widget_origin(add.main,mx,my))layout_client::ui_move(add.pane,cx-mx,cy-my);
+            show_object(add.pane,1);add.raise=true;add.raise_why=1;
+        }
+        log_event("sortie_learn_add_slot",static_cast<unsigned>(slot+1),person?word(person,0x10):0u,0);
+#ifndef NO_RUNTIME_LOG
+        Obj cell0=pointer(add.page,0x290);
+        log_event("sortie_learn_add_alpha",dword(add.pane,0x30)|(dword(add.control,0x30)<<16),dword(add.page,0x30)|((cell0?dword(cell0,0x30):0u)<<16),
+                  (dword(add.pane,0x40)&0xFF)|((dword(add.page,0x40)&0xFF)<<8));
+#endif
+    }
+    if(slot<0)return;
+    if(add.raise && !pick_open(state)) {   // one frame after the page changed: draw the button after the page again (never over the pick dialog)
+        add.raise=false;
+        const int raised=add_reactivate(add.pane);(void)raised;   // logged in diagnostic builds only
+#ifndef NO_RUNTIME_LOG
+        static volatile LONG lines;   // hex = why: 1 cell moved, 2 click / unit change, 3 page shown or hidden
+        if(InterlockedIncrement(&lines)<=400)log_event("sortie_learn_add_raised",static_cast<unsigned>(raised),dword(add.page,0x40)&0xFF,add.raise_why);
+#endif
+        add.raise_why=0;
+    }
+    const bool bits=((dword(add.pane,0x40)^dword(add.page,0x40))&0xBu)!=0;
+    if(bits || dword(add.pane,0x30)!=dword(add.page,0x30)) {
+        follow(add.pane,add.page);
+        if(bits){add.raise=true;add.raise_why=3;}   // the page was shown or hidden (tab change): raise on the next frame
+    }
+    const LearnBudget b=learn_budget(state,person);
+    const unsigned key=b.left|(static_cast<unsigned>(word(person,0x10))<<8)|(static_cast<unsigned>(slot)<<24);
+    if(key==add.key)return;
+    add.key=key;
+    // ui1210-2 (local504, user 2026-12-10 「전법습득칸이 이상함 어쩔땐 회색으로뜨고 어쩔땐 제대로뜸 짜치는부분 수정해줘」): the button is
+    // always enabled; when nothing can be learned the popup opens anyway and says why (learn_texts). `usable` is only logged.
+    const int usable=b.left && learnable_books(person,nullptr,nullptr,nullptr,kLearnTiles)?1:0;
+    if(add.enabled!=1){add.enabled=1;layout_client::ui_enable(add.control,1);}
+    log_event("sortie_learn_budget",b.orders|(b.sortie<<8)|(b.cost<<16),b.left,static_cast<unsigned>(usable)|(b.mismatch?2u:0u)|(dword(state,0x4F8)<<8));
+}
+// user 2026-12-09 「돌격 4 이렇게」「선택하면 하이라이트 되게 주황색 (토글처럼) … 왜 1.2.3.4 한거야」: name + stock, picked = orange toggle
+// (style 10 kind 1, the 출진 기억 toggle's skin), learned in the order picked without showing numbers.
+std::wstring learn_tile_text(unsigned i) {
+    return tactic_name(lp.tactic[i])+L" "+std::to_wstring(lp.stock[i]);
+}
+void learn_texts(Obj state) {
+    for(unsigned i=0;i<lp.count;++i) {
+        set_button_text(lp.tile[i],learn_tile_text(i).c_str());
+        select_radio(lp.tile[i],std::find(lp.picked.begin(),lp.picked.end(),i)!=lp.picked.end());
+    }
+    Obj person=table(0x158,lp.person,6000);
+    const LearnBudget b=learn_budget(state,person);
+    // ui1210-2: the reason first when nothing can be learned (the 습득 button no longer greys out), in this order: no book, the screen's
+    // orders unreadable, no order to spare, no free tactic slot.
+    const unsigned free_slots=learn_free(person);
+    const wchar_t *hint=L"고른 전법서는 주황색으로 켜집니다. 누른 순서대로 배웁니다.";
+    if(!lp.count){wcsncpy_s(learn_hint,L"배울 수 있는 전법서가 없습니다",_TRUNCATE);hint=L"전법서를 사거나 얻으면 여기서 배울 수 있습니다.";}
+    else if(b.mismatch){wcsncpy_s(learn_hint,L"명령서 수를 읽지 못해 지금은 배울 수 없습니다",_TRUNCATE);hint=L" ";}
+    else if(!b.left){swprintf_s(learn_hint,L"남은 명령서가 없습니다 (보유 %u - 출진 %u부대, 습득 1회 %u장)",b.orders,b.sortie,b.cost);hint=L"출진 부대를 줄이면 그만큼 배울 수 있습니다.";}
+    else if(!free_slots){wcsncpy_s(learn_hint,L"전법 칸이 가득 찼습니다 (10칸)",_TRUNCATE);hint=L"익힌 전법을 지워야 더 배울 수 있습니다.";}
+    else swprintf_s(learn_hint,L"명령서 여유 %u장 (보유 %u - 출진 %u부대) · 빈 칸 %u · 선택 %u/%u",b.left,b.orders,b.sortie,free_slots,
+        static_cast<unsigned>(lp.picked.size()),lp.limit);
+    set_node_text(lp.pane,kLearnNote,learn_hint);
+    set_node_text(lp.pane,kLearnHint,hint);
+    for(unsigned i=lp.count;i<static_cast<unsigned>(kLearnTiles);++i)select_radio(lp.tile[i],false);   // a disabled bar never stays lit
+    layout_client::ui_enable(lp.go,lp.picked.empty()?0:1);
+}
+bool build_learn(Obj state) {
+    Obj main=pointer(state,0x470);
+    if(!main)return false;
+    unsigned why=0,made=0;
+    Obj pane=static_cast<Obj>(layout_client::ui_sublayout(nullptr,kLearnName,static_cast<float>(kLearnX),static_cast<float>(kLearnY)));
+    if(!pane)why=3;
+    else if(dword(pane+0x130,0x10)!=static_cast<unsigned>(kLearnNodes)){why=4;show_object(pane,0);}   // the bank lacks our body
+    else {
+        for(int i=0;i<kLearnTiles;++i) {
+            const int c=i%kLearnCols,style=c==0?0x12:c==kLearnCols-1?0x14:0x13;
+            lp.tile[i]=make_control(pane,kLearnTile0+i,style,1,&learn_clicked,reinterpret_cast<void *>(static_cast<intptr_t>(kLearnTile0+i)));
+            if(lp.tile[i])++made;
+        }
+        lp.go=make_control(pane,kLearnGo,3,0,&learn_clicked,reinterpret_cast<void *>(static_cast<intptr_t>(kLearnGo)));
+        Obj close=make_control(pane,kLearnClose,3,0,&learn_clicked,reinterpret_cast<void *>(static_cast<intptr_t>(kLearnClose)));
+        if(lp.go)++made;
+        if(close){++made;set_button_text(close,L"닫기");lp.close=close;}
+        if(lp.go)set_button_text(lp.go,L"습득");
+        if(layout_client::ui_activate(pane)<0)why=5;
+        else if(made!=static_cast<unsigned>(kLearnTiles+2))why=6;
+    }
+    log_event("sortie_learn_popup_build",why,made,pane?dword(pane,0x40):0u);
+    if(!pane || why)return false;
+    lp.pane=pane;lp.main=main;lp.built=true;
+    show_object(pane,0);
+    return true;
+}
+void open_learn(Obj state) {
+    if(lp.broken || lp.open || pop.open)return;
+    Obj record=current_record(state);
+    const unsigned id=record?record_person(record):0;
+    Obj person=id?table(0x158,id,6000):nullptr;
+    if(!valid(person)){log_event("sortie_learn_open_skipped",1,0,0);return;}
+    if(!lp.built && !build_learn(state)){lp.broken=true;log_event("sortie_learn_open_skipped",2,0,0);return;}
+    lp.person=id;lp.record=record;lp.picked.clear();
+    lp.count=learnable_books(person,lp.books,lp.tactic,lp.stock,kLearnTiles);
+    const LearnBudget b=learn_budget(state,person);
+    lp.limit=(std::min)(b.left,learn_free(person));
+    for(unsigned i=0;i<static_cast<unsigned>(kLearnTiles);++i) {   // empty tiles stay as disabled bars (UI_ADD_GUIDE 6: no hide/show)
+        layout_client::ui_enable(lp.tile[i],i<lp.count && lp.limit>0?1:0);   // nothing learnable: the books show, greyed, the note says why
+        if(i>=lp.count){set_button_text(lp.tile[i],L" ");select_radio(lp.tile[i],false);}
+    }
+    const wchar_t *name=fn<const wchar_t *(__fastcall *)(Obj)>(GA(GA_230950))(person);
+    swprintf_s(learn_title,L"%ls 전법 습득 · 배울 전법서를 고르세요",name?name:L"");
+    set_node_text(lp.pane,kLearnTitle,learn_title);
+    hide_originals(state);
+    show_object(lp.pane,1);follow(lp.pane,lp.main);
+    learn_texts(state);
+    lp.open=true;
+    log_event("sortie_learn_open",id,lp.count,b.left|(learn_free(person)<<8));
+}
+void close_learn(Obj state,unsigned reason) {
+    if(!lp.open)return;
+    lp.open=false;lp.picked.clear();
+    if(lp.pane)show_object(lp.pane,0);
+    Obj main=pointer(state,0x470);
+    if(main && reason!=ByLeave) {
+        set_visible(main,kTabNodeA,1);set_visible(main,kTabNodeB,1);
+        if(tog.built)show_object(tog.pane,1);
+        refresh_tabs(state,2);
+        page_check=2;
+    }
+    if(reason==ByCancel)cancel_guard=1;
+    log_event("sortie_learn_close",reason);
+}
+// 「습득」: the picked books in click order, each re-checked against the same rules right before its call.
+void learn_picked(Obj state) {
+    Obj person=table(0x158,lp.person,6000),source=learn_source(person);
+    if(!valid(person) || !valid(source))return;
+    std::vector<unsigned> learned;
+    for(unsigned i:lp.picked) {
+        Obj book=lp.books[i];
+        if(!learn_budget(state,person).left || !learn_free(person))break;
+        if(!drag_learn::can_learn(person,book))continue;
+        const unsigned index=fn<unsigned(__fastcall *)(Obj)>(GA(GA_22F800))(book);
+        if(index<1 || index>30 || !word(source,0x120+index*2))continue;
+        if(learn_call(person,book,source))learned.push_back(static_cast<unsigned>(lp.tactic[i]));
+        else log_event("sortie_learn_failed",lp.person,static_cast<unsigned>(lp.tactic[i]),0);
+    }
+    log_event("sortie_learn_done",lp.person,static_cast<unsigned>(learned.size()),static_cast<unsigned>(lp.picked.size()));
+    if(learned.empty())return;
+    unsigned equipped=0;
+    if(unsigned *buffer=edit_buffer(state,lp.person)) {
+        const unsigned formation=buffer[3];
+        for(unsigned t:learned) {
+            Obj entry=table(0x774D0,t,200);
+            if(formation==7 || formation>tp::kMaxFormation || !valid(entry) || !(dword(entry,0x6C)>>formation&1))continue;
+            if(buffer[5]==t || buffer[6]==t || buffer[7]==t)continue;
+            for(unsigned k=0;k<3;++k)if(!buffer[5+k]){buffer[5+k]=t;++equipped;break;}
+        }
+    }
+    Obj page=pointer(state,0x490);
+    const bool refreshed=page && refresh_page(page);
+    log_event("sortie_learn_equipped",lp.person,equipped,refreshed?1u:0u);
+    add.key=~0u;add.slot=-2;   // slots and orders changed: place and judge the button again
+}
+void handle_learn_click(Obj state,int node) {
+    if(!lp.open)return;
+    if(node==kLearnClose){close_learn(state,ByButton);return;}
+    if(node==kLearnGo) {
+        if(lp.picked.empty())return;
+        learn_picked(state);
+        close_learn(state,ByButton);
+        return;
+    }
+    if(node<kLearnTile0 || node>=kLearnTile0+static_cast<int>(lp.count))return;
+    const unsigned i=static_cast<unsigned>(node-kLearnTile0);
+    auto at=std::find(lp.picked.begin(),lp.picked.end(),i);
+    if(at!=lp.picked.end())lp.picked.erase(at);
+    else if(lp.picked.size()<lp.limit)lp.picked.push_back(i);
+    else log_event("sortie_learn_limit",lp.limit,i,0);
+    // user 2026-12-09 「전법서도 남은명령서 상관없이 계속 클릭되고」: a kind-1 radio flips its own select bit on the click, so a refused
+    // pick stayed orange (photo: 선택 2/2 with eleven lit). Every click, refused or not, writes every tile's state again.
+    learn_texts(state);
+}
 void reset_all() {
-    pop=Popup();tog=Toggle();head=HeadButton();hover_text.clear();hover_tile=-1;hover_shown=false;hover_logged=0;open_requested=false;pending_count=0;toggle_pending=0;cancel_guard=0;cancel_tail=0;page_check=0;fields_logged=false;
+    pop=Popup();tog=Toggle();head=HeadButton();lp=LearnPopup();add=AddButton();add_pending=0;learn_pending_count=0;hover_text.clear();hover_tile=-1;hover_shown=false;hover_logged=0;open_requested=false;pending_count=0;toggle_pending=0;cancel_guard=0;cancel_tail=0;page_check=0;fields_logged=false;
 #ifndef NO_RUNTIME_LOG
     probe_dumps=0;probe_index=-2;probe_record=nullptr;
 #endif
@@ -524,14 +956,39 @@ bool tick(Obj state) {
     if(!head.built && head.tries<=600)build_head(state);
     const bool head_work=head.built && (((dword(head.pane,0x40)^dword(head.main,0x40))&0xBu) || dword(head.pane,0x30)!=dword(head.main,0x30));
     if(!tog.built && tog.tries<=600)build_toggle(state);
+    if(!add.built && add.tries<=600 && mod_features.drag_learn) {   // 「전법 추가」 (ui1209-99..104): drag_learn key
+        layout_client::UiScope scope(kOwner);
+        if(scope.ok)build_add(state);
+    }
     sync_toggle(state,work);
-    if(work || head_work || toggle_pending || open_requested || pending_count || pop.open || page_check) {
+    const bool add_work=add_needs_work(state);
+    if(work || head_work || add_work || add_pending || learn_pending_count || lp.open || toggle_pending || open_requested || pending_count || pop.open || page_check) {
         layout_client::UiScope scope(kOwner);   // opened only when there is UI work: the closed idle frame touches nothing
         if(scope.ok) {
             if(head_work)follow(head.pane,head.main);
             if(tog.built && work)apply_toggle(state);
             if(toggle_pending) {InterlockedExchange(&toggle_pending,0);run_toggle(state);}
-            if(open_requested) {open_requested=false;open_popup(state);}
+            if(add_work)sync_add(state);
+            if(add_pending) {InterlockedExchange(&add_pending,0);open_learn(state);}
+            if(learn_pending_count) {
+                int nodes[16];const unsigned count=learn_pending_count;memcpy(nodes,learn_pending,sizeof(int)*count);learn_pending_count=0;
+                for(unsigned i=0;i<count && lp.open;++i)handle_learn_click(state,nodes[i]);
+            }
+            if(lp.open) {
+                follow(lp.pane,lp.main);
+                // ui1210-3: bars clicked earlier kept the hover light after the mouse left (Layout ui_hover_reset, original leave 873230)
+                Obj lit[kLearnTiles+2];int n=0;
+                for(Obj t:lp.tile)if(t)lit[n++]=t;
+                if(lp.go)lit[n++]=lp.go;
+                if(lp.close)lit[n++]=lp.close;
+                layout_client::ui_hover_reset(reinterpret_cast<void *const *>(lit),n);
+                if(current_record(state)!=lp.record)close_learn(state,ByRecord);
+                else if(fn<unsigned char(__fastcall *)()>(GA(GA_3F6150))()) {close_learn(state,ByCancel);return true;}
+                else if(Obj tab=node_control(lp.main,kTabNodeA)) {
+                    if(dword(tab,0x40)&1) {set_visible(lp.main,kTabNodeA,0);set_visible(lp.main,kTabNodeB,0);}
+                }
+            }
+            if(open_requested) {open_requested=false;if(!lp.open)open_popup(state);}
             if(pending_count) {
                 int nodes[16];const unsigned count=pending_count;memcpy(nodes,pending,sizeof(int)*count);pending_count=0;
                 for(unsigned i=0;i<count && pop.open;++i)handle_click(state,nodes[i]);
@@ -554,9 +1011,9 @@ bool tick(Obj state) {
                 }
             }
         }
-        else {open_requested=false;pending_count=0;toggle_pending=0;}   // owner not published: the entry points do nothing
+        else {open_requested=false;pending_count=0;toggle_pending=0;add_pending=0;learn_pending_count=0;}   // owner not published: the entry points do nothing
     }
-    if(!pop.open && cancel_guard) {
+    if(!pop.open && !lp.open && cancel_guard) {
         // The original update would read the same cancel and leave the screen: keep skipping while it stays pressed (at most 30 frames).
         if(cancel_guard<=30 && fn<unsigned char(__fastcall *)()>(GA(GA_3F6150))()) {++cancel_guard;return true;}
         // One more skipped frame after the cancel is released: the original update may read the edge one frame later than the query does.
@@ -570,6 +1027,7 @@ bool tick(Obj state) {
 bool leave(Obj state,Obj next) {   // true = this owner's panes (bridge panes included) were released
     if(grid_state!=state)return false;
     if(pop.open) {layout_client::UiScope scope(kOwner);close_popup(state,ByLeave);}
+    if(lp.open) {layout_client::UiScope scope(kOwner);close_learn(state,ByLeave);}
     {
         layout_client::UiScope scope(kOwner);
         const int released=scope.ok?layout_client::ui_release(kOwner,next):-1;

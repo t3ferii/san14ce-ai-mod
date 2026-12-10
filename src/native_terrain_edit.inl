@@ -3,6 +3,7 @@
 #include "game_addresses.h"
 #include "terrain_edit_policy.h"
 #include "terrain_call_profile.h"
+#include "terrain_core.h"   // engine service gates terrain_core_on() / terrain_core_group() (engine_on below)
 #if defined(SPLIT_BASE)
 namespace unified_overlay {void install();}
 #endif
@@ -16,6 +17,16 @@ static Obj changed_world;
 static uint8_t flood_from[HexCount],flood_to[HexCount];
 unsigned flood_count;
 static Obj flood_world;
+// v4 scenario editor (user 2026-12-02 「지형편집도 안돼」): cells SAN14_ScenarioEditor.dll wrote into the running world (export
+// SAN14TerrainEditorMark below, game UI thread). Drawn like edits (renderer + foam) and kept over the renderer's resyncs, but never written
+// back, rolled back or saved here (the editor owns the values and its scenario files). An entry goes when its tile no longer holds the value
+// (reconcile), when the editor gives the original back, or before a world change (the drawing returns to the original first).
+// from = the drawn original: the first original seen for the cell (an own edit's original wins over the editor's); 0 = no entry.
+static uint8_t external_from[HexCount],external_to[HexCount];
+// local382 (user 2026-12-04 「높이를 따로 지정할 수 있게」): the editor's own height for the cell (export SAN14TerrainEditorMarks); an
+// entry with a height stays even when the cell holds its original terrain.
+static int16_t external_offset[HexCount];
+static std::vector<uint32_t> external_hexes;
 // Owned only on the original UI caller thread. World boundaries discard stale identities.
 static thread_local bool highlight_locked;
 static thread_local Obj highlight_obj;
@@ -30,6 +41,9 @@ static bool active() {
     if(!on) {reset_ui_context();}
     return on;
 }
+// 2026-12-04 (user 「맵에디터가 의존하는 … 부동산개발 … standalone으로 작동하게」): the shared engine runs (any user - 부동산 개발 or the
+// scenario editor, src/terrain_core.h), whatever runs the 부동산 개발 UI. The editor's cells are drawn while it runs.
+static bool engine_on() {return enabled && terrain_core_group() && terrain_core_on();}
 static uint8_t *tile_value(unsigned hex) {
     Obj tile=table(0xE270,hex,48399);return tile?tile+0x10:nullptr;
 }
@@ -64,6 +78,49 @@ static void clear_cost_cache() { COST_SCOPE("terrain_edit:clear_cost_cache");
 #endif
 #endif
 }
+// local382: local = an edit (the renderer's local height and base terrain); floods and ice keep the median heights (false).
+static void flood_mark(unsigned hex,unsigned terrain,unsigned original,bool local=false,int offset=0) {
+#ifdef SAN14_TERRAIN_RENDER_INCLUDED
+    terrain_render::mark(hex,terrain,original,local,offset);
+#ifdef SAN14_TERRAIN_FOAM_INCLUDED
+    terrain_foam::mark(hex,terrain,original);
+#endif
+#else
+    (void)hex;(void)terrain;(void)original;(void)local;(void)offset;
+#endif
+}
+static void external_drop(size_t i) {
+    const uint32_t hex=external_hexes[i];external_from[hex]=external_to[hex]=0;external_offset[hex]=0;
+    external_hexes[i]=external_hexes.back();external_hexes.pop_back();
+}
+static unsigned external_reconcile() {   // a tile that no longer holds the editor's value: draw what it holds, forget the entry
+    unsigned dropped=0;
+    for(size_t i=external_hexes.size();i-->0;) {
+        const uint32_t hex=external_hexes[i];uint8_t *value=tile_value(hex);
+        if(value && *value==external_to[hex])continue;
+        if(value)flood_mark(hex,*value,external_from[hex],true);
+        external_drop(i);++dropped;
+    }
+    return dropped;
+}
+static void external_clear(bool draw_original) {
+    if(draw_original)for(uint32_t hex:external_hexes)flood_mark(hex,external_from[hex],external_from[hex],true);
+    for(uint32_t hex:external_hexes) {external_from[hex]=external_to[hex]=0;external_offset[hex]=0;}
+    external_hexes.clear();
+}
+// local382: every cell's original terrain for the renderer's local heights - the tile value; under flood water the terrain before it;
+// an editor cell's or an own edit's original (an own edit wins, as in external_mark). A missing tile (no world yet) sends nothing.
+static void push_base_terrain() {
+#ifdef SAN14_TERRAIN_RENDER_INCLUDED
+    if(!terrain_render::active())return;
+    static uint8_t base[HexCount];
+    for(unsigned hex=0;hex<HexCount;++hex) {uint8_t *value=tile_value(hex);if(!value)return;base[hex]=*value;}
+    if(flood_count)for(unsigned hex=0;hex<HexCount;++hex)if(flood_from[hex])base[hex]=flood_from[hex];
+    for(uint32_t hex:external_hexes)base[hex]=external_from[hex];
+    for(unsigned i=0;i<changes.size();++i)base[changes[i].hex]=static_cast<uint8_t>(changes[i].original);
+    terrain_render::set_base_terrain(base);
+#endif
+}
 static void sync_render() {
     TERRAIN_SCOPE(TerrainSync);
 #ifdef SAN14_TERRAIN_RENDER_INCLUDED
@@ -72,19 +129,23 @@ static void sync_render() {
 #ifdef SAN14_TERRAIN_TREES_INCLUDED
     resync=terrain_trees::take_ui_work(resync) || resync;
 #endif
+    if(resync || !terrain_render::base_known())push_base_terrain();   // local382: before the marks below
+    if(resync)terrain_render::begin_batch();   // local385: every cell drawn again, the CPU pixels once at the end
     if(resync)for(unsigned i=0;i<changes.size();++i) {
         const Change &c=changes[i];terrain_render::mark(c.hex,c.next,c.original);
 #ifdef SAN14_TERRAIN_FOAM_INCLUDED
         terrain_foam::mark(c.hex,c.next,c.original);
 #endif
     }
+    if(resync)for(uint32_t hex:external_hexes)flood_mark(hex,external_to[hex],external_from[hex],true,external_offset[hex]);   // v4 scenario editor cells
     // Flooded cells are re-marked for the renderer and the foam alike (the foam was missing here before 2026-11-16).
     if(resync && flood_count)for(unsigned hex=0;hex<HexCount;++hex)if(flood_from[hex]) {
-        terrain_render::mark(hex,flood_to[hex],flood_from[hex]);
+        terrain_render::mark(hex,flood_to[hex],flood_from[hex],false);
 #ifdef SAN14_TERRAIN_FOAM_INCLUDED
         terrain_foam::mark(hex,flood_to[hex],flood_from[hex]);
 #endif
     }
+    if(resync)terrain_render::end_batch();
 #if defined(SPLIT_BASE)
     // UI state/load-host only, never the archive IO worker or DllMain.
     if(install_present)unified_overlay::install();
@@ -100,7 +161,7 @@ static void check_world() {
 #ifdef SAN14_TERRAIN_FOAM_INCLUDED
         if(changed_world)terrain_foam::before_world_change();
 #endif
-        reset_highlight_context();reset_ui_context();changes.clear();changed_world=current;
+        reset_highlight_context();reset_ui_context();changes.clear();external_clear(false);changed_world=current;
 #ifdef SAN14_TERRAIN_RENDER_INCLUDED
         terrain_render::before_world_change();
 #ifdef SAN14_TERRAIN_TREES_INCLUDED
@@ -121,12 +182,85 @@ static void check_world() {
         (void)c;(void)current;
 #endif
     });
+    const unsigned external_dropped=external_reconcile();
 #ifndef NO_RUNTIME_LOG
-    if(dropped)log_event("terrain_edit_reconcile",dropped,changes.size(),0);
+    if(dropped || external_dropped)log_event("terrain_edit_reconcile",dropped,changes.size(),external_dropped|(static_cast<unsigned>(external_hexes.size())<<16));
 #else
-    (void)dropped;
+    (void)dropped;(void)external_dropped;
 #endif
     sync_render();
+}
+// The editor's marks (exports SAN14TerrainEditorMark / SAN14TerrainEditorMarks). Only while the terrain engine runs (engine_on: 부동산 개발 or,
+// since 2026-12-04, the editor itself); otherwise only the cell data changed. local382: offset = the editor's own height for the cell (the
+// old single export sends 0).
+static unsigned external_base(unsigned hex,unsigned original) {   // the drawn original; taken before check_world drops an own edit
+    unsigned base=external_to[hex]?external_from[hex]:original;
+    if(!external_to[hex])for(unsigned i=0;i<changes.size();++i)if(changes[i].hex==hex) {base=changes[i].original;break;}
+    return base;
+}
+static void external_put(unsigned hex,unsigned next,unsigned base,int offset) {   // after check_world
+    if(flood_from[hex])return;   // under flood water: the flood draws the cell
+    if(next==base && !offset) {
+        for(size_t i=0;i<external_hexes.size();++i)if(external_hexes[i]==hex) {external_drop(i);break;}
+    } else {
+        if(!external_to[hex])external_hexes.push_back(hex);
+        external_from[hex]=static_cast<uint8_t>(base);external_to[hex]=static_cast<uint8_t>(next);external_offset[hex]=static_cast<int16_t>(offset);
+    }
+    flood_mark(hex,next,base,true,offset);
+#ifndef NO_RUNTIME_LOG
+    static unsigned logged;
+    if(logged<12) {++logged;log_event("terrain_edit_external",hex,next|(base<<8),static_cast<unsigned>(external_hexes.size()));}
+#endif
+}
+static int external_offset_clamp(int offset) {return offset<-3000?-3000:offset>3000?3000:offset;}
+[[maybe_unused]] static void external_mark(unsigned hex,unsigned next,unsigned original,int offset=0) {   // used by the SPLIT_BASE exports only
+    if(hex>=HexCount || !next || !original || !engine_on())return;
+    const unsigned base=external_base(hex,original);
+    check_world();
+    external_put(hex,next,base,external_offset_clamp(offset));
+}
+// local385: the editor's marks of one flush (a whole scenario at a load, or a brush step): the originals first, one world check, then one
+// renderer batch - the local heights and the CPU pixels are worked out once at its end (terrain_render end_batch).
+struct ExternalMark {uint32_t hex;uint8_t next,original;int16_t offset;};
+static_assert(sizeof(ExternalMark)==8,"SAN14TerrainEditorMarks record = scenario editor marks::Pending");
+[[maybe_unused]] static void external_marks(const ExternalMark *marks,unsigned count) {   // used by the SPLIT_BASE exports only
+    if(!marks || !count || !engine_on())return;
+    std::vector<unsigned> bases(count,0);
+    for(unsigned i=0;i<count;++i) {
+        const ExternalMark &m=marks[i];
+        if(m.hex<HexCount && m.next && m.original)bases[i]=external_base(m.hex,m.original);
+    }
+    check_world();
+#ifdef SAN14_TERRAIN_RENDER_INCLUDED
+    terrain_render::begin_batch();
+#endif
+    for(unsigned i=0;i<count;++i)if(bases[i])external_put(marks[i].hex,marks[i].next,bases[i],external_offset_clamp(marks[i].offset));
+#ifdef SAN14_TERRAIN_RENDER_INCLUDED
+    terrain_render::end_batch();
+#endif
+}
+// 2026-12-04 standalone editor (export SAN14TerrainEditorSync, game UI thread, after the editor sent marks once in the process): without
+// 부동산 개발 no hex menu hook and no load host call the world check, so the editor calls it (about twice a second) - the renderer's resync
+// after a new control texture then draws its cells again. new_world = the editor's new game / load hook ran since the last call: the
+// tiles are the new world's (the world root is reused, so check_world sees no change, and a cell with only a height of its own still holds
+// its terrain, so the reconcile keeps it). Its cells are drawn back to the original first, then the renderer and the trees replay every
+// cell and read the base terrain again, as before a load through the load host. Own 부동산 edits stay (check_world reconciles them).
+[[maybe_unused]] static void editor_sync(bool new_world) {   // used by the SPLIT_BASE exports only
+    if(!engine_on())return;
+    if(new_world) {
+#ifdef SAN14_TERRAIN_RENDER_INCLUDED
+        terrain_render::begin_batch();
+#endif
+        external_clear(true);
+#ifdef SAN14_TERRAIN_RENDER_INCLUDED
+        terrain_render::end_batch();
+        terrain_render::before_world_change();
+#ifdef SAN14_TERRAIN_TREES_INCLUDED
+        terrain_trees::before_world_change();
+#endif
+#endif
+    }
+    check_world();
 }
 [[maybe_unused]] static Result apply(unsigned hex,unsigned terrain) {
     Result result=Result::Disabled;
@@ -166,16 +300,6 @@ static void check_world() {
     if(result!=Result::Unchanged)log_event("terrain_edit_reject",hex,static_cast<unsigned>(result),terrain);
 #endif
     return result;
-}
-static void flood_mark(unsigned hex,unsigned terrain,unsigned original) {
-#ifdef SAN14_TERRAIN_RENDER_INCLUDED
-    terrain_render::mark(hex,terrain,original);
-#ifdef SAN14_TERRAIN_FOAM_INCLUDED
-    terrain_foam::mark(hex,terrain,original);
-#endif
-#else
-    (void)hex;(void)terrain;(void)original;
-#endif
 }
 static void flood_release(unsigned hex,bool restore) {
     if(!flood_from[hex])return;
@@ -331,6 +455,7 @@ static void before_world_change() {
         }
     }
     changes.clear();
+    external_clear(true);   // v4 scenario editor cells: drawing back to the original, the tiles are the editor's
     changed_world=nullptr;
     if(flood_count) {   // local132: flood water given back to the old world before it goes
         const bool same=flood_world==world();
@@ -345,3 +470,15 @@ static void before_world_change() {
     }
 }
 }
+#if defined(SPLIT_BASE)
+// v4 scenario editor (SAN14_ScenarioEditor.dll, game UI thread): redraw one cell it wrote (next) over the original terrain.
+extern "C" __declspec(dllexport) void __cdecl SAN14TerrainEditorMark(unsigned hex,unsigned next,unsigned original) {terrain_edit::external_mark(hex,next,original);}
+// local385: a flush of marks at once, each with the editor's own height for the cell (heightmap units, -3000..3000; 0 = the height the
+// edit gets by itself). Records of 8 bytes: u32 hex, u8 next, u8 original, i16 height.
+extern "C" __declspec(dllexport) void __cdecl SAN14TerrainEditorMarks(const void *marks,unsigned count) {terrain_edit::external_marks(static_cast<const terrain_edit::ExternalMark *>(marks),count);}
+// 2026-12-04 standalone editor: the world check without 부동산 개발's hooks; new_world != 0 after the editor's new game / load hook.
+extern "C" __declspec(dllexport) void __cdecl SAN14TerrainEditorSync(unsigned new_world) {terrain_edit::editor_sync(new_world!=0);}
+// v4 scenario editor: subscribe the unified overlay (terrain renderer, sprites, advisor) to Layout before the editor subscribes its panel, so
+// the panel draws last (Layout keeps subscription order). install() runs once; later calls do nothing.
+extern "C" __declspec(dllexport) void __cdecl SAN14ConvenienceOverlayInstall() {unified_overlay::install();}
+#endif

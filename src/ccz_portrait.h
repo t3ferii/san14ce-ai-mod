@@ -89,6 +89,24 @@ inline void header(unsigned char (&h)[kHeader],Size s) {
     put32(h+8,texture_size(s));put32(h+12,32);put32(h+16,1);put32(h+20,10);put32(h+32,4);
     memcpy(h+36,tail,sizeof(tail));h[38]=static_cast<unsigned char>(log2u(s.w)|(log2u(s.h)<<4));
 }
+// 2026-12-09 painted band portraits (user: "조조전 2D 쓰지말고 이 부대초상화를 쓰도록해"): assets/ccz/band_portraits.bin from
+// tools/band_portraits_build.ps1 = "BPOR", u32 version 1, u32 count, u32 table offset, then count x {u32 kind 1..28, u32 face kind
+// 9/10/11, u32 offset, u32 length}; each entry is a whole zp1 like a 0005 face item (zlib chunks, checked by verify_band_portraits.py).
+constexpr unsigned kAssetHead=16,kAssetRow=16,kAssetMax=28*3;
+inline unsigned get32(const unsigned char *p) {return p[0]|(p[1]<<8)|(p[2]<<16)|(static_cast<unsigned>(p[3])<<24);}
+// head = the first `have` bytes of the file (head + table), file = its size. False: not the asset, or no sane row for (kind, face kind).
+inline bool asset_entry(const unsigned char *head,size_t have,unsigned long long file,unsigned kind,unsigned face_kind,unsigned &offset,unsigned &length) {
+    if(!head || have<kAssetHead || memcmp(head,"BPOR",4) || get32(head+4)!=1)return false;
+    const unsigned count=get32(head+8),table=get32(head+12);
+    if(!count || count>kAssetMax || table<kAssetHead || table+static_cast<unsigned long long>(count)*kAssetRow>have)return false;
+    for(unsigned i=0;i<count;++i) {
+        const unsigned char *r=head+table+i*kAssetRow;
+        if(get32(r)!=kind || get32(r+4)!=face_kind)continue;
+        offset=get32(r+8);length=get32(r+12);
+        return length>=kZpHead && length<(64u<<20) && offset>=table+count*kAssetRow && offset+static_cast<unsigned long long>(length)<=file;
+    }
+    return false;
+}
 // Whole zp1 entry into out (cap >= zp1_size(s)). False: empty picture, too small a texture or a short buffer.
 inline bool build(const Picture &p,Size s,unsigned char *out,size_t cap) {
     Place pl{};const size_t need=zp1_size(s);

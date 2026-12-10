@@ -79,7 +79,7 @@ d무력 = 피격 주장 무력 - 공격 주장 무력        (실효 무력, 22F
 
 ## 4. 소유·설정·설치기 (사용자 결정 2026-10-31)
 
-- **소유: SAN14_CombatAI.dll**(전투 DLL). 새 모듈 `src/native_ccz_combat.inl`, 기존 `combat_apply_damage` 처리기에서 호출. 전투 DLL은 원래 "컴퓨터 AI 판단" 전용이라 **게임성 기능 예외로 총괄 세션에 기록**해야 한다(MODULES·FEATURE_SWITCHES).
+- **소유: SAN14_CombatAI.dll**(전투 DLL). 새 모듈 `src/native_ccz_combat.inl`, 기존 `combat_apply_damage` 처리기에서 호출. 전투 DLL은 원래 "컴퓨터 AI 판단" 전용이라 **게임성 기능 예외로 기록**해야 한다(옛 총괄 세션은 없음 — 사용자에게 제안)(MODULES·FEATURE_SWITCHES).
 - 설치기: **게임성 탭에 상위 스위치 1개 + 종속 키 2개**(막기·회심). 설명에 "전투 DLL의 피해 적용 훅(1749A0)을 사용, 일반 공격만, 예상 피해 표시와 다를 수 있음"을 넣는다. 카탈로그 3곳 동시 수정: `installer/InstallerGui.cs`, `distribution/FeatureSelect.ps1`, 게임 폴더 `FeatureSelect.ps1`.
 
 | 키 | 기본 | 설명 |

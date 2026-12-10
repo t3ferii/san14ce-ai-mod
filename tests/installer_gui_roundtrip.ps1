@@ -32,7 +32,7 @@ $taskDoc=$taskLoad.Invoke($null,[object[]]@($taskIni.psobject.BaseObject))
 $taskValues=New-Object 'System.Collections.Generic.Dictionary[string,int]'
 foreach($f in $taskItems){$taskValues[$f.Id]=$taskDoc.Value($f)}
 Check ($taskValues['groups.combat'] -eq 0 -and $taskValues['officer_ui.unified'] -eq 0 -and $taskValues['groups.performance'] -eq 1) 'user decision 2026-11-03: retired unified loads OFF while other legacy/default precedence remains'
-Check ($taskValues['personnel.recruit_ai'] -eq 0 -and $taskValues['personnel.injury_herbal'] -eq 0 -and $taskValues['extensions.traits9'] -eq 1) 'old files inherit split switches'
+Check ($taskValues['personnel.recruit_ai'] -eq 1 -and $taskValues['extensions.traits9'] -eq 0) 'old files: recruit_ai / injury_herbal no longer inherit (2026-12-07, independent, default on); traits9 retired 2026-12-06 loads OFF'
 Check (-not $taskValues.ContainsKey('extensions.captive_dialog')) 'captive_dialog was removed from the catalog (an old ini key is ignored)'
 # Package copy: listed files only, no root DLL, no traversal, never the user's settings.
 $taskFolders=$taskAsm.GetType('AiTacticsInstaller.Folders')
@@ -49,7 +49,7 @@ Check ($LASTEXITCODE -eq 0) '관리.ps1 Select'
 $taskAfter=$taskLoad.Invoke($null,[object[]]@($taskIni.psobject.BaseObject))
 foreach($f in $taskItems){Check ($taskAfter.Value($f) -eq $taskValues[$f.Id]) ('value kept after manager rewrite: '+$f.Id)}
 Check (([IO.File]::ReadAllText($taskIni)) -match 'layout_wait=1') 'unowned section kept'
-Check (([IO.File]::ReadAllText($taskIni)) -match 'recruit_ai=0') 'split key written explicitly'
+Check (([IO.File]::ReadAllText($taskIni)) -match 'recruit_ai=1') 'split key written explicitly (2026-12-07: independent, default on)'
 # v15.1: terrain_diag_mode alone is a four-value diagnostic setting; ordinary switches stay binary.
 [string]$taskTerrainIni=Join-Path $Fixture 'terrain-diag.ini'
 foreach($taskMode in 0..3){
@@ -124,46 +124,34 @@ foreach($taskFarValue in @(0,1)){
     $taskFarReload=$taskLoad.Invoke($null,[object[]]@($taskFarIni.psobject.BaseObject))
     Check ($taskFarReload.Value($taskFar) -eq 0 -and [IO.File]::ReadAllText($taskFarIni).Contains('custom=kept')) 'retired far keep PS to GUI reload is 0; custom key preserved (user 2026-11-03)'
 }
-$taskPopulation=@($taskItems|Where-Object {$_.Id -eq 'domestic.population_rate'})[0]
-foreach($taskPopulationInput in @(1,2,3,4,0,9)){
-    $taskPopulationExpected=[Math]::Max(1,[Math]::Min(4,$taskPopulationInput))
-    $taskPopulationIni=Join-Path $Fixture 'population-rate.ini'
-    [IO.File]::WriteAllText($taskPopulationIni,"[domestic]`r`npopulation_rate=$taskPopulationInput`r`n",[Text.Encoding]::Unicode)
-    $taskPopulationDoc=$taskLoad.Invoke($null,[object[]]@($taskPopulationIni.psobject.BaseObject))
-    Check ($taskPopulationDoc.Value($taskPopulation) -eq $taskPopulationExpected) ('GUI population_rate clamps '+$taskPopulationInput+' to '+$taskPopulationExpected)
-    $taskPopulationValues=New-Object 'System.Collections.Generic.Dictionary[string,int]'
-    foreach($f in $taskItems){$taskPopulationValues[$f.Id]=$taskPopulationDoc.Value($f)}
-    $taskPopulationPS=Get-FeatureValues (Read-FeatureIni $taskPopulationIni)
-    Check ($taskPopulationPS['domestic.population_rate'] -eq $taskPopulationExpected) ('PS population_rate clamps '+$taskPopulationInput+' to '+$taskPopulationExpected)
-    Write-FeatureIni $taskPopulationIni $taskPopulationPS (Read-FeatureIni $taskPopulationIni)
-    Check ((Read-FeatureIni $taskPopulationIni)['domestic']['population_rate'] -eq [string]$taskPopulationExpected) ('population_rate '+$taskPopulationExpected+' survives installer roundtrip')
+# 2026-12-07 (user 「인구증가배율도 1개키로 합쳐서 거기서 고르면」, 「무공 1·2단계 병력 은 그 설치키 스위치에서 선택하게」): the switch and
+# its choice in one key - [domestic] population 0..3 (off/x4/x3/x2), [personnel] merit 0..4 (off/3000/2500/2000/1500).
+foreach($taskCase in @(@{Id='domestic.population';Section='domestic';Key='population';Max=3},@{Id='personnel.merit';Section='personnel';Key='merit';Max=4})){
+    $taskChoice=@($taskItems|Where-Object {$_.Id -eq $taskCase.Id})[0]
+    foreach($taskChoiceInput in @(0,1,2,3,4,9)){
+        $taskChoiceExpected=[Math]::Max(0,[Math]::Min($taskCase.Max,$taskChoiceInput))
+        $taskChoiceIni=Join-Path $Fixture ($taskCase.Key+'-choice.ini')
+        [IO.File]::WriteAllText($taskChoiceIni,"[$($taskCase.Section)]`r`n$($taskCase.Key)=$taskChoiceInput`r`n",[Text.Encoding]::Unicode)
+        $taskChoiceDoc=$taskLoad.Invoke($null,[object[]]@($taskChoiceIni.psobject.BaseObject))
+        Check ($taskChoiceDoc.Value($taskChoice) -eq $taskChoiceExpected) ('GUI '+$taskCase.Id+' clamps '+$taskChoiceInput+' to '+$taskChoiceExpected)
+        $taskChoicePS=Get-FeatureValues (Read-FeatureIni $taskChoiceIni)
+        Check ($taskChoicePS[$taskCase.Id] -eq $taskChoiceExpected) ('PS '+$taskCase.Id+' clamps '+$taskChoiceInput+' to '+$taskChoiceExpected)
+        Write-FeatureIni $taskChoiceIni $taskChoicePS (Read-FeatureIni $taskChoiceIni)
+        Check ((Read-FeatureIni $taskChoiceIni)[$taskCase.Section][$taskCase.Key] -eq [string]$taskChoiceExpected) ($taskCase.Id+' '+$taskChoiceExpected+' survives installer roundtrip')
+    }
+    $taskChoiceDefault=Join-Path $Fixture ($taskCase.Key+'-default.ini')
+    [IO.File]::WriteAllText($taskChoiceDefault,"[$($taskCase.Section)]`r`n",[Text.Encoding]::Unicode)
+    $taskChoiceDefaultDoc=$taskLoad.Invoke($null,[object[]]@($taskChoiceDefault.psobject.BaseObject))
+    Check ($taskChoiceDefaultDoc.Value($taskChoice) -eq 1) ($taskCase.Id+' defaults to 1 (on, the former default value) when the key is absent')
 }
-# 2026-11-05 (user): merit stage 1/2 troops choice (1..4 = 1500/2000/2500/3000, default 4) and stage-3 friendship switch (default on).
-$taskMeritTroops=@($taskItems|Where-Object {$_.Id -eq 'personnel.merit_troops_level'})[0]
-$taskMeritFriend=@($taskItems|Where-Object {$_.Id -eq 'personnel.merit_friendship'})[0]
-foreach($taskMeritInput in @(1,2,3,4,0,9)){
-    $taskMeritExpected=[Math]::Max(1,[Math]::Min(4,$taskMeritInput))
-    $taskMeritIni=Join-Path $Fixture 'merit-troops.ini'
-    [IO.File]::WriteAllText($taskMeritIni,"[personnel]`r`nmerit_troops_level=$taskMeritInput`r`nmerit_friendship=0`r`n",[Text.Encoding]::Unicode)
-    $taskMeritDoc=$taskLoad.Invoke($null,[object[]]@($taskMeritIni.psobject.BaseObject))
-    Check ($taskMeritDoc.Value($taskMeritTroops) -eq $taskMeritExpected -and $taskMeritDoc.Value($taskMeritFriend) -eq 0) ('GUI merit_troops_level clamps '+$taskMeritInput+' to '+$taskMeritExpected+', friendship off kept')
-    $taskMeritPS=Get-FeatureValues (Read-FeatureIni $taskMeritIni)
-    Check ($taskMeritPS['personnel.merit_troops_level'] -eq $taskMeritExpected -and $taskMeritPS['personnel.merit_friendship'] -eq 0) ('PS merit_troops_level clamps '+$taskMeritInput+' to '+$taskMeritExpected)
-    Write-FeatureIni $taskMeritIni $taskMeritPS (Read-FeatureIni $taskMeritIni)
-    $taskMeritBack=Read-FeatureIni $taskMeritIni
-    Check ($taskMeritBack['personnel']['merit_troops_level'] -eq [string]$taskMeritExpected -and $taskMeritBack['personnel']['merit_friendship'] -eq '0') ('merit_troops_level '+$taskMeritExpected+' and friendship survive installer roundtrip')
-}
-$taskMeritDefault=Join-Path $Fixture 'merit-default.ini'
-[IO.File]::WriteAllText($taskMeritDefault,"[personnel]`r`nmerit=1`r`n",[Text.Encoding]::Unicode)
-$taskMeritDefaultDoc=$taskLoad.Invoke($null,[object[]]@($taskMeritDefault.psobject.BaseObject))
-Check ($taskMeritDefaultDoc.Value($taskMeritTroops) -eq 4 -and $taskMeritDefaultDoc.Value($taskMeritFriend) -eq 1) 'merit troops default 3000 and friendship default on when keys are absent'
 $taskState=$taskForm.GetType().GetField('values',$taskFlags).GetValue($taskForm)
-$taskState['groups.convenience']=0;$taskState['personnel.awards']=0;$taskState['personnel.awards_ai']=0
-$taskChild=$taskAsm.GetType('AiTacticsInstaller.Catalog').GetMethod('ById').Invoke($null,[object[]]@('personnel.awards_ai'))
+# 2026-12-07: awards children folded; the chain is checked on terrain_edit -> advisor_briefing
+$taskState['groups.convenience']=0;$taskState['game_flow.advisor_briefing']=0;$taskState['real_estate.terrain_edit']=0
+$taskChild=$taskAsm.GetType('AiTacticsInstaller.Catalog').GetMethod('ById').Invoke($null,[object[]]@('real_estate.terrain_edit'))
 $taskForm.GetType().GetMethod('EnableChain',$taskFlags).Invoke($taskForm.psobject.BaseObject,[object[]]@($taskChild.psobject.BaseObject,$true))
-Check ($taskState['personnel.awards_ai'] -eq 1 -and $taskState['personnel.awards'] -eq 1 -and $taskState['groups.convenience'] -eq 1) 'child enables parent and group'
+Check ($taskState['real_estate.terrain_edit'] -eq 1 -and $taskState['game_flow.advisor_briefing'] -eq 1 -and $taskState['groups.convenience'] -eq 1) 'child enables parent and group'
 $taskEffective=$taskForm.GetType().GetMethod('Effective',$taskFlags)
-$taskState['personnel.awards']=0
+$taskState['game_flow.advisor_briefing']=0
 Check (-not $taskEffective.Invoke($taskForm.psobject.BaseObject,[object[]]@($taskChild.psobject.BaseObject))) 'child is not effective without parent'
 $taskShow=$taskForm.GetType().GetMethod('ShowTab',$taskFlags)
 $taskForm.GetType().GetMethod('LoadValues',$taskFlags).Invoke($taskForm.psobject.BaseObject,$null)
@@ -215,7 +203,7 @@ foreach($taskMode in 0..3){$taskState['diagnostics.terrain_diag_mode']=$taskMode
 $taskTabs=$taskForm.GetType().GetField('tabButtons',$taskFlags).GetValue($taskForm)
 $taskShow.Invoke($taskForm.psobject.BaseObject,[object[]]@('전투'))
 foreach($mission in @(0,1)){foreach($master in @(0,1)){
-    $taskState['combat.mission_v2']=$mission;$taskState['groups.combat']=$master
+    $taskState['combat.retake_adjacent']=$mission;$taskState['groups.combat']=$master
     foreach($id in $taskRetired){$taskState[$id]=1}
     $taskSync.Invoke($taskForm.psobject.BaseObject,$null)
     foreach($id in $taskRetired){
@@ -224,13 +212,13 @@ foreach($mission in @(0,1)){foreach($master in @(0,1)){
         $taskItem=@($taskItems | Where-Object {$_.Id -eq $id})[0]
         Check (-not $taskEffective.Invoke($taskForm.psobject.BaseObject,[object[]]@($taskItem.psobject.BaseObject))) ('retired cannot become effective: '+$id)
         $taskForm.GetType().GetMethod('EnableChain',$taskFlags).Invoke($taskForm.psobject.BaseObject,[object[]]@($taskItem.psobject.BaseObject,$true))
-        Check ($taskState[$id] -eq 0 -and $taskState['groups.combat'] -eq $master -and $taskState['combat.mission_v2'] -eq $mission) ('retired enable-chain preserves other settings: '+$id)
+        Check ($taskState[$id] -eq 0 -and $taskState['groups.combat'] -eq $master -and $taskState['combat.retake_adjacent'] -eq $mission) ('retired enable-chain preserves other settings: '+$id)
     }
     $taskCombat=@($taskItems | Where-Object {$_.Tab -eq '전투' -and -not $_.IsMaster -and $_.Id -notin $taskRetired})
     $taskCount=@($taskCombat | Where-Object {$taskEffective.Invoke($taskForm.psobject.BaseObject,[object[]]@($_.psobject.BaseObject))}).Count
     Check ($taskTabs['전투'].Text -eq ('전투  '+$taskCount+'/'+$taskCombat.Count)) 'combat count excludes its three retired rows; officer_ui.unified is retired separately'
-    $taskMissionItem=@($taskItems | Where-Object {$_.Id -eq 'combat.mission_v2'})[0]
-    Check ([bool]$taskEffective.Invoke($taskForm.psobject.BaseObject,[object[]]@($taskMissionItem.psobject.BaseObject)) -eq [bool]($mission -and $master)) 'mission_v2 keeps its normal effective state'
+    $taskMissionItem=@($taskItems | Where-Object {$_.Id -eq 'combat.retake_adjacent'})[0]
+    Check ([bool]$taskEffective.Invoke($taskForm.psobject.BaseObject,[object[]]@($taskMissionItem.psobject.BaseObject)) -eq [bool]($mission -and $master)) 'retake_adjacent (a live combat key; mission_v2 retired in 10.9) keeps its normal effective state'
 }}
 # Exercise the actual bulk-action event handlers without mouse input.
 $taskChoices=$taskCatalog.GetField('Choices').GetValue($null)
@@ -282,7 +270,7 @@ foreach($taskSource in @('distribution\FeatureSelect.ps1','FeatureSelect.ps1')){
     }
     foreach($mission in @(0,1)){
         $taskPSValues=Get-FeatureValues (Read-FeatureIni $taskRetiredIni)
-        $taskPSValues['combat.mission_v2']=$mission
+        $taskPSValues['combat.retake_adjacent']=$mission
         foreach($id in $taskRetired){Check ($taskPSValues[$id] -eq 0) ('PS loads retired OFF: '+$taskSource+'/'+$id)}
         foreach($id in $taskRetired){$taskPSValues[$id]=1}
         $taskMenuText=(& {Show-FeatureMenu $taskPSValues} 6>&1 | Out-String)
@@ -293,7 +281,7 @@ foreach($taskSource in @('distribution\FeatureSelect.ps1','FeatureSelect.ps1')){
             $script:taskInputs.Enqueue($inputText);$script:taskInputs.Enqueue('')
             $taskChosen=Select-Features $taskPSValues 6>$null
             foreach($id in $taskRetired){Check ($taskChosen[$id] -eq 0) ('PS selection cannot enable retired: '+$inputText+'/'+$id)}
-            if($inputText -eq $taskNumbers){Check ($taskChosen['combat.mission_v2'] -eq $mission) 'PS retired selection leaves mission_v2 unchanged'}
+            if($inputText -eq $taskNumbers){Check ($taskChosen['combat.retake_adjacent'] -eq $mission) 'PS retired selection leaves retake_adjacent unchanged'}
         }
         foreach($id in $taskRetired){$taskPSValues[$id]=1}
         Write-FeatureIni $taskRetiredIni $taskPSValues @{}

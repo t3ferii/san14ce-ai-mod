@@ -1,0 +1,98 @@
+{
+ "schema": 2,
+ "id": "rank-fast",
+ "title": "rank-fast",
+ "host": "convenience",
+ "build": "split",
+ "status": "active",
+ "hub": false,
+ "alias_of": "",
+ "depends": [],
+ "conflicts": [],
+ "owns": [
+  "src/rank_fast.h",
+  "src/native_rank_fast.inl",
+  "tests/rank_fast_fixture.cpp",
+  "tests/verify_rank_fast.py",
+  "tools/build_rank_fast_fixture.ps1"
+ ],
+ "sources": [
+  "src/rank_fast.h",
+  "src/native_rank_fast.inl",
+  "src/native_adapter.cpp",
+  "src/native_core.inl",
+  "src/native_patch_core.inl",
+  "src/native_split_install.inl",
+  "tests/rank_fast_fixture.cpp",
+  "tests/verify_rank_fast.py",
+  "tools/build_rank_fast_fixture.ps1"
+ ],
+ "tests": [
+  "rank-fast",
+  "split-module"
+ ],
+ "hook_owners": [],
+ "checks": [
+  "rank-fast",
+  "split-module"
+ ],
+ "ini": [
+  {
+   "section": "performance",
+   "key": "rank_fast"
+  }
+ ],
+ "installer": {
+  "items": [
+   {
+    "section": "performance",
+    "key": "rank_fast",
+    "retired": true
+   }
+  ]
+ },
+ "ui": [],
+ "provides": [],
+ "uses": [],
+ "hooks": [
+  {
+   "key": "GA_505D2",
+   "kind": "call",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "rank_fast",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_rank_fast.inl"
+  },
+  {
+   "key": "GA_50629",
+   "kind": "call",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "rank_fast",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_rank_fast.inl"
+  }
+ ],
+ "registry": {
+  "rows": [
+   {
+    "name": "rank_fast",
+    "module": "rank-fast",
+    "cond": "defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)",
+    "off_id": 0,
+    "wanted": "mod_features.rank_fast",
+    "install": "(rank_fast::install(),true)",
+    "refused": "",
+    "after": [],
+    "seq": 195
+   }
+  ],
+  "subscriptions": [],
+  "unity": [],
+  "flags": []
+ },
+ "notes": ""
+}

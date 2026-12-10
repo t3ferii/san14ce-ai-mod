@@ -17,12 +17,18 @@ public class San14ExportFunctions extends GhidraScript {
         String hash=currentProgram.getExecutableSHA256();
         if(!a[1].equalsIgnoreCase(hash))throw new IllegalStateException("Wrong saved Program SHA-256: "+hash);
         if(currentProgram.getImageBase().getOffset()!=0x140000000L)throw new IllegalStateException("Unexpected image base");
-        byte[] expected={(byte)0xE8,0x51,(byte)0xCF,0x33,0},observed=new byte[5];
-        currentProgram.getMemory().getBytes(toAddr(0x1405F14DAL),observed);
-        if(!Arrays.equals(expected,observed))throw new IllegalStateException("Native CALL bytes differ at RVA5F14DA");
-        if(currentProgram.getMemory().getLong(toAddr(0x14141BD18L))!=0x1405F12B0L)
-            throw new IllegalStateException("Native vtable entry differs at RVA141BD18");
-        println("SAN14_CODE_BYTES_VERIFIED RVA5F14DA and RVA141BD18");
+        // Per-build sentinel: one native CALL to the control clone (1fbe6be7 92E430 / 1a4a447d 9309C0) and the vtable entry of
+        // the function holding it. 2026-11-24: the check named only 1fbe6be7 bytes, so every 1a4a447d export stopped here.
+        long call,vt,fn;byte[] expected;
+        if(hash.toLowerCase().startsWith("1fbe6be7")) {call=0x1405F14DAL;vt=0x14141BD18L;fn=0x1405F12B0L;expected=new byte[]{(byte)0xE8,0x51,(byte)0xCF,0x33,0};}
+        else if(hash.toLowerCase().startsWith("1a4a447d")) {call=0x1405F3D3AL;vt=0x14141EDA8L;fn=0x1405F3B10L;expected=new byte[]{(byte)0xE8,(byte)0x81,(byte)0xCC,0x33,0};}
+        else throw new IllegalStateException("No code sentinel for build "+hash);
+        byte[] observed=new byte[5];
+        currentProgram.getMemory().getBytes(toAddr(call),observed);
+        if(!Arrays.equals(expected,observed))throw new IllegalStateException(String.format("Native CALL bytes differ at RVA%X",call-0x140000000L));
+        if(currentProgram.getMemory().getLong(toAddr(vt))!=fn)
+            throw new IllegalStateException(String.format("Native vtable entry differs at RVA%X",vt-0x140000000L));
+        println(String.format("SAN14_CODE_BYTES_VERIFIED RVA%X and RVA%X",call-0x140000000L,vt-0x140000000L));
         Path out=Paths.get(a[0]);Files.createDirectories(out);
         DecompInterface dc=new DecompInterface();
         try {

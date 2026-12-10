@@ -52,17 +52,21 @@ ok('split_core_enabled' in split and 'split_pointer_enabled' in split,'publish g
 # User decision 2026-11-03: retired CCZ switches stay OFF; sprites own their paired behavior.
 from hub_text import hub_text   # 2026-11-16 multi-unit refactor: hub = native_core.inl + native_patch_core.inl + native_adapter.cpp
 adapter=hub_text(P)
-ok('f.population_rate = (std::max)(1u, (std::min)(4u, GetPrivateProfileIntW(L"domestic", L"population_rate", 4, config)))' in adapter and
-   'if(mod_features.population_rate<=1)return result;' in sources['native_population.inl'] and
+# 2026-12-07: the rate lives in [domestic] population (0 off, 1..3 = x4/x3/x2); population_rate retired
+ok('const unsigned population_choice = (std::min)(3u, GetPrivateProfileIntW(L"domestic", L"population", 1, config));' in adapter and
+   'f.population_rate = population_choice ? 5u - population_choice : 4u;' in adapter and
+   'mod_features.population_rate<=1)return original_population_growth(city);' in sources['native_population.inl'] and   # local315 O06: 1x returns before sampling
    '(std::min)(60000u,s.before+mod_features.population_rate*(now-s.before))' in sources['native_population.inl'],
-   'population_rate clamps to 1..4, 1x uses original growth, and growth keeps the 60000 cap')
+   'population choice 0..3 (x4/x3/x2), 1x uses original growth, and growth keeps the 60000 cap')
 # User decision 2026-11-05 (local6): merit stage 1/2 troops are chosen 1500/2000/2500/3000 (default 3000), stage 3 friendship is a switch (default on).
 merit_src=sources['native_merit.inl']
-ok('f.merit_friendship = f.merit && feature_key(config, L"personnel", L"merit_friendship", true);' in adapter and
-   'f.merit_troops_level = (std::max)(1u, (std::min)(4u, GetPrivateProfileIntW(L"personnel", L"merit_troops_level", 4, config)));' in adapter and
+# 2026-12-07 (user 「논공에 군주친애 군주가족은 퇴역하자」): merit_friendship / merit_bond16 retired, always off, keys not read.
+ok('f.merit_friendship = false;' in adapter and 'L"merit_friendship"' not in adapter and
+   'const unsigned merit_choice = (std::min)(4u, GetPrivateProfileIntW(L"personnel", L"merit", 1, config));' in adapter and
+   'f.merit_troops_level = merit_choice ? 5u - merit_choice : 4u;' in adapter and
    'merit_troops_choices[]={1500,2000,2500,3000}' in merit_src and 'merit_troops_choices[(mod_features.merit_troops_level-1)&3]' in merit_src and
    merit_src.count('mod_features.merit_friendship')>=7 and 'merit_friendship && now.force==old.force' in merit_src,
-   'merit troops choice clamps to 1..4 (default 3000) and merit_friendship gates awards, bond effects, profile label and stage-3 row/text')
+   'merit choice 0..4 in [personnel] merit (1 = 3000 default); merit_friendship retired (off) and its gates stay in native_merit.inl')
 ok('const bool ccz = GetPrivateProfileIntW(L"groups", L"ccz", 1, config) != 0;' in adapter and
    'f.ccz_sprites = on && ccz && feature_key(config, L"ccz", L"ccz_sprites", false);' in adapter and
    'f.ccz_hide_model = f.ccz_sprites;' in adapter and 'f.ccz_depth = f.ccz_sprites;' in adapter and
@@ -73,5 +77,16 @@ ok('const bool ccz = GetPrivateProfileIntW(L"groups", L"ccz", 1, config) != 0;' 
 ok('if(mod_features.distance)install_progress_native();' in adapter or
    '{"progress_native",0,[]{return mod_features.distance;}' in sources.get('module_table_convenience.inl', ''),
    'distance=0 prevents progress_native installation')
+# User decision 2026-12-09 (「스위치 다 퇴역시키고 렉제거 하나로 합치고 싶어」, 「성7칸도 렉제거에 넣는게 맞아」): [groups] performance
+# (설치기 「게임 렉 제거」) alone switches every acceleration; no child key is read. Locked so a later change cannot split it again.
+perf_children=('fast_menu','area_index','path_fast','path_alt','sort_cache','path_city_ring','appear_batch','rank_fast',
+               'face_keep','face_prefetch','distance','name_lookup','layout_keep','fast_save')
+ok('f.performance = GetPrivateProfileIntW(L"groups", L"performance", 1, config) != 0;' in adapter and
+   'const bool on = f.convenience, fast = f.performance;' in adapter and
+   all(re.search(r'\bf\.'+k+r' = fast;',adapter) for k in perf_children) and
+   not re.search(r'L"performance"\s*,\s*L"\w+"',adapter) and 'L"fast_save"' not in adapter and
+   'progress_native_geometry=mod_features.distance;' in sources['native_progress.inl'] and
+   'L"geometry"' not in sources['native_progress.inl'],
+   '게임 렉 제거: every acceleration (incl. 성 7칸, fast_save) follows [groups] performance only; child keys are not read')
 print(json.dumps({'status':'feature_switches_static_verified' if not failures else 'failed','checks':checks,'menu_items':len(menu_keys),'retired_items':len(retired),'native_keys':len(dll_keys),'failures':failures,'gameplay_verified':False},ensure_ascii=False))
 sys.exit(1 if failures else 0)

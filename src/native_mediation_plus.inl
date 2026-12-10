@@ -16,6 +16,7 @@
 // Mod: every original check and command runs first; only what it rejects is re-judged by the extended
 // rules, and the sworn result is completed by moving the old group's other members to the new id.
 #include "game_addresses.h"
+#include "sworn_union.h"   // local315: the union logic the fixture tests
 namespace mediation_plus {
 static const unsigned kPairCall=GA(GA_710DEC),kMarryCalls[2]={GA(GA_6BCDF7),GA(GA_799303)},
     kSwornCalls[2]={GA(GA_6BCDFF),GA(GA_79930B)},kMarryExecCall=GA(GA_7373BB),kSwornExecCall=GA(GA_7373C5);
@@ -42,13 +43,11 @@ static bool related(Obj a,Obj b) {
 }
 static bool married_pair(Obj a,Obj b) {return word(a,0xBA)==id_of(b) || word(b,0xBA)==id_of(a);}
 // Members of the union of the given persons' sworn groups; more than 8 -> 99.
+// local315 (docs/PERFORMANCE_EQUIVALENCE_REVIEW.md R01/O14): the logic lives in sworn_union.h (tests/sworn_union_fixture.cpp);
+// it stops at the 9th member before any read past out[7] and scans a group shared by several people once.
 static unsigned sworn_union(Obj *people,unsigned n,Obj *out) {
-    unsigned count=0;
-    auto add=[&](Obj p) {for(unsigned i=0;i<count;++i)if(out[i]==p)return;if(count<8)out[count]=p;++count;};
-    for(unsigned i=0;i<n;++i)add(people[i]);
-    for(unsigned i=0;i<n;++i) {unsigned short g=word(people[i],0xBC);if(!g)continue;
-        for(unsigned id=1;id<=6000;++id) {Obj p=table(0x158,id,6000);if(valid(p) && word(p,0xBC)==g)add(p);}}
-    return count>8?99:count;
+    return sworn::union_of(people,n,out,[](Obj p) {return word(p,0xBC);},
+        [](unsigned id)->Obj {Obj p=table(0x158,id,6000);return valid(p)?p:nullptr;});
 }
 // 2-3 same-sex persons may form or join one sworn group of at most three.
 static bool sworn_ok(Obj *people,unsigned n) {

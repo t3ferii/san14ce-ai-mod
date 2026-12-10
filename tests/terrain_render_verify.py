@@ -24,6 +24,14 @@ perf_blocks = re.findall(rb'(?m)^// perf-begin\n#ifndef NO_RUNTIME_LOG\n[\s\S]*?
 ok(len(perf_blocks) == overlay.count(b'// perf-begin\n') == overlay.count(b'// perf-end\n'),
    'every perf marker encloses a complete NO_RUNTIME_LOG diagnostic block')
 overlay = re.sub(rb'(?m)^// perf-begin\n#ifndef NO_RUNTIME_LOG\n[\s\S]*?\n#endif\n// perf-end\n', b'', overlay)
+# local322 (2026-11-24) cost ledger: COST_ORIG("...") lines before the original Present calls compile to nothing unless
+# RUNTIME_COST_PROFILE (src/native_cost_profile.h), like the COST_SCOPE already in the pin; strip only those exact lines.
+overlay = re.sub(rb'(?m)^[ \t]*COST_ORIG\("[^"\n]*"\);\n', b'', overlay)
+# 2026-12-09: 6630db3e (officer_filter search field) added one accessor line; it is removed here so the pin below still
+# proves nothing else in the overlay changed.
+_bound = b'HWND bound_window(){return window;}   // officer_filter search field: the game window the overlay subclassed (swap chain OutputWindow)\n'
+ok(overlay.count(_bound) == 1, 'overlay bound_window accessor present once')
+overlay = overlay.replace(_bound, b'')
 # W4-3 (2026-11-07): the terrain observer is a subscription of the overlay service (development/module_registry.json); the generic
 # draw loop replaced the hard-coded device/upload/dirty-gate lines, so the shared overlay is pinned again without any terrain name.
 terrain_subs = [s['expr'] for s in json.loads(read('development/module_registry.json'))['subscriptions'] if s['service'] == 'overlay' and s['owner'] == 'terrain_render']
@@ -66,9 +74,9 @@ rollback = split.split('static void split_rollback() {', 1)[1].split('static boo
 ok(rollback.index('split_terrain_render_slot.restore();') < rollback.index('if(!split_install.attempted)return;'), 'runtime rollback also handles pending split publication')
 ok('struct Lifetime {~Lifetime(){restore();}};' in native, 'DLL lifetime restores owned slot')
 ok('InterlockedCompareExchangePointer(s.table+CreateTexture2DSlot,reinterpret_cast<void *>(s.original),reinterpret_cast<void *>(&create_texture_2d))' in native, 'restore never overwrites foreign owner')
-ok('if(!active()) {if(probe_on() || season_bake::on())install_device(dev,false);return;}' in native and 'enabled && mod_features.convenience && terrain_core_on()' in native, 'terrain engine service gates installation')
-ok('#define SAN14_TERRAIN_CORE_USERS (mod_features.terrain_edit || (mod_features.season_tiles && season_tiles_runnable))' in hub_text(P),
-   'terrain engine users: 부동산 개발, or 4계절 disaster tiles while the season rules can run (interop 2026-11-16)')
+ok('if(!active()) {if(probe_on() || season_bake::on())install_device(dev,false);return;}' in native and 'enabled && terrain_core_group() && terrain_core_on()' in native, 'terrain engine service gates installation')
+ok('#define SAN14_TERRAIN_CORE_USERS (mod_features.terrain_edit || (mod_features.season_tiles && season_tiles_runnable) || mod_features.scenario_editor)' in hub_text(P) and '#define SAN14_TERRAIN_CORE_GROUP (mod_features.convenience || mod_features.scenario_editor)' in hub_text(P),
+   'terrain engine users: 부동산 개발, or 4계절 disaster tiles while the season rules can run (interop 2026-11-16), or the scenario editor without the convenience group (2026-12-04)')
 # interop 2026-11-16: off / DLL absent = original. The season tiles join the engine only after can_run() at the first guard pass,
 # decided before any terrain guard or install, and a failed rules install takes them out again.
 _split = (P / 'src' / 'native_split_install.inl').read_text(encoding='utf-8-sig')
@@ -97,11 +105,13 @@ native_scan = native
 for forbidden in ['WriteProcessMemory', 'CreateRemoteThread', 'fn<', 'world()', '->GetDesc(']:
     ok(forbidden not in native_scan, 'no texture/game mutation or original game call: ' + forbidden)
 wrapper = native.split('static HRESULT STDMETHODCALLTYPE create_texture_2d(', 1)[1].split('static bool guards_locked()', 1)[0]
-ok(wrapper.index('HRESULT result=original(dev,(capture || height_capture || mask_capture || season_kind>=0)?&writable:desc,create_initial,out);') < wrapper.index('#ifndef NO_RUNTIME_LOG\n    if(SUCCEEDED'), 'native create/retry completes before observation')
+# local322 (2026-11-24): the native call sits in its own {COST_ORIG(...); result=original(...);} block (no-op unless RUNTIME_COST_PROFILE).
+ok('{COST_ORIG("create_texture_2d:original");' in wrapper, 'native create call wrapped only by the cost-ledger scope')
+ok(wrapper.index('result=original(dev,(capture || height_capture || mask_capture || season_kind>=0)?&writable:desc,create_initial,out);}') < wrapper.index('#ifndef NO_RUNTIME_LOG\n    if(SUCCEEDED'), 'native create/retry completes before observation')
 ok('return result;' in wrapper, 'native HRESULT returned unchanged')
 ok('GetCurrentThreadId()' in wrapper and 'true,GetCurrentThreadId()' in wrapper, 'creation thread retained internally for initialized assets')
 ok('UINT words[4]' in wrapper and 'memcpy(words,initial[0].pSysMem,sizeof(words))' in wrapper and
-   wrapper.index('HRESULT result=original(dev,(capture || height_capture || mask_capture || season_kind>=0)?&writable:desc,create_initial,out);') < wrapper.index('memcpy(words,'),
+   wrapper.index('result=original(dev,(capture || height_capture || mask_capture || season_kind>=0)?&writable:desc,create_initial,out);}') < wrapper.index('memcpy(words,'),
    'exactly four u32 input words copied after native call, accepting unaligned input')
 ok('log_event("terrain_texture_data",words[0],words[1],words[2])' in wrapper and
    'log_event("terrain_texture_pitch",pitch,desc->Format,words[3])' in wrapper and
@@ -183,11 +193,11 @@ boundary = native.split('static void before_world_change()', 1)[1].split('\nvoid
 ok('clear_queue_locked()' in boundary and 'clear_targets_locked()' not in boundary, 'R2b world boundary retains targets')
 ok('world_transition && goal==RestoreOriginal' in native, 'CPU world rollback cannot erase retained render targets')
 ok('patched={shadow.data(),CtrlPitch,0}' in wrapper and 'write_cell(shadow,base,hex,cell_goal(hex))' in wrapper and
-   wrapper.index('write_cell(shadow,base,hex,cell_goal(hex))') < wrapper.index('HRESULT result=original('), 'preserved goals applied to private initial buffer before native create')
+   wrapper.index('write_cell(shadow,base,hex,cell_goal(hex))') < wrapper.index('{COST_ORIG("create_texture_2d:original");'), 'preserved goals applied to private initial buffer before native create')
 ok('log_event("terrain_render_initial",initial_cells,0,0)' in wrapper, 'initial application count diagnostic')
 # User/Claude 2026-10-29 local48: resetting a target must also reset its cliff profile.
 # The season ice flag reset (if(ice_flag[hex]>0){...}) now sits between the cliff reset and the CPU/queue refresh.
-ok('goals[hex]=RestoreOriginal;has_goal[hex]=false;height_delta[hex]=0.0f;carve_delta[hex]=0.0f;cliff[hex]=false;if(ice_flag[hex]>0){ice_flag[hex]=0;--ice_count;}cpu_cell_locked(hex);enqueue_locked(hex)' in native, 'full UI resync restores targets and cliff flags missing from new sidecar')
+ok('goals[hex]=RestoreOriginal;has_goal[hex]=false;height_delta[hex]=0.0f;carve_delta[hex]=0.0f;cliff[hex]=false;if(ice_flag[hex]>0){ice_flag[hex]=0;--ice_count;}cpu_cell_locked(hex);enqueue_around_locked(hex)' in native, 'full UI resync restores targets and cliff flags missing from new sidecar (2026-12-05: with the neighbours, natural edges)')
 print(json.dumps({'terrain_render_r2b_source_checks': checks, 'failed': 0}))
 
 cpu = native.split('static void cpu_cell_locked(unsigned hex) {', 1)[1].split('\nvoid heightfield_created', 1)[0]
@@ -221,6 +231,6 @@ ok('static void restore_mask_writes_locked' in native and 'water_diag is off by 
    'mask_selected=accepted?selected:-1;mask_ready=accepted>0;' in native and 'if(!mask_overflow)' in native and 'confirm_release_masks_locked(context);' in native,
    'every build selects the newest passing candidate and restores writes to a replaced one')
 ok('m.original[at]+offset*mask_scale:m.original[at]' in native and
-   'field_at(carve_delta,' in native and 'carve(terrain)-carve(original_terrain)' in native,
+   'carve_at(static_cast<unsigned>(gx),static_cast<unsigned>(gz),m.original[at]/' in native and 'carve(terrain)-carve(original_terrain)' in native,   # local395: carve_at (the kernel, the shore profile near water made ground)
    'mask = original + ground offset + carve change; zero offset writes original bits')
 print(json.dumps({'terrain_render_local55_source_checks': checks, 'failed': 0}))

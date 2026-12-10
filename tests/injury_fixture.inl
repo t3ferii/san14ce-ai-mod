@@ -1,18 +1,24 @@
+static void injury_expect(bool ok,unsigned line) {
+    ++checks;if(!ok) {fprintf(stderr,"Injury fixture failed at line %u (check %u)\n",line,checks);exit(1);}
+}
+#define expect(value) injury_expect((value),__LINE__)
 static unsigned injury_applies,injury_clears;
 static int injury_capacity=3;
 static Obj injury_controlled,injury_district,injury_selected_advisor;
 static Obj injury_player;
 static Obj __fastcall mock_injury_player(Obj) {return injury_player;}
-static int __fastcall mock_injury_capacity(Obj,unsigned category) {expect(category==4);return injury_capacity;}
+static int policy_slots[5]={-1,-1,-1,-1,-1};   // -1: injury_capacity
+static int __fastcall mock_injury_capacity(Obj,unsigned category) {expect(category<5);return policy_slots[category]>=0?policy_slots[category]:injury_capacity;}
 static Obj __fastcall mock_injury_controlled(Obj) {return injury_controlled;}
 static Obj __fastcall mock_injury_city_district(Obj) {return injury_district;}
 static int __fastcall mock_injury_clear(Obj p,int reset,int retain) {
     expect(reset==1 && retain==0);put32(p,0x1E8,0);++injury_clears;return 1;
 }
 static void __fastcall mock_injury_apply(Obj force,unsigned category,GameList *list,int notifications) {
-    expect(category==4 && notifications==0);++injury_applies;
-    unsigned i=0;for(Link *l=list_first(*list);l;l=l->next,++i)put16(force,0xCC+i*2,word(l->value,0x10));
-    for(;i<7;++i)put16(force,0xCC+i*2,0);
+    expect(category<5 && notifications==0);++injury_applies;
+    const unsigned base=0x54+category*0x1E;
+    unsigned i=0;for(Link *l=list_first(*list);l;l=l->next,++i)put16(force,base+i*2,word(l->value,0x10));
+    for(;i<7;++i)put16(force,base+i*2,0);
 }
 static unsigned __fastcall mock_injury_rumor(Obj,GameList *list,int) {
     for(Obj p:envoys)list_add(*list,p);return static_cast<unsigned>(envoys.size());
@@ -22,6 +28,124 @@ static Obj __fastcall mock_injury_selection(Obj,Obj,GameList *) {return injury_s
 static int injury_budget=1000;
 static unsigned __fastcall mock_injury_cost(Obj p,unsigned *same,int discount) {expect(discount==0);if(same)*same=0;return p?2u:0u;}
 static int __fastcall mock_injury_budget(Obj,int flag) {expect(flag==1);return injury_budget;}
+static int __fastcall mock_policy_bonus(Obj,int) {return 0;}
+static bool policy_cap_combat_yes() {return true;}
+static bool policy_naval_yes(Obj) {return true;}
+static bool policy_naval_no(Obj) {return false;}
+static int policy_orders=200;
+static Obj policy_orders_corps;
+static Obj __fastcall mock_policy_corps(Obj) {policy_orders_corps[0x14]=static_cast<unsigned char>(policy_orders);return policy_orders_corps;}
+static std::map<unsigned,Obj> policy_cities;
+static Obj __fastcall mock_policy_city(Obj,unsigned id) {auto it=policy_cities.find(id);return it==policy_cities.end()?nullptr:it->second;}
+static Obj __fastcall mock_policy_city_owner(Obj city) {return pointer(city,0x308);}
+static unsigned __fastcall mock_policy_force_id(Obj o) {return word(o,0x300);}
+static Obj policy_busy_officer;
+static int __fastcall mock_policy_busy(Obj p,int) {return p && p==policy_busy_officer;}
+// 2026-12-09 policy package (user 「인사를 최우선순위에 두고 그다음 지원 그다음 전투 그다음 내정 모략 이야」, COMBAT_REDESIGN 10.23).
+static void test_policy_plan(Obj force) {
+    struct Def {unsigned id,row;std::initializer_list<unsigned> effects;};
+    const Def defs[]={{50,4,{37,38,14,40,41}},{39,4,{14}},{41,4,{41}},{37,4,{37}},{40,4,{40}},
+        {47,1,{10,11,12,13,39,42}},{13,1,{13}},{10,1,{10}},{48,2,{19,20,21,23,24,25}},{19,2,{19}},{1,0,{1}}};
+    std::vector<Obj> definitions,previous;
+    for(const Def &d:defs) {
+        Obj o=object(d.id);o[0xA0]=static_cast<unsigned char>(d.row);unsigned i=0;
+        for(unsigned e:d.effects)o[0x98+i++]=static_cast<unsigned char>(e);
+        previous.push_back(table(0x78D50,d.id,120));
+        slot(0x78D50,d.id,o);definitions.push_back(o);
+    }
+    struct Man {unsigned id,policy,level;};
+    const Man men[]={{2300,50,3},{2301,37,9},{2302,40,5},{2303,47,6},{2304,13,4},{2305,13,1},{2306,10,8},{2307,48,2},{2308,19,10},
+        {2309,41,2},{2310,39,5},{2311,1,4}};
+    std::map<unsigned,Obj> m;
+    for(const Man &x:men) {
+        Obj p=object(x.id);p[0xE0]=10;p[0xE6]=4;p[0x14D]=static_cast<unsigned char>(x.policy);p[0x182]=static_cast<unsigned char>(x.level);
+        slot(0x158,x.id,p);owners[p]=force;m[x.id]=p;
+    }
+    Obj s50=m[2300],p37=m[2301],p40=m[2302],m47=m[2303],d13a=m[2304],d13b=m[2305],g10=m[2306],x48=m[2307],f19=m[2308],h41=m[2309],n39=m[2310],c1=m[2311];
+    const bool saved_cap=mod_features.ai_policy_cap,saved_herbal=mod_features.injury_herbal;
+    for(unsigned i=0;i<5*15;++i)put16(force,0x54+i*2,0);
+    auto run=[&](std::initializer_list<Obj> r4,std::initializer_list<Obj> r1,std::initializer_list<Obj> r2,Obj advisor)->std::vector<std::vector<Obj>> {
+        GameList rows[5];for(auto &row:rows)list_init(row);
+        for(Obj p:r4)list_add(rows[4],p);for(Obj p:r1)list_add(rows[1],p);for(Obj p:r2)list_add(rows[2],p);
+        injury_selected_advisor=advisor;
+        expect(injury_government_selection(force,force,rows)==advisor);
+        std::vector<std::vector<Obj>> out(5);
+        for(unsigned r=0;r<5;++r)for(Link *l=list_first(rows[r]);l;l=l->next)out[r].push_back(l->value);
+        for(auto &row:rows)list_free(row);
+        return out;
+    };
+    using V=std::vector<Obj>;
+    mod_features.ai_policy_cap=true;mod_features.injury_herbal=true;policy_cap_combat=&policy_cap_combat_yes;
+    policy_naval_flag=&policy_naval_no;injury_budget=1000;injury_capacity=3;
+    // No wounded officer until step 7 (the caller sets the fixture's wounded officer healthy).
+    // 1. Lists in order, 시설개발 kept at 7..9 beside 문사무비 6, the original's own pick (태학) after the lists.
+    auto out=run({p40},{d13a},{f19},nullptr);
+    expect(out[4]==(V{s50,p37,p40}));                 // 선종외시 > 정령철저, then the original's 태학 (37 level past 10 allowed in a list)
+    expect(out[1]==(V{m47,d13b,g10}));                // 문사무비 6, 시설개발 1 (->7; the 4 would reach 10), 군제개혁
+    expect(out[2]==(V{x48,f19}));                     // 상병벌모 > 화계연구
+    expect(out[0]==(V{c1}) && out[3].empty());       // 어린강화
+    // 2. Budget 8 (2 per officer): 인사 first, then 지원; 전투·모략 and the original's picks wait.
+    injury_budget=8;out=run({p40},{d13a},{f19},nullptr);
+    expect(out[4]==(V{s50,p37}) && out[1]==(V{m47,d13b}) && out[0].empty() && out[2].empty());
+    injury_budget=1000;
+    // 3. Row slots: 인사 2 -> 선종외시, 정령철저 only.
+    policy_slots[4]=2;out=run({p40},{},{},nullptr);expect(out[4]==(V{s50,p37}));policy_slots[4]=-1;
+    // 4. The advisor and a busy officer (234AB0) are never placed.
+    policy_busy_officer=x48;out=run({p40},{},{},p37);
+    expect(out[4]==(V{s50,p40}) && out[2]==(V{f19}));policy_busy_officer=nullptr;
+    // 5. An officer already in the force's row wins a tie (no 명령서): 시설개발 1 sits in 지원 -> stays.
+    put16(force,0x54+1*0x1E,2305);out=run({},{},{},nullptr);expect(out[1][1]==d13b);put16(force,0x54+1*0x1E,0);
+    // 6. Naval flag (original 263520 step 1): 선종외시 and 수군육성 fill 함선 first, before 정령철저.
+    policy_naval_flag=&policy_naval_yes;out=run({},{},{},nullptr);
+    expect(out[4]==(V{s50,n39,p37}));policy_naval_flag=&policy_naval_no;
+    // 7. A wounded officer: 본초학 right after 선종외시 (본초학 level 3 < 10), inside the budget and the slots.
+    Obj hurt=m[2302];hurt[0x161]=1;   // 태학 officer wounded (already placed officers stay eligible)
+    out=run({},{},{},nullptr);
+    expect(out[4]==(V{s50,h41,p37}));
+    // 8. Mod command off: only the herb officer first, the original's rows follow unchanged (시설개발 not capped).
+    mod_features.ai_policy_cap=false;out=run({p40},{d13a},{f19},nullptr);
+    expect(out[4]==(V{h41,p40}) && out[1]==(V{d13a}) && out[2]==(V{f19}));
+    hurt[0x161]=0;
+    out=run({p40},{d13a},{f19},nullptr);   // nothing due: the original plan as it came
+    expect(out[4]==(V{p40}) && out[1]==(V{d13a}) && out[2]==(V{f19}));
+    // 9. Combat DLL absent: same as the mod command off.
+    mod_features.ai_policy_cap=true;policy_cap_combat=&policy_cap_combat_loaded;
+    out=run({p40},{d13a},{f19},nullptr);expect(out[1]==(V{d13a}));
+    policy_cap_combat=&policy_cap_combat_yes;
+    // 10. Player force (direct or delegated corps share its rows): untouched, even with a wounded officer.
+    injury_player=force;hurt[0x161]=1;out=run({p40},{d13a},{f19},nullptr);
+    expect(out[4]==(V{p40}) && out[1]==(V{d13a}) && out[2]==(V{f19}));
+    injury_player=nullptr;hurt[0x161]=0;
+    // 11. 명령서 (230270(force)+0x14): only officers new to their row spend it; a new advisor costs one.
+    policy_orders=2;out=run({p40},{d13a},{f19},nullptr);
+    expect(out[4]==(V{s50,p37}) && out[1].empty() && out[0].empty() && out[2].empty());
+    policy_orders=0;put16(force,0x54+4*0x1E,2300);out=run({},{},{},nullptr);   // 선종외시 seated: free
+    expect(out[4]==(V{s50}) && out[1].empty());put16(force,0x54+4*0x1E,0);
+    policy_orders=1;out=run({},{},{},p37);   // the new advisor takes the only one
+    expect(out[4].empty() && out[1].empty());
+    policy_orders=200;
+    // 12. The original's naval flag itself (263520 step 1): own and hostile (< 30) city in one province set.
+    {
+        auto saved_city=native_functions[0x32E3B0],saved_owner=native_functions[0x22E3E0];
+        native_functions[0x32E3B0]=reinterpret_cast<void *>(&mock_policy_city);native_functions[0x22E3E0]=reinterpret_cast<void *>(&mock_policy_city_owner);
+        void *vtable[13]={};vtable[12]=reinterpret_cast<void *>(&mock_policy_force_id);
+        Obj other=object(2399);putptr(other,0,vtable);put16(other,0x300,9);
+        putptr(force,0,vtable);put16(force,0x300,8);
+        Obj a=object(1),b=object(2);putptr(a,0x308,force);putptr(b,0x308,other);policy_cities={{1,a},{2,b}};
+        auto flag=[&](unsigned pa,unsigned pb,unsigned relation) {a[0xCE]=static_cast<unsigned char>(pa);b[0xCE]=static_cast<unsigned char>(pb);force[0x13+9]=static_cast<unsigned char>(relation);return policy_naval_flag_native(force);};
+        expect(flag(5,12,10));        // 서주 and 양주: one set, relation 10
+        expect(!flag(5,12,50));       // relation 50: not hostile
+        expect(!flag(3,12,10));       // 기주 and 양주: different sets
+        expect(flag(3,9,0));          // 기주 and 사례: the other set
+        policy_cities.clear();putptr(force,0,nullptr);force[0x13+9]=0;free(a);free(b);free(other);
+        native_functions[0x32E3B0]=saved_city;native_functions[0x22E3E0]=saved_owner;
+    }
+    mod_features.ai_policy_cap=saved_cap;mod_features.injury_herbal=saved_herbal;policy_cap_combat=&policy_cap_combat_loaded;
+    policy_naval_flag=&policy_naval_flag_native;injury_selected_advisor=nullptr;
+    for(auto &kv:m) {slot(0x158,kv.first,nullptr);owners.erase(kv.second);free(kv.second);}
+    {unsigned k=0;for(const Def &d:defs)slot(0x78D50,d.id,previous[k++]);}
+    for(Obj o:definitions)free(o);
+}
 static void test_injury() {
     native_functions[0x22ECF0]=reinterpret_cast<void *>(&mock_injury_capacity);
     native_functions[0x330B50]=reinterpret_cast<void *>(&mock_injury_controlled);
@@ -32,10 +156,14 @@ static void test_injury() {
     native_functions[0x330B90]=reinterpret_cast<void *>(&mock_injury_player);
     native_functions[0x232350]=reinterpret_cast<void *>(&mock_injury_cost);
     native_functions[0x232500]=reinterpret_cast<void *>(&mock_injury_budget);
+    native_functions[0x2ABF60]=reinterpret_cast<void *>(&mock_policy_bonus);
+    native_functions[0x234AB0]=reinterpret_cast<void *>(&mock_policy_busy);
+    void *saved_corps=native_functions[0x230270];
+    native_functions[0x230270]=reinterpret_cast<void *>(&mock_policy_corps);policy_orders_corps=object(1);
     Obj force=object(2201),district=object(10),wounded=object(2202),herb=object(2203);
     Obj naval=object(2204),special=object(2205),ordinary=object(2206),city=object(11),node=object(1);
     district[0x10]=8;slot(0xDF30,8,force);slot(0xE0D0,10,district);
-    Obj definition=object(41);definition[0xA0]=4;slot(0x78D50,41,definition);
+    Obj definition=object(41);definition[0xA0]=4;definition[0x98]=41;slot(0x78D50,41,definition);
     for(Obj p:{wounded,herb,naval,special,ordinary}) {
         p[0xE0]=10;p[0xE6]=4;slot(0x158,word(p,0x10),p);owners[p]=force;
     }
@@ -77,34 +205,7 @@ static void test_injury() {
     expect(injury_government_selection(force,node,herb_rows)==injury_selected_advisor);
     slot(0xDF30,46,nullptr);values={{1,reinterpret_cast<Obj>(&actors)}};
     personnel_remove(actors,army);free(army);
-    wounded[0x161]=1;injury_capacity=3;
-    put16(force,0xCC,2204);put16(force,0xCE,2205);put16(force,0xD0,2206);
-    list_add(actors,naval);list_add(actors,special);list_add(actors,ordinary);
-    expect(injury_plan_herb(force,herb_rows,nullptr));
-    expect(contains(actors,naval) && contains(actors,special) && contains(actors,herb) && !contains(actors,ordinary));
-    expect(injury_list_size(actors)==3);
-    personnel_remove(actors,herb);list_add(actors,ordinary);
-    herb[0x161]=1;expect(!injury_plan_herb(force,herb_rows,nullptr));
-    expect(contains(actors,ordinary) && contains(actors,naval) && contains(actors,special));herb[0x161]=0;
-    expect(!injury_plan_herb(force,herb_rows,herb)); // never evict the chosen advisor
-    injury_capacity=2;personnel_remove(actors,ordinary);
-    expect(!injury_plan_herb(force,herb_rows,nullptr));
-    expect(contains(actors,naval) && contains(actors,special));injury_capacity=3;
-    personnel_remove(actors,naval);personnel_remove(actors,special);list_add(actors,herb);list_add(actors,ordinary);
-    injury_capacity=2;expect(!injury_plan_herb(force,herb_rows,nullptr));
-    expect(contains(actors,naval) && contains(actors,special) && !contains(actors,herb));
-    injury_capacity=3;
-    wounded[0x161]=0;expect(!injury_plan_herb(force,herb_rows,nullptr));
-    wounded[0x161]=2;
-    // A native government replan cannot discard our protected old providers.
-    personnel_remove(actors,naval);personnel_remove(actors,special);list_add(actors,ordinary);
-    expect(injury_plan_herb(force,herb_rows,nullptr));
-    expect(contains(actors,naval) && contains(actors,special) && contains(actors,herb));
-    for(Obj p:{naval,special,herb})personnel_remove(actors,p);
-    GameList plans[5];for(auto &plan:plans)list_init(plan);injury_selected_advisor=special;
-    expect(injury_government_selection(force,node,plans)==nullptr);
-    expect(contains(plans[4],special) && contains(plans[4],naval) && contains(plans[4],herb));
-    for(auto &plan:plans)list_free(plan);injury_selected_advisor=nullptr;
+    wounded[0x161]=1;herb[0x182]=1;   // 본초학 level 1 (a level 0 officer adds nothing)
     injury_controlled=district;injury_district=district;
     Obj context=object(1);putptr(root,0x871E8,context);
     void *vtable[17]={};vtable[16]=reinterpret_cast<void *>(&mock_injury_city_district);putptr(city,0,vtable);
@@ -115,32 +216,23 @@ static void test_injury() {
     injury_controlled=nullptr;injury_player=force;injury_synchronize_city(city);
     // Player force: wounded assignments are still released, government untouched.
     expect(word(city,0xCA)==0 && word(city,0xCC)==0 && injury_clears==1 && word(force,0x196)==0);
-    expect(injury_applies==0 && word(force,0xD0)==2206);
-    expect(!injury_plan_herb(force,herb_rows,nullptr));
+    expect(injury_applies==0 && word(force,0xCC)==0);
     injury_player=nullptr;put16(city,0xCA,2202);put16(city,0xCC,2202);put32(wounded,0x1E8,1);
     put16(force,0x196,2202);force[0x19C]=8;injury_clears=0;
     injury_synchronize_city(city);
     expect(word(city,0xCA)==0 && word(city,0xCC)==0 && injury_clears==1 && word(force,0x196)==0);
-    expect(word(force,0xCC)==2204 && word(force,0xCE)==2205 && word(force,0xD0)==2203 && injury_applies==1);
-    injury_synchronize_city(city);expect(injury_applies==1 && injury_clears==1); // idempotent
-    wounded[0x161]=0;injury_synchronize_city(city);expect(injury_applies==1); // native may replan once healed
-    {   // local264: the herb officer must fit the government budget; 모략 (row 2) officers leave last first, or nothing changes.
-        GameList rows[5];for(auto &row:rows)list_init(row);
-        Obj extra=object(2207);extra[0xE0]=10;extra[0xE6]=4;extra[0x14D]=40;slot(0x158,2207,extra);owners[extra]=force;
-        put16(force,0xCC,0);put16(force,0xCE,0);put16(force,0xD0,0);wounded[0x161]=2;herb[0x161]=0;injury_capacity=3;
-        list_add(rows[2],ordinary);list_add(rows[2],extra);injury_budget=4;   // 2+2 spent, the herb officer costs 2
-        expect(injury_plan_herb(force,rows,nullptr));
-        expect(contains(rows[4],herb) && contains(rows[2],ordinary) && !contains(rows[2],extra));
-        personnel_remove(rows[4],herb);list_add(rows[2],extra);injury_budget=1;   // even an empty 모략 row leaves 2 > 1
-        expect(!injury_plan_herb(force,rows,nullptr));
-        expect(!contains(rows[4],herb) && contains(rows[2],ordinary) && contains(rows[2],extra));
-        injury_budget=1000;for(auto &row:rows)list_free(row);
-        slot(0x158,2207,nullptr);owners.erase(extra);free(extra);
-    }
+    // 2026-12-09 policy package: the wounded officer brings the 본초학 officer (the only one with a policy defined here) at once.
+    expect(word(force,0xCC)==2203 && injury_applies==1);
+    injury_synchronize_city(city);expect(injury_applies==1 && injury_clears==1); // idempotent: 본초학 officer present
+    for(unsigned i=0;i<7;++i)put16(force,0xCC+i*2,0);
+    herb[0x161]=1;injury_synchronize_city(city);expect(injury_applies==1);   // no healthy 본초학 officer: nothing written
+    herb[0x161]=0;
+    wounded[0x161]=0;
+    test_policy_plan(force);
     envoys.clear();for(auto &row:herb_rows)list_free(row);putptr(root,0x871E8,nullptr);
     for(Obj p:{wounded,herb,naval,special,ordinary}) {slot(0x158,word(p,0x10),nullptr);owners.erase(p);free(p);}
     slot(0xDF30,8,nullptr);slot(0xE0D0,10,nullptr);slot(0x78D50,41,nullptr);
-    free(force);free(district);free(city);free(node);free(context);free(definition);
+    free(force);free(district);free(city);free(node);free(context);free(definition);free(policy_orders_corps);native_functions[0x230270]=saved_corps;
 }
 static Obj injury_bridge_actor;
 static GameList *injury_bridge_list;
@@ -189,3 +281,4 @@ static void test_injury_publication() {
     expect(!memcmp(image+0x53CB2,injury_government_call,5));image[code.rumor.block]^=1;
     expect(injury_guards_match());VirtualFree(relay,0,MEM_RELEASE);
 }
+#undef expect

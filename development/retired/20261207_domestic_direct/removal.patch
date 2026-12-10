@@ -1,0 +1,204 @@
+diff --git a/development/module_registry.json b/development/module_registry.json
+index 1db66c3..513a1af 100644
+--- a/development/module_registry.json
++++ b/development/module_registry.json
+@@ -1,10 +1,9 @@
+ {
+   "schema": 1,
+   "doc": "Install registry for the convenience module (docs/MODULARIZATION_PLAN.md W4). tools/gen_module_table.py turns rows into src/module_table_convenience.inl (activation order = depends/after topological sort, ties by seq) and flags/requires into src/module_closure.inl. Every row is the exact statement the former split_activate ran (wanted = its guard, install = its call, refused = its failure handling).",
+-  "flags": ["convenience", "performance", "merit", "awards", "recruit", "injury", "merit_friendship", "recruit_ai", "awards_ai", "injury_herbal", "domestic", "population", "region_officers", "domestic_free", "region_officer_traits", "domestic_direct", "ai_trace", "trace_original", "battle_rules", "loyalty", "terrain_edit", "building_destruction_all", "building_destruction_boost", "diplomacy_overinvest", "diplomacy_counterturn", "damage_preview", "traits9", "tooltip_collab", "stats200", "battle_deaths", "scenery_skip", "stats200_growth", "speed_buttons", "occupy_fast", "fast_save", "caravan_stay", "fast_menu", "advisor_briefing", "appear_batch", "area_index", "path_fast", "face_keep", "face_prefetch", "stat_exp", "dispatch_days", "mediation_plus", "drag_learn", "lord_change", "tactic_priority", "distance", "name_lookup", "layout_keep", "ai_wall_block", "district_intercept_block", "combat_cut", "hit_response", "obstacle", "recall_veto", "sortie_formation", "departures", "group_advance", "stationary_retreat", "morale", "support", "mission_v2", "ai_max_aggression", "attack_recheck_fix", "ccz_sprites", "ccz_hide_model", "ccz_depth", "ccz_block", "ccz_critical", "ccz_far_keep", "siege_no_watchtower", "retake_adjacent", "gate_intercept", "helm_intercept", "garrison_recall", "computer_trade", "front_hire", "ranged_facility_kill", "siege_stall_near", "attack_eval70", "retreat_eval60", "path_wall", "siege_guard", "supply_relay", "no_tribe_target", "tribe_terrain_path", "ai_tactic_order", "awards_horse", "awards_v16", "merit_bond16", "briefing16", "expert_ingame", "drag_learn_multi", "sprite_fallback", "auto_search", "auto_reward", "delegated_exclude", "ai_search2", "officer_first", "officer_rotation", "ai_learn", "ambush", "destruction_ticket", "ccz_bands", "duel_relay", "wall_age_pick", "wall_hold_chase", "path_wall_siege", "hotseat", "ai_trace_capture", "ai_build_control", "military_layer", "saturated_departures", "governor_lead", "siege_detachments", "ai_trace_seed", "scenario_editor", "scenario_editor_verify", "rank_fast", "army_mod_label", "aggression", "neutral_wall"],
++  "flags": ["convenience", "performance", "merit", "awards", "recruit", "injury", "merit_friendship", "recruit_ai", "awards_ai", "injury_herbal", "domestic", "population", "region_officers", "domestic_free", "region_officer_traits", "ai_trace", "trace_original", "battle_rules", "loyalty", "terrain_edit", "building_destruction_all", "building_destruction_boost", "diplomacy_overinvest", "diplomacy_counterturn", "damage_preview", "traits9", "tooltip_collab", "stats200", "battle_deaths", "scenery_skip", "stats200_growth", "speed_buttons", "occupy_fast", "fast_save", "caravan_stay", "fast_menu", "advisor_briefing", "appear_batch", "area_index", "path_fast", "face_keep", "face_prefetch", "stat_exp", "dispatch_days", "mediation_plus", "drag_learn", "lord_change", "tactic_priority", "distance", "name_lookup", "layout_keep", "ai_wall_block", "district_intercept_block", "combat_cut", "hit_response", "obstacle", "recall_veto", "sortie_formation", "departures", "group_advance", "stationary_retreat", "morale", "support", "mission_v2", "ai_max_aggression", "attack_recheck_fix", "ccz_sprites", "ccz_hide_model", "ccz_depth", "ccz_block", "ccz_critical", "ccz_far_keep", "siege_no_watchtower", "retake_adjacent", "gate_intercept", "helm_intercept", "garrison_recall", "computer_trade", "front_hire", "ranged_facility_kill", "siege_stall_near", "attack_eval70", "retreat_eval60", "path_wall", "siege_guard", "supply_relay", "no_tribe_target", "tribe_terrain_path", "ai_tactic_order", "awards_horse", "awards_v16", "merit_bond16", "briefing16", "expert_ingame", "drag_learn_multi", "sprite_fallback", "auto_search", "auto_reward", "delegated_exclude", "ai_search2", "officer_first", "officer_rotation", "ai_learn", "ambush", "destruction_ticket", "ccz_bands", "duel_relay", "wall_age_pick", "wall_hold_chase", "path_wall_siege", "hotseat", "ai_trace_capture", "ai_build_control", "military_layer", "saturated_departures", "governor_lead", "siege_detachments", "ai_trace_seed", "scenario_editor", "scenario_editor_verify", "rank_fast", "army_mod_label", "aggression", "neutral_wall"],
+   "requires": [
+     {"child": "domestic_free", "parent": "domestic", "reason": "guard-closure"},
+-    {"child": "domestic_direct", "parent": "domestic", "reason": "guard-closure"},
+     {"child": "stats200_growth", "parent": "stats200", "reason": "guard-closure"},
+     {"child": "awards_horse", "parent": "awards_ai", "reason": "guard-closure"},
+     {"child": "awards_v16", "parent": "awards_ai", "reason": "guard-closure"},
+diff --git a/src/module_closure.inl b/src/module_closure.inl
+index 3432262..ff4e8df 100644
+--- a/src/module_closure.inl
++++ b/src/module_closure.inl
+@@ -8,15 +8,14 @@ static const FeatureFlag kFeatureFlags[]={MODULE_FLAG_LIST(MODULE_FLAG_ROW)};
+ struct FeatureRequire {const char *child,*parent;bool ModFeatures::*c;bool ModFeatures::*p;unsigned child_index,parent_index;};
+ static const FeatureRequire kFeatureRequires[]={
+     {"domestic_free","domestic",&ModFeatures::domestic_free,&ModFeatures::domestic,13,10},
+-    {"domestic_direct","domestic",&ModFeatures::domestic_direct,&ModFeatures::domestic,15,10},
+-    {"stats200_growth","stats200",&ModFeatures::stats200_growth,&ModFeatures::stats200,31,28},
+-    {"awards_horse","awards_ai",&ModFeatures::awards_horse,&ModFeatures::awards_ai,90,8},
+-    {"awards_v16","awards_ai",&ModFeatures::awards_v16,&ModFeatures::awards_ai,91,8},
+-    {"merit_bond16","merit",&ModFeatures::merit_bond16,&ModFeatures::merit,92,2},
+-    {"briefing16","advisor_briefing",&ModFeatures::briefing16,&ModFeatures::advisor_briefing,93,37},
+-    {"expert_ingame","battle_rules",&ModFeatures::expert_ingame,&ModFeatures::battle_rules,94,18},
+-    {"drag_learn_multi","drag_learn",&ModFeatures::drag_learn_multi,&ModFeatures::drag_learn,95,46},
+-    {"sprite_fallback","ccz_sprites",&ModFeatures::sprite_fallback,&ModFeatures::ccz_sprites,96,67},
++    {"stats200_growth","stats200",&ModFeatures::stats200_growth,&ModFeatures::stats200,30,27},
++    {"awards_horse","awards_ai",&ModFeatures::awards_horse,&ModFeatures::awards_ai,89,8},
++    {"awards_v16","awards_ai",&ModFeatures::awards_v16,&ModFeatures::awards_ai,90,8},
++    {"merit_bond16","merit",&ModFeatures::merit_bond16,&ModFeatures::merit,91,2},
++    {"briefing16","advisor_briefing",&ModFeatures::briefing16,&ModFeatures::advisor_briefing,92,36},
++    {"expert_ingame","battle_rules",&ModFeatures::expert_ingame,&ModFeatures::battle_rules,93,17},
++    {"drag_learn_multi","drag_learn",&ModFeatures::drag_learn_multi,&ModFeatures::drag_learn,94,45},
++    {"sprite_fallback","ccz_sprites",&ModFeatures::sprite_fallback,&ModFeatures::ccz_sprites,95,66},
+ };
+ // Transitive; returns the number of flags switched off. feature_off(100+flag index, reason 6 = parent off, 100+parent index) is
+ // logged for each (reasons 1-5 are the install-time ones).
+diff --git a/src/module_flags.h b/src/module_flags.h
+index a855c7c..439f349 100644
+--- a/src/module_flags.h
++++ b/src/module_flags.h
+@@ -17,7 +17,6 @@
+     X(region_officers) \
+     X(domestic_free) \
+     X(region_officer_traits) \
+-    X(domestic_direct) \
+     X(ai_trace) \
+     X(trace_original) \
+     X(battle_rules) \
+diff --git a/src/native_core.inl b/src/native_core.inl
+index 4f75de6..0fb1ccb 100644
+--- a/src/native_core.inl
++++ b/src/native_core.inl
+@@ -147,7 +147,6 @@ unsigned merit_troops_level = 4;                                       // [perso
+     bool domestic = true, population = true, region_officers = true;         // [domestic]
+     unsigned population_rate = 4;                                           // [domestic] 1..4 (user 2026-11-03), 1 = original
+     bool domestic_free = true, region_officer_traits = true;                 // [domestic] v12.8 split (dependent)
+-    bool domestic_direct = false;
+     bool ai_trace_seed = false;   // [diagnostics] local371: fixed RNG seeds for the replay record
+     unsigned ai_trace_seed_value = 0;   // the key's number: 0 = off, 1 = built-in seed, any other number = that seed
+     // [scenario_editor] enabled with SAN14_ScenarioEditor.dll loaded (2026-12-04 standalone editor): a terrain engine user, not under the
+@@ -314,7 +313,6 @@ inline void load_mod_features()
+     f.population_rate = (std::max)(1u, (std::min)(4u, GetPrivateProfileIntW(L"domestic", L"population_rate", 4, config)));
+     f.region_officers = on && feature_key(config, L"domestic", L"region_officers", true);
+     f.domestic_free = f.domestic && feature_key(config, L"domestic", L"domestic_free", true);
+-    f.domestic_direct = f.domestic && feature_key(config, L"domestic", L"domestic_direct", false);
+     f.region_officer_traits = f.region_officers && feature_key(config, L"domestic", L"region_officer_traits", true);
+     f.battle_rules = on && feature_key(config, L"battle_rules", L"battle_rules", true);
+     f.loyalty = on && feature_key(config, L"officer_ui", L"loyalty", true);
+diff --git a/src/native_domestic.inl b/src/native_domestic.inl
+index e6f77dd..9ccbfc3 100644
+--- a/src/native_domestic.inl
++++ b/src/native_domestic.inl
+@@ -10,8 +10,8 @@ static Obj domestic_direct_district() {
+     return context?fn<Obj(__fastcall *)(Obj)>(GA(GA_330B50))(context):nullptr;
+ }
+ // User rule (v12.10): balanced development applies to delegated player corps
+-// and computer corps; the ruler's direct 1st corps only with [domestic]
+-// domestic_direct=1. Free appointment cost never applies to the 1st corps.
++// and computer corps, never to the ruler's direct 1st corps (domestic_direct, the
++// 1st-corps option, archived 2026-12-07). Free appointment cost never applies to the 1st corps.
+ // The native automatic-domestic option (3329B0) does not decide either.
+ static bool domestic_direct_officer(Obj officer) {
+     if(!valid(officer))return false;
+@@ -33,7 +33,7 @@ static uint64_t __fastcall domestic_selection_node(Obj node,Obj context,Obj subj
+     Obj store=fn<Obj(__fastcall *)(Obj)>(GA(GA_1137FF0))(context),area=nullptr;
+     if(!fn<unsigned char(__fastcall *)(Obj,unsigned,Obj *,int)>(GA(GA_B28D20))(store,dword(node,0x38),&area,0) ||
+        !valid(area))return 2;
+-    if(!mod_features.domestic_direct && domestic_direct_officer(table(0x158,word(area,0x36),6000)))
++    if(domestic_direct_officer(table(0x158,word(area,0x36),6000)))
+         return next_or<Execute>(next_domestic_selection,GA(GA_7B0B0))(node,context,subject);
+     unsigned selection=balanced_development(area);
+     if(selection && area[0x72]==selection && valid(table(0x158,word(area,0x36),6000)))selection=0;
+@@ -45,7 +45,7 @@ static uint64_t __fastcall domestic_officer_node(Obj node,Obj context,Obj subjec
+     if(!enabled)return original(node,context,subject);
+ #if defined(PERSONNEL_CANDIDATE) || defined(INJURY_PROTECTION)
+     if(!personnel_healthy_actor(node,context,0x3C))return 2;
+-    // 1st corps: native cost and budget path, whatever domestic_direct says.
++    // 1st corps: native cost and budget path.
+     if(domestic_direct_officer(personnel_context_object(node,context,0x3C)))return original(node,context,subject);
+ #endif
+     uint64_t result;
+@@ -61,19 +61,19 @@ static unsigned __fastcall domestic_command_cost() { COST_SCOPE("domestic_comman
+     }
+     return dword(image,GA(GA_1A4B428));
+ }
+-static bool automated_domestic_district(Obj district,bool include_direct=false) {
++static bool automated_domestic_district(Obj district) {
+     if(!valid(district))return false;
+     Obj root=world(),context=root?pointer(root,0x871E8):nullptr;
+     if(!context)return false;
+-    // Player-delegated corps and computer corps; the ruler's direct corps only on request.
+-    return include_direct || district!=domestic_direct_district();
++    // Player-delegated corps and computer corps; never the ruler's direct corps.
++    return district!=domestic_direct_district();
+ }
+ static void synchronize_domestic(Obj city) {
+     COST_SCOPE("synchronize_domestic");
+     if(!valid(city) || word(city,0x4E)>51)return;
+     auto district_getter=*reinterpret_cast<Obj(__fastcall **)(Obj)>(pointer(city,0)+0x80);
+     Obj district=district_getter(city);
+-    if(!automated_domestic_district(district,mod_features.domestic_direct))return;
++    if(!automated_domestic_district(district))return;
+     auto owner_getter=*reinterpret_cast<unsigned(__fastcall **)(Obj)>(pointer(city,0)+0xB0);
+     unsigned owner=owner_getter(city);
+     if(!owner || owner>=52)return;
+diff --git a/tests/address_guard_fixture.cpp b/tests/address_guard_fixture.cpp
+index 85ea7a1..66c3157 100644
+--- a/tests/address_guard_fixture.cpp
++++ b/tests/address_guard_fixture.cpp
+@@ -74,7 +74,7 @@ static unsigned char *map_exe(const char *path) {
+     return mapped;
+ }
+ #define FLAGS(X) X(merit) X(awards) X(recruit) X(injury) X(recruit_ai) X(awards_ai) X(injury_herbal) X(domestic) X(population) \
+-    X(region_officers) X(domestic_free) X(region_officer_traits) X(domestic_direct) X(battle_rules) X(loyalty) X(terrain_edit) \
++    X(region_officers) X(domestic_free) X(region_officer_traits) X(battle_rules) X(loyalty) X(terrain_edit) \
+     X(building_destruction_all) X(building_destruction_boost) X(diplomacy_overinvest) X(diplomacy_counterturn) X(damage_preview) X(traits9) X(tooltip_collab) \
+     X(stats200) X(battle_deaths) X(scenery_skip) X(stats200_growth) X(speed_buttons) X(occupy_fast) X(fast_save) \
+     X(caravan_stay) X(fast_menu) X(advisor_briefing) X(appear_batch) X(area_index) X(path_fast) X(face_keep) X(face_prefetch) \
+diff --git a/tests/domestic_fixture.inl b/tests/domestic_fixture.inl
+index 6c1e898..8eb1040 100644
+--- a/tests/domestic_fixture.inl
++++ b/tests/domestic_fixture.inl
+@@ -128,8 +128,7 @@ static void domestic_tests() {
+     put16(domestic_region,0x3C,100);put16(domestic_region,0x3E,0);put16(domestic_region,0x40,0);domestic_region[0x72]=1;
+     synchronize_domestic(city);check(domestic_region[0x72]==1,"controlled district with automatic domestic disabled retains manual policy");
+     domestic_auto=true;synchronize_domestic(city);check(domestic_region[0x72]==1,"ruler direct district stays manual even with native automatic domestic");
+-    mod_features.domestic_direct=true;domestic_auto=false;synchronize_domestic(city);check(domestic_region[0x72]==2,"1st-corps switch automates the direct district");
+-    mod_features.domestic_direct=false;domestic_region[0x72]=1;
++    domestic_region[0x72]=1;   // domestic_direct (1st-corps automation) archived 2026-12-07
+     domestic_controlled=nullptr;domestic_auto=false;domestic_region[0x72]=1;
+     synchronize_domestic(city);check(domestic_region[0x72]==2,"delegated or computer district rotates independently of human auto switch");
+     domestic_officer[0xE0]=50;domestic_region[0x72]=1;synchronize_domestic(city);
+diff --git a/tests/module_registry_fixture.cpp b/tests/module_registry_fixture.cpp
+index a1b3111..25b32ee 100644
+--- a/tests/module_registry_fixture.cpp
++++ b/tests/module_registry_fixture.cpp
+@@ -24,7 +24,7 @@ static unsigned checks;
+ static void check(bool value,const char *label) {++checks;if(!value){fprintf(stderr,"FAIL: %s\n",label);exit(1);}}
+ // Frozen copy of the pre-W4 end of split_feature_guards (main 7b343e3): the only hand-written dependency closure.
+ static void legacy_closure(ModFeatures &f) {
+-    f.domestic_free=f.domestic && f.domestic_free;f.domestic_direct=f.domestic && f.domestic_direct;
++    f.domestic_free=f.domestic && f.domestic_free;
+     f.stats200_growth=f.stats200 && f.stats200_growth;   // 2026-12-07: awards_ai no longer follows awards (computer distribution split)
+     // local17 (2026-11-10): the new child keys follow their parents (development/module_registry.json requires).
+     f.awards_horse=f.awards_ai && f.awards_horse;f.awards_v16=f.awards_ai && f.awards_v16;f.merit_bond16=f.merit && f.merit_bond16;
+diff --git a/tests/verify_installer_gui.py b/tests/verify_installer_gui.py
+index 3ae1832..68c0bcc 100644
+--- a/tests/verify_installer_gui.py
++++ b/tests/verify_installer_gui.py
+@@ -49,7 +49,8 @@ retired={'combat.departures','combat.group_advance','combat.support','diplomacy.
+          'combat.ranged_facility_kill','combat.siege_guard','combat.siege_guard_range','combat.obstacle','combat.path_wall',
+          'combat.wall_age_pick','combat.path_wall_siege','combat.wall_hold_chase',
+          # user 2026-12-07: 논공 친애·군주 가족 retired; 능력치 100 이후 성장 folded into the scenario editor
+-         'personnel.merit_friendship','personnel.merit_bond16','extensions.stats200_growth'}   # 2026-11-30 combat redesign stage 1: replaced by combat.ai_build_control / always on; local248: band_dev_spawn folded into the band idle rule; 2026-11-12: scenery skip became a briefing topic; v15.17: season fire/rain off since local133
++         'personnel.merit_friendship','personnel.merit_bond16','extensions.stats200_growth',
++         'domestic.domestic_direct'}   # user 2026-12-07 「군주 직할대 자동내정은 퇴역시켜줘」   # 2026-11-30 combat redesign stage 1: replaced by combat.ai_build_control / always on; local248: band_dev_spawn folded into the band idle rule; 2026-11-12: scenery skip became a briefing topic; v15.17: season fire/rain off since local133
+ retired_body=re.search(r'HashSet<string> Retired = new HashSet<string> \{(.*?)\};',gui,re.S)
+ ok(retired_body is not None and set(re.findall(r'"([\w.]+)"',retired_body[1]))==retired,'GUI retired set')
+ ps_retired={s+'.'+k for s,k in re.findall(r"Section='(\w+)'; Key='(\w+)';[^\r\n]*Retired=\$true",menu)}
+@@ -68,7 +69,7 @@ ok('retired 2026-10-28 (mission_v2 conflict); keys no longer read' in adapter,'D
+ ok('f.diplomacy_overinvest = false; // retired 2026-11-03: native cap/marker restored; key no longer read' in adapter and
+    not re.search(r'feature_key\(config, L"diplomacy", L"diplomacy_overinvest"',adapter),'retired diplomacy key is not read')
+ ok('Catalog.Counted(f) && !Catalog.Retired.Contains(f.Id)' in gui and 'public static bool Counted(Feature f) { return !f.IsMaster || !Items.Any(c => !c.IsMaster && c.Group == f.Key); }' in gui,'tab denominator excludes retired rows and group masters, counts a standalone master (맵에디터)')
+-ok(menu.count("Retired=$true;")==73 and   # 2026-12-07 +3 (merit_friendship, merit_bond16, stats200_growth); 2026-12-07 +23 (combat switch consolidation); 2026-12-06 +2 (traits9, stats200 into the scenario editor); 10.9 stage 1 +5 (build keys)
++ok(menu.count("Retired=$true;")==74 and   # 2026-12-07 +1 domestic_direct;   # 2026-12-07 +3 (merit_friendship, merit_bond16, stats200_growth); 2026-12-07 +23 (combat switch consolidation); 2026-12-06 +2 (traits9, stats200 into the scenario editor); 10.9 stage 1 +5 (build keys)
+      # 2026-11-22 +1 extensions.duel_multi (multi-duel removed); v16.7 +2 relay dev keys moved; local316 +1 combat.wall_age_siege; 2026-11-30 stage 1 +5; 2026-12-04 +10 (멀티플레이·180 tabs)
+    menu.count("Note='\uc784\ubb34 \uc77c\uad00\uc131 v2\uc640 \ucda9\ub3cc\ud574 \uc0ac\uc6a9\uc774 \uc911\uc9c0\ub41c \uae30\ub2a5\uc785\ub2c8\ub2e4.'")==3 and
+    menu.count("Note='\uac1c\ubc1c \uc911\uc9c0\ub85c \uc81c\uac70\ub41c \uae30\ub2a5\uc785\ub2c8\ub2e4.'")==1 and
+@@ -110,7 +111,6 @@ expected_requires={
+  
+  ('personnel','merit_friendship'):'personnel.merit',
+  ('domestic','domestic_free'):'domestic.domestic',
+- ('domestic','domestic_direct'):'domestic.domestic',
+ 
+  ('performance','face_prefetch'):'performance.face_keep',
+  ('diagnostics','ai_trace_original'):'diagnostics.ai_trace',

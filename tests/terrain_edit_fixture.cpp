@@ -13,7 +13,10 @@ using Obj=unsigned char *;
 static unsigned checks=0;
 static void require(bool ok,const char *name) {++checks;if(!ok) {fprintf(stderr,"FAIL %s (%u)\n",name,checks);ExitProcess(1);}}
 static bool enabled=true;
-static struct {bool convenience=true,terrain_edit=false;} mod_features;
+static struct {bool convenience=true,terrain_edit=false,scenario_editor=false;} mod_features;
+// 2026-12-04: the adapter's engine users and group with the standalone scenario editor (src/native_core.inl), so its case runs here too.
+#define SAN14_TERRAIN_CORE_USERS (mod_features.terrain_edit || mod_features.scenario_editor)
+#define SAN14_TERRAIN_CORE_GROUP (mod_features.convenience || mod_features.scenario_editor)
 #define SAVE_HOST_FIXTURE   // save_host counts path() calls: the same path-IO counter the former merit_sidecar_path stub kept
 static unsigned world_reads=0,native_reads=0;
 #define io_paths save_host::path_calls
@@ -48,17 +51,22 @@ static void fixture_log(const char *kind,unsigned a=0,unsigned b=0,unsigned=0) {
 #define SAN14_TERRAIN_RENDER_INCLUDED 1
 #define SPLIT_BASE
 namespace terrain_render {
-struct Mark {unsigned hex,terrain,original;};
+struct Mark {unsigned hex,terrain,original;bool local;int offset;};
 static std::vector<Mark> marks;
 static bool resync,install_needed;
 static unsigned boundaries;
-static void mark(unsigned h,unsigned t,unsigned o){marks.push_back({h,t,o});}
+static void mark(unsigned h,unsigned t,unsigned o,bool local=true,int offset=0){marks.push_back({h,t,o,local,offset});}
+// local382: the base-terrain snapshot the renderer's local heights read.
+static bool active(){return true;}
+static unsigned base_pushes;static uint8_t pushed[48400];static bool known;
+static void set_base_terrain(const uint8_t *v){memcpy(pushed,v,sizeof(pushed));known=true;++base_pushes;}
+static bool base_known(){return known;}
 static void before_world_change(){++boundaries;}
 static bool take_ui_work(bool &install){install=install_needed;install_needed=false;bool result=resync;resync=false;return result;}
 // 2026-11-16: the batch/probe calls the flood sync (local132/142/156) makes on the renderer.
-static unsigned batches;
+static unsigned batches,batch_ends;
 static void begin_batch(){++batches;}
-static void end_batch(){}
+static void end_batch(){++batch_ends;}
 static unsigned probe_cell(unsigned,int *height){if(height)*height=0;return 0;}
 }
 // 2026-11-16: the flood sync (local132) breaks a building through fn(GA(296AA0)); fixtures never stand a building under flood water.
@@ -187,6 +195,86 @@ int main() {
     require(apply(0,1)==Result::Applied,"empty replacement revert");snapshot();require(write_sidecar(job),"replace with empty");
     begin_load();restore_sidecar(&job);require(!changes.size() && tiles[0][0x10]==1,"empty file clears persistence");
     DeleteFileW(path);
+    // v4 scenario editor (export SAN14TerrainEditorMark): the editor writes the tile, then marks it with the original it noted first.
+    // Drawn and kept over resyncs, reconciled against the tile, never written back or saved here.
+    auto has_mark=[&](unsigned h,unsigned t,unsigned o) {for(const auto &m:terrain_render::marks)if(m.hex==h && m.terrain==t && m.original==o)return true;return false;};
+    terrain_render::marks.clear();
+    tiles[2][0x10]=5;external_mark(2,5,1);
+    require(external_hexes.size()==1 && external_from[2]==1 && external_to[2]==5 && terrain_render::marks.size()==1 && has_mark(2,5,1) && !changes.size(),"editor mark draws without an own change");
+    tiles[2][0x10]=6;external_mark(2,6,1);
+    require(external_hexes.size()==1 && external_from[2]==1 && external_to[2]==6 && terrain_render::marks.back().terrain==6 && terrain_render::marks.back().original==1,"editor repaint keeps the first original");
+    terrain_render::marks.clear();terrain_render::resync=true;check_world();
+    require(terrain_render::marks.size()==1 && has_mark(2,6,1) && external_hexes.size()==1,"renderer resync redraws editor cells");
+    terrain_render::marks.clear();tiles[2][0x10]=3;check_world();
+    require(external_hexes.empty() && !external_to[2] && terrain_render::marks.size()==1 && has_mark(2,3,1) && tiles[2][0x10]==3,"tile change drops the editor cell and draws what the tile holds");
+    tiles[2][0x10]=5;external_mark(2,5,1);tiles[2][0x10]=1;external_mark(2,1,1);
+    require(external_hexes.empty() && !external_to[2] && terrain_render::marks.back().terrain==1 && terrain_render::marks.back().original==1,"editor gives the original back (undo)");
+    tiles[2][0x10]=5;external_mark(2,5,1);terrain_render::marks.clear();before_world_change();
+    require(external_hexes.empty() && tiles[2][0x10]==5 && has_mark(2,1,1),"world change draws the original back and never writes the editor's tile");
+    tiles[2][0x10]=1;
+    require(apply(3,2)==Result::Applied && changes.size()==1,"own edit under an editor paint");
+    tiles[3][0x10]=5;external_mark(3,5,2);
+    require(!changes.size() && external_from[3]==1 && external_to[3]==5 && terrain_render::marks.back().terrain==5 && terrain_render::marks.back().original==1,"editor paint over an own edit keeps the own original");
+    before_world_change();tiles[3][0x10]=1;
+    require(external_hexes.empty(),"editor cells cleared");
+    mod_features.terrain_edit=false;tiles[4][0x10]=5;external_mark(4,5,1);
+    require(external_hexes.empty(),"editor mark is ignored while terrain edit is off");
+    tiles[4][0x10]=1;mod_features.terrain_edit=true;
+    external_mark(48400,5,1);external_mark(4,0,1);external_mark(4,5,0);require(external_hexes.empty(),"editor mark range");
+    // local382: the editor's own height (Marks) keeps a cell that holds its original terrain and goes with every redraw; edits redraw as
+    // local; the renderer gets every cell's original terrain before the resync marks (an own edit's and an editor cell's original).
+    for(const auto &m:terrain_render::marks)require(m.local,"edits and editor cells are local marks");
+    tiles[5][0x10]=1;external_mark(5,1,1,300);
+    require(external_hexes.size()==1 && external_to[5]==1 && external_offset[5]==300 && terrain_render::marks.back().local && terrain_render::marks.back().offset==300,"a height alone keeps an editor cell");
+    tiles[5][0x10]=5;external_mark(5,5,1,300);require(external_to[5]==5 && external_from[5]==1 && external_offset[5]==300,"repaint keeps the height");
+    external_mark(5,5,1,-200);require(external_offset[5]==-200 && terrain_render::marks.back().offset==-200,"a new height replaces the old");
+    external_mark(5,5,1,9000);require(external_offset[5]==3000,"height range");external_mark(5,5,1,-200);
+    static unsigned char sea[32]={1};sea[0x10]=14;
+    for(unsigned h=8;h<48400;++h)tiles[h]=sea;
+    require(apply(6,2)==Result::Applied && terrain_render::base_known(),"own edit; the first sync with a whole map sends the snapshot");
+    terrain_render::marks.clear();terrain_render::resync=true;const unsigned pushes=terrain_render::base_pushes;check_world();
+    require(terrain_render::base_pushes==pushes+1 && terrain_render::pushed[6]==1 && terrain_render::pushed[5]==1 && terrain_render::pushed[7]==1 && terrain_render::pushed[100]==14,
+        "resync sends every cell's original terrain (own edit and editor cell originals)");
+    require(has_mark(5,5,1) && has_mark(6,2,1),"resync redraws own and editor cells");
+    for(const auto &m:terrain_render::marks)require(m.local && (m.hex!=5 || m.offset==-200),"resync redraws local, with the editor's height");
+    external_mark(5,1,1,0);require(!external_to[5] && !external_offset[5] && external_hexes.empty(),"original terrain without a height drops the cell");
+    require(apply(6,1)==Result::Applied,"own edit back");
+    {   // local385 (export SAN14TerrainEditorMarks): one flush = one renderer batch; bad records skipped; the originals come back the same way
+        const unsigned b0=terrain_render::batches,e0=terrain_render::batch_ends;terrain_render::marks.clear();
+        tiles[5][0x10]=5;tiles[7][0x10]=4;
+        const ExternalMark bulk[5]={{5,5,1,250},{7,4,1,0},{48400,5,1,0},{7,0,1,0},{7,4,0,0}};
+        external_marks(bulk,5);
+        require(terrain_render::batches==b0+1 && terrain_render::batch_ends==e0+1,"editor marks: one batch");
+        require(terrain_render::marks.size()==2 && has_mark(5,5,1) && has_mark(7,4,1) && external_offset[5]==250 && terrain_render::marks[0].offset==250 &&
+            external_to[7]==4 && external_from[7]==1 && external_hexes.size()==2,"editor marks draw each good record");
+        external_marks(nullptr,3);external_marks(bulk,0);require(terrain_render::batches==b0+1,"an empty flush does nothing");
+        tiles[5][0x10]=1;tiles[7][0x10]=1;
+        const ExternalMark back[2]={{5,1,1,0},{7,1,1,0}};external_marks(back,2);
+        require(external_hexes.empty() && !external_to[5] && !external_offset[5] && has_mark(5,1,1) && has_mark(7,1,1),"editor marks give the originals back");
+    }
+    {   // 2026-12-04 standalone editor (export SAN14TerrainEditorSync): a sync is the world check; after a new game / load the editor's cells
+        // are drawn back to the original - a cell with only a height too (its tile still holds the terrain) - and the renderer replays.
+        terrain_render::marks.clear();tiles[5][0x10]=1;external_mark(5,1,1,300);tiles[7][0x10]=4;external_mark(7,4,1);
+        require(external_hexes.size()==2,"editor sync setup");
+        const unsigned w0=world_reads;editor_sync(false);
+        require(external_hexes.size()==2 && world_reads>w0,"a sync is a world check that keeps the editor cells");
+        const unsigned b0=terrain_render::boundaries,bt=terrain_render::batches;terrain_render::marks.clear();
+        editor_sync(true);
+        require(external_hexes.empty() && !external_offset[5] && !external_to[7] && has_mark(5,1,1) && has_mark(7,1,1) &&
+            terrain_render::boundaries==b0+1 && terrain_render::batches==bt+1,"a new world draws the editor cells back (height-only too) and replays the renderer");
+        tiles[7][0x10]=1;external_mark(5,1,1,300);mod_features.terrain_edit=false;editor_sync(true);
+        require(external_hexes.size()==1 && external_offset[5]==300,"engine off: the sync does nothing");
+        mod_features.terrain_edit=true;editor_sync(true);require(external_hexes.empty(),"the sync clears again");
+        // the editor alone (편의성 group and 부동산 개발 off): its cells are drawn, the 부동산 개발 edit stays off
+        mod_features.terrain_edit=false;mod_features.convenience=false;mod_features.scenario_editor=true;
+        tiles[5][0x10]=5;external_mark(5,5,1,120);
+        require(external_hexes.size()==1 && external_to[5]==5 && external_offset[5]==120 && has_mark(5,5,1) && apply(6,2)==Result::Disabled && tiles[6][0x10]==1,
+            "editor alone: its cells are drawn, no own edit");
+        tiles[5][0x10]=1;editor_sync(true);require(external_hexes.empty(),"editor alone: a new world clears its cells");
+        mod_features.scenario_editor=false;mod_features.convenience=true;mod_features.terrain_edit=true;
+    }
+    for(unsigned h=8;h<48400;++h)tiles[h]=nullptr;
+    tiles[5][0x10]=1;
     mod_features.terrain_edit=false;unsigned before_reads=world_reads+native_reads,before_paths=io_paths;
     require(apply(0,2)==Result::Disabled,"off again");snapshot();write_sidecar(job);restore_sidecar(&job);begin_load();
     require(world_reads+native_reads==before_reads && io_paths==before_paths,"off after load no reads/io");

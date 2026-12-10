@@ -72,4 +72,98 @@ inline bool date_changed(int day, int &last) {
     last = day;
     return true;
 }
+// ---- 위임 설정 (user 2026-12-08) ----
+// 의리: 무장 +0x16C s16 내면값 -20..20 (San14Library structs.md PERSON +0x16A 칸 1). 게임 화면의 ★1..5 = (값+30)/10.
+inline int loyalty_stars(int raw) {
+    const int v = raw < -20 ? -20 : raw > 20 ? 20 : raw;
+    return (v + 30) / 10;
+}
+// 포상 기준 (user 2026-12-08 「공통 숫자 하나 고르고 … 의리칸 아래에 숫자 하나씩 … 입력 없으면 공통값」, 「태수는 … 내가 선택한 성의
+// 태수에 한해서 기준값 이하면 포상」): 의리 단계마다 기준(kCommon = 입력 없음 → 공통 기준), 고른 성·관문의 태수는 의리와 무관하게 태수 기준.
+// 충성 100은 포상하지 않는다. 숫자 입력기의 「공통」 버튼(원작 「최대」 자리)은 kInputCommon을 돌려준다.
+const int kCommon = 255, kInputCommon = 101;
+// 기본 충성 기준 97 (user 2026-12-08 「충성도 기본값은 97로」).
+struct RewardRule { int common = 97; int stars[5] = {kCommon, kCommon, kCommon, kCommon, kCommon}; int governor = 97; };
+inline int clamp_rule_value(int v) { return v == kCommon || v == kInputCommon ? kCommon : clamp_threshold(v); }
+inline int reward_limit(int stars, bool chosen_governor, const RewardRule &rule) {
+    if (chosen_governor) return clamp_threshold(rule.governor);
+    const int s = stars < 1 ? 1 : stars > 5 ? 5 : stars;
+    const int v = rule.stars[s - 1];
+    return v == kCommon ? clamp_threshold(rule.common) : clamp_threshold(v);
+}
+inline bool reward_eligible(int loyalty, int stars, bool chosen_governor, const RewardRule &rule) {
+    return loyalty < 100 && loyalty <= reward_limit(stars, chosen_governor, rule);
+}
+// 탐색 제외 (user 2026-12-08 「제외도시 진류 고르면 소속이 진류인 무장들은 탐색 안하게」): 고른 무장, 또는 소속 거점(무장 +0xE2)이 고른 거점.
+inline bool search_excluded(unsigned short id, unsigned base, const std::vector<unsigned short> &officers, const std::vector<unsigned char> &bases) {
+    return std::find(officers.begin(), officers.end(), id) != officers.end() ||
+           (base && base < 256 && std::find(bases.begin(), bases.end(), static_cast<unsigned char>(base)) != bases.end());
+}
+// 세이브별 사이드카 .autocmd.
+//  v1(44바이트): "ACMD", 1, 패드 3, 바인딩 32, 탐색, 포상, 충성 기준, 패드.
+//  v2(local437, 가변): … [42] 충성 기준 [43] 의리★ [44] 태수★ [45] 도시 수 [46..47] 무장 수, 도시들, 무장들.
+//  v3(가변): "ACMD", 3, 패드 3, 바인딩 32, [40] 탐색 [41] 포상 [42] 공통 기준 [43..47] 의리 1..5 기준(255 = 공통) [48] 태수 기준
+//  [49] 제외 거점 수 [50] 태수 거점 수 [51] 패드 [52..53] 제외 무장 수(u16 LE), 그다음 제외 거점(u8), 태수 거점(u8), 제외 무장(u16 LE).
+//  v1·v2를 읽으면: 충성 기준 → 공통 기준, v2의 도시 → 제외 거점, 무장 → 제외 무장, 의리 기준은 모두 공통, 태수 거점 없음.
+struct SideState {
+    bool search = false, reward = false;
+    RewardRule rule;
+    std::vector<unsigned char> bases, governors;
+    std::vector<unsigned short> officers;
+};
+const size_t kSideV1 = 44, kSideV2Head = 48, kSideHead = 54, kSideMax = 54 + 255 + 255 + 2 * 6001;
+inline std::vector<unsigned char> side_encode(const SideState &s, const unsigned char binding[32]) {
+    const size_t bases = s.bases.size() < 255 ? s.bases.size() : 255, governors = s.governors.size() < 255 ? s.governors.size() : 255;
+    const size_t officers = s.officers.size() < 6001 ? s.officers.size() : 6001;
+    std::vector<unsigned char> b(kSideHead + bases + governors + 2 * officers, 0);
+    b[0] = 'A'; b[1] = 'C'; b[2] = 'M'; b[3] = 'D'; b[4] = 3;
+    for (int i = 0; i < 32; ++i) b[8 + i] = binding[i];
+    b[40] = s.search ? 1 : 0; b[41] = s.reward ? 1 : 0;
+    b[42] = static_cast<unsigned char>(clamp_threshold(s.rule.common));
+    for (int i = 0; i < 5; ++i) b[43 + i] = static_cast<unsigned char>(clamp_rule_value(s.rule.stars[i]));
+    b[48] = static_cast<unsigned char>(clamp_threshold(s.rule.governor));
+    b[49] = static_cast<unsigned char>(bases); b[50] = static_cast<unsigned char>(governors);
+    b[52] = static_cast<unsigned char>(officers & 0xFF); b[53] = static_cast<unsigned char>(officers >> 8);
+    size_t at = kSideHead;
+    for (size_t i = 0; i < bases; ++i) b[at++] = s.bases[i];
+    for (size_t i = 0; i < governors; ++i) b[at++] = s.governors[i];
+    for (size_t i = 0; i < officers; ++i) { b[at++] = static_cast<unsigned char>(s.officers[i] & 0xFF); b[at++] = static_cast<unsigned char>(s.officers[i] >> 8); }
+    return b;
+}
+// false = not ours (magic, version, binding or size wrong); the caller then keeps the defaults.
+inline bool side_decode(const unsigned char *b, size_t n, const unsigned char binding[32], SideState &out) {
+    if (n < kSideV1 || b[0] != 'A' || b[1] != 'C' || b[2] != 'M' || b[3] != 'D') return false;
+    for (int i = 0; i < 32; ++i) if (b[8 + i] != binding[i]) return false;
+    SideState s;
+    s.search = b[40] != 0; s.reward = b[41] != 0; s.rule.common = clamp_threshold(b[42]); s.rule.governor = s.rule.common;
+    if (b[4] == 1) {
+        if (n != kSideV1) return false;
+    } else if (b[4] == 2) {
+        if (n < kSideV2Head) return false;
+        const size_t cities = b[45], officers = static_cast<size_t>(b[46]) | (static_cast<size_t>(b[47]) << 8);
+        if (n != kSideV2Head + cities + 2 * officers) return false;
+        for (size_t i = 0; i < cities; ++i) s.bases.push_back(b[kSideV2Head + i]);
+        for (size_t i = 0; i < officers; ++i)
+            s.officers.push_back(static_cast<unsigned short>(b[kSideV2Head + cities + 2 * i] | (b[kSideV2Head + cities + 2 * i + 1] << 8)));
+    } else if (b[4] == 3) {
+        if (n < kSideHead) return false;
+        const size_t bases = b[49], governors = b[50], officers = static_cast<size_t>(b[52]) | (static_cast<size_t>(b[53]) << 8);
+        if (n != kSideHead + bases + governors + 2 * officers) return false;
+        for (int i = 0; i < 5; ++i) s.rule.stars[i] = clamp_rule_value(b[43 + i]);
+        s.rule.governor = clamp_threshold(b[48]);
+        size_t at = kSideHead;
+        for (size_t i = 0; i < bases; ++i) s.bases.push_back(b[at++]);
+        for (size_t i = 0; i < governors; ++i) s.governors.push_back(b[at++]);
+        for (size_t i = 0; i < officers; ++i) { s.officers.push_back(static_cast<unsigned short>(b[at] | (b[at + 1] << 8))); at += 2; }
+    } else return false;
+    out = s;
+    return true;
+}
+// 목록에서 하나를 넣거나 뺀다. 반환: 이제 들어 있으면 true.
+template <class T> inline bool toggle_member(std::vector<T> &list, T value) {
+    auto at = std::find(list.begin(), list.end(), value);
+    if (at != list.end()) { list.erase(at); return false; }
+    list.push_back(value);
+    return true;
+}
 }

@@ -1,0 +1,118 @@
+diff --git a/development/module_registry.json b/development/module_registry.json
+index b5e813e..1db66c3 100644
+--- a/development/module_registry.json
++++ b/development/module_registry.json
+@@ -1,7 +1,7 @@
+ {
+   "schema": 1,
+   "doc": "Install registry for the convenience module (docs/MODULARIZATION_PLAN.md W4). tools/gen_module_table.py turns rows into src/module_table_convenience.inl (activation order = depends/after topological sort, ties by seq) and flags/requires into src/module_closure.inl. Every row is the exact statement the former split_activate ran (wanted = its guard, install = its call, refused = its failure handling).",
+-  "flags": ["convenience", "performance", "merit", "awards", "recruit", "injury", "merit_friendship", "recruit_ai", "awards_ai", "injury_herbal", "domestic", "population", "region_officers", "domestic_free", "region_officer_traits", "domestic_direct", "ai_trace", "trace_original", "battle_rules", "loyalty", "terrain_edit", "building_destruction_all", "building_destruction_boost", "diplomacy_overinvest", "diplomacy_counterturn", "damage_preview", "traits9", "tooltip_collab", "stats200", "battle_deaths", "scenery_skip", "stats200_growth", "speed_buttons", "occupy_fast", "fast_save", "caravan_stay", "fast_menu", "advisor_briefing", "appear_batch", "area_index", "path_fast", "face_keep", "face_prefetch", "stat_exp", "dispatch_days", "mediation_plus", "drag_learn", "lord_change", "tactic_priority", "distance", "name_lookup", "layout_keep", "ai_wall_block", "district_intercept_block", "combat_cut", "hit_response", "obstacle", "recall_veto", "sortie_formation", "departures", "group_advance", "stationary_retreat", "morale", "support", "mission_v2", "ai_max_aggression", "attack_recheck_fix", "ccz_sprites", "ccz_hide_model", "ccz_depth", "ccz_block", "ccz_critical", "ccz_far_keep", "siege_no_watchtower", "retake_adjacent", "retake_build", "gate_intercept", "helm_intercept", "garrison_recall", "computer_trade", "front_hire", "ranged_facility_kill", "siege_stall_near", "attack_eval70", "retreat_eval60", "path_wall", "siege_guard", "supply_relay", "no_tribe_target", "tribe_terrain_path", "ai_tactic_order", "awards_horse", "awards_v16", "merit_bond16", "briefing16", "expert_ingame", "drag_learn_multi", "sprite_fallback", "auto_search", "auto_reward", "delegated_exclude", "ai_search2", "officer_first", "officer_rotation", "ai_learn", "ambush", "destruction_ticket", "ccz_bands", "duel_relay", "wall_age_pick", "wall_hold_chase", "path_wall_siege", "hotseat", "ai_trace_capture", "ai_build_control", "military_layer", "saturated_departures", "governor_lead", "siege_detachments", "ai_trace_seed", "scenario_editor", "scenario_editor_verify", "rank_fast", "army_mod_label", "aggression", "neutral_wall"],
++  "flags": ["convenience", "performance", "merit", "awards", "recruit", "injury", "merit_friendship", "recruit_ai", "awards_ai", "injury_herbal", "domestic", "population", "region_officers", "domestic_free", "region_officer_traits", "domestic_direct", "ai_trace", "trace_original", "battle_rules", "loyalty", "terrain_edit", "building_destruction_all", "building_destruction_boost", "diplomacy_overinvest", "diplomacy_counterturn", "damage_preview", "traits9", "tooltip_collab", "stats200", "battle_deaths", "scenery_skip", "stats200_growth", "speed_buttons", "occupy_fast", "fast_save", "caravan_stay", "fast_menu", "advisor_briefing", "appear_batch", "area_index", "path_fast", "face_keep", "face_prefetch", "stat_exp", "dispatch_days", "mediation_plus", "drag_learn", "lord_change", "tactic_priority", "distance", "name_lookup", "layout_keep", "ai_wall_block", "district_intercept_block", "combat_cut", "hit_response", "obstacle", "recall_veto", "sortie_formation", "departures", "group_advance", "stationary_retreat", "morale", "support", "mission_v2", "ai_max_aggression", "attack_recheck_fix", "ccz_sprites", "ccz_hide_model", "ccz_depth", "ccz_block", "ccz_critical", "ccz_far_keep", "siege_no_watchtower", "retake_adjacent", "gate_intercept", "helm_intercept", "garrison_recall", "computer_trade", "front_hire", "ranged_facility_kill", "siege_stall_near", "attack_eval70", "retreat_eval60", "path_wall", "siege_guard", "supply_relay", "no_tribe_target", "tribe_terrain_path", "ai_tactic_order", "awards_horse", "awards_v16", "merit_bond16", "briefing16", "expert_ingame", "drag_learn_multi", "sprite_fallback", "auto_search", "auto_reward", "delegated_exclude", "ai_search2", "officer_first", "officer_rotation", "ai_learn", "ambush", "destruction_ticket", "ccz_bands", "duel_relay", "wall_age_pick", "wall_hold_chase", "path_wall_siege", "hotseat", "ai_trace_capture", "ai_build_control", "military_layer", "saturated_departures", "governor_lead", "siege_detachments", "ai_trace_seed", "scenario_editor", "scenario_editor_verify", "rank_fast", "army_mod_label", "aggression", "neutral_wall"],
+   "requires": [
+     {"child": "domestic_free", "parent": "domestic", "reason": "guard-closure"},
+     {"child": "domestic_direct", "parent": "domestic", "reason": "guard-closure"},
+diff --git a/src/module_closure.inl b/src/module_closure.inl
+index 133c1b6..3432262 100644
+--- a/src/module_closure.inl
++++ b/src/module_closure.inl
+@@ -10,13 +10,13 @@ static const FeatureRequire kFeatureRequires[]={
+     {"domestic_free","domestic",&ModFeatures::domestic_free,&ModFeatures::domestic,13,10},
+     {"domestic_direct","domestic",&ModFeatures::domestic_direct,&ModFeatures::domestic,15,10},
+     {"stats200_growth","stats200",&ModFeatures::stats200_growth,&ModFeatures::stats200,31,28},
+-    {"awards_horse","awards_ai",&ModFeatures::awards_horse,&ModFeatures::awards_ai,91,8},
+-    {"awards_v16","awards_ai",&ModFeatures::awards_v16,&ModFeatures::awards_ai,92,8},
+-    {"merit_bond16","merit",&ModFeatures::merit_bond16,&ModFeatures::merit,93,2},
+-    {"briefing16","advisor_briefing",&ModFeatures::briefing16,&ModFeatures::advisor_briefing,94,37},
+-    {"expert_ingame","battle_rules",&ModFeatures::expert_ingame,&ModFeatures::battle_rules,95,18},
+-    {"drag_learn_multi","drag_learn",&ModFeatures::drag_learn_multi,&ModFeatures::drag_learn,96,46},
+-    {"sprite_fallback","ccz_sprites",&ModFeatures::sprite_fallback,&ModFeatures::ccz_sprites,97,67},
++    {"awards_horse","awards_ai",&ModFeatures::awards_horse,&ModFeatures::awards_ai,90,8},
++    {"awards_v16","awards_ai",&ModFeatures::awards_v16,&ModFeatures::awards_ai,91,8},
++    {"merit_bond16","merit",&ModFeatures::merit_bond16,&ModFeatures::merit,92,2},
++    {"briefing16","advisor_briefing",&ModFeatures::briefing16,&ModFeatures::advisor_briefing,93,37},
++    {"expert_ingame","battle_rules",&ModFeatures::expert_ingame,&ModFeatures::battle_rules,94,18},
++    {"drag_learn_multi","drag_learn",&ModFeatures::drag_learn_multi,&ModFeatures::drag_learn,95,46},
++    {"sprite_fallback","ccz_sprites",&ModFeatures::sprite_fallback,&ModFeatures::ccz_sprites,96,67},
+ };
+ // Transitive; returns the number of flags switched off. feature_off(100+flag index, reason 6 = parent off, 100+parent index) is
+ // logged for each (reasons 1-5 are the install-time ones).
+diff --git a/src/module_flags.h b/src/module_flags.h
+index fc08a72..a855c7c 100644
+--- a/src/module_flags.h
++++ b/src/module_flags.h
+@@ -77,7 +77,6 @@
+     X(ccz_far_keep) \
+     X(siege_no_watchtower) \
+     X(retake_adjacent) \
+-    X(retake_build) \
+     X(gate_intercept) \
+     X(helm_intercept) \
+     X(garrison_recall) \
+diff --git a/src/native_ai_nodes.inl b/src/native_ai_nodes.inl
+index 1443acb..a7dc1b0 100644
+--- a/src/native_ai_nodes.inl
++++ b/src/native_ai_nodes.inl
+@@ -157,7 +157,7 @@ static bool apply_priority(Obj army, Obj node, Obj context)
+     if(word(army,0x16)<1000)return cancelled && mod_step("ap:cancel_order");
+     // local91 (user 2026-11-12 "수복부대는 건설을 off ... 옵션, 기본값 off, 매우 하드코어"): a retake unit builds only with
+     // [combat] retake_build; without it the capture credit and the build chain are dropped and it goes on to the next base.
+-    bool no_build=p && p->regional_worker && p->retake && !mod_features.retake_build && !p->facility;
++    bool no_build=p && p->regional_worker && p->retake && !p->facility;   // retake_build archived 2026-12-07: never builds
+     if(no_build) {p->credit=false;p->build_chain=false;}
+     // local92 (user 2026-11-12 "주변에 적 건설물이 있으면 건설물 공격명령이 내려지더라고? 그것도 X"): a retake unit never takes
+     // the facility-attack order; it keeps walking to its base.
+@@ -166,7 +166,7 @@ static bool apply_priority(Obj army, Obj node, Obj context)
+     if(p && !layered && p->facility && continue_build(army,*p)) {pause_assembly(*p);return mod_step("ap:continue_build"),true;}
+     // local317: no_build was read while a build was still under way; continue_build has just finished it (p->facility 0,
+     // build_chain set), so without retake_build the retake unit starts nothing after it (log 2026-11-23: band then camp).
+-    if(p && retake_unit && !mod_features.retake_build && !p->facility && !no_build) {no_build=true;p->credit=false;p->build_chain=false;}
++    if(p && retake_unit && !p->facility && !no_build) {no_build=true;p->credit=false;p->build_chain=false;}
+     if(p && !retake_unit && try_destroy(army,*p)) {pause_assembly(*p);return mod_step("ap:destroy"),true;}
+     if(p && !layered && layer_build_off && !p->facility) {p->credit=false;p->build_chain=false;}   // local355: no build hold either
+     if(p && layer_retired::legacy_writers && !layer_build_off && !no_build && (p->campaign || p->regional_worker))prepare_local_build(army,*p);
+diff --git a/src/native_campaign_support.inl b/src/native_campaign_support.inl
+index 6b5108a..505d442 100644
+--- a/src/native_campaign_support.inl
++++ b/src/native_campaign_support.inl
+@@ -314,7 +314,7 @@ static bool campaign_morale_priority(Obj army,Progress &p) {
+     // before other facilities, through the original cost/site/permission checks.
+     // local317: nor here (the fallback when route_hook is not installed): without retake_build a retake unit never builds.
+     if((urgent || morale<=kMoraleRecoverStart) && !p.facility && !p.morale_building &&
+-       !(p.regional_worker && p.retake && !mod_features.retake_build)) {
++       !(p.regional_worker && p.retake)) {
+         Obj area=army_area(army);
+         if(valid(area) && !(local_facilities(army,area)&(1u<<7))) {
+             campaign_morale_save(army,p);
+diff --git a/src/native_core.inl b/src/native_core.inl
+index 2ec8337..4f75de6 100644
+--- a/src/native_core.inl
++++ b/src/native_core.inl
+@@ -211,7 +211,6 @@ unsigned merit_troops_level = 4;                                       // [perso
+     // local17 (user 2026-11-10): the changes kept from local16, each behind its own key. Every key defaults to 0 so a
+     // fresh install equals v15.7.1; the user enables them one by one. Computer-side rules never reach the player force.
+     bool siege_stall_near = false;
+-    bool retake_build = false;   // [combat] local91: retake units also build after taking a base (off = they never build)
+     bool retake_adjacent = false;   // [combat] local80: the original area-occupy filter asks radius 2 for a lost first-ring region
+     bool gate_intercept = false;    // [combat] user 2026-11-13: a 2,000-soldier 안행 unit stands behind an attacked computer gate
+     bool garrison_recall = false;   // [combat] local148: an attacked castle with fewer soldiers than durability calls its own armies home
+@@ -431,7 +430,6 @@ inline void load_mod_features()
+     // closed. Stage 1 retires siege_no_catapult and keeps the cap off; stage 6 (ai_policy_siege) removes its code.
+     f.ai_policy_cap = false;
+     f.retake_adjacent = feature_key(config, L"combat", L"retake_adjacent", true);   // local84
+-    f.retake_build = false;   // 10.9 stage 1 (user 2026-12-06 「수복부대건설 퇴역」): retired
+     f.gate_intercept = feature_key(config, L"combat", L"gate_intercept", true);   // user 2026-11-13: 안행 2,000 behind an attacked gate
+     f.garrison_recall = true;   // local148: soldiers above durability while attacked
+     f.computer_trade = feature_key(config, L"combat", L"computer_trade", true);   // local167
+diff --git a/src/native_siege_guard.inl b/src/native_siege_guard.inl
+index a42a672..747875b 100644
+--- a/src/native_siege_guard.inl
++++ b/src/native_siege_guard.inl
+@@ -1327,7 +1327,7 @@ static void __fastcall tree(Obj manager, Obj troops) { COST_SCOPE("retake_tree:t
+         }
+ #endif
+         // A planned supply cut (original cut node) or a build keeps its order; otherwise the retake step steers.
+-        if (!mod_features.retake_build && !p->facility) { p->credit = false; p->build_chain = false; }
++        if (!p->facility) { p->credit = false; p->build_chain = false; }   // retake_build archived 2026-12-07
+         if ((dword(a, 0x1F0) & 8) || p->credit || p->build_chain || p->facility || word(a, 0x16) < 1000) continue;
+         retake_step(a, *p);
+     }

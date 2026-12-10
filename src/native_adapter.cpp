@@ -551,6 +551,7 @@ BOOL WINAPI DllMain(HINSTANCE module, DWORD reason, LPVOID)
 #else
         if(dev_group() && mod_setting(L"diagnostics",L"cost_profile",0))costprofile::initialize(self_module);
 #endif
+        costprofile::calibrate();   // shared cost ledger overhead per scope pair (2026-11-24)
 #endif
 #ifndef NO_RUNTIME_LOG
         GetModuleFileNameW(self_module, log_path, MAX_PATH);

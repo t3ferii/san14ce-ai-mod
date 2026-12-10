@@ -8,15 +8,15 @@
 
 ### 1단계: 설치 파일 내려받기
 
-받을 파일은 **`SAN14_AI_v17.2_integrated.zip` 하나**입니다. 판이 바뀌면 `v17.2` 숫자만 바뀌고, 이름은 늘 `_integrated.zip`으로 끝납니다.
+받을 파일은 **`SAN14_AI_v18_integrated.zip` 하나**입니다. 판이 바뀌면 `v18` 숫자만 바뀌고, 이름은 늘 `_integrated.zip`으로 끝납니다.
 
 1. 이 저장소 첫 화면 오른쪽 **Releases** 아래에서 초록색 **Latest** 표시가 붙은 최신판을 누르세요. 바로 가려면 [최신판 다운로드](https://github.com/t3ferii/san14ce-ai-mod/releases/latest)를 누르세요.
 
    ![저장소 첫 화면 오른쪽 Releases에서 Latest 표시가 붙은 최신판 누르기](https://raw.githubusercontent.com/t3ferii/san14ce-ai-mod/main/readme_screenshot/%EB%8B%A4%EC%9A%B4%EB%A1%9C%EB%93%9C1_%EC%B5%9C%EC%8B%A0%EB%A6%B4%EB%A6%AC%EC%8A%A4.png)
 
-2. 열린 화면을 아래로 내려 **Assets** 목록에서 **`SAN14_AI_v17.2_integrated.zip`** 파일을 누르세요.
+2. 열린 화면을 아래로 내려 **Assets** 목록에서 **`SAN14_AI_v18_integrated.zip`** 파일을 누르세요.
 
-   ![Assets 목록에서 SAN14_AI_v17.1_integrated.zip 하나만 받기](https://raw.githubusercontent.com/t3ferii/san14ce-ai-mod/main/readme_screenshot/%EB%8B%A4%EC%9A%B4%EB%A1%9C%EB%93%9C2_ZIP%EB%B0%9B%EA%B8%B0.png)
+   ![Assets 목록에서 SAN14_AI_v18_integrated.zip 하나만 받기](https://raw.githubusercontent.com/t3ferii/san14ce-ai-mod/main/readme_screenshot/%EB%8B%A4%EC%9A%B4%EB%A1%9C%EB%93%9C2_ZIP%EB%B0%9B%EA%B8%B0.png)
 
 3. **Source code (zip)**, **Source code (tar.gz)** 두 파일은 받지 마세요. 개발자용 소스라서 설치할 수 없습니다. `release_features.json`도 받지 않아도 됩니다.
 
@@ -39,11 +39,11 @@
 
 | 분야 | 주요 기능 |
 |---|---|
-| 기다림 줄이기 | 「전략중」 대기·턴 전환 로딩·「0일」 대기 단축, 경로 탐색·거리 계산 가속, 빠른 자동저장, ×4·×8 배속 버튼 |
-| 전쟁 | 컴퓨터 군세 2~7부대 편성, 전투 군세 모드 지휘(지역을 점령하며 진군, 요새·망루를 지은 뒤 공성, 공성 분견대), 병참선 차단, 사기 회복, 정체 해소, 조타 장수의 장강 수복 |
+| 기다림 줄이기 | 「전략중」 대기·턴 전환 로딩·「0일」 대기 단축, 경로 탐색·거리 계산 가속, 성 7칸 예상 루트 바로잡기, 빠른 자동저장(모두 「게임 렉 제거」 한 스위치), ×4·×8 배속 버튼 |
+| 전쟁 | 컴퓨터 군세 2~7부대 편성, 전투 군세 모드 지휘(지역을 점령하며 진군, 요새·군악대를 지은 뒤 공성, 공성 분견대, 진·요새·군악대만 건설), 컴퓨터 공격성, 중립 방벽 돌파, 장수 전선 배치, 병참선 차단, 사기 회복(군악대), 거점 수복 부대, 조타 장수의 장강 수복 |
 | 군단·내정 | 지원·내정 군단 출진 제한, 균형 자동 내정, 자동 담당관 임명 비용 0, 월간 인구 증가 4배, 교역 무장 소재 고정 |
-| 장수·인사 | 등용 가능성 표시·자동 등용(여러 명 선택), 논공 보상 강화, 명품창고, 출진 중 명품·관직 수여, 3인 의형제, 전법서 다중 습득, 전법 우선순위·출진 기억, 개성 9칸, 능력치 상한 200, 시작 전 군주 변경 |
-| 정보·연출 | 예상 피해량, 충성도 숫자, 능력치 경험치, 귀환까지 남은 일수, 담당관 초상화, 개성·전법 툴팁, 컴퓨터 전사 연출, 포획 대사, 명승지·자동점령 연출 단축, 군사의 열흘 보고 |
+| 장수·인사 | 등용 가능성 표시·자동 등용(여러 명 선택), 논공 보상 강화, 명품창고·명품 판(한 화면 수여·해제), 출진 중 명품·관직 수여, 무장 목록 찾기 패널(이름·능력·내면·관계 조건), 탐색·포상 위임, 3인 의형제, 전법서 다중 습득, 전법 우선순위·출진 기억, 개성 9칸, 능력치 상한 200, 시작 전 군주 변경 |
+| 정보·연출 | 아군 이동경로·소요일 표시, 흰 테두리·출진 소요일 정확히, 예상 피해량, 충성도 숫자, 능력치 경험치, 귀환까지 남은 일수, 담당관 초상화, 개성·전법 툴팁, 컴퓨터 전사 연출, 릴레이 일기토 카메라·타격감, 포획 대사, 명승지·자동점령 연출 단축, 군사의 열흘 보고 |
 | 시나리오 편집기 (맵에디터 탭) | 게임 지도 위에서 지형·높이·영역·지역·거점(수리 포함)·무장(패널 분리·내면·공로·관계·관직)·관직 효과·세력(색·외교·작위·군단 편제)·개성·전법을 고쳐 새 시나리오로 저장 |
 | 따로 켜는 기능 | 조조전 병종·장수 그림과 막기·회심(실험), 건물파괴 지역 전체 피해, 릴레이 일기토(시험), 숙련 모드 설정2 |
 
@@ -255,6 +255,6 @@
 
 [다른 모더용 호환 지침](docs/MODDER_COMPAT.md) · [소스 수정·빌드 안내](docs/SOURCE_BUILD.md) · [AI 수정 지침](docs/AI_EDITING.md) · [검증 결과](docs/SOURCE_VALIDATION.md) · [수정·재배포 허용 범위](LICENSE)
 
-`src/`, `tests/`, `tools/`, `installer/`, `distribution/`에서 원하는 기능을 fork하여 수정할 수 있습니다. 핵심 코드의 `AI-CONTRACT` 주석은 AI가 지켜야 할 스레드·ABI·훅 소유권·저장 호환성 제약을 설명합니다. **v16.8 공개 빌드 소스를 옮겼습니다(2026-11-23).** 생성·검사 도구, 설치기 카탈로그(`development/installer_map.json`), 모듈 목록(`development/modules/`), 개발 문서까지 git으로 관리하는 텍스트 파일을 모두 넣었습니다. 설치기(`installer/InstallerGui.cs`), 조조전 DLL(`src/ccz_module.cpp`), 훅 관리 DLL(`src/layout_main.cpp`) 소스도 포함합니다. 개성·전법 툴팁과 AI 전사 연출은 자체 소스로 다시 만들어 다른 모드의 기계어를 포함하지 않습니다. 개인 PC 경로만 `<user>`로 가렸고 C/C++ 실행 토큰은 원본과 같습니다. 전체 빌드에 필요한 원작 자료·외부 모드 payload는 [별도 의존성](docs/SOURCE_DEPENDENCIES.md)을 확인하세요.
+`src/`, `tests/`, `tools/`, `installer/`, `distribution/`에서 원하는 기능을 fork하여 수정할 수 있습니다. 핵심 코드의 `AI-CONTRACT` 주석은 AI가 지켜야 할 스레드·ABI·훅 소유권·저장 호환성 제약을 설명합니다. **v18 공개 빌드 소스를 옮겼습니다(2026-12-10).** 생성·검사 도구, 설치기 카탈로그(`development/installer_map.json`), 모듈 목록(`development/modules/`), 개발 문서까지 git으로 관리하는 텍스트 파일을 모두 넣었습니다. 설치기(`installer/InstallerGui.cs`), 조조전 DLL(`src/ccz_module.cpp`), 훅 관리 DLL(`src/layout_main.cpp`) 소스도 포함합니다. 개성·전법 툴팁과 AI 전사 연출은 자체 소스로 다시 만들어 다른 모드의 기계어를 포함하지 않습니다. 개인 PC 경로만 `<user>`로 가렸고 C/C++ 실행 토큰은 원본과 같습니다. 전체 빌드에 필요한 원작 자료·외부 모드 payload는 [별도 의존성](docs/SOURCE_DEPENDENCIES.md)을 확인하세요.
 
 릴리스 페이지의 「Source code (zip)」·「Source code (tar.gz)」는 이 소스 코드입니다. 게임에 설치하는 파일이 아니므로, 설치하려면 위 「받기와 설치」의 `_integrated.zip`을 받으세요.

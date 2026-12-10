@@ -27,6 +27,9 @@ inline const LayoutRow layout_rows[]={
     // 5-6 lord_change
     {"lord_change",LR_CALL,GA(GA_5064FC),GA(GA_862220),LF_C},
     {"lord_change",LR_VT,  GA(GA_13E8118),GA(GA_535D90),LF_C},
+    // officer_filter (2026-12-08, native_officer_filter.inl): CALL sites inside the officer select dialog (slots 63/50 = recruit_ui, slot 2 = unified_dialogs)
+    {"officer_filter",LR_CALL,GA(GA_2C37B1),GA(GA_92F440),LF_C},
+    {"officer_filter",LR_CALL,GA(GA_2FD856),GA(GA_87ABC0),LF_C},
     // 7-12 region_officers (fog 109-slot table: all six slots must live in our DLL; yields only for R1 RegionOfficer Face!=0)
     {"region_officers",LR_VT,GA(GA_139D378),GA(GA_1A9250),LF_CYW},
     {"region_officers",LR_VT,GA(GA_139D390),GA(GA_1A87D0),LF_CYW},
@@ -314,9 +317,17 @@ inline const LayoutRow layout_rows[]={
     {"tactic_priority",LR_VT,  GA(GA_145B8D8),GA(GA_7E18E0),LF_C},
     {"tactic_priority",LR_VT,  GA(GA_145B8C0),GA(GA_7DC200),LF_C},
     {"tactic_priority",LR_CALL,GA(GA_7EE1C4),GA(GA_1EDC30),LF_C},
+    // ui1210-1 (local504): the pick dialog (vt 145C708) keeps the maximum of its first build; its frame (slot 2, 7F6450 -> 2FD830 row
+    // clicks) and count text (slot 73, 2FE670) run with it lowered to the live spare and restored (replaces the 7CA732 build-time CALL).
+    {"tactic_priority",LR_VT,  GA(GA_145C718),GA(GA_7F6450),LF_C},
+    {"tactic_priority",LR_VT,  GA(GA_145C950),GA(GA_2FE670),LF_C},
     // local17 drag_learn_multi (user 2026-11-09): CStrategyLearnState slot 5 frame. The wrapper runs the original frame
     // first and then rewrites the 습득 preview pane (외 N명 name, 전법서/명령서 totals) of a dragged multi selection.
     {"drag_learn",LR_VT,GA(GA_1447540),GA(GA_737050),LF_C},
+    // ui1209-103 award_board (native_awards.inl): CStrategyItemState slot 2 leave (721B50) releases the one-screen 명품 board pane first.
+    {"award_board",LR_VT,GA(GA_1447278),GA(GA_721B50),LF_C},
+    // ui1209-119: slot 1 enter (72D430) opens the board before the first frame, so the original item window never shows.
+    {"award_board",LR_VT,GA(GA_1447270),GA(GA_72D430),LF_C},
 // local17 auto_buttons (PW36b, user 2026-11-09): the two toggles on the main screen 00_02_00_mein_pk (CGameLayout).
 // Slot 49 setup = 4452B0, slot 0 destroy = 43BE70, and the two native icon builds at 44616D / 445FA6 (8685C0).
 // Registered only while auto_search or auto_reward is on (native_auto_commands.inl install()).
@@ -324,6 +335,9 @@ inline const LayoutRow layout_rows[]={
 {"auto_buttons",LR_VT,GA(GA_13D90E0),GA(GA_43BE70),LF_C},
 {"auto_buttons",LR_CALL,GA(GA_44616D),GA(GA_8685C0),LF_C},
 {"auto_buttons",LR_CALL,GA(GA_445FA6),GA(GA_8685C0),LF_C},
+// 2026-12-08 위임 창: the player strategy frame (17B990, clicks/menu/windows/award pass) and the 진행 call (453310, hide + search pass).
+{"auto_buttons",LR_CALL,GA(GA_44EDD1),GA(GA_17B990),LF_C},
+{"auto_buttons",LR_CALL,GA(GA_44F281),GA(GA_453310),LF_C},
 // interop S7 (user 2026-11-16 "1+2단계"): advisor_briefing's 20 state slots (advisor_briefing_profile.h slots[], same order) move from
 // direct patch_pointer (original value required) to chained rows. Each replacement calls its slot_next[i]
 // (native_advisor_briefing.inl); all 20 publish or none (the briefing needs every state).
@@ -437,6 +451,12 @@ inline const LayoutRow layout_rows[]={
 // The row is the UI owner of the multi-duel bottom bar (ui_duel_gauge needs an installed owner); the replacement forwards unchanged.
 // 80B37D (the gauge fill) already belongs to traits9_screens and two of our owners cannot chain one site.
 {"duel_multi",LR_CALL,GA(GA_82AF0F),GA(GA_8269A0),LF_C},
+// multiplay (2026-11-24, docs/MULTIPLAYER_DESIGN.md stage 1): CStrategyState slot 5 (44E8B0) watches the strategy order list
+// advance (which faction just got its strategy state) and drains the 2P button click on the UI thread; forwards unchanged.
+{"multiplay",LR_VT,GA(GA_13DA3E0),GA(GA_44E8B0),LF_C},
+// multiplay: 세력상세 창(CInfoDetailForceDlg 14AD048) 슬롯 81 8E0200 = 제목 11개(「2P 지정」 추가)로 같은 본문, 슬롯 79 8F76B0 = 값 10 가로채기(그 밖은 원작으로)
+{"multiplay",LR_VT,GA(GA_14AD2D0),GA(GA_8E0200),LF_C},
+{"multiplay",LR_VT,GA(GA_14AD2C0),GA(GA_8F76B0),LF_C},
 };
 static const unsigned layout_row_count=sizeof(layout_rows)/sizeof(layout_rows[0]);
 // Block / span / byte rows that are not a vtable slot or call site. expect[] is the original bytes.

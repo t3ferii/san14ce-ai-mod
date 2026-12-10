@@ -1,5 +1,7 @@
 # SAN14_Layout.dll 호환 설계 (통합패치 CE · 발탁/육아/안개/미니맵)
 
+> **안내(2026-12-09 표시)**: 이 문서의 `SAN14_ModPack.dll`·`SAN14_Multiplay.dll` 언급은 2026-12-04 퇴역 이전 내용이다. 지금 DLL 구성은 `docs/SESSION_RULES.md` §1.
+
 - 작성 2026-11-05. 설계 전용 문서다. 소스 수정·빌드·설치·게임 실행은 하지 않았다. **실게임 검증은 전혀 하지 않았다.**
 - 대상: refermod_1 = `분석용/refermod_1` (통합패치 CE, `support/payload/…`), refermod_2 = `분석용/refermod_2/packs` (발탁 1.8 · 육아 1.1 · 안개 1.7 · 미니맵).
 - 분석 기준 EXE: `분석용/game.exe.unpacked.exe`. SHA-256 `1fbe6be7…81c6`이며 정본 `build/ui_native_analysis/editor83_plain/game.exe.unpacked.exe`와 같다. 게임 실행 파일 이름은 `SAN14CE_KO.exe`.

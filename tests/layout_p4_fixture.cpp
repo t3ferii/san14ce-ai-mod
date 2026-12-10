@@ -363,7 +363,7 @@ int main() {
     run_86E320(game);
     check(S.pane!=nullptr && S.created_after_load==1 && S.load_x==3 && S.load_y==6,"load_sublayout builds a tracked pane, float position rounded to ints");
     check(S.nested_after==S.nested_before+1,"the nested built event of our own pane is dropped (reentrancy guard)");
-    check(S.missing==nullptr && S.pane_dtors_after_missing==1 && S.created_after_missing==1,"failed load destroys the half-built pane and tracks nothing");
+    check(S.missing==nullptr && S.pane_dtors_after_missing==0 && S.created_after_missing==2,"failed load keeps the half-built pane hidden and tracked (local439: 870470 already gave it to the parent; ui_release frees it)");
     check(S.btn!=nullptr && S.btn_again==nullptr && S.btn_oob==nullptr && last_style==2 && last_kind==0,"clone_control: once per unbound node, bad node refused, game ABI args passed");
     check(count_events("layout_ui_clone_unavailable")==2,"clone failures are logged with the node");
     check(S.pos_x==140 && S.pos_y==5 && S.dx==29 && S.moved_y==5,"set_position moves a cloned control by +29");
@@ -372,11 +372,11 @@ int main() {
     check(S.label!=nullptr && S.label_node && label_text==L"L1" && S.label_again==nullptr && S.label_node_used==nullptr,"create_label: attached once, text node reached, bound nodes refused");
     check(S.pane2!=nullptr && S.pane3!=nullptr && S.attach_ok==0 && S.attach_kind==8 && S.attach_again==0 && S.attach_taken==-1 && S.attach_untracked==-1 && S.attach_btn==-1,"attach: only our panes, kind 8, a node already holding a control refuses another");
     check(S.vis==0 && S.flags_after_hide==0 && S.vis_game==0 && S.vis_junk==-1,"set_visible works on game objects, refuses non-game memory");
-    check(S.created_before_destroy==5,"creation table before destroy: pane, button, label, attached pane2, loose pane3");
+    check(S.created_before_destroy==6,"creation table before destroy: pane, hidden failed pane, button, label, attached pane2, loose pane3");
     check(S.d_btn==LAYOUT_DESTROY_DEFERRED && S.d_label==LAYOUT_DESTROY_DEFERRED,"controls are hidden and left to their owner");
     check(S.d_game==LAYOUT_DESTROY_REJECTED && S.d_null==LAYOUT_DESTROY_REJECTED,"destroy refuses objects we did not create");
     check(S.d_pane==LAYOUT_DESTROY_DONE && S.order=="ccP" && S.d_pane_again==LAYOUT_DESTROY_REJECTED,"pane destroy: controls before the pane, forgotten afterwards");
-    check(S.d_pane2==LAYOUT_DESTROY_DONE && S.d_pane3==LAYOUT_DESTROY_DONE && S.created_after==0,"creation table empty after every created object is destroyed");
+    check(S.d_pane2==LAYOUT_DESTROY_DONE && S.d_pane3==LAYOUT_DESTROY_DONE && S.created_after==1,"after the destroys only the hidden failed pane stays (no handle; the owner's ui_release frees it)");
     check(live_count==1 && destroyed_events==0,"our own panes never appear as live layouts");
     destroy_game(game);
     check(destroyed_events==1,"the game layout itself is a normal live layout");

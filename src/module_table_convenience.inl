@@ -8,6 +8,7 @@ static const char *const kModuleNames[]={
     "terrain_height_link",
     "terrain_diag_log",
     "progress_native",
+    "strategy_chain",
     "name_lookup",
     "speed_buttons",
     "gpu_profile",
@@ -18,15 +19,18 @@ static const char *const kModuleNames[]={
     "dispatch_days",
     "fast_menu",
     "area_index",
+    "route_display",
     "path_fast",
     "path_count",
     "appear_batch",
+    "rank_fast",
     "face_keep",
     "mediation_plus",
     "diplomacy_intel",
     "advisor_briefing",
     "drag_learn",
     "lord_change",
+    "officer_filter",
     "tactic_priority",
     "region_officers",
     "ccz_sprites",
@@ -35,7 +39,6 @@ static const char *const kModuleNames[]={
     "ccz_combat",
     "building_destruction",
     "damage_preview",
-    "timer_1ms",
     "battle_deaths",
     "trait_hover",
     "traits9_screens",
@@ -45,23 +48,30 @@ static const char *const kModuleNames[]={
     "season_rules",
     "duel_multi",
     "ccz_bands",
+    "multiplay",
     "ai_trace",
 };
 // Service subscriptions (service, owner, order, gate order); the fixture proves the call order for every registration order.
 struct ModuleSubscription {const char *service,*owner;unsigned order,gate_order;};
 static const ModuleSubscription kSubscriptions[]={
     {"map_tick","lord_change",10,0},
+    {"map_tick","governor_lead",20,0},
+    {"map_tick","army_label",30,0},
+    {"map_tick","route_display",35,0},
+    {"map_tick","panel_test",40,0},
+    {"overlay","delegate_panel",47,70},
     {"appear_prefetch","face_keep",10,0},
     {"domestic_tick","awards",10,0},
     {"domestic_tick","injury",20,0},
     {"domestic_tick","domestic",30,0},
-    {"domestic_tick","officer_rotation",40,0},
     {"ui_dialogs","ccz_sprites",10,0},
     {"overlay","terrain_render",10,20},
     {"overlay","ccz_sprites",20,30},
     {"overlay","ccz_preview",30,40},
     {"overlay","duel_digits",35,50},
     {"overlay","advisor_briefing",40,10},
+    {"overlay","army_label",45,60},
+    {"overlay","route_display",15,25},
     {"progress_flush","path_count",10,0},
     {"sidecars","terrain_edit",10,0},
     {"sidecars","tactic_priority",20,0},
@@ -72,6 +82,7 @@ static const ModuleSubscription kSubscriptions[]={
     {"sidecars","expert_links",70,0},
     {"sidecars","ccz_bands",80,0},
     {"sidecars","wall_age_save",90,0},
+    {"sidecars","multiplay",100,0},
 };
 #ifndef MODULE_TABLE_NAMES_ONLY
 // {name, feature id for feature_off logs (0 none), wanted, install (false = refused), refused}
@@ -90,6 +101,9 @@ static const ModuleDesc kModules[]={
     {"terrain_diag_log",0,[]{return true;},[]{return split_terrain_diag_log();},[]{}},
 #endif
     {"progress_native",0,[]{return mod_features.distance;},[]{return (install_progress_native(),true);},[]{}},
+#if defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)
+    {"strategy_chain",0,[]{return mod_features.strategy_chain;},[]{return (strategy_chain::install(),true);},[]{}},
+#endif
 #if defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)
     {"name_lookup",0,[]{return mod_features.name_lookup;},[]{return (install_name_lookup(),true);},[]{}},
 #endif
@@ -121,6 +135,9 @@ static const ModuleDesc kModules[]={
     {"area_index",0,[]{return mod_features.area_index;},[]{return (area_index::install(),true);},[]{}},
 #endif
 #if defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)
+    {"route_display",0,[]{return mod_features.route_display;},[]{return (route_display::install(),true);},[]{}},
+#endif
+#if defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)
     {"path_fast",0,[]{return mod_features.path_fast;},[]{return (path_fast::install(),true);},[]{}},
 #endif
 #if defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE) && !defined(NO_RUNTIME_LOG)
@@ -130,13 +147,16 @@ static const ModuleDesc kModules[]={
     {"appear_batch",0,[]{return mod_features.appear_batch;},[]{return (appear_batch::install(),true);},[]{}},
 #endif
 #if defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)
+    {"rank_fast",0,[]{return mod_features.rank_fast;},[]{return (rank_fast::install(),true);},[]{}},
+#endif
+#if defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)
     {"face_keep",0,[]{return mod_features.face_keep;},[]{return (face_keep::install(),true);},[]{}},
 #endif
 #if defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)
     {"mediation_plus",0,[]{return mod_features.mediation_plus;},[]{return (mediation_plus::install(),true);},[]{}},
 #endif
 #if defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)
-    {"diplomacy_intel",0,[]{return mod_features.diplomacy_overinvest || mod_features.diplomacy_counterturn;},[]{return (diplomacy_intel::install(),true);},[]{}},
+    {"diplomacy_intel",0,[]{return mod_features.diplomacy_counterturn;},[]{return (diplomacy_intel::install(),true);},[]{}},
 #endif
 #if defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)
     {"advisor_briefing",26,[]{return mod_features.advisor_briefing;},[]{return advisor_briefing::install();},[]{split_disable(mod_features.advisor_briefing,26);}},
@@ -148,6 +168,9 @@ static const ModuleDesc kModules[]={
     {"lord_change",36,[]{return mod_features.lord_change;},[]{return lord_change::install();},[]{split_feature_off(mod_features.lord_change,36,5);}},
 #endif
 #if defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)
+    {"officer_filter",101,[]{return mod_features.officer_filter;},[]{return officer_filter::install();},[]{split_feature_off(mod_features.officer_filter,101,5);}},
+#endif
+#if defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)
     {"tactic_priority",39,[]{return mod_features.tactic_priority || mod_features.ambush;},[]{return tactic_priority::install();},[]{split_feature_off(mod_features.tactic_priority,39,5);}},
 #endif
 #if defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)
@@ -157,7 +180,7 @@ static const ModuleDesc kModules[]={
     {"ccz_sprites",32,[]{return mod_features.ccz_sprites;},[]{return ccz_sprites::install(mod_features.ccz_hide_model,mod_features.ccz_depth,mod_features.ccz_far_keep,mod_features.sprite_fallback);},[]{split_disable(mod_features.ccz_sprites,32);}},
 #endif
 #if defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)
-    {"ccz_title",38,[]{return mod_features.ccz_sprites;},[]{return ccz_title::install();},[]{log_event("feature_off",38,5);}},
+    {"ccz_title",38,[]{return mod_features.ccz_sprites || mod_setting(L"scenario_editor",L"enabled",0)!=0;},[]{return ccz_title::install();},[]{log_event("feature_off",38,5);}},
 #endif
 #if defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)
     {"layout_wait",0,[]{return true;},[]{return (layout_wait::install(),true);},[]{}},
@@ -170,9 +193,6 @@ static const ModuleDesc kModules[]={
 #endif
 #if defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)
     {"damage_preview",0,[]{return mod_features.damage_preview;},[]{return (damage_forecast::install(),true);},[]{}},
-#endif
-#if defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)
-    {"timer_1ms",0,[]{return mod_features.timer_1ms;},[]{return (split_timer_1ms(),true);},[]{}},
 #endif
 #if defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE) && defined(SPLIT_MODPACK)
     {"battle_deaths",18,[]{return mod_features.battle_deaths;},[]{return battle_deaths_install();},[]{split_feature_off(mod_features.battle_deaths,18,5);}},
@@ -202,6 +222,9 @@ static const ModuleDesc kModules[]={
     {"ccz_bands",96,[]{return mod_features.ccz_bands;},[]{return ccz_bands::install(false);},[]{split_disable(mod_features.ccz_bands,96);}},
 #endif
 #if defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)
+    {"multiplay",97,[]{return mod_features.hotseat;},[]{return multiplay::install();},[]{split_disable(mod_features.hotseat,97);}},
+#endif
+#if defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)
     {"ai_trace",0,[]{return split_ai_trace_wanted();},[]{return (split_ai_trace_install(),true);},[]{}},
 #endif
 };
@@ -209,6 +232,29 @@ static const ModuleDesc kModules[]={
 static void module_subscribe_all() {
 #if defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)
     services::map_tick.add("lord_change",&lord_change::map_tick,[]{return mod_features.lord_change;},10);
+#endif
+#if defined(CORPS_DOMESTIC_HOOKS) && defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)
+    services::map_tick.add("governor_lead",&corps_domestic::governor_tick,[]{return mod_features.governor_lead;},20);
+#endif
+#if defined(SPLIT_BASE)
+    services::map_tick.add("army_label",&army_label::map_tick,[]{return mod_features.army_mod_label;},30);
+#endif
+#if defined(SPLIT_BASE)
+    services::map_tick.add("route_display",&route_display::map_tick,[]{return mod_features.route_display;},35);
+#endif
+#if defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)
+    services::map_tick.add("panel_test",&panel_test::map_tick,[]{return mod_features.native_panel_test;},40);
+#endif
+#if defined(SPLIT_BASE)
+    MODULE_SUBSCRIBE_OVERLAY();
+    log_event("overlay_sub",47,70,0);
+    log_event("overlay_sub",10,20,0);
+    log_event("overlay_sub",20,30,0);
+    log_event("overlay_sub",30,40,0);
+    log_event("overlay_sub",35,50,0);
+    log_event("overlay_sub",40,10,0);
+    log_event("overlay_sub",45,60,0);
+    log_event("overlay_sub",15,25,0);
 #endif
 #if defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)
     services::appear_prefetch.add("face_keep",&face_keep::prefetch,[]{return mod_features.face_prefetch;},10);
@@ -220,29 +266,15 @@ static void module_subscribe_all() {
     services::domestic_tick.add("injury",{[](Obj city){injury_synchronize_city(city);},nullptr},[]{return mod_features.injury || mod_features.injury_herbal;},20);
 #endif
     services::domestic_tick.add("domestic",{[](Obj city){synchronize_domestic(city);},[](Obj city){synchronize_domestic(city);}},[]{return mod_features.domestic;},30);
-#if defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)
-    services::domestic_tick.add("officer_rotation",{[](Obj city){officer_rotation::tick(city);},nullptr},[]{return mod_features.officer_rotation;},40);
-#endif
     services::domestic_tick.on_fail(&mod_features.domestic,2);
     services::domestic_tick.on_fail(&mod_features.awards,12);
     services::domestic_tick.on_fail(&mod_features.injury,10);
     services::domestic_tick.on_fail(&mod_features.injury_herbal,11);
-#if defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)
-    services::domestic_tick.on_fail(&mod_features.officer_rotation,44);
-#endif
 #if defined(SPLIT_BASE)
     services::ui_dialogs.add("ccz_sprites",nullptr,[]{return mod_features.ccz_sprites;},10);
 #endif
 #if defined(SPLIT_BASE)
     services::ui_dialogs.on_fail(&mod_features.ccz_sprites,32);
-#endif
-#if defined(SPLIT_BASE)
-    MODULE_SUBSCRIBE_OVERLAY();
-    log_event("overlay_sub",10,20,0);
-    log_event("overlay_sub",20,30,0);
-    log_event("overlay_sub",30,40,0);
-    log_event("overlay_sub",35,50,0);
-    log_event("overlay_sub",40,10,0);
 #endif
 #if !defined(NO_RUNTIME_LOG) && defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)
     services::progress_flush.add("path_count",&path_count::flush,nullptr,10);
@@ -273,6 +305,9 @@ static void module_subscribe_all() {
 #endif
 #if defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)
     if(!merit_sidecars.add(&wall_age_save::sidecar_plugin,90))log_event("sidecar_slot_full",90,0,0);
+#endif
+#if defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)
+    if(!merit_sidecars.add(&multiplay::sidecar_plugin,100))log_event("sidecar_slot_full",100,0,0);
 #endif
     // svc_install: service id, subscriber count, hash of the owners in call order (tests/core_services_fixture.cpp prints the expected ones)
     log_event("svc_install",1,services::map_tick.count,services::map_tick.order_hash());

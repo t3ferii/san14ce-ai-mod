@@ -173,7 +173,7 @@ static void wall_lock_tests() {
           after_release(locked,changed)==done,"wall lock: a fallen or lost mission ends as done");
     check(after_release(locked,feature_off)==idle,"wall lock: switching the feature off returns to idle");
 }
-// docs/NEUTRAL_WALL_AGE.md 8절: records, score and ties, 6-hex candidates, only_wall, siege round robin and cap, sidecar codec,
+// docs/NEUTRAL_WALL_AGE.md 8절: records, score and ties, 6-hex candidates, only_wall, companion room and the 1-hex chain, sidecar codec,
 // the chase-hold predicate.
 #include "../src/wall_age_shared.h"
 static void wall_age_policy_tests() {
@@ -193,7 +193,7 @@ static void wall_age_policy_tests() {
     check(reconcile(rec,140,day2,2,90)==2 && rec[100].born==90 && rec[100].count==0,"wall_age: an earlier date (new game, old save) clears everything first");
     // age and score
     WallAgeRecord r{};start(r,a,9,0);
-    check(age(r,1089)==108 && age(r,1090)==109 && !siege_target(age(r,1089)) && siege_target(age(r,1090)) && !siege_target(age(r,370)),"wall_age: older than 108 순 (3 years) = siege target");
+    check(age(r,1089)==108 && age(r,1090)==109 && age(r,370)==37,"wall_age: age in 순 (10 days)");
     r.count=5;check(score(r,370)==32,"wall_age: score = age - count");
     WallAgeRecord fresh{};count(fresh,a,9,200);
     check(fresh.kind==9 && fresh.count==1 && fresh.born==200,"wall_age: a wall counted before its first reconcile starts today with count 1");
@@ -239,14 +239,21 @@ static void wall_age_policy_tests() {
         const unsigned via=neutral_breach::search(walk.data(),from,to,0,false,nullptr,nullptr,nullptr,w2);
         check(closed!=neutral_breach::none && !opens(closed,via,1),"wall_age: a wall that saves no detour is not a shortcut");
     }
-    // siege round robin and the cap of ten
-    std::vector<SiegeTarget> t={{100,a,40,0,a},{101,b,50,0,b},{102,c,50,1,c}};
-    check(siege_pick(t)==1,"wall_age siege: fewest units first, then the higher score");
-    t[1].assigned=1;check(siege_pick(t)==0,"wall_age siege: round robin moves on");
-    t[0].assigned=1;check(siege_pick(t)==1,"wall_age siege: equal counts and scores - the lower id");
-    std::vector<SiegeTarget> one={{100,a,40,0,a}};unsigned out=0;
-    while(siege_room(out) && siege_pick(one)==0) {++one[0].assigned;++out;}
-    check(out==siege_cap && one[0].assigned==10,"wall_age siege: one target takes all ten, never more");
+    // local316 path_wall_siege: companion room (ten per force, two per wall) and the 1-hex chain order
+    check(companion_room(0,0) && companion_room(9,1) && !companion_room(10,0) && !companion_room(3,2),"wall_age companions: ten out per force, two per wall");
+    {
+        unsigned out=0,on=0;
+        for(unsigned f:companion_formations) {(void)f;if(!companion_room(out,on))break;++out;++on;}
+        check(out==2 && companion_formations[0]==9 && companion_formations[1]==10,"wall_age companions: 충차 then 투석, both fit one wall");
+        out=9;on=0;unsigned sent=0;
+        for(unsigned f:companion_formations) {(void)f;if(!companion_room(out,on))break;++out;++on;++sent;}
+        check(sent==1 && out==siege_cap,"wall_age companions: the tenth unit of the force is the last one");
+    }
+    const std::vector<ChainCandidate> ch={{105,1,4},{104,1,2},{103,2,1},{102,0,3},{101,1,2}};
+    const std::vector<size_t> ord=chain_order(ch);
+    check(ord.size()==4 && ch[ord[0]].id==101 && ch[ord[1]].id==104 && ch[ord[2]].id==102 && ch[ord[3]].id==105,
+          "wall_age chain: within 1 hex of the fallen wall, nearest to the unit, then the lower id");
+    check(chain_order(std::vector<ChainCandidate>{{110,2,0}}).empty(),"wall_age chain: nothing within 1 hex - home");
     // sidecar codec: round trip, binding mismatch, truncated
     {
         static WallAgeRecord src[kWallAgeIds],dst[kWallAgeIds];

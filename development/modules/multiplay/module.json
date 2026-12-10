@@ -1,0 +1,179 @@
+{
+ "schema": 2,
+ "id": "multiplay",
+ "title": "multiplay",
+ "host": "convenience",
+ "build": "split",
+ "status": "active",
+ "hub": false,
+ "alias_of": "",
+ "depends": [
+  "auto-commands"
+ ],
+ "conflicts": [],
+ "owns": [
+  "src/native_multiplay.inl",
+  "src/multiplay_policy.h",
+  "src/multiplay_dll.cpp",
+  "src/multiplay_dll_api.h",
+  "tests/multiplay_fixture.inl",
+  "docs/MULTIPLAYER_DESIGN.md"
+ ],
+ "sources": [
+  "src/native_multiplay.inl",
+  "src/multiplay_policy.h",
+  "src/multiplay_dll.cpp",
+  "src/multiplay_dll_api.h",
+  "tests/multiplay_fixture.inl"
+ ],
+ "tests": [
+  "split-module"
+ ],
+ "hook_owners": [
+  "multiplay"
+ ],
+ "checks": [
+  "split-module"
+ ],
+ "ini": [
+  {
+   "section": "multiplay",
+   "key": "hotseat"
+  }
+ ],
+ "installer": {
+  "items": [
+   {
+    "section": "multiplay",
+    "key": "hotseat",
+    "retired": true
+   }
+  ]
+ },
+ "ui": [],
+ "provides": [],
+ "uses": [],
+ "hooks": [
+  {
+   "key": "GA_13DA3E0",
+   "kind": "vt",
+   "via": "layout",
+   "dll": "layout",
+   "owner": "multiplay",
+   "len": 8,
+   "policy": "chain",
+   "src": "src/layout_registry.h"
+  },
+  {
+   "key": "GA_14AD2C0",
+   "kind": "vt",
+   "via": "layout",
+   "dll": "layout",
+   "owner": "multiplay",
+   "len": 8,
+   "policy": "chain",
+   "src": "src/layout_registry.h"
+  },
+  {
+   "key": "GA_14AD2D0",
+   "kind": "vt",
+   "via": "layout",
+   "dll": "layout",
+   "owner": "multiplay",
+   "len": 8,
+   "policy": "chain",
+   "src": "src/layout_registry.h"
+  },
+  {
+   "key": "GA_2350F0",
+   "kind": "jump",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "multiplay",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_multiplay.inl"
+  },
+  {
+   "key": "GA_235150",
+   "kind": "jump",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "multiplay",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_multiplay.inl"
+  },
+  {
+   "key": "GA_330B50",
+   "kind": "jump",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "multiplay",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_multiplay.inl"
+  },
+  {
+   "key": "GA_330B90",
+   "kind": "jump",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "multiplay",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_multiplay.inl"
+  },
+  {
+   "key": "GA_D4D00",
+   "kind": "jump",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "multiplay",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_multiplay.inl"
+  },
+  {
+   "key": "GA_D4D70",
+   "kind": "jump",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "multiplay",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_multiplay.inl"
+  }
+ ],
+ "registry": {
+  "rows": [
+   {
+    "name": "multiplay",
+    "module": "multiplay",
+    "cond": "defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)",
+    "off_id": 97,
+    "wanted": "mod_features.hotseat",
+    "install": "multiplay::install()",
+    "refused": "split_disable(mod_features.hotseat,97)",
+    "after": [
+     "auto_commands"
+    ],
+    "seq": 415
+   }
+  ],
+  "subscriptions": [
+   {
+    "service": "sidecars",
+    "owner": "multiplay",
+    "kind": "add",
+    "order": 100,
+    "gate_order": 0,
+    "cond": "defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)",
+    "expr": "if(!merit_sidecars.add(&multiplay::sidecar_plugin,100))log_event(\"sidecar_slot_full\",100,0,0)"
+   }
+  ],
+  "unity": [],
+  "flags": []
+ },
+ "notes": ""
+}

@@ -133,6 +133,9 @@ struct UiScope {
     UiScope(const UiScope &)=delete;UiScope &operator=(const UiScope &)=delete;
 };
 inline void *ui_window(void *parent,int x,int y,int w,int h,const void *desc,int count) {const San14LayoutApiV1 *a=get();return a&&a->ui_create_window?a->ui_create_window(parent,x,y,w,h,desc,count):nullptr;}
+// An original layout by name (870470 inside the sub-window assembly 3F90E0/866FA0/92D020), tracked as the scope owner's pane
+// (user 2026-12-08 위임 설정: the original 자동탐색 window 06_07_01_jinji_search_cn). Needs an open ui scope; activate it afterwards.
+inline void *ui_sublayout(void *parent,const char *name,float x,float y) {const San14LayoutApiV1 *a=get();return a&&a->load_sublayout?a->load_sublayout(parent,name,x,y):nullptr;}
 inline int ui_activate(void *pane) {const San14LayoutApiV1 *a=get();return a&&a->ui_activate?a->ui_activate(pane):-1;}
 inline void *ui_node(void *layout,int node) {const San14LayoutApiV1 *a=get();return a&&a->ui_node?a->ui_node(layout,node):nullptr;}
 inline int ui_node_text(void *layout,int node,const wchar_t *text) {const San14LayoutApiV1 *a=get();return a&&a->ui_set_node_text?a->ui_set_node_text(layout,node,text):-1;}
@@ -146,6 +149,16 @@ inline void *ui_duel_gauge(void *cell_a,void *cell_b,int x,int y) {const San14La
 inline int ui_move(void *object,int x,int y) {const San14LayoutApiV1 *a=get();return a&&a->set_position?a->set_position(object,x,y):-1;}
 inline int ui_pane_scale(void *pane,float scale) {const San14LayoutApiV1 *a=get();return a&&a->size>=offsetof(San14LayoutApiV1,ui_pane_scale)+sizeof(void *)&&a->ui_pane_scale?a->ui_pane_scale(pane,scale):-1;}
 inline int ui_node_rects(void *pane,int *out,int max) {const San14LayoutApiV1 *a=get();return a&&a->size>=offsetof(San14LayoutApiV1,ui_node_rects)+sizeof(void *)&&a->ui_node_rects?a->ui_node_rects(pane,out,max):-1;}
+// local471 keyboard block (Layout native_layout_input.inl): one state for every module; no Layout or an older one = no block
+inline int input_block(const char *owner,int on) {const San14LayoutApiV1 *a=get();return a&&a->size>=offsetof(San14LayoutApiV1,input_block)+sizeof(void *)&&a->input_block?a->input_block(owner,on):-1;}
+inline int ui_hover_reset(void *const *controls,int n) {const San14LayoutApiV1 *a=get();return a&&a->size>=offsetof(San14LayoutApiV1,ui_hover_reset)+sizeof(void *)&&a->ui_hover_reset?a->ui_hover_reset(controls,n):-1;}
+inline int ui_cells(void *control,const int *spec,int n) {const San14LayoutApiV1 *a=get();return a&&a->size>=offsetof(San14LayoutApiV1,ui_cells)+sizeof(void *)&&a->ui_cells?a->ui_cells(control,spec,n):-1;}
+inline int ui_cell_text(void *control,int index,const wchar_t *text,int colour) {const San14LayoutApiV1 *a=get();return a&&a->size>=offsetof(San14LayoutApiV1,ui_cell_text)+sizeof(void *)&&a->ui_cell_text?a->ui_cell_text(control,index,text,colour):-1;}
+inline int ui_node_image(void *pane,int node,int kind,int art) {const San14LayoutApiV1 *a=get();return a&&a->size>=offsetof(San14LayoutApiV1,ui_node_image)+sizeof(void *)&&a->ui_node_image?a->ui_node_image(pane,node,kind,art):-1;}
+inline bool input_blocked() {const San14LayoutApiV1 *a=get();return a&&a->size>=offsetof(San14LayoutApiV1,input_blocked)+sizeof(void *)&&a->input_blocked&&a->input_blocked()!=0;}
+inline int ui_attach(void *parent,int node,void *child) {const San14LayoutApiV1 *a=get();return a&&a->attach?a->attach(parent,node,child):-1;}
+inline void *ui_label(void *parent,int node) {const San14LayoutApiV1 *a=get();return a&&a->create_label?a->create_label(parent,node):nullptr;}
+inline int ui_position(void *object,int *x,int *y) {const San14LayoutApiV1 *a=get();return a&&a->get_position?a->get_position(object,x,y):-1;}
 inline void *ui_button(void *layout,int node,int style,int kind) {const San14LayoutApiV1 *a=get();return a&&a->clone_control?a->clone_control(layout,node,style,kind):nullptr;}
 inline int ui_text(void *control,const wchar_t *text) {const San14LayoutApiV1 *a=get();return a&&a->set_text?a->set_text(control,text):-1;}
 inline int ui_show(void *object,int on) {const San14LayoutApiV1 *a=get();return a&&a->set_visible?a->set_visible(object,on):-1;}

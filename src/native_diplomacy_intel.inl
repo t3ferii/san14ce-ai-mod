@@ -5,80 +5,27 @@
 #include "diplomacy_intel_profile.h"
 #include <cstddef>
 namespace diplomacy_intel {
-// Same-mod patches inside guarded ranges (user 2026-10-28, live PID9808: both
-// failed the guard and disabled overinvest/counterturn). Each window must hold
-// either the original bytes or that module's own known patch; it is hashed as
-// the original. Any other change still disables this feature.
-struct KnownPatch {unsigned rva,size;unsigned char original[8],patched[8];bool any_rel32_jump;};
-static const KnownPatch known_patches[]={
-    // advisor_briefing text relay: first MOV of 930D20 replaced by JMP rel32.
-    {GA(GA_9332B0),5,{0x48,0x89,0x5C,0x24,0x08},{0xE9},true},
-};
-// The modpack ability 200 cap inside 22FCE0 (docs/HISTORY.md 5.2): JE rel8 + NOP3, the JE target MOV ESI,100 (5 bytes) is
-// patched to an E9 by stats200. Found at run time exactly as native_modpack.inl modpack_clamp_short() does (never a raw RVA); 0 = not found.
-static unsigned clamp_short_target() {
-    unsigned r=GA(GA_231AFB);const unsigned char nop3[]={0x0F,0x1F,0x00},mov[]={0xBE,0x64,0x00,0x00,0x00};
-    if(!r || image[r]!=0x74 || ga::mcmp_at(image,r+2,nop3,3))return 0;
-    unsigned t=r+2+static_cast<unsigned>(static_cast<int>(static_cast<signed char>(image[r+1])));
-    if(!(t>r+5 && t<r+0x80))return 0;
-    return image[t]==0xE9 || !ga::mcmp_at(image,t,mov,5)?t:0;
-}
-static unsigned char guarded_byte(unsigned rva,bool &ok,unsigned t) {   // t = clamp_short_target(), computed once per guards_match
-    if(t && rva>=t && rva<t+5) {
-        static const unsigned char mov[]={0xBE,0x64,0x00,0x00,0x00};
-        if(!ga::mcmp_at(image,t,mov,5) || image[t]==0xE9)return mov[rva-t];
-        ok=false;return image[rva];
-    }
-    for(const auto &k:known_patches)if(rva>=k.rva && rva<k.rva+k.size) {
-        const unsigned char *p=image+k.rva;
-        if(!memcmp(p,k.original,k.size))return k.original[rva-k.rva];
-        if(k.any_rel32_jump?p[0]==0xE9:!memcmp(p,k.patched,k.size))return k.original[rva-k.rva];
-        return image[rva];   // neither the original nor this module's own patch: the guard hash decides (G1-d: the window moves with the build)
-    }
-    return image[rva];
-}
+// 2026-12-07: diplomacy_overinvest archived (development/retired/20261207_diplomacy_overinvest). Its guarded natives (rate 324BC0,
+// AI response 806DA0, the amount screens and sliders, 231770 with the modpack window, 930D20 with the advisor window) are no longer
+// called or hashed; the counterturn natives below are.
 static bool guards_match() {
     if(ga::mcmp_at(image,final_tail,final_tail_bytes,sizeof(final_tail_bytes)))return false;
-    const unsigned clamp_target=clamp_short_target();
     for(const auto &g:guards) {
-        unsigned long long h=0xcbf29ce484222325ull;bool ok=true;
-        for(unsigned i=0;i<g.size;++i)h=(h^guarded_byte(g.rva+i,ok,clamp_target))*0x100000001b3ull;
-        if(!ok || h!=g.hash)return false;
+        unsigned long long h=0xcbf29ce484222325ull;
+        for(unsigned i=0;i<g.size;++i)h=(h^image[g.rva+i])*0x100000001b3ull;
+        if(h!=g.hash)return false;
     }
     for(const auto &s:slots)if(pointer(image,s.rva)!=image+s.original)return false;
     for(const auto &s:sites)if(image[s.rva]!=0xE8 || s.rva+5+*reinterpret_cast<int *>(image+s.rva+1)!=s.original)return false;
     return true;
 }
-// local10 G4 5.2. 324BC0 has an 8th int argument [rsp+0x68] (cmp at +0xA9): non-zero scales the amount term by the global
-// read at +0xC0 (movd xmm0,[rip+disp], 70) /100. Returns that global's rva, or 0 when the shape differs. Plain memcmp; the 324BC0 guard
-// hash pins the whole function.
-static unsigned rate_reduce_rva() {
-    static const unsigned char cmp8[]={0x83,0x7C,0x24,0x68,0x00},movd[]={0x66,0x0F,0x6E,0x05};
-    const unsigned r=GA(GA_324BC0);
-    if(!r || memcmp(image+r+0xA9,cmp8,5) || memcmp(image+r+0xC0,movd,4))return 0;
-    return r+0xC8+static_cast<unsigned>(*reinterpret_cast<const int *>(image+r+0xC4));
-}
-// The four coefficient blocks of 322B30/324BC0 (k=4/5/8/9): each field is its own global (1a4a447d: +8/+0x14/+0x28 from the first one, not +12/+24/+44).
-struct CoefficientIds {unsigned divisor,multiplier,offset,rate_divisor,floor;};
-static bool coefficient_ids(int k,CoefficientIds &o) {
-    switch(k) {
-    case 4:o={GA(GA_1A4B534),GA(GA_1A4B540),GA(GA_1A4B54C),GA(GA_1A4B560),GA(GA_27D55B8)};return true;
-    case 5:o={GA(GA_1A4B79C),GA(GA_1A4B7A4),GA(GA_1A4B7B0),GA(GA_1A4B7C4),GA(GA_27D55D0)};return true;
-    case 8:o={GA(GA_1A4B59C),GA(GA_1A4B5A8),GA(GA_1A4B5B4),GA(GA_1A4B5C8),GA(GA_27D55BC)};return true;
-    case 9:o={GA(GA_1A4B700),GA(GA_1A4B708),GA(GA_1A4B714),GA(GA_1A4B728),GA(GA_27D55C4)};return true;
-    default:return false;
-    }
-}
 #if (defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)) || defined(DIPLOMACY_INTEL_FIXTURE)
 using namespace diplomacy_intel_core;
-using Rate=int(__fastcall *)(Obj,Obj,Obj,int,int,int,int,int);
-static unsigned rate_reduce;   // rva of the 70 percent global
 using Resolve=int(__fastcall *)(Obj,Obj,Obj,int,Obj,int,int);
 struct FinalArgs {Obj force=nullptr,person=nullptr,target=nullptr,object=nullptr;int kind=0;};
 struct Pending {Obj state=nullptr;Round round;FinalArgs args;DWORD thread=0;
 #ifndef NO_RUNTIME_LOG
     int last_phase=-1,last_amount=-1,last_start=-2147483647,last_display=-2147483647,last_score=-2147483647;
-    int rate_base=-2147483647,rate_amount=-1,rate_kind=-1,rate_defending=-1;
 #endif
 };
 static Pending pending;
@@ -163,9 +110,6 @@ static bool incoming(Obj w) {
     auto is_player=fn<int(__fastcall *)(Obj)>(GA(GA_235150));
     return !is_player(pointer(w,0x180)) && is_player(pointer(w,0x190));
 }
-static bool over(Obj w) {
-    return mod_features.diplomacy_overinvest && incoming(w) && number(w,0x220)==0;
-}
 static unsigned __fastcall enter(Obj state) { COST_SCOPE("enter");
     pending={};
     unsigned r=fn<unsigned(__fastcall *)(Obj)>(GA(GA_8133D0))(state);
@@ -174,47 +118,6 @@ static unsigned __fastcall enter(Obj state) { COST_SCOPE("enter");
 static void __fastcall leave(Obj state,Obj second,Obj third) { COST_SCOPE("leave");
     if(pending.state==state)pending={};
     fn<void(__fastcall *)(Obj,Obj,Obj)>(GA(GA_812D70))(state,second,third);
-}
-// Reproduce the native amount coefficient selection from the ASSEMBLY, not the
-// incomplete Ghidra SSE pseudocode. Numeric balance tables remain game-owned.
-static Coefficients coefficients(Obj person,Obj target,int k,bool defending) {
-    if(defending)person=table(0x158,word(target,0x52),6000);
-    if(!person)return {};
-    int stat=fn<int(__fastcall *)(Obj,int,int)>(GA(GA_231770))(person,3,0xFFF);
-    unsigned weight=stat>=number(image,GA(GA_1A4B830))?GA(GA_1A4B83C):
-        stat>=number(image,GA(GA_1A4B848))?GA(GA_1A4B854):stat>=number(image,GA(GA_1A4B860))?GA(GA_1A4B86C):GA(GA_1A4B878);
-    CoefficientIds f;
-    if(!coefficient_ids(k,f) || !f.divisor)return {};
-    return {static_cast<double>(number(image,weight)),static_cast<double>(number(image,f.divisor)),
-        static_cast<double>(number(image,f.multiplier)),static_cast<double>(number(image,f.offset)),
-        static_cast<double>(number(image,f.rate_divisor)),static_cast<double>(number(image,f.floor))};
-}
-static int __fastcall rate(Obj force,Obj person,Obj target,int k,int base,int amount,int defending,int reduced) { COST_SCOPE("rate");
-    Obj w=window();
-    bool modified=over(w) && target==pointer(w,0x190) && force==pointer(w,0x180) && defending;
-    Coefficients c=modified?coefficients(person,target,k,true):Coefficients{};
-    const double reduce_percent=reduced?static_cast<double>(number(image,rate_reduce)):0.0;
-    int result=modified && usable(c) && (!reduced || reduce_percent>0)?score(base,amount,true,c,reduce_percent)
-        :fn<Rate>(GA(GA_324BC0))(force,person,target,k,base,amount,defending,reduced);
-    if(reduced && modified)log_event("diplomacy_rate_reduced",base,amount,result);
-#ifndef NO_RUNTIME_LOG
-    if(trace_owner() && (pending.rate_base!=base || pending.rate_amount!=amount || pending.rate_kind!=k || pending.rate_defending!=defending)){
-        pending.rate_base=base;pending.rate_amount=amount;pending.rate_kind=k;pending.rate_defending=defending;
-        log_event("diplomacy_rate_input",base,amount,defending);log_event("diplomacy_rate_output",k,result,modified && usable(c));
-    }
-#endif
-    return result;
-}
-static int __fastcall ai_response(int phase,Obj command,int spent,int *value) { COST_SCOPE("ai_response");
-    int raw=*value;
-    const bool keep=over(window()) && final_scope==pending.state && command==pointer(pending.state,0x4B0);
-    if(keep)*value=probability(raw);
-    int amount=fn<int(__fastcall *)(int,Obj,int,int *)>(GA(GA_806DA0))(phase,command,spent,value);
-    if(keep)*value=preserve_reserve(raw,*value);
-#ifndef NO_RUNTIME_LOG
-    if(trace_owner())log_event("diplomacy_ai_response",raw,*value,amount);
-#endif
-    return amount;
 }
 static int __fastcall resolve(Obj force,Obj person,Obj target,int k,Obj object,int value,int special) { COST_SCOPE("resolve");
     Obj w=window();
@@ -304,54 +207,12 @@ static void __fastcall final_phase(Obj state) { COST_SCOPE("final_phase");
     if(pending.round.deferred)rearm(state);
     final_scope=saved;
 }
-static void text(Obj w,int id,const wchar_t *value) {fn<void(__fastcall *)(Obj,int,const wchar_t *,int)>(GA(GA_9332B0))(w+0x130,id,value,1);}
-// 1a4a447d: the four amount-screen refresh functions take a second int (state 9 passes 1, the others 0; 1 or states 10/11 make 324960 receive arg8=1).
-// The native fall-through forwards it unchanged; the previous-build originals ignored EDX.
-template<unsigned Original> static void __fastcall refresh(Obj w,int mode) {
-    if(!over(w) || number(pending.state,0x4D8)!=8 || number(w,0x224)!=0 || number(w,0x208)>=number(w,0x20C)) {
-        fn<void(__fastcall *)(Obj,int)>(GA(Original))(w,mode);return;
-    }
-    // Native 82C510/82C960/82CD60/82D170 amount-controls branch, using the
-    // available resource as maximum instead of 3228F0's 100%-threshold amount.
-    const int available=number(w,0x20C);
-    const int amount_id=Original==GA_82F030?0x3C:Original==GA_82F490?0x7A:0x4A;
-    const int total_id=Original==GA_82F030?0x42:Original==GA_82F490?0x80:0x50;
-    const int slider_id=Original==GA_82F030?0x4D:Original==GA_82F490?0x8B:0x5B;
-    const int marker_id=Original==GA_82F030?0x49:Original==GA_82F490?0x87:0x57;
-    int selected=number(w,0x210);if(selected<0)selected=0;if(selected>available)selected=available;
-    number(w,0x210)=selected;number(w,0x21C)=available;
-    fn<void(__fastcall *)(Obj,int,int)>(GA(GA_931D40))(w+0x130,amount_id,1);
-    wchar_t value[64];swprintf_s(value,L"%d",selected);text(w,amount_id,value);
-    swprintf_s(value,L"/%d",available);text(w,total_id,value);
-    Obj slider=fn<Obj(__fastcall *)(Obj,int)>(GA(GA_92F390))(w+0x130,slider_id);
-    if(!slider)return;
-    (*reinterpret_cast<void(__fastcall **)(Obj,int)>(pointer(slider,0)+0xD0))(slider,1);
-    fn<void(__fastcall *)(Obj,int)>(GA(GA_85D490))(slider,available);
-    fn<void(__fastcall *)(Obj,int)>(GA(GA_85D4D0))(slider,available);
-    fn<void(__fastcall *)(Obj,int)>(GA(GA_85F2B0))(slider,selected);
-    fn<void(__fastcall *)(Obj,int,int)>(GA(GA_931DA0))(w+0x130,marker_id,0);
-}
-template<unsigned Original> static void __fastcall redraw(Obj w,float value) {
-    fn<void(__fastcall *)(Obj,float)>(GA(Original))(w,value);
-    if(!over(w))return;
-    int raw=number(w,0x218);if(raw>=0)return;
-    const int defense_id=Original==GA_82FD50?0x75:Original==GA_8300B0?0x56:0x83;
-    wchar_t label[64];swprintf_s(label,L"%d%%",100-raw);text(w,defense_id,label);
-}
-static void *replacements[]={reinterpret_cast<void *>(&frame),reinterpret_cast<void *>(&enter),reinterpret_cast<void *>(&leave),reinterpret_cast<void *>(&event),
-    reinterpret_cast<void *>(&refresh<GA_82F030>),reinterpret_cast<void *>(&redraw<GA_82FD50>),
-    reinterpret_cast<void *>(&refresh<GA_82EB90>),reinterpret_cast<void *>(&redraw<GA_830410>),
-    reinterpret_cast<void *>(&refresh<GA_82F490>),reinterpret_cast<void *>(&redraw<GA_8300B0>),
-    reinterpret_cast<void *>(&refresh<GA_82F8F0>),reinterpret_cast<void *>(&redraw<GA_830410>)};
+static void *replacements[]={reinterpret_cast<void *>(&frame),reinterpret_cast<void *>(&enter),reinterpret_cast<void *>(&leave),reinterpret_cast<void *>(&event)};
 static CallLink links[sizeof(sites)/sizeof(sites[0])];
 bool install() {
     if(!guards_match())return false;
-    rate_reduce=rate_reduce_rva();
-    log_event("diplomacy_rate_form",rate_reduce!=0,rate_reduce?number(image,rate_reduce):-1);
-    if(!rate_reduce)return false;
     Obj relay=allocate_near(image+sites[0].rva);if(!relay)return false;
-    void *targets[]={reinterpret_cast<void *>(&rate),reinterpret_cast<void *>(&rate),reinterpret_cast<void *>(&rate),
-        reinterpret_cast<void *>(&rate),reinterpret_cast<void *>(&ai_response),reinterpret_cast<void *>(&resolve),reinterpret_cast<void *>(&final_phase)
+    void *targets[]={reinterpret_cast<void *>(&resolve),reinterpret_cast<void *>(&final_phase)
 #ifndef NO_RUNTIME_LOG
         ,reinterpret_cast<void *>(&native_roll)
 #endif
@@ -377,7 +238,7 @@ bool install() {
         restore_link(final_tail_link);
         log_event("diplomacy_intel_publish_rejected");return false;
     }
-    log_event("diplomacy_intel_installed",mod_features.diplomacy_overinvest,mod_features.diplomacy_counterturn);return true;
+    log_event("diplomacy_intel_installed",0,mod_features.diplomacy_counterturn);return true;
 }
 #endif
 }

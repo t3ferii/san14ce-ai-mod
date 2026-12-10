@@ -46,7 +46,8 @@
   "items": [
    {
     "section": "performance",
-    "key": "layout_keep"
+    "key": "layout_keep",
+    "retired": true
    }
   ]
  },

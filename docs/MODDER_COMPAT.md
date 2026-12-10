@@ -27,11 +27,13 @@
 | `SAN14_Layout.dll` | 훅 관리자와 화면(UI) 훅. 모든 모듈의 훅 등록을 받아 한 번에 건다 |
 | `SAN14_CombatAI.dll` | 컴퓨터 AI 판단 |
 | `SAN14_Convenience.dll` | 그 밖의 기능. 훅 가드와 게시를 조정한다 |
-| `SAN14_CCZ.dll`, `SAN14_ModPack.dll` | 조조전 탭 기능, 다른 모더 패치의 이식. 편의 모듈이 불러온다 |
+| `SAN14_CCZ.dll` | 조조전 탭 기능. 편의 모듈이 불러온다 |
+| `SAN14_ScenarioEditor.dll` | 시나리오 편집기(독립, 사용자 예외 2026-12-02). 로더가 Layout 다음에 불러온다 |
+| (퇴역) `SAN14_ModPack.dll`·`SAN14_Multiplay.dll` | 2026-12-04 퇴역. 다른 모더 패치 이식(`modpack-v16`)은 편의 DLL 안에 있다 |
 | `AI_TacticsMod\기능설정.ini` | 모든 설정. 키 목록은 `docs/FEATURE_SWITCHES.md`, `development/installer_map.json` |
 | `SAN14_AITactics.log`, `SAN14_CombatAI.log` | 진단판에서만 남는 로그. 배포판에는 진단 코드가 없다 |
 
-불러오는 순서는 이렇다(`src/module_loader.cpp`). 게임이 `dinput8.dll`을 불러오면 로더가 별도 스레드를 띄운다. 그 스레드가 Layout → 전투 → 편의 모듈 순으로 불러오고, 편의 모듈이 조조전·ModPack 모듈을 불러온다. 모든 모듈이 훅을 등록한 뒤 Layout이 한 번에 게시한다. `기능설정.ini`의 `[groups]` 키 `combat`·`convenience`·`performance`가 모두 0이면 아무것도 불러오지 않는다.
+불러오는 순서는 이렇다(`src/module_loader.cpp`). 게임이 `dinput8.dll`을 불러오면 로더가 별도 스레드를 띄운다. 그 스레드가 Layout → 전투 → 편의 모듈 순으로 불러오고, 편의 모듈이 조조전 모듈을 불러온다. 시나리오 편집기는 로더가 Layout 다음에 불러온다. 모든 모듈이 훅을 등록한 뒤 Layout이 한 번에 게시한다. `기능설정.ini`의 `[groups]` 키 `combat`·`convenience`·`performance`가 모두 0이면 아무것도 불러오지 않는다.
 
 기능 하나는 모듈 하나다. 모듈마다 매니페스트(`development/modules/<id>/module.json`)가 있고, 여기에 소유 파일·설정 키·훅 자리·검사 경로가 적혀 있다. 전체 표는 `docs/MODULES.md`다.
 

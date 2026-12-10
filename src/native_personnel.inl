@@ -88,6 +88,7 @@ namespace personnel_links {
 static bool (*skip_second_search)(Obj context);
 static void (*arm)(Obj context,bool selected);
 static void (*learn_instead)(Obj officer);
+static bool (*governor_home)(Obj officer);   // local362 governor_lead
 static const bool *injury;
 static bool injury_on() {return injury && *injury;}
 }
@@ -207,6 +208,8 @@ static uint64_t __fastcall personnel_search_command(Obj node,Obj context,Obj sub
         if(personnel_links::learn_instead)personnel_links::learn_instead(personnel_context_object(node,context,0x3C));   // local150 ai_learn: a tactic with the order instead
         return 2;
     }
+    // local362 governor_lead: a computer city's governor is not sent on search (before the order is spent)
+    if(personnel_links::governor_home && personnel_links::governor_home(personnel_context_object(node,context,0x3C)))return 2;
     if(enabled && personnel_links::injury_on()) {
 #else
     if(enabled) {

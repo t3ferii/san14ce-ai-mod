@@ -14,10 +14,13 @@ def exports(path):
         address=struct.unpack('<I',pe.read(names+i*4,4))[0]
         result.append(pe.read(address,80).split(b'\0')[0].decode('ascii'))
     return sorted(result)
-expected={'dinput8.dll':['DirectInput8Create'],'SAN14_CombatAI.dll':['AIInitialize','SAN14CombatAmbush','SAN14CombatGetApi','SAN14CombatSeasonMobility','SAN14CombatWallAge'],
-          'SAN14_Convenience.dll':['AIInitialize','SAN14ConvenienceInitialize'],'SAN14_CCZ.dll':['SAN14CczGetApi'],
+expected={'dinput8.dll':['DirectInput8Create'],'SAN14_CombatAI.dll':['AIInitialize','SAN14CombatAmbush','SAN14CombatDescribeArmy','SAN14CombatGetApi','SAN14CombatRoutePanel','SAN14CombatSeasonMobility','SAN14CombatWallAge'],
+          'SAN14_Convenience.dll':['AIInitialize','SAN14ConvenienceInitialize','SAN14ConvenienceOverlayInstall','SAN14TerrainEditorMark','SAN14TerrainEditorMarks','SAN14TerrainEditorSync'],'SAN14_CCZ.dll':['SAN14CczGetApi'],
           # User exception 2026-11-05: the fifth DLL. Release Layout exports exactly the API entry, initialize and publish.
-          'SAN14_Layout.dll':['SAN14LayoutGetApi','SAN14LayoutInitialize','SAN14LayoutPublish']}
+          'SAN14_Layout.dll':['SAN14LayoutGetApi','SAN14LayoutInitialize','SAN14LayoutPublish'],
+          # 2026-11-24 user: the seventh DLL (2P / network play state), loaded by the convenience module.
+          'SAN14_Multiplay.dll':['SAN14MultiplayGetApi'],
+          'SAN14_ScenarioEditor.dll':['SAN14EditorExtraTrait','SAN14EditorInitialize','SAN14EditorReady','SAN14EditorSessionActive','SAN14EditorTitleIdle','SAN14EditorTitleRequest']}
 checks=0
 for name,names in expected.items():
     assert exports(binary/name)==names,(name,exports(binary/name));checks+=1

@@ -14,6 +14,11 @@ static constexpr unsigned kUnknown=200;
 inline bool unique(unsigned id) {return (id>=31 && id<=130) || (id>=140 && id<=183);}
 inline bool trade(unsigned id) {return id==137 || id==138 || id==139;}
 inline bool tribe(unsigned id) {return id>=131 && id<=136;}
+// local362 (user 2026-12-02 "강력전법 + 교역전법 들때 아수라진은 무장 50이상아만 안식사법도 지력 60이상만 구갑대열은 관계 X 전법 습득에도
+// 이조건을 걸면 좋겠어" -> "무력 50이 맞아. 강력전법이 없어도 우리 전법 우선순위 걸어둔게 있잖아 거기에도 조건걸어"): a computer officer
+// takes 아수라진 (137) only with 무력 >= 50 and 안식사법 (138) only with 지력 >= 60, in the departure choice and in learning;
+// 구갑대열 (139) and every other tactic freely. Tactics already learned stay ("4. 그대로 냅둬").
+inline bool trade_fit(unsigned id,int war,int intelligence) {return id==137?war>=50:id==138?intelligence>=60:true;}
 // Lower is better: 0 unique, 1 trade, 2 other tribe tactics, 10 + list position, kUnknown otherwise.
 inline unsigned rank(unsigned id,bool martial) {
     if(unique(id))return 0;

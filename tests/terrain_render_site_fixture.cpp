@@ -1,6 +1,8 @@
 // User/Claude 2026-10-29: standalone fixture instrumentation declaration.
 #ifndef COST_SCOPE
 #define COST_SCOPE(name) do {} while(0)
+#define COST_ORIG(name) do {} while(0)
+#define COST_EXTRA(name) do {} while(0)
 #endif
 // User 2026-10-29: exercise production original_site with mocked Windows APIs.
 // A game-folder proxy may own the basename while code/table live in System32.

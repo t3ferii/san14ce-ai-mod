@@ -2,6 +2,8 @@
 
 Only E7A28866 changes. Existing records/bank bytes remain byte-for-byte intact.
 Native CTitleState 4E81D0 binds 13,20,22,24,26,28,30,32; their IDs stay fixed.
+2026-12-02 (scenario editor v2): 37 -> 41 nodes. 37/38 = 조조전 row + art (1360,940), 39/40 = 「시나리오 편집」 row + art directly above
+(1360,840). The 39-node payload of the 조조전-only install is a known previous version and is replaced.
 """
 from pathlib import Path
 import argparse,base64,hashlib,json,struct,sys,zlib
@@ -34,9 +36,10 @@ def append_names(tabs,names):
         for name in names:offsets.append(len(body));body+=struct.pack('<I',len(name))+name
         out+=struct.pack('<III',kind,len(offsets),12+4*len(offsets)+len(body))+struct.pack('<%dI'%len(offsets),*offsets)+body
     assert at==len(tabs);return out
-def patch(d,*,bottom_right=True):
+def patch(d,*,bottom_right=True,editor=True):
     assert sha(d)==ORIGINAL,'Unexpected title layout: preserve it instead of overwriting'
     sections,sec,hsize,recs,tabs=split(d);assert len(recs)==37
+    added=4 if editor else 2;count=37+added
     original=list(recs);recs=list(map(bytearray,recs))
     assert len(recs[32])==88 and len(recs[33])==736
     assert struct.unpack_from('<HHH',recs[32],50)==(12,0,1)
@@ -45,23 +48,31 @@ def patch(d,*,bottom_right=True):
     if not bottom_right:
         for i in (13,20,22,24,26,28,30,32):
             y=struct.unpack_from('<f',recs[i],12)[0];struct.pack_into('<f',recs[i],12,y+84.5)
-    parent_children=struct.unpack_from('<H',recs[12],54)[0];struct.pack_into('<H',recs[12],54,parent_children+1)
+    parent_children=struct.unpack_from('<H',recs[12],54)[0];struct.pack_into('<H',recs[12],54,parent_children+added//2)
     row=bytearray(original[32]);art=bytearray(original[33]);struct.pack_into('<HH',row,0,37,37);struct.pack_into('<HH',art,0,38,38);struct.pack_into('<H',art,50,37)
     if bottom_right:struct.pack_into('<ff',row,8,400.0,-400.0) # Native position 1360,940; size510x96, margins50/44.
-    recs+=[row,art];nrec=b''.join(recs);xtab=append_names(tabs,[b'02_01_menu_btn_ccz',b'base_ccz'])
-    head=bytearray(d[sec:sec+hsize]);struct.pack_into('<III',head,4,hsize+len(nrec)+len(xtab),len(nrec),len(xtab));struct.pack_into('<H',head,18,39);struct.pack_into('<I',head,24,hsize+len(nrec))
+    recs+=[row,art];names=[b'02_01_menu_btn_ccz',b'base_ccz']
+    if editor:   # parent-local y is up: 540-840 = -300 puts the row centre at screen 1360,840, 100 px above 조조전 (row height 96)
+        erow=bytearray(original[32]);eart=bytearray(original[33]);struct.pack_into('<HH',erow,0,39,39);struct.pack_into('<HH',eart,0,40,40);struct.pack_into('<H',eart,50,39)
+        struct.pack_into('<ff',erow,8,400.0,-300.0)
+        recs+=[erow,eart];names+=[b'02_01_menu_btn_editor',b'base_editor']
+    nrec=b''.join(recs);xtab=append_names(tabs,names)
+    head=bytearray(d[sec:sec+hsize]);struct.pack_into('<III',head,4,hsize+len(nrec)+len(xtab),len(nrec),len(xtab));struct.pack_into('<H',head,18,count);struct.pack_into('<I',head,24,hsize+len(nrec))
     _,_,oldtotal=next(s for s in sections if s[0]==1)
     out=bytearray(d[:sec])+head+nrec+xtab+d[sec+oldtotal:]
     # +20 is a uint16 node count. +22 is a separate original field (4 here).
     # A uint32 write erased it; the footer layout happened to have zero there.
-    struct.pack_into('<I',out,8,len(out));struct.pack_into('<H',out,20,39)
+    struct.pack_into('<I',out,8,len(out));struct.pack_into('<H',out,20,count)
     # Count declarations for the appended 0x58 and 0x2E0 records.
-    for offset in (24,30):struct.pack_into('<H',out,offset,struct.unpack_from('<H',d,offset)[0]+1)
-    _,_,_,after,_=split(out);assert len(after)==39
+    for offset in (24,30):struct.pack_into('<H',out,offset,struct.unpack_from('<H',d,offset)[0]+added//2)
+    _,_,_,after,_=split(out);assert len(after)==count
     allowed={12} if bottom_right else {12,13,20,22,24,26,28,30,32}
     assert all(after[i]==original[i] for i in range(37) if i not in allowed)
     assert after[37][4:8]==original[32][4:8] and after[37][16:]==original[32][16:]
     assert after[38][4:50]==original[33][4:50] and after[38][52:]==original[33][52:]
+    if editor:
+        assert after[39][4:8]==original[32][4:8] and after[39][16:]==original[32][16:] and struct.unpack_from('<ff',after[39],8)==(400.0,-300.0)
+        assert after[40][4:50]==original[33][4:50] and after[40][52:]==original[33][52:] and struct.unpack_from('<H',after[40],50)[0]==39
     assert out[22:24]==d[22:24] and out[32:76]==d[32:76]
     return bytes(out)
 def entry(raw,body):
@@ -78,8 +89,8 @@ def main():
     base=(P/'research/ui_atlas/layout_bodies/E7A28866.lcsk').read_bytes();body=patch(base)
     if existing:
         old=existing[0];raw=before[old['offset']:old['offset']+old['size']]
-        previous=patch(base,bottom_right=False);former=bytearray(previous);struct.pack_into('<I',former,20,39)
-        assert g1t.decompress(raw) in (body,previous,bytes(former)),'Unknown local title layout; do not overwrite'
+        ccz_only=patch(base,editor=False);previous=patch(base,bottom_right=False,editor=False);former=bytearray(previous);struct.pack_into('<I',former,20,39)
+        assert g1t.decompress(raw) in (body,ccz_only,previous,bytes(former)),'Unknown local title layout; do not overwrite'
         index=base64.b64decode(old['original_entry'])
     else:
         raw=g1t.raw_entry(K);assert sha(g1t.decompress(raw))==ORIGINAL
@@ -88,7 +99,7 @@ def main():
     assert struct.unpack_from('<I',index,36)[0]==K
     record=dict(ktid=K,offset=len(before),size=len(new),dsz=len(body),original_entry=base64.b64encode(index).decode())
     kept=[r for r in j['records'] if r['ktid']!=K]
-    bank=before+new;result=dict(j);result.update(bank_sha256=sha(bank),bank_size=len(bank),records=kept+[record],ccz_title=dict(layout=K,node=37,art=38,nodes=39,original_sha256=ORIGINAL,native_position=[1360,940],original_menu_preserved=True))
+    bank=before+new;result=dict(j);result.update(bank_sha256=sha(bank),bank_size=len(bank),records=kept+[record],ccz_title=dict(layout=K,node=37,art=38,nodes=41,original_sha256=ORIGINAL,native_position=[1360,940],original_menu_preserved=True,editor_node=39,editor_art=40,editor_position=[1360,840]))
     if existing:result['replaces_ktids']=[K]
     out.mkdir(parents=True,exist_ok=False)
     (out/'traits9_layout.bin').write_bytes(bank);(out/'traits9_layout.json').write_text(json.dumps(result,ensure_ascii=False,indent=1)+'\n',encoding='utf-8')

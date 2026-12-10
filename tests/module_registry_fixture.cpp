@@ -24,8 +24,8 @@ static unsigned checks;
 static void check(bool value,const char *label) {++checks;if(!value){fprintf(stderr,"FAIL: %s\n",label);exit(1);}}
 // Frozen copy of the pre-W4 end of split_feature_guards (main 7b343e3): the only hand-written dependency closure.
 static void legacy_closure(ModFeatures &f) {
-    f.domestic_free=f.domestic && f.domestic_free;f.domestic_direct=f.domestic && f.domestic_direct;
-    f.awards_ai=f.awards && f.awards_ai;f.stats200_growth=f.stats200 && f.stats200_growth;
+    f.domestic_free=f.domestic && f.domestic_free;
+    f.stats200_growth=f.stats200 && f.stats200_growth;   // 2026-12-07: awards_ai no longer follows awards (computer distribution split)
     // local17 (2026-11-10): the new child keys follow their parents (development/module_registry.json requires).
     f.awards_horse=f.awards_ai && f.awards_horse;f.awards_v16=f.awards_ai && f.awards_v16;f.merit_bond16=f.merit && f.merit_bond16;
     f.briefing16=f.advisor_briefing && f.briefing16;f.expert_ingame=f.battle_rules && f.expert_ingame;

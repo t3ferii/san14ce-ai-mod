@@ -25,5 +25,12 @@ try {
         if($LASTEXITCODE -ne 0){throw 'Progress hook, fallback or rollback comparison failed.'}
         [IO.File]::WriteAllText((Join-Path $taskProject 'build\progress_native_fixture.json'),($taskResult | Select-Object -Last 1),(New-Object Text.UTF8Encoding($false)))
         $taskResult
+        # 2026-12-09 strategy_chain (perf1209-2): the strategy hand-over chain's decisions on fake state managers
+        & cl.exe /nologo /W4 /WX /utf-8 /O2 /MT /std:c++17 /EHsc (Join-Path $taskProject 'tests\strategy_chain_fixture.cpp') /Festrategy_chain_fixture.exe /link kernel32.lib
+        if($LASTEXITCODE -ne 0){throw 'Strategy chain fixture build failed.'}
+        $taskResult=& '.\strategy_chain_fixture.exe'
+        if($LASTEXITCODE -ne 0){throw 'Strategy chain decisions failed.'}
+        [IO.File]::WriteAllText((Join-Path $taskProject 'build\strategy_chain_fixture.json'),($taskResult | Select-Object -Last 1),(New-Object Text.UTF8Encoding($false)))
+        $taskResult
     } finally {Pop-Location}
 } finally {$env:PATH=$taskSavedPath;$env:INCLUDE=$taskSavedInclude;$env:LIB=$taskSavedLib}

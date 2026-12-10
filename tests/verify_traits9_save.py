@@ -35,7 +35,8 @@ for path in (P/'src').glob('*'):
     # game_addresses_data.inl (generated, 2026-11-05) is the address table: its RVA/id integer literals are table data, never a hook site.
     values={int(x,16) for x in re.findall(r'0[xX][0-9a-fA-F]+',path.read_text(encoding='utf-8'))}
     # trait_hover (2026-11-06) only reads the traits9-patched count compare 23064A (83 FB 05|09) to detect nine traits; no write.
-    reads={0x2320AA} if path.name=='trait_hover_profile.h' else set()
+    # local398 posts (scenario_editor_dll.cpp) reads the same byte to know the slot limit (5 or 9) for the post trait; no write.
+    reads={0x2320AA} if path.name in ('trait_hover_profile.h','scenario_editor_dll.cpp') else set()
     hits=[hex(v) for a,n in ranges for v in values if a<=v<a+n and v not in reads]
     check(not hits,'existing hook candidate '+path.name+str(hits))
 # Original native person load already copies all nine u16 trait IDs at +118.

@@ -3,6 +3,8 @@
 // User/Claude 2026-10-29: standalone fixture instrumentation declaration.
 #ifndef COST_SCOPE
 #define COST_SCOPE(name) do {} while(0)
+#define COST_ORIG(name) do {} while(0)
+#define COST_EXTRA(name) do {} while(0)
 #endif
 // User/Claude 2026-10-29: real tree queue/wrapper, synthetic objects and setters.
 #define WIN32_LEAN_AND_MEAN

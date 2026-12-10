@@ -41,7 +41,7 @@ OVERRIDE = {
     'personnel.merit': 'merit', 'personnel.merit_troops_level': 'merit', 'personnel.merit_friendship': 'merit',
     'personnel.injury': 'injury', 'personnel.injury_herbal': 'injury',
     'personnel.ai_search2': 'corps-domestic', 'personnel.officer_first': 'corps-domestic',
-    'personnel.officer_rotation': 'officer-rotation',
+    'personnel.officer_rotation': 'ai', 'combat.officer_rotation': 'ai',   # 10.9: officer rotation is part of the combat AI module
     'domestic.region_officers': 'region-officers', 'domestic.region_officer_traits': 'region-officers',
     'domestic.population': 'domestic', 'domestic.population_rate': 'domestic',
     'extensions.battle_deaths': 'battle-deaths', 'extensions.tooltip_collab': 'trait-hover',

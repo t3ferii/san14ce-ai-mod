@@ -198,10 +198,16 @@ function Get-TraitLayoutPlan($State,$Patch,[bool]$Install,$FeatureValues=$null) 
     # user 2026-11-09 (PW36b): the two auto-command toggles own the main-screen layout 00_02_00_mein_pk (both KTIDs).
     # local17: the keys default off, so a missing key keeps the records out (rule: off = original screen). No feature values at all
     # (fixtures, Restore) keeps the local16 meaning: every record of the bank.
-    $taskAutoKeys=@([uint32]0x24E16FBE,[uint32]0x036BB544)
+    # 2026-12-08 step 3: the delegation settings window layout (09_01_01_event_list_offset_00_en, 4478851E) follows the same two toggles.
+    # local461: the 제외 무장/도시 pick window (11_01_08_00_item_en, 4ACE73EE) too.
+    $taskAutoKeys=@([uint32]0x24E16FBE,[uint32]0x036BB544,[uint32]0x4478851E,[uint32]0x4ACE73EE)
     $taskAutoOn=$null -eq $FeatureValues -or (-not $taskTraceOnly -and $FeatureValues['groups.convenience'] -ne 0 -and (($FeatureValues.Contains('game_flow.auto_search') -and $FeatureValues['game_flow.auto_search'] -ne 0) -or ($FeatureValues.Contains('game_flow.auto_reward') -and $FeatureValues['game_flow.auto_reward'] -ne 0)))
     # user 2026-11-03: groups.ccz master also owns the CCZ layout records.
     $taskCczOn=$null -eq $FeatureValues -or (-not $taskTraceOnly -and $FeatureValues['groups.convenience'] -ne 0 -and (-not $FeatureValues.Contains('groups.ccz') -or $FeatureValues['groups.ccz'] -ne 0) -and $FeatureValues['ccz.ccz_sprites'] -ne 0)
+    # 2026-12-08 officer_filter: the officer list anchor node (00_03_00_list_re, A3B4A82E) and the search panel layout
+    # (12_01_01_help_offset_04_en, A8EDFDA8) belong to [officer_ui] officer_filter. Code default off: a missing key keeps them out.
+    $taskOfficerKeys=@([uint32]0xA3B4A82EL,[uint32]0xA8EDFDA8L,[uint32]0x52337EC8L)
+    $taskOfficerOn=$null -eq $FeatureValues -or (-not $taskTraceOnly -and $FeatureValues['groups.convenience'] -ne 0 -and $FeatureValues.Contains('officer_ui.officer_filter') -and $FeatureValues['officer_ui.officer_filter'] -ne 0)
     # 2026-11-05 local3: the four nine-slot trait records follow the EXE build only (the ini / group switches keep their earlier
     # behaviour for these records: they stay applied; a follow-up decision, see docs/HISTORY.md section 12).
     $taskTraits9Keys=@([uint32]0x49F89AB3,[uint32]0x7C471B31,[uint32]0x9EA0EB77L,[uint32]0xF1D669AFL)
@@ -268,7 +274,7 @@ function Get-TraitLayoutPlan($State,$Patch,[bool]$Install,$FeatureValues=$null) 
         if($null -eq $taskBank) {
             $taskPlan.Messages+='비어 있는 ScreenLayout 번호(24~30)가 없어 개성 9칸 화면 확장을 건너뜁니다.'
         } else {
-            $taskSelected=@($taskRecords | Where-Object {($taskCczOn -or $taskCczKeys -notcontains [uint32]$_.ktid) -and ($taskSpeedOn -or $taskSpeedKeys -notcontains [uint32]$_.ktid) -and ($taskAutoOn -or $taskAutoKeys -notcontains [uint32]$_.ktid) -and ($taskTraits9On -or $taskTraits9Keys -notcontains [uint32]$_.ktid)})
+            $taskSelected=@($taskRecords | Where-Object {($taskCczOn -or $taskCczKeys -notcontains [uint32]$_.ktid) -and ($taskSpeedOn -or $taskSpeedKeys -notcontains [uint32]$_.ktid) -and ($taskAutoOn -or $taskAutoKeys -notcontains [uint32]$_.ktid) -and ($taskTraits9On -or $taskTraits9Keys -notcontains [uint32]$_.ktid) -and ($taskOfficerOn -or $taskOfficerKeys -notcontains [uint32]$_.ktid)})
             $taskResult=Set-TraitLayout $taskIndex $taskSelected $taskBank
             if($taskResult.Skipped.Count){$taskPlan.Messages+=('다른 모드가 바꾼 무장 화면 {0}개는 그대로 두었습니다. 해당 화면의 개성은 5칸으로 표시됩니다.' -f $taskResult.Skipped.Count)}
             if($taskResult.Applied.Count) {
@@ -304,12 +310,16 @@ function Remove-SeasonData($Keep) {
 }
 function Invoke-SplitPackage {
     Assert-GameClosed
-    $taskAllowed=@('SAN14_CombatAI.dll','SAN14_Convenience.dll','SAN14_CCZ.dll','SAN14_Layout.dll','SAN14_ModPack.dll','SAN14_전법설명.txt')+$taskLegacyLayout
+    $taskAllowed=@('SAN14_CombatAI.dll','SAN14_Convenience.dll','SAN14_CCZ.dll','SAN14_Layout.dll','SAN14_ModPack.dll','SAN14_Multiplay.dll','SAN14_ScenarioEditor.dll','SAN14_전법설명.txt')+$taskLegacyLayout
     # 2026-11-01 user: 조조전 탭 = SAN14_CCZ.dll (v15+). Optional in a package; older packages do not know the
     # name, so a restore drops it from the record it leaves (the file itself is deleted) for an older Apply.
     # 2026-11-05 user exception: SAN14_Layout.dll (5th DLL, loaded first by dinput8) is listed the same way, so packages from before
     # it existed still apply; a package that carries it is hash-checked, installed and restored like every other module.
-    $taskOptionalModules=@('SAN14_CCZ.dll','SAN14_Layout.dll','SAN14_ModPack.dll')   # 2026-11-13 user: SAN14_ModPack.dll = other authors' patches
+    $taskOptionalModules=@('SAN14_CCZ.dll','SAN14_Layout.dll','SAN14_ModPack.dll','SAN14_Multiplay.dll','SAN14_ScenarioEditor.dll')   # 2026-11-13 user: SAN14_ModPack.dll = other authors' patches
+    # 2026-12-04 user (멀티플레이·180 모드팩 탭 퇴역): SAN14_ModPack.dll / SAN14_Multiplay.dll are no longer shipped. An update whose
+    # package omits one removes the owned copy (hash-checked, backed up, put back on failure); any other omitted module still blocks it.
+    $taskRetiredModules=@('SAN14_ModPack.dll','SAN14_Multiplay.dll')
+    $taskDropModules=@()
     # Reference text only; no DLL reads it. A same-named file from another mod or an
     # older copy never blocks install/update/restore: it is left as it is, not owned.
     $taskOptionalAssets=@('SAN14_전법설명.txt')
@@ -448,6 +458,12 @@ function Invoke-SplitPackage {
         if($taskCurrent -ne $taskState.installed_sha256 -or (Get-Digest $taskChain) -ne $taskState.previous_sha256){throw '설치된 입력 DLL 또는 보존 DLL이 변경되었습니다.'}
         foreach($taskName in @($taskOwned.Keys)) {
             $taskInstalledHash=Get-Digest (Join-Path $taskGame $taskName)
+            if($taskRetiredModules -contains $taskName -and $taskNames -notcontains $taskName) {
+                if($null -ne $taskInstalledHash -and $taskInstalledHash -ne $taskOwned[$taskName]){throw ('설치된 '+$taskName+'이 변경되었습니다. 자동 삭제하지 않습니다.')}
+                $taskOwned.Remove($taskName)
+                if($null -ne $taskInstalledHash){$taskDropModules+=$taskName}
+                continue
+            }
             if($taskInstalledHash -ne $taskOwned[$taskName]) {
                 # v15.1 migration: the user-tested local14 CCZ DLL was installed manually over
                 # v15, so the old state owns a different hash. Accept only that exact known DLL,
@@ -475,6 +491,7 @@ function Invoke-SplitPackage {
         if($taskHash -ne $taskHashes[$taskName]){$taskAllCurrent=$false}
         $taskOldFiles[$taskPath]=if($null -ne $taskHash){[IO.File]::ReadAllBytes($taskPath)}else{$null}
     }
+    foreach($taskName in $taskDropModules){$taskAllCurrent=$false;$taskPath=Join-Path $taskGame $taskName;$taskOldFiles[$taskPath]=[IO.File]::ReadAllBytes($taskPath)}
     # Feature switches are chosen before any file changes (menu unless -NonInteractive).
     $taskSettings=Join-Path $taskProject '기능설정.ini'
     [void](Invoke-FeatureSelection $taskSettings (-not $NonInteractive))
@@ -518,6 +535,7 @@ function Invoke-SplitPackage {
     try {
         if(-not $taskWasInstalled -and $null -ne $taskOldFiles[$taskTarget]){Write-Atomic $taskChain $taskOldFiles[$taskTarget]}
         foreach($taskName in $taskNames){if($taskName -ne 'dinput8.dll'){Write-Atomic (Join-Path $taskGame $taskName) $taskBytes[$taskName]}}
+        foreach($taskName in $taskDropModules){[IO.File]::Delete((Join-Path $taskGame $taskName))}
         foreach($taskPath in $taskLayout.Writes.Keys){Write-Atomic $taskPath $taskLayout.Writes[$taskPath]}
         foreach($taskPath in $taskLayout.Deletes){[IO.File]::Delete($taskPath)}
         Write-Atomic $taskTarget $taskBytes['dinput8.dll']
@@ -530,6 +548,7 @@ function Invoke-SplitPackage {
         throw
     }
     foreach($taskMessage in $taskLayout.Messages){Write-Host $taskMessage}
+    foreach($taskName in $taskDropModules){Write-Host ('더 이상 배포하지 않는 '+$taskName+'을(를) 지웠습니다.')}
     Remove-SeasonData @(if($taskManifest.PSObject.Properties.Name -contains 'season_assets'){$taskManifest.season_assets.PSObject.Properties.Name})
     Write-Host '로더·전투 판단·편의·조조전 기능 DLL을 설치했습니다. 평소 Steam/런처로 실행해 주세요.'
     Write-Host '기능을 나중에 바꾸려면 AI_TacticsMod\optional_tools\AI모드_기능선택.cmd를 실행하세요.'

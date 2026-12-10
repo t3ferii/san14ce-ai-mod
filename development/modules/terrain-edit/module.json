@@ -214,23 +214,28 @@
    },
    {
     "section": "season",
-    "key": "season_map"
+    "key": "season_map",
+    "retired": true
    },
    {
     "section": "season",
-    "key": "season_weather"
+    "key": "season_weather",
+    "retired": true
    },
    {
     "section": "season",
-    "key": "season_disaster"
+    "key": "season_disaster",
+    "retired": true
    },
    {
     "section": "season",
-    "key": "season_damage"
+    "key": "season_damage",
+    "retired": true
    },
    {
     "section": "season",
-    "key": "season_news"
+    "key": "season_news",
+    "retired": true
    },
    {
     "section": "season",
@@ -239,7 +244,8 @@
    },
    {
     "section": "season",
-    "key": "season_domestic"
+    "key": "season_domestic",
+    "retired": true
    },
    {
     "section": "season",
@@ -248,11 +254,13 @@
    },
    {
     "section": "season",
-    "key": "season_cloud"
+    "key": "season_cloud",
+    "retired": true
    },
    {
     "section": "season",
-    "key": "season_tiles"
+    "key": "season_tiles",
+    "retired": true
    }
   ]
  },

@@ -15,7 +15,9 @@ function Check($Value,$Label){if(-not $Value){throw ('FAIL '+$Label)};$script:ch
 try {
     foreach($canonical in @('',"[performance]`r`nfast_menu=0`r`n")) {
         $text="[game_flow]`r`nfast_menu=1`r`n[performance]`r`nstrategy_batch=1`r`n"+$canonical+"[ccz_appearance]`r`nprofile=2,70,90,3,4,5`r`n[custom]`r`nuser_key=한글 보존`r`n"
-        $expected=if($canonical){0}else{1}
+        # 2026-12-09: performance.fast_menu is retired into groups.performance (게임 렉 제거); a retired key reads 0 in both
+        # catalogs, and the old [game_flow] alias is still removed on save.
+        $expected=0
         $gui=Join-Path $root 'gui.ini';$ps=Join-Path $root 'ps.ini'
         foreach($f in @($gui,$ps)){[IO.File]::WriteAllText($f,$text,[Text.Encoding]::Unicode)}
         $doc=$load.Invoke($null,[object[]]@($gui.psobject.BaseObject));$values=New-Object 'Collections.Generic.Dictionary[string,int]'

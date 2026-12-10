@@ -21,6 +21,9 @@ static const SplitPointer split_pointers[]={
     {GA(GA_1354D80),GA(GA_922F0),reinterpret_cast<void *>(&attack_threshold_node)},   // attack_eval70/retreat_eval60 N2076, published only when one is on
     {GA(GA_134B390),GA(GA_2DAB0),reinterpret_cast<void *>(&hire_node)},   // front_hire local167, published only when on
     {GA(GA_134CC78),GA(GA_54CE0),reinterpret_cast<void *>(&trade_node)},   // computer_trade local167, published only when on
+    {GA(GA_1349260),GA(GA_2AB90),reinterpret_cast<void *>(&corps_build_area_node)},   // ai_build_control: 2AB90 region-capture sortie (stage 2 build unit) refuses computer builds inside, published only when on
+    {GA(GA_1349F48),GA(GA_37210),reinterpret_cast<void *>(&corps_build_candidate_node)},   // ai_build_control: 37210 corps build candidate list refuses computer builds inside, published only when on
+    {GA(GA_134A000),GA(GA_3A200),reinterpret_cast<void *>(&corps_build_hex_node)},   // ai_build_control: 3A200 corps build candidate hexes refuses computer builds inside, published only when on
 #else
     {terrain_trees::Slot,terrain_trees::UpdateRva,reinterpret_cast<void *>(&terrain_trees::update),kPointerTerrain},
     {GA(GA_14503D8),GA(GA_7A9D40),reinterpret_cast<void *>(&terrain_edit::domestic_click),kPointerTerrain},

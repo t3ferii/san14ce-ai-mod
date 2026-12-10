@@ -148,6 +148,8 @@ struct Transaction {
 }
 #ifndef COST_SCOPE
 #define COST_SCOPE(name) do {} while(0)
+#define COST_ORIG(name) do {} while(0)
+#define COST_EXTRA(name) do {} while(0)
 #endif
 #define COST_CRUMB(name,value) do {} while(0)
 #include "../src/native_region_officers.inl"

@@ -35,7 +35,8 @@
   "tools/rollback_progress_native.py",
   "tools/pe_image.py",
   "tools/runtime_smoke.py",
-  "tools/log_summary.py"
+  "tools/log_summary.py",
+  "tools/duel_rec_export.py"
  ],
  "sources": [],
  "tests": [

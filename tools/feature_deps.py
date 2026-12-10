@@ -456,7 +456,8 @@ def read_text(root, rel):
     return b.decode('utf-8', 'replace')
 
 
-LEGACY_SKIP = ('legacy/', 'research/', 'build/', 'reference_mod/', 'REA_Analysis/', 'graphify-out/', 'backup/', 'development/modules/')
+LEGACY_SKIP = ('legacy/', 'research/', 'build/', 'reference_mod/', 'REA_Analysis/', 'graphify-out/', 'backup/', 'development/modules/',
+               'development/archive/')   # 2026-12-08: closed USER_REQUESTS text, exempt like development/USER_REQUESTS.md
 TEXT_EXT = ('.py', '.ps1', '.psm1', '.cpp', '.inl', '.h', '.c', '.json', '.txt', '.md', '.cs', '.ini', '.cmd', '.asm', '.hlsl', '.csv')
 
 
@@ -478,6 +479,12 @@ def legacy_counters(root, files):
         if re.search(r'running_code_text\.bin|native_analysis_only\.bin', t):
             c['old_image_path_files'] += 1
             detail['old_image'].append(rel)
+        # 2026-12-09 (user 「퇴역코드는 레거시에 확실하게 뺴야돼」): the old mod-drawn 위임 window, lists, number pad and menu live only in
+        # legacy/delegate_gdi_removed_20261209; any of their names back in src/ is a new violation (no baseline entry -> --check fails).
+        # local472 (user 「안쓰는 코드 확실하게 분리해서 지우고」): the drawn regions of local466..471 too (legacy/delegate_region_removed_20261209).
+        if rel.startswith('src/') and re.search(r'(paint_settings|overlay_page|overlay_num|paint_numpad|paint_menu|settings_place|menu_place|num_place|paint_reward|paint_pick|paint_search|render_pixels|region_place|delegate_region_paint|officer_inline)', t):
+            c['retired_delegate_gdi_files'] += 1
+            detail['retired_delegate_gdi'].append(rel)
         if 'ga_expand' in t and not os.path.basename(rel).startswith('ga_expand'):
             c['ga_expand_files'] += 1
             detail['ga_expand'].append(rel)

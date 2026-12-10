@@ -103,6 +103,22 @@ try:
     try:m.rollback(SimpleNamespace(version='new'));raise RuntimeError('prepared recovery overwrote unknown package')
     except AssertionError:pass
     check((g/'SAN14_Convenience.dll').read_bytes()==b'new convenience')
+    # 2026-12-04: a fresh install over an installer-removed record (SplitManage Restore writes release_version null): the user rollback
+    # brings that record back; a proof without its state_version is refused (the record must match the proof).
+    def removed(index,state_version):
+        g,p,b=case(index);rec=json.dumps({'release_version':None,'installed':False}).encode()
+        write(b/'files/AI_TacticsMod/backup/input_state.json',rec)
+        proof=m.read(p/'build/new_installation.json');proof['before_hashes']['AI_TacticsMod/backup/input_state.json']=sha(rec)
+        if state_version!='absent':proof['state_version']=state_version
+        save(p/'build/new_installation.json',proof)
+        return g,p,b
+    g,p,b=removed(9,None);m.rollback(SimpleNamespace(version='new'))
+    check(m.read(p/'backup/input_state.json')['release_version'] is None and (g/'SAN14_Convenience.dll').read_bytes()==b'old convenience')
+    check(m.read(p/'build/new_installation.json')['status']=='rolled_back_user_report')
+    g,p,b=removed(10,'absent')
+    try:m.rollback(SimpleNamespace(version='new'));raise RuntimeError('removed record accepted without state_version')
+    except AssertionError:pass
+    check((g/'SAN14_Convenience.dll').read_bytes()==b'new convenience')
     print(json.dumps({'status':'local_install_rollback_fixture_passed','checks':checks,'real_game_touched':False}))
 finally:
     assert root.is_relative_to((P/'build/development').resolve()) and root.name.startswith('rollback_fixture_')

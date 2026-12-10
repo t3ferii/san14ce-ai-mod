@@ -309,15 +309,20 @@ struct Number:Request {
     int value;
     explicit Number(int initial):value(initial){data.style=image+GA(GA_13A4030);data.value=&value;}
 };
-static bool number(int initial,int minimum,int maximum,std::function<void(bool,int)> done) {
+static bool number(int initial,int minimum,int maximum,std::function<void(bool,int)> done,int x=650,int y=350) {
     if(minimum>maximum || initial<minimum || initial>maximum)return false;
     auto request=std::make_unique<Number>(initial);Number *r=request.get();r->data.minimum=minimum;r->data.maximum=maximum;
+    r->data.x=x;r->data.y=y;
     r->done=[r,done=std::move(done)](bool ok){done(ok,r->value);};retain(std::move(request));
     alignas(8) unsigned char callback[64];completion_storage(callback,r);
     fn<void(__fastcall *)(Obj,Obj,Obj,Obj)>(GA(GA_4603F0))
         (fn<Obj(__fastcall *)()>(GA(GA_11040))(),image+GA(GA_13EDCD8),reinterpret_cast<Obj>(&r->data),callback);
     return true;
 }
+// the original number pad for callers in the main unit (위임 settings window, local457); same as number()
+bool number_pad(int initial,int minimum,int maximum,std::function<void(bool,int)> done){return number(initial,minimum,maximum,std::move(done));}
+// local468: the pad at a design position (top-left of the 302x372 calculator root), so it does not cover the 위임 window's drawn region
+bool number_pad_at(int x,int y,int initial,int minimum,int maximum,std::function<void(bool,int)> done){return number(initial,minimum,maximum,std::move(done),x,y);}
 struct Text:Request {
     struct Data {int x=0,y=0,width=1920,height=1080;const char *initial="";int maximum=64,unit=1;
         const char **output;int flags=0,mode=1,limit=1,padding=0;std::string extra;int allow=1,padding2=0;} data;

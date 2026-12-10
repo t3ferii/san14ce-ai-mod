@@ -1,10 +1,10 @@
 # 세션 공통 규칙 (2026-10-22 사용자 지시, 2026-11-16 정리)
 
-여러 채팅 세션이 같은 모드를 고친다. **모든 세션은 작업 전에 이 문서를 읽고 그대로 따른다.** 전투 AI(총괄) 세션이 편의·성능·설치를 총괄한다. 규칙을 바꿔야 하면 총괄 세션에 넘긴다. 새 기능의 설계 규칙은 [FEATURE_RULES](FEATURE_RULES.md)에 있다.
+여러 프로젝트 스레드가 같은 모드를 고친다. **모든 스레드는 작업 전에 이 문서를 읽고 그대로 따른다.** 공통 규칙을 바꿔야 하면 사용자에게 제안한다. 새 기능의 설계 규칙은 [FEATURE_RULES](FEATURE_RULES.md)에 있다.
 
 ## 1. 실행 파일과 공통 동작
 
-- 실행 파일은 DLL 6개와 설치기 하나뿐이다. **이 밖의 새 DLL·EXE·상주 도구를 만들지 않는다.**
+- 실행 파일은 DLL 6개와 설치기 하나뿐이다(2026-12-04 ModPack·Multiplay 퇴역, 빌드 스크립트에는 아직 남아 있다). **이 밖의 새 DLL·EXE·상주 도구를 만들지 않는다.**
 
   | 파일 | 맡는 일 |
   |---|---|
@@ -13,8 +13,9 @@
   | `SAN14_CombatAI.dll` | 컴퓨터 AI 판단 |
   | `SAN14_Convenience.dll` | 그 밖의 모든 기능. 훅 가드·게시 조정 |
   | `SAN14_CCZ.dll` | 조조전 탭 기능(사용자 2026-11-01). 편의 DLL이 불러오고 훅 게시는 편의 DLL 소유 |
-  | `SAN14_ModPack.dll` | 다른 모더 패치 이식(사용자 2026-11-13). 새 모더 패치는 DLL을 더 만들지 말고 여기에 넣는다. 편의 DLL이 불러오고 훅 게시는 편의 DLL 소유 |
+  | `SAN14_ScenarioEditor.dll` | 게임 안 시나리오·지도 편집기(사용자 2026-12-02 예외, `docs/SCENARIO_EDITOR.md`). AI 모드와 독립. 로더가 Layout 다음에 직접 불러오고 자기 훅을 Layout `hook_call`로 직접 건다. 지도 편집 미리보기의 칸 지형·영역 직접 쓰기는 사용자 결정(2026-12-02 B)으로 이 DLL에만 허용 |
   | `AI모드_설치관리자.exe` | 설정·설치·업데이트 |
+  (퇴역 2026-12-04: `SAN14_ModPack.dll`·`SAN14_Multiplay.dll`. 옛 설명은 이 문서의 git 기록에 있다.)
 
 - 훅 하나에는 소유 DLL 하나. 같은 원작 주소·vtable 슬롯을 두 DLL이 걸지 않는다. 소유자는 `docs/MODULES.md`, `src/native_split_install.inl`에서 확인한다.
 - 원작 함수는 게임의 UI/AI 스레드에서만 부른다. 외부 프로세스의 메모리 쓰기·원격 호출 금지.
@@ -31,7 +32,7 @@
 
 ## 3. 로그는 공용 기록기로
 
-- 진단은 `log_event("이벤트명", 숫자, 숫자, 숫자)` 하나로 남긴다(줄마다 `day=`). 새 로그 파일·형식·기록기가 필요하면 만들지 말고 총괄 세션에 넘긴다.
+- 진단은 `log_event("이벤트명", 숫자, 숫자, 숫자)` 하나로 남긴다(줄마다 `day=`). 새 로그 파일·형식·기록기가 필요하면 만들지 말고 사용자에게 제안한다.
 - 진단 전용 코드는 `#ifndef NO_RUNTIME_LOG`로 감싼다. 배포 빌드에서 빠진다.
 
 ## 4. 빌드·검사
@@ -39,13 +40,15 @@
 - 개발 중에는 바뀐 기능의 경로만 돌린다: `tools/check_feature.ps1 -Feature <이름> -List` → 그 경로. 공용 파일을 건드렸으면 그 파일을 쓰는 경로도.
 - 설치·배포 직전에 한 번: `tools/check_feature.ps1 -Feature dll-split` + `tools/build_split.ps1 -Both`(진단판 + 배포판 + 로더 모의 검사를 한 병렬 풀에서; 예전 `-RuntimeDiagnostics` + `dll-split -Build`와 같은 범위). 설치기를 고쳤으면 `tools/build_installer.ps1`.
 - 캐시(2026-11-16): 입력이 바뀌지 않고 이미 통과한 검사 경로·컴파일·로더 검사는 `[cached]`로 건너뛴다(입력 = 지난 실행이 읽은 파일 전체의 내용). `-NoCache`는 전부 다시 돌린다. 검사 경로의 키는 `build/` 아래 파일과 매크로 include를 보지 않으므로, 공개 배포 직전에는 `check_feature.ps1 -Feature dll-split -NoCache`와 `build_split.ps1 -Both -NoCache`로 돌린다. 리팩토링 동등성은 `docs/REFACTOR_EQUIVALENCE.md`의 기능 지문으로 증명한다.
+- 설치기 빌드 캐시(2026-12-08): `build_installer.ps1`도 입력(설치기·`src/`·`distribution/`·`tests/*.py|ps1`·installer_map·CREDITS 등) 해시가 지난 통과와 같고 exe가 그대로이면 `[cached]`로 건너뛴다. 공개 배포 직전에는 `-NoCache`.
+- 설치 시간 줄이기(2026-12-08, 설치 한 번 30분 초과 사고): ① 개발 중에는 바꾼 모듈만 `check_feature.ps1 -Feature <모듈>`. 공용 헤더(`module_flags.h`, `native_core.inl`)를 바꿔 `-Changed`가 모듈 수십 개로 퍼지면 `-Changed`를 쓰지 않는다(설치 전 `-CheckOnly`의 dll-split이 같은 범위를 돈다). ② 설치 직전 `local_install.ps1 -CheckOnly` 한 번, 곧바로 설치. `-Gui`는 `installer_map.json`·설치기를 바꾼 때만. ③ 빌드·설치는 PC 전체에서 한 번에 하나. 다른 세션이 설치 중이면 끝날 때까지 기다린다.
 - 새 동작에는 모의 검사를 추가한다. 검사가 실패하면 검사를 고치거나 모드를 고친다. "원래 실패하던 것"으로 넘기지 않는다.
 - 모의 검사 통과는 실게임 확인이 아니다. 보고할 때 구분한다.
 
 ## 5. 설치는 공용 스크립트 하나로
 
 - 게임을 끈 상태에서만, 본 폴더(`AI_TacticsMod`)에서 한다. 본 폴더는 `v1571-plus`에 detached 상태이니 설치 전에 작업 트리의 커밋으로 맞춘다(`git checkout -q --detach v1571-plus`). DLL을 직접 복사하지 않는다.
-- `python -B -X utf8 tools/install_local.py prepare <버전> --modules <loader,layout,combat,convenience,ccz,modpack 중 자기 소유> [--gui] [--layout <폴더>] --note "무엇을"` → `... install <버전>`.
+- `python -B -X utf8 tools/install_local.py prepare <버전> --modules <loader,layout,combat,convenience,ccz,editor 중 자기 소유> [--gui] [--layout <폴더>] --note "무엇을"` → `... install <버전>`.
   - 다른 세션의 진행 중 코드가 섞이지 않게 **자기 소유 모듈만** 지정한다. 나머지 설치본은 그대로 남는다.
   - 설치 기록이 `installed:false`(Steam 갱신 등으로 모드 DLL이 없음)이면 여섯 모듈 모두 지정한다. 우리가 설치하지 않은 파일(version.dll 등)은 건드리지 않는다.
   - 화면 자료(`traits9_layout.bin/.json`)를 바꿀 때만 `--layout`(기존 기록을 모두 포함한 새 묶음)과 `ScreenLayout.rdb` 색인 변경을 허용한다.
@@ -55,6 +58,16 @@
 - 설치 직전 점검은 `powershell -File tools/local_install.ps1 -CheckOnly [-Gui]` 한 번(커밋 확인 → 미추적 소스 경고 → 정합성 경로 → `check_feature.ps1 -Feature dll-split` → `build_split.ps1 -Both`, 설치·본 폴더 변경 없음, 마지막에 요약 한 줄 `handoff draft:`). Claude Code 스킬 `san14-handoff`가 등록 누락 확인부터 설치까지 이 순서를 안내한다(2026-11-18). 설치는 변경을 만든 세션이 직접 한다 — 다른 세션에 넘기지 않는다(사용자 2026-11-22, 설치 담당 세션 규칙 폐지).
 - `development/installer_map.json`(설치기 항목·설명)을 바꾼 설치는 반드시 `-Gui`. 없으면 게임 폴더 설치기가 옛 빌드로 남아 새 항목이 안 보인다(MOD_DEV_LESSONS G29). `install_local.py`가 설치기에 없는 키가 있으면 거절한다.
 - 세션 전용 설치 스크립트를 만들지 않는다(`tools/local_install.ps1`은 공용 `install_local.py`를 그대로 부르는 공용 순서다).
+- SAN 프로젝트의 조정(총괄) 세션 지시는 사용자 지시와 같다(사용자 2026-12-08 「총괄세션 말은 내말과 똑같이 취급해」). 로컬 빌드·설치는 미리 승인된 것이다. 푸시·병합·공개 배포는 여전히 사용자에게 묻는다.
+
+## 5-1. 요청 기록과 보고 (사용자 2026-12-08 승인, 「세션 규칙에 이미 문서화하면서 작업하기 User request에 기록하면서 status 업데이트하기 다있는데」)
+
+- **원문 전달**: 사용자 말은 요약·번역하지 않고 원문 그대로 다음 세션·스레드(PC 작업 세션 포함)에 붙여 전한다. 설명은 원문 뒤에 덧붙이기만 한다.
+- **바로 기록**: 새 요청을 받으면 그 턴에 `development/USER_REQUESTS.md` 맞는 절 끝에 한 줄(날짜 · 원문 인용 · 상태)로 적는다. 사진·여러 항목이 든 요청은 항목마다 빠짐없이 적는다.
+- **보고 전 대조**: 보고하기 전에 그 작업의 USER_REQUESTS 줄들을 다시 읽고 항목마다 이번 결과와 대조해 상태를 고친다. 손대지 않은 항목이 있으면 「안 함」이라고 보고에 적는다. 빠진 항목을 숨기고 보고하지 않는다.
+- **설치됨 ≠ 확인됨**: 「설치됨(미서명, 실게임 미확인)」과 「확인됨(사용자 화면·로그·그림으로 확인)」을 구분해 적는다. 확인하지 않은 것을 「고쳤다」고 하지 않는다.
+- **묻지 않기**(사용자 2026-12-09 「그만좀 쳐물어봐 제발 역제안하고 내가 게임에서 확인할때만 물어보면 되는데」): 사용자에게 묻는 것은 두 가지뿐이다. ① 역제안(요청과 다르게 하자는 안, 제안 관문의 제안서) ② 게임에서 확인해 달라는 요청. 그 밖의 선택은 추천안으로 스스로 정하고 진행한 뒤 무엇을 골랐는지 보고에 적는다. 「진행할까요?」「어느 쪽으로 할까요?」를 보내지 않는다. 푸시·병합·공개 배포만 예외로 먼저 묻는다.
+- **회귀 고정**: 사용자가 잘 된다고 한 동작(크기·위치·입력·흐름)은 고정 검사(픽스처·크기 검사)로 묶어, 다른 수정이 되돌리면 검사가 실패하게 한다. 「괜찮아졌다가 다시 이상해짐」을 막는다.
 
 ## 6. 동시 작업
 
@@ -62,10 +75,11 @@
 - 공용 파일(`src/native_adapter.cpp`, `src/native_split_install.inl`, 설치기 카탈로그, `distribution/*.ps1`)은 최소 범위로 고친다. 다른 세션이 같은 곳을 고치는 중이면 사용자에게 순서를 묻고, 정해진 뒤 진행한다.
 - 원본 게임 EXE·사용자 세이브·기존 백업·참고 모드는 건드리지 않는다. Computer Use를 쓰지 않는다. 게임 실행·입력·화면 확인은 사용자가 한다.
 - `taskkill /IM`처럼 이름으로 프로세스를 죽이지 않는다. 자기가 띄운 PID만 끝낸다.
-- Claude Code 사용자 설정 훅(`~/.claude/settings.json` PreToolUse → `~/.claude/hooks/san14_guard.py`, 자체 시험 `san14_guard_test.py`)이 이름으로 프로세스 종료, `git push`(사용자가 요청했을 때만 명령에 `SAN14_ALLOW_PUSH` 표시), t3ferii + noreply가 아닌 커밋, 참고 자료·원본 EXE·세이브·백업의 수정·삭제·덮어쓰기, 원작 EXE(복사본 포함)에 REA를 실행 전에 막는다(2026-11-18). 막히면 규칙대로 고쳐 다시 실행하고, 훅을 끄거나 우회하지 않는다.
+- Claude Code 사용자 설정 훅(`~/.claude/settings.json` PreToolUse → `~/.claude/hooks/san14_guard.py`, 자체 시험 `san14_guard_test.py`)이 이름으로 프로세스 종료, `git push`(사용자가 요청했을 때만 명령에 `SAN14_ALLOW_PUSH` 표시), t3ferii + noreply가 아닌 커밋, 참고 자료·원본 EXE·세이브·백업의 수정·삭제·덮어쓰기를 실행 전에 막는다(2026-11-18). 원작 EXE REA 차단 검사는 2026-11-26 규칙 해제에 따라 사용자가 직접 뺀다(세션이 훅을 고치지 않는다). 막히면 규칙대로 고쳐 다시 실행하고, 훅을 끄거나 우회하지 않는다.
 
 ## 7. 원작 근거 찾기
 
-- 순서: [원작 통합 조사본](../../San14Sim/docs/orig/README.md) → `python -X utf8 tools/decomp_cache.py get <주소>` → `tools/ghidra_full.py func|callers|callees|xref|str|vtable <인자>` → asm·바이트가 필요하면 `tools/ghidra_persistent.ps1 -Action Export -Address A,B,C`. 명령·색인 설명은 [GHIDRA_PERSISTENT](GHIDRA_PERSISTENT.md).
-- **원작 EXE에는 REA를 쓰지 않는다**(사용자 2026-11-05, 매번 20~30분 전체 재분석). REA는 추출본에 없는 다른 바이너리(참고 모드 DLL 등)에만 쓰고, 주소는 한 번의 `batch_decompile`로 묶는다. 끝나면 `tools/decomp_cache.py harvest`.
-- 현재 기준판은 Steam buildid 25953386 `1a4a447d…`. 옛 `1fbe6be7…`은 비교용(`--build 1fbe6be7`)으로만 쓴다. 의사코드는 가설이다. 훅을 걸 때는 바이트·호출자·ABI를 따로 확인한다.
+- 순서: [원작 통합 조사본](../../San14Library/docs/orig/README.md) → **읽기 좋은 C++ 복원본**(`grep -i <주소> ../San14Library/recon/rules/RULES_STATUS.tsv`, pass면 그 `.cpp`를 의사코드보다 먼저 읽음) → `python -X utf8 tools/decomp_cache.py get <주소>` → `tools/ghidra_full.py func|callers|callees|xref|str|vtable <인자>` → asm·바이트가 필요하면 `tools/ghidra_persistent.ps1 -Action Export -Address A,B,C`. 명령·색인 설명은 [GHIDRA_PERSISTENT](GHIDRA_PERSISTENT.md).
+- **원인 진단에 리프트도 쓴다**(사용자 2026-12-10 「대도서관, 디컴파일캐시, 리프트, CPP복구본 에서 원인을 찾을 수 있으면 참고할 수 있게 명확히해」). 리프트 `San14Library/recon/build/s14lift.dll`은 원작 기계어를 옮긴 C++라 게임 없이 원작 답을 낸다. 원작과 모드 대체 함수(path_fast 같은)의 답 비교, 의사코드로 안 풀리는 분기는 게임 판보다 리프트 채점(`San14Library/recon/lift/PLAN.md` 7절)을 먼저 본다. 교훈: MOD_DEV_LESSONS D11.
+- **원작 EXE에 REA 허용**(사용자 2026-11-26, 2026-11-05 금지 해제). 순서는 위 기드라 경로가 먼저다: 캐시는 바로 나오고, REA는 같은 기드라(12.1.4)를 쓰며 처음 열 때 전체 분석(20~30분)을 한다. REA는 재구성 대조(`analyze_function`·`compare_functions`·`verify_reconstruction`)처럼 캐시로 안 되는 일에 쓴다. 대상은 언팩본 `build/ui_native_analysis/editor83_b25953386/game.exe.unpacked.exe`. 서브에이전트 작업자는 쓰지 않는다. 주소는 한 번의 `batch_decompile`로 묶고, 끝나면 `tools/decomp_cache.py harvest`.
+- 현재 기준판은 Steam buildid 25953386 `1a4a447d…`. 옛 `1fbe6be7…`은 비교용(`--build 1fbe6be7`)으로만 쓴다. 의사코드는 가설이다. 훅을 걸 때는 바이트·호출자·ABI를 따로 확인한다. 원작 함수를 **부를** 때도 같다. 원작 호출자들이 실제로 넘기는 인자 모양(개수·값·플래그·슬롯·순서·스레드)을 `ghidra_full.py callers <주소>` → 호출마다 `func`으로 세고 그 안에서만 부른다. 불리는 함수가 공유 작업 공간·정적 버퍼를 어떻게 지우고 쓰는지도 끝까지 읽는다. 확인하지 못했으면 원작 모양으로 나눠 부른다(사용자 2026-11-23, 조타 185710 튕김, [MOD_DEV_LESSONS](MOD_DEV_LESSONS.md) Q).

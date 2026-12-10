@@ -13,6 +13,7 @@
 #include "native_ai_wall.inl"
 #endif
 #ifdef UNITY_SLOT_DEPARTURES
+#include "move_days_core.inl"
 #include "native_district_intercept.inl"
 #if defined(SORTIE_FORMATION)
 #include "native_sortie.inl"
@@ -21,6 +22,9 @@
 #endif
 #include "native_campaign_operations.inl"
 #include "native_campaign_assault.inl"
+#if defined(SORTIE_FORMATION)
+#include "native_officer_rotation.inl"
+#endif
 #include "native_ai_nodes.inl"
 #endif
 #ifdef UNITY_SLOT_LINKS
@@ -30,4 +34,5 @@
 #include "native_siege_guard.inl"
 #include "native_ambush_combat.inl"
 #include "native_route_hook.inl"
+#include "native_army_journal.inl"
 #endif

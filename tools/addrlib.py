@@ -94,6 +94,17 @@ OFFSET_PRE = [
 ]
 # literals that are no addresses although they sit in the old image range (file, value) -> reason; kept explicit for review
 NON_RVA = {
+    ('scenario_editor_model.h', 0x784F8): 'post table offset in the game world object (v11)', ('scenario_editor_model.h', 0x78490): 'rank table offset in the game world object (v11)',
+    ('scenario_editor_model.h', 0x6CAF0): 'area table offset in the game world object', ('scenario_editor_model.h', 0x6DA98): 'building table offset',
+    ('scenario_editor_model.h', 0x73A50): 'person table offset', ('scenario_editor_model.h', 0x7E838): 'army table offset', ('scenario_editor_model.h', 0x7DD18): 'trait table offset (v4 trait names)', ('scenario_editor_model.h', 0x774D0): 'tactic table offset (v4 tactic names)',
+    ('scenario_editor_model.h', 0x77B18): 'treasure table offset (v6 명품)', ('scenario_editor_model.h', 0x77428): 'formation table offset (v6 진형)',
+    ('scenario_editor_model.h', 0x78D50): 'policy table offset (v6 정책 names)', ('scenario_editor_model.h', 0x871E8): 'CWorldData pointer offset (v6 scenario info)',
+    ('scenario_editor_model.h', 0x85990): 'geo advantage table offset in the game world object (v7 지역이점)',
+    # local377 verify logs (scenario_editor_dll.cpp verify::compare/integrity_check): log field clamps; integrity rule 7 id space for city 규모 (0x1000+base)
+    ('scenario_editor_dll.cpp', 0xFFFF): '16-bit mask (verify log count clamp)', ('scenario_editor_dll.cpp', 0xFFFFFF): '24-bit mask (integrity log field clamp)',
+    ('scenario_editor_model.h', 0x1000): 'integrity rule id space (0x1000+base = city 규모 entry), no address',
+    ('scenario_editor_model.h', 0xFFFFFF): '24-bit mask (integrity rule 9 detail clamp), no address',
+    ('scenario_editor_model.h', 0x10000): 'Unicode supplementary plane base (UTF-16 <-> UTF-8)', ('scenario_editor_model.h', 0xD800): 'UTF-16 high surrogate base', ('scenario_editor_model.h', 0xDC00): 'UTF-16 low surrogate base',
     ('native_layout_ui.inl', 0xFFFF): '16-bit mask', ('native_ccz_sprites.inl', 0x10000): 'size constant',
     ('native_terrain_foam.inl', 0xEC810E): 'foam record key (not an address)',
     ('native_ai_trace.inl', 0x7E838): 'army table offset in the game world object', ('native_ai_trace.inl', 0x7F8D8): 'troops table offset',
@@ -103,4 +114,8 @@ NON_RVA = {
     ('native_advisor_briefing.inl', 0x16140): 'report record buffer offset', ('native_advisor_briefing.inl', 0x16290): 'report record size',
     ('native_advisor_briefing.inl', 0x16280): 'report record buffer offset', ('native_advisor_briefing.inl', 0x16284): 'report record buffer offset',
     ('path_fast.h', 0xFFFFFF): '24-bit mask', ('native_traits9.inl', 0x10000): 'address-space scan stride', ('native_ai_trace.inl', 0x10000): 'address-space scan stride (fn_trace near page)', ('trait_hover_profile.h', 0x10000): 'kEditRowMin: tooltip key-space boundary (keys >= this are edit-row pointers), no address', ('native_advisor_overlay.inl', 0xD5A0): 'GUID field', ('native_advisor_overlay.inl', 0x11CF): 'GUID field', ('path_fast.h', 0x1D8A80): 'node buffer byte count (cells*sizeof(Node))', ('native_adapter.cpp', 0x1000): 'PE .text base / byte count (same in every build, verified by check_addresses)', ('native_adapter.cpp', 0x2000): 'allocation size', ('native_patch_core.inl', 0x1000): 'allocate_near default size (one page)', ('native_modpack.inl', 0x1000): 'argument constant', ('native_split_install.inl', 0x2000): 'allocation size', ('native_traits9.inl', 0x3000000): 'address-space scan bound', ('native_traits9.inl', 0x70000000): 'address-space scan bound',
+    # 2026-11-25 replay record dump (native_ai_trace.inl visit_blocks): world object byte size and the world table offsets it walks
+    ('native_ai_trace.inl', 0x87200): 'world object byte size (replay dump block)',
+    ('native_ai_trace.inl', 0x14000): 'null list id (list pool slot used when a list object has no handle; decision record, local339)',
+    **{('native_ai_trace.inl', v): 'world table offset (replay dump table)' for v in (0x6CAF0, 0x6DA98, 0x73A50, 0x73860, 0x73958, 0x77428, 0x7DD18, 0x80880, 0x861A0)},   # 861A0 new-officer candidates (local341)
 }

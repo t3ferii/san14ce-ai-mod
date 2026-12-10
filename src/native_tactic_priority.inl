@@ -207,7 +207,9 @@ static void apply(Obj state) {
         const bool flag=tactic_memory_flag(id);
         tactic_memory::Record rec;const bool have=tactic_memory_lookup(id,rec);
         bool use_memory=flag && have;
-        if(event==tp::Event::Settings && (flag || s.manual)) {if(flag)++live_skipped;remember_view();continue;}   // generation changes only recompute units that follow the shared rule
+        // local492: 출진 기억 is on by default now, so the settings skip keys on a remembered sortie (use_memory), not on the flag alone:
+        // an officer with the switch on and nothing remembered still follows the shared rule and is recomputed.
+        if(event==tp::Event::Settings && (use_memory || s.manual)) {if(use_memory)++live_skipped;remember_view();continue;}   // generation changes only recompute units that follow the shared rule
         if(use_memory && event==tp::Event::Person) {
             const unsigned want=rec.formation;
             if(want>tp::kMaxFormation || !formation_usable(person,want))log_event("tactic_priority_restore_skipped",id,2);
@@ -304,6 +306,94 @@ static Obj __fastcall depart(unsigned *cmd,int spend) { COST_SCOPE("tactic_prior
     if(army && sortie_bridge::extra)sortie_bridge::extra->depart(id,army);
     return army;
 }
+// ui1210-1 (local504, user 2026-12-10 「출진무장은 들어갈때 명령서를 기억하는듯함 그래서 전법습득으로 차감되는 명령서를 모르고 마이너스까지
+// 선택할 수 있음」): the pick list builder 7CA2B0 makes its dialog once (state+0x4B0) and copies the pick maximum into the dialog's
+// params (*(dialog+0x1A8) +0x1C); no original code writes it again, so a learn after the first open kept the old maximum (the local502
+// CALL 7CA732 lowered it only at that first build). The dialog reads the maximum in its frame (slot 2 7F6450 -> 2FD830 row clicks,
+// `*(int *)(*(dialog+0x1A8)+0x1C)`, hint text only) and in its count text (slot 73 2FE670, `param_1[0x35]+0x1C`). The row click itself
+// is slot 71 (7EEF90); see PickLimit below for the local510 fix (the local503~509 set-and-restore never reached the click).
+static long long (__fastcall *next_pick_frame)(Obj,Obj,Obj,Obj);
+static long long (__fastcall *next_pick_info)(Obj,Obj,Obj,Obj);
+static bool writable_int(Obj base,size_t offset) {
+    const uintptr_t at=reinterpret_cast<uintptr_t>(base)+offset;
+    if(!base || at<0x10000 || (at&3))return false;
+    MEMORY_BASIC_INFORMATION m={};
+    if(!VirtualQuery(reinterpret_cast<void *>(at),&m,sizeof(m)) || m.State!=MEM_COMMIT || (m.Protect&(PAGE_GUARD|PAGE_NOACCESS)))return false;
+    if(!(m.Protect&(PAGE_READWRITE|PAGE_EXECUTE_READWRITE)))return false;
+    return reinterpret_cast<uintptr_t>(m.BaseAddress)+m.RegionSize>=at+sizeof(int);
+}
+// ui1210-20 (local510, user 「처음에 가지고 들어갔던 명령서 이상으로는 못골라 우리가 전법서 배우면서 -되는 명령서를 기억 못해서 그만큼
+// 추가로 고르는거지」): the row click is the dialog's slot 71 (7EEF90): an unchecked row is refused when the checked count EQUALS
+// *(*(dialog+0x1A8)+0x1C). local503~509 lowered the value to the spare orders (orders minus listed units, 0) only around slots 2/73 and
+// put it back: at the click the old 9 was there, and 0 could never equal the 5 checked rows either. Now the value is set to what the
+// original would compute at build time (grid::pick_limit_live: pool orders - state+0x4F8), never below the listed units (so the equality
+// check fires at the current count) and never above the original value, and it stays (the original reads it again on every click;
+// the dialog is rebuilt for the next screen). The combined departure (+0x538 == 2) keeps the original.
+struct PickLimit {
+    explicit PickLimit(Obj dialog) {
+        if(!mod_features.tactic_priority || !dialog)return;
+        Obj state=grid::active_grid_state();
+        if(!state || pointer(state,0x4B0)!=dialog)return;
+        // ui1210-7 (local505): the params block is a plain struct (its first qword was a stack address), not a game object; only check
+        // that the int is committed, writable memory.
+        Obj params=pointer(dialog,0x1A8);
+        static ULONGLONG last_frame=0;const ULONGLONG now=GetTickCount64();const bool first=now-last_frame>500;last_frame=now;
+        grid::pick_seen();
+        if(!writable_int(params,0x1C)){if(first)log_event("sortie_pick_limit_seen",0,0,0);return;}
+        const int live=grid::pick_limit_live(state);
+        const int units=static_cast<int>(grid::pick_units(state));
+        int *limit=reinterpret_cast<int *>(params+0x1C);
+        if(first)log_event("sortie_pick_limit_seen",1,static_cast<unsigned>(*limit),static_cast<unsigned>(live)|(static_cast<unsigned>(units)<<8));
+        if(live<0 || *limit<0 || *limit>1000)return;
+        const int want=(std::min)(*limit,(std::max)(live,units));
+        if(want!=*limit) {
+            const int old=*limit;*limit=want;
+            log_event("sortie_pick_limit",static_cast<unsigned>(old),static_cast<unsigned>(want),static_cast<unsigned>(units));
+        }
+        // ui1210-25 (local512, user 「명령서 3장 -> 무장2명고름 -> 전법하나배움 -> +버튼누름 -> 무장고름 / 우측상단 명령서 3 -> -1 (-3)」):
+        // the click is refused by the list PAGE (8789A0 / 878600: checked count >= page+0x174, mode page+0x170 == 2), and the dialog
+        // build 2C2BA0 copies params +0x18/+0x1C into every page (+0x170) once. local511 lowered only the params (log 05:39:10 3 -> 2,
+        // then a third unit at 05:39:12). The pages now get the same value, as that copy does: list = dialog+0x180, pages at
+        // list+0x130, count list+0x20C.
+        Obj list=pointer(dialog,0x180);
+        const int pages=list?static_cast<int>(dword(list,0x20C)):0;
+        Obj arr=list?pointer(list,0x130):nullptr;
+        for(int i=0;arr && i<pages && i<64;++i) {
+            Obj page=pointer(arr,static_cast<size_t>(i)*8);
+            if(!page || !writable_int(page,0x174) || dword(page,0x170)!=2)continue;
+            int *page_max=reinterpret_cast<int *>(page+0x174);
+            if(*page_max==*limit)continue;
+            log_event("sortie_pick_page_limit",static_cast<unsigned>(*page_max),static_cast<unsigned>(*limit),static_cast<unsigned>(i));
+            *page_max=*limit;
+        }
+    }
+};
+// ui1210-10 (local506, user 2026-12-10 「출진창에서 무장선택하고 결정 누르면 묘하게 렉이 생기고 넘어감 (원래는 안이랬는데 명령서 기억하는
+// 로직에서 뭐가 느려진듯?)」): the 결정 frame took 221~282 ms three times (perf_spike, local505 run) while no mod cost scope in that frame
+// passed 3 ms (tactic_priority_update with the tactic memory restore: 4.3 ms at most). The pick dialog's own frame had no scope. Its scope
+// and the original's scope split the time in the cost file, and a frame over 50 ms logs sortie_pick_frame_slow (army = whole frame µs,
+// value = the original's µs) in the same run: one run tells the dialog frame, the screen update (cost file) and the rest apart.
+static LONGLONG pick_frequency;
+static long long __fastcall pick_frame(Obj dialog,Obj a,Obj c,Obj d) { COST_SCOPE("tactic_priority_pick_frame");
+    LARGE_INTEGER begin,mid,end;QueryPerformanceCounter(&begin);
+    PickLimit keep(dialog);
+    QueryPerformanceCounter(&mid);
+    long long r;
+    {COST_ORIG("tactic_priority_pick_frame:original");r=next_pick(next_pick_frame,GA(GA_7F6450))(dialog,a,c,d);}
+    QueryPerformanceCounter(&end);
+    if(!pick_frequency){LARGE_INTEGER f;QueryPerformanceFrequency(&f);pick_frequency=f.QuadPart?f.QuadPart:1;}
+    const unsigned long long whole=static_cast<unsigned long long>(end.QuadPart-begin.QuadPart)*1000000ull/static_cast<unsigned long long>(pick_frequency);
+    const unsigned long long original=static_cast<unsigned long long>(end.QuadPart-mid.QuadPart)*1000000ull/static_cast<unsigned long long>(pick_frequency);
+    if(whole>=50000) {
+        static volatile LONG lines;
+        if(InterlockedIncrement(&lines)<=100)log_event("sortie_pick_frame_slow",static_cast<unsigned>(whole),static_cast<unsigned>(original),0);
+    }
+    return r;
+}
+static long long __fastcall pick_info(Obj dialog,Obj a,Obj c,Obj d) {
+    PickLimit keep(dialog);
+    return next_pick(next_pick_info,GA(GA_2FE670))(dialog,a,c,d);
+}
 static bool guards_match() {
     static const unsigned char depart_before[]={0x48,0x8B,0x0C,0x30,0x48,0x83,0xC1,0x04};            // mov rcx,[rax+rsi]; add rcx,4
     if(!GA(GA_7EE1C4) || !GA(GA_145B8D8) || !GA(GA_145B8C0)) {log_event("tactic_priority_guard_rejected",3);return false;}
@@ -325,6 +415,11 @@ static bool install() {
        !layout_client::call(GA(GA_7EE1C4),reinterpret_cast<void *>(&depart),reinterpret_cast<void **>(&next_dispatch))) {
         log_event("tactic_priority_register_rejected");return false;
     }
-    tx.done=true;hooks_ok=true;log_event("tactic_priority_installed",mod_features.tactic_priority?1u:0u);return true;
+    tx.done=true;hooks_ok=true;
+    // Optional: without them the original pick limit stays (logged); the screen hooks above do not depend on them.
+    const bool frame_ok=GA(GA_145C718) && layout_client::vt(GA(GA_145C718),reinterpret_cast<void *>(&pick_frame),reinterpret_cast<void **>(&next_pick_frame))>0;
+    const bool info_ok=GA(GA_145C950) && layout_client::vt(GA(GA_145C950),reinterpret_cast<void *>(&pick_info),reinterpret_cast<void **>(&next_pick_info))>0;
+    if(!frame_ok || !info_ok)log_event("sortie_pick_limit_rejected",frame_ok?1u:0u,info_ok?1u:0u);
+    log_event("tactic_priority_installed",mod_features.tactic_priority?1u:0u);return true;
 }
 }

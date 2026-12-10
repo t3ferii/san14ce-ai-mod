@@ -128,8 +128,7 @@ static void domestic_tests() {
     put16(domestic_region,0x3C,100);put16(domestic_region,0x3E,0);put16(domestic_region,0x40,0);domestic_region[0x72]=1;
     synchronize_domestic(city);check(domestic_region[0x72]==1,"controlled district with automatic domestic disabled retains manual policy");
     domestic_auto=true;synchronize_domestic(city);check(domestic_region[0x72]==1,"ruler direct district stays manual even with native automatic domestic");
-    mod_features.domestic_direct=true;domestic_auto=false;synchronize_domestic(city);check(domestic_region[0x72]==2,"1st-corps switch automates the direct district");
-    mod_features.domestic_direct=false;domestic_region[0x72]=1;
+    domestic_region[0x72]=1;   // domestic_direct (1st-corps automation) archived 2026-12-07
     domestic_controlled=nullptr;domestic_auto=false;domestic_region[0x72]=1;
     synchronize_domestic(city);check(domestic_region[0x72]==2,"delegated or computer district rotates independently of human auto switch");
     domestic_officer[0xE0]=50;domestic_region[0x72]=1;synchronize_domestic(city);

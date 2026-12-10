@@ -637,6 +637,11 @@ static ID3D11DepthStencilState *depth_never;   // ccz_sprite_fault 2
 #endif
 struct CellTexture {unsigned cell=~0u;ID3D11ShaderResourceView *view=nullptr;ULONGLONG used=0;};
 static CellTexture textures[kTextures];
+// local315 (docs/PERFORMANCE_EQUIVALENCE_REVIEW.md O12): the slot where a picture was last found or made, by cell & 1023.
+// Only a hint: cell_view uses it only when that slot still holds this cell with a view, else it scans textures[] as before.
+// A cell has a view in at most one slot (a new one is made only when no slot has it), so a hit is the slot the scan would
+// return. Render thread only, like textures[]; release_resources needs no reset since every hint is checked first.
+static unsigned short cell_hint[1024];
 static bool resources_failed;
 static SRWLOCK dsv_lock=SRWLOCK_INIT;
 static ID3D11DepthStencilView *scene_dsv;static ID3D11DepthStencilView *rejected[8];static unsigned rejected_next;
@@ -1133,7 +1138,12 @@ static ID3D11ShaderResourceView *cell_view(unsigned cell) {
 #ifndef NO_RUNTIME_LOG
     if(sprite_fault&4){note_cell_failed(cell,4,0);return nullptr;}   // diagnostic fault: every picture fails
 #endif
-    for(auto &t:textures){if(t.cell==cell && t.view){t.used=now;return t.view;}if(!slot || t.used<slot->used)slot=&t;}
+    if(cell!=~0u) {CellTexture &h=textures[cell_hint[cell&1023u]];if(h.cell==cell && h.view){h.used=now;return h.view;}}   // local315 (O12)
+    for(unsigned i=0;i<kTextures;++i) {
+        CellTexture &t=textures[i];
+        if(t.cell==cell && t.view){t.used=now;if(cell!=~0u)cell_hint[cell&1023u]=static_cast<unsigned short>(i);return t.view;}
+        if(!slot || t.used<slot->used)slot=&t;
+    }
     unsigned tries=0;
     {   // a failed picture waits for its back-off; the unit keeps the native model meanwhile (capture: known_failed)
         AcquireSRWLockShared(&lock);auto f=failed_cells.find(cell);bool wait=f!=failed_cells.end() && now<f->second.retry;
@@ -1158,6 +1168,7 @@ static ID3D11ShaderResourceView *cell_view(unsigned cell) {
     made=device->CreateShaderResourceView(texture,nullptr,&slot->view);
     if(SUCCEEDED(made)) {
         slot->cell=cell;slot->used=now;
+        if(cell!=~0u)cell_hint[cell&1023u]=static_cast<unsigned short>(slot-textures);   // local315 (O12)
         if(tries) {   // recovered after a failure
             AcquireSRWLockExclusive(&lock);failed_cells.erase(cell);ReleaseSRWLockExclusive(&lock);
 #ifndef NO_RUNTIME_LOG

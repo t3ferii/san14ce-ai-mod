@@ -69,7 +69,7 @@ static void campaign_operation_detach(CampaignOperation &o,unsigned i,unsigned i
     fn<void(__fastcall *)(Obj)>(GA(GA_A3370))(a);memcpy(a+0x2C,o.old_order[i],sizeof(o.old_order[i]));
     for(unsigned j=0;j<5;++j)*reinterpret_cast<unsigned short *>(a+0x2C+j*2)=48400;
     *reinterpret_cast<unsigned *>(a+0x1F0)=o.old_flags[i];
-    fn<void(__fastcall *)(Obj)>(GA(GA_26E260))(a);
+    {COST_EXTRA("mod_repath:campaign_operations");fn<void(__fastcall *)(Obj)>(GA(GA_26E260))(a);}
 }
 static void campaign_operation_release(unsigned id,const char *reason) { COST_SCOPE("campaign_operations:campaign_operation_release");
     CampaignOperation &o=campaign_operations[id];o.active=false;
@@ -86,12 +86,17 @@ static unsigned campaign_operation_facing(unsigned center,unsigned goal) { COST_
 }
 static uint64_t campaign_operation_defenders(Obj army,unsigned city,unsigned center) { COST_SCOPE("campaign_operations:campaign_operation_defenders");
     Obj goal=campaign_goal(city);uint64_t count=goal?dword(goal,0x3C):0;
+    // local315 (docs/PERFORMANCE_EQUIVALENCE_REVIEW.md O03): the range test comes before the hostility test (2CC630 with
+    // both forces), so armies out of range no longer cost the two force reads and the relation read. Every army that is
+    // counted passes the same tests as before and is added in the same id order. The asking army's force is read once.
+    unsigned own=0;bool own_read=false;
     for(unsigned id=1;id<=500;++id) {
-        Obj e=table(0x7E838,id,500);if(!valid(e) || word(e,0x2A)>=48400 || e[0x37]==11 || e[0x37]==12 ||
-            !fn<int(__fastcall *)(unsigned,unsigned)>(GA(GA_2CC630))(army_force(army),army_force(e)))continue;
+        Obj e=table(0x7E838,id,500);if(!valid(e) || word(e,0x2A)>=48400 || e[0x37]==11 || e[0x37]==12)continue;
         int range=distance(word(e,0x2A),center);
         bool incoming=e[0x37]==4 && e[0x38]==5 && word(e,0x3A)==city;
-        if(range<=8 || (incoming && range<=15))count+=word(e,0x16);
+        if(!(range<=8 || (incoming && range<=15)))continue;
+        if(!own_read) {own=army_force(army);own_read=true;}
+        if(fn<int(__fastcall *)(unsigned,unsigned)>(GA(GA_2CC630))(own,army_force(e)))count+=word(e,0x16);
     }
     return count;
 }
@@ -200,11 +205,11 @@ static void campaign_operation_positions(CampaignOperation &o,unsigned center) {
             unsigned here=word(a,0x2A),best=48400;int range=distance(here,target);
             for(unsigned d=0;d<6;++d) {unsigned h=sortie::neighbor(here,d);if(h<48400 && distance(h,target)<range && campaign_operation_safe(a,h,o.city)) {best=h;range=distance(h,target);}}
             bool moved=best<48400 && campaign_operation_move(a,best,o.city);
-            if(!moved && !campaign::assaults(o.role[i],word(a,0x16))) {
+            if(!moved && !campaign::assaults(o.role[i],word(a,0x16)) && order_layer::allow(a,order_layer::kCampaign,14)) {
                 // A blocked rear route must not leave an old castle assault
                 // command active. Wait safely while the shared plan retries.
                 fn<void(__fastcall *)(Obj)>(GA(GA_A3370))(a);fn<void(__fastcall *)(Obj,int)>(GA(GA_2ECEA0))(a,13);
-                fn<void(__fastcall *)(Obj,int,int)>(GA(GA_2ECF00))(a,255,0);fn<void(__fastcall *)(Obj)>(GA(GA_26E260))(a);
+                fn<void(__fastcall *)(Obj,int,int)>(GA(GA_2ECF00))(a,255,0);{COST_EXTRA("mod_repath:campaign_operations");fn<void(__fastcall *)(Obj)>(GA(GA_26E260))(a);}
             }
         }
     }
@@ -299,7 +304,7 @@ static bool campaign_operation_group_march(CampaignOperation &o) { COST_SCOPE("c
     CampaignRoute route=campaign_safe_route(leader,target,true,true);
     if(route.cells.size()>1)campaign_operation_positions(o,route.cells[1]);
     if(distance(here,target)<=1)for(unsigned i=0;i<o.count;++i)if(o.army[i] && campaign::assaults(o.role[i],word(o.army[i],0x16))) {
-        offensive_order(o.army[i],o.city,true);fn<void(__fastcall *)(Obj)>(GA(GA_26E260))(o.army[i]);
+        offensive_order(o.army[i],o.city,true);{COST_EXTRA("mod_repath:campaign_operations");fn<void(__fastcall *)(Obj)>(GA(GA_26E260))(o.army[i]);}
     }
     return true;
 }
@@ -357,7 +362,7 @@ static bool campaign_operation_step(unsigned id) {
         unsigned char order[0x34];memcpy(order,a+0x2C,sizeof(order));unsigned flags=dword(a,0x1F0);
         campaign_operation_positions(o,here);
         memcpy(a+0x2C,order,sizeof(order));*reinterpret_cast<unsigned *>(a+0x1F0)=flags;
-        fn<void(__fastcall *)(Obj)>(GA(GA_26E260))(a);return true;
+        {COST_EXTRA("mod_repath:campaign_operations");fn<void(__fastcall *)(Obj)>(GA(GA_26E260))(a);}return true;
     }
     // Native AI alone selects and orders interceptions against field armies.
     unsigned crossing=campaign_path_capture_hex(leader,center);
@@ -388,7 +393,7 @@ static bool campaign_operation_step(unsigned id) {
             for(unsigned i=0;i<o.count;++i)if(o.army[i]) {
                 Obj a=o.army[i];Progress &p=progress[army_id(a)];if(p.facility || p.morale_recovering ||
                     !campaign::assaults(o.role[i],word(a,0x16)) || distance(word(a,0x2A),center)>5)continue;
-                p.siege_city=static_cast<unsigned short>(o.city);offensive_order(a,o.city,true);fn<void(__fastcall *)(Obj)>(GA(GA_26E260))(a);
+                p.siege_city=static_cast<unsigned short>(o.city);offensive_order(a,o.city,true);{COST_EXTRA("mod_repath:campaign_operations");fn<void(__fastcall *)(Obj)>(GA(GA_26E260))(a);}
             }
             return true;
         }
@@ -405,6 +410,7 @@ static bool campaign_operation_step(unsigned id) {
     return true;
 }
 static bool campaign_siege_priority(Obj army,Progress &p) { COST_SCOPE("campaign_operations:campaign_siege_priority");
+    order_layer::Scope family_scope(order_layer::kCampaign);   // local360 order layer
     if(campaign_operation_identity(army,p))return campaign_operation_step(p.operation_leader);
     p.operation_leader=0;p.operation_city=0;
     if(!campaign_operation_create(army,p))return false;

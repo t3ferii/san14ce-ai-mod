@@ -160,10 +160,10 @@ static unsigned destroy_region(Obj person,Obj region) {
     unsigned id=0;for(unsigned k=1;k<=500 && !id;++k)if(table(0x6CAF0,k,500)==region)id=k;
     return id;
 }
-static bool destroy_check(Obj person,Obj region) {const unsigned id=destroy_region(person,region);return id && frontline_region(player_force(),id);}
+// 2026-12-07 (user 「군사제안 파괴공작은 그냥 아군 1차인접지역 조건 해제해줘」): a ticket works on any region, not only one next to the player's land.
+static bool destroy_check(Obj person,Obj region) {return destroy_region(person,region)!=0;}
 static bool destroy_use(Obj person,Obj region) { COST_SCOPE("ambush:destroy_use");
     const unsigned id=destroy_region(person,region);if(!id)return false;
-    if(!frontline_region(player_force(),id)) {log_capped("destruction_ticket_not_frontline",word(person,0x10),id,destroy_tickets);return false;}
     --destroy_tickets;
     log_capped("destruction_ticket_used",word(person,0x10),id,destroy_tickets);
     briefing_overlay::toast(L"파괴공작으로 계략 [건물파괴]를 성공시켰습니다.");
@@ -204,8 +204,9 @@ static void tick() { COST_SCOPE("ambush:tick");
     const bool ambush_hit=roll<chance && room;
     bool destroy_hit=false;
     if(destroy_usable() && room) {
+        // 2026-12-07: offered without hostile facilities next to the player's land too (20 %); each such facility still adds 5 % (at most 60 %)
         const unsigned found=frontline_facilities(player);
-        const unsigned dchance=found?(std::min)(60u,20u+5u*found):0u,droll=next_random()%100u;
+        const unsigned dchance=(std::min)(60u,20u+5u*found),droll=next_random()%100u;
         log_capped("destruction_ticket_roll",dchance,droll,found);
         destroy_hit=droll<dchance;
     }
@@ -244,7 +245,7 @@ static void answer(bool accept) { COST_SCOPE("ambush:answer");
     field=gold-kCost;
     --offers;++held;
     log_capped(destroy?"destruction_ticket_offer":"ambush_offer",1,offers,held);
-    briefing_overlay::toast(destroy?L"파괴공작 준비를 마쳤습니다. 우리 성이 있는 지역과 바로 맞닿은 지역에 계략 [건물파괴]를 쓰면 실패할 계략도 성공합니다.":
+    briefing_overlay::toast(destroy?L"파괴공작 준비를 마쳤습니다. 어느 지역에서든 계략 [건물파괴]를 쓰면 실패할 계략도 성공합니다.":
                                     L"매복 준비를 마쳤습니다. 출진 화면에서 [군사제안수행]를 켜고 출진하십시오.");
 }
 
@@ -398,7 +399,7 @@ static void status(std::wstring &out) { COST_SCOPE("ambush:status");
         out+=L"출진부터 길어도 180일, 처음 ZOC에 걸린 날부터는 60일까지 유지됩니다.\n";
     }
     if(destroy_usable() && destroy_tickets)
-        out+=L"\x1E파괴공작  ·  준비 "+std::to_wstring(destroy_tickets)+L"개\n우리 성이 있는 지역과 바로 맞닿은 지역에 계략 [건물파괴]를 쓰다가 원래 판정이 실패하면 준비 하나를 써서 성공으로 바꿉니다. "
+        out+=L"\x1E파괴공작  ·  준비 "+std::to_wstring(destroy_tickets)+L"개\n어느 지역에서든 계략 [건물파괴]가 원래 판정에서 실패하면 준비 하나를 써서 성공으로 바꿉니다. "
              L"스스로 성공한 계략에는 쓰지 않습니다.\n";
 }
 static const advisor_bridge::AmbushHooks bridge_hooks={&tick,&badge,&offer_pending,&offer_shown,&answer,&offer_count,&ticket_count,&status,&current_offer_kind};

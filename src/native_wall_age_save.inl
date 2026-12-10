@@ -1,4 +1,4 @@
-// [combat] wall_age_pick / wall_age_siege, the save side (user 2026-11-21 「중립건물의 id 같은거에 우리 모드로 타겟된 횟수를 기억하고
+// [combat] wall_age_pick (wall_age_siege until local316), the save side (user 2026-11-21 「중립건물의 id 같은거에 우리 모드로 타겟된 횟수를 기억하고
 // 건설되고 경과된 순을 기록하는거야 (세이브 파일에 저장)」, docs/NEUTRAL_WALL_AGE.md A-2). SAN14_CombatAI.dll owns and writes the record
 // table (wall_age_shared.h) and exports it as SAN14CombatWallAge; this convenience module only saves and restores it in the
 // sidecar <save>.<sha256>.wallage (plugin order 90). No export (combat DLL absent, both switches off, other version) = the

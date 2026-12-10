@@ -1,4 +1,6 @@
-param([string]$Tag='full',[int]$MaxSeconds=2400,[switch]$ValidateOnly)
+param([string]$Tag='full',[int]$MaxSeconds=2400,[switch]$ValidateOnly,[switch]$Waits)
+# local325 (user 2026-11-24): -Waits records the SAN14WAIT profile (CPU samples + context switches + ready threads, with stacks)
+# so a stall shows which thread woke the render thread. It is large (tens of MB per second): use -MaxSeconds 180 or less.
 if($ValidateOnly){
   [void][scriptblock]::Create([IO.File]::ReadAllText($PSCommandPath))
   Write-Output 'CPU trace script syntax valid; no recording started.';return
@@ -31,7 +33,7 @@ function Find-TraceGame {
 $owned=$false;$seen=$null;$game=$null;$monitorError=$null;$reason='waiting_timeout'
 [long]$peakPrivate=0;[long]$peakWorkingSet=0
 try {
-  & wpr.exe -start ((Join-Path $project 'distribution\SAN14CpuSample.wprp')+'!SAN14CPU') -filemode -instancename $inst
+  & wpr.exe -start ((Join-Path $project 'distribution\SAN14CpuSample.wprp')+$(if($Waits){'!SAN14WAIT'}else{'!SAN14CPU'})) -filemode -instancename $inst
   if($LASTEXITCODE -ne 0){St 'start_failed' @{error='wpr_exit_'+$LASTEXITCODE};Write-Host 'WPR start failed (run this window as administrator).';return}
   $owned=$true;St 'recording' @{phase='waiting_for_game';pid=$null};Write-Host 'Recording. Start the game now; the trace stops when the game exits.'
   $clock=[Diagnostics.Stopwatch]::StartNew()

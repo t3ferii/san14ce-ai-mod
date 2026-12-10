@@ -1,6 +1,8 @@
 // User/Claude 2026-10-29: standalone fixture instrumentation declaration.
 #ifndef COST_SCOPE
 #define COST_SCOPE(name) do {} while(0)
+#define COST_ORIG(name) do {} while(0)
+#define COST_EXTRA(name) do {} while(0)
 #endif
 // User/Claude 2026-10-29: R1 observes native CreateTexture2D, never texture contents.
 #define WIN32_LEAN_AND_MEAN

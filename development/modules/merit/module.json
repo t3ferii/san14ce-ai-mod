@@ -66,19 +66,22 @@
   "items": [
    {
     "section": "personnel",
+    "key": "merit_bond16",
+    "retired": true
+   },
+   {
+    "section": "personnel",
+    "key": "merit_friendship",
+    "retired": true
+   },
+   {
+    "section": "personnel",
     "key": "merit"
    },
    {
     "section": "personnel",
-    "key": "merit_bond16"
-   },
-   {
-    "section": "personnel",
-    "key": "merit_troops_level"
-   },
-   {
-    "section": "personnel",
-    "key": "merit_friendship"
+    "key": "merit_troops_level",
+    "retired": true
    }
   ]
  },

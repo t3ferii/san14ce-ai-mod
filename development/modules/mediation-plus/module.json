@@ -12,10 +12,14 @@
  ],
  "conflicts": [],
  "owns": [
-  "src/native_mediation_plus.inl"
+  "src/native_mediation_plus.inl",
+  "src/sworn_union.h",
+  "tests/sworn_union_fixture.cpp"
  ],
  "sources": [
-  "src/native_mediation_plus.inl"
+  "src/native_mediation_plus.inl",
+  "src/sworn_union.h",
+  "tests/sworn_union_fixture.cpp"
  ],
  "tests": [
   "layout-registry",

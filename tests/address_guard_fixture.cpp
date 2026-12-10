@@ -27,6 +27,7 @@ namespace damage_forecast {
 #include "../src/native_mediation_plus.inl"
 #include "../src/native_ui_callable.inl"
 #include "../src/native_lord_change.inl"
+#include "../src/native_drag_learn.inl"   // before tactic_priority: the sortie 「전법 추가」 uses drag_learn::slots_used / can_learn
 #include "../src/native_tactic_priority.inl"
 #include "../src/native_region_officers.inl"
 #include "../src/native_ccz_editor.inl"
@@ -35,7 +36,6 @@ namespace damage_forecast {
 #include "../src/native_name_lookup.inl"
 #include "../src/native_occupy_fast.inl"
 #include "../src/native_caravan_stay.inl"
-#include "../src/native_drag_learn.inl"
 #endif
 
 static unsigned char *map_exe(const char *path) {
@@ -74,13 +74,13 @@ static unsigned char *map_exe(const char *path) {
     return mapped;
 }
 #define FLAGS(X) X(merit) X(awards) X(recruit) X(injury) X(recruit_ai) X(awards_ai) X(injury_herbal) X(domestic) X(population) \
-    X(region_officers) X(domestic_free) X(region_officer_traits) X(domestic_direct) X(battle_rules) X(loyalty) X(terrain_edit) \
-    X(building_destruction_all) X(building_destruction_boost) X(diplomacy_overinvest) X(diplomacy_counterturn) X(damage_preview) X(traits9) X(tooltip_collab) \
+    X(region_officers) X(domestic_free) X(region_officer_traits) X(battle_rules) X(loyalty) X(terrain_edit) \
+    X(building_destruction_all) X(building_destruction_boost) X(diplomacy_counterturn) X(damage_preview) X(traits9) X(tooltip_collab) \
     X(stats200) X(battle_deaths) X(scenery_skip) X(stats200_growth) X(speed_buttons) X(occupy_fast) X(fast_save) \
     X(caravan_stay) X(fast_menu) X(advisor_briefing) X(appear_batch) X(area_index) X(path_fast) X(face_keep) X(face_prefetch) \
     X(stat_exp) X(dispatch_days) X(mediation_plus) X(drag_learn) X(lord_change) X(tactic_priority) X(distance) X(name_lookup) X(layout_keep) \
-    X(ai_wall_block) X(ai_catapult_block) X(district_intercept_block) X(combat_cut) X(hit_response) X(obstacle) X(recall_veto) \
-    X(sortie_formation) X(departures) X(group_advance) X(stationary_retreat) X(morale) X(support) X(mission_v2) X(builder_ruler_fill) \
+    X(ai_wall_block) X(ai_build_control) X(district_intercept_block) X(combat_cut) X(hit_response) X(obstacle) X(recall_veto) \
+    X(sortie_formation) X(departures) X(group_advance) X(stationary_retreat) X(morale) X(support) X(mission_v2) \
     X(ai_max_aggression) X(attack_recheck_fix) X(ccz_sprites) X(ccz_block) X(ccz_critical)
 int main(int argc,char **argv) {
     if(argc!=2) {fprintf(stderr,"usage: address_guard_fixture <exe>\n");return 2;}
@@ -91,7 +91,7 @@ int main(int argc,char **argv) {
     auto reset_features=[] {
         memset(&mod_features,1,sizeof(mod_features));
         mod_features.trace_original=false;mod_features.ai_trace=false;mod_features.convenience=true;mod_features.ccz_far_keep=false;
-        mod_features.timer_1ms=false;mod_features.terrain_diag_mode=0;mod_features.population_rate=4;mod_features.merit_troops_level=4;
+        mod_features.terrain_diag_mode=0;mod_features.population_rate=4;mod_features.merit_troops_level=4;
     };
     reset_features();
     bool before[128]={};
@@ -113,37 +113,8 @@ int main(int argc,char **argv) {
         track("building_destruction",building_destruction::guards_match()),track("damage_preview",damage_forecast::guards_match()),
         track("building_destruction_form",building_destruction::capture_shape_ok()),
         track("diplomacy_intel",diplomacy_intel_guards_match()),
-        // local10 G4 5.2: 1a4a447d 324BC0 has the 8th (reduce) argument and the 70 percent global, 1fbe6be7 322B30 does not
-        track("diplomacy_rate_form",diplomacy_intel::rate_reduce_rva()!=0 && *reinterpret_cast<int *>(image+diplomacy_intel::rate_reduce_rva())==70),
-        // the four coefficient blocks (k9,k8,k5,k4 in code order) decode to exactly the ids coefficient_ids() uses; same layout in both builds
-        track("diplomacy_coeff_ids",[]{
-            const unsigned r=GA(GA_324BC0),end=r+0x21F;
-            auto rip=[](unsigned at,unsigned len){return at+len+static_cast<unsigned>(*reinterpret_cast<const int *>(image+at+len-4));};
-            static const unsigned char s0[]={0x8B,0x0D},s1[]={0x44,0x8B,0x05},s2[]={0x44,0x8B,0x0D},s3[]={0x8B,0x15},s4[]={0x44,0x8B,0x15};
-            unsigned starts[4]={},n=0;
-            for(unsigned p=r;p+33<=end && n<4;) {
-                if(!memcmp(image+p,s0,2) && !memcmp(image+p+6,s1,3) && !memcmp(image+p+13,s2,3) && !memcmp(image+p+20,s3,2) && !memcmp(image+p+26,s4,3)) {
-                    starts[n++]=p;p+=33;
-                } else ++p;
-            }
-            if(n!=4)return false;
-            // dispatch: sub ebx,4 / je k4 ; sub ebx,1 / je k5 ; sub ebx,3 / je k8 ; cmp ebx,1 / jne exit ; fall through = k9
-            const unsigned char d0[]={0x83,0xEB,0x04,0x74},d1[]={0x83,0xEB,0x01,0x74},d2[]={0x83,0xEB,0x03,0x74},d3[]={0x83,0xFB,0x01,0x0F,0x85};
-            unsigned d=0;
-            for(unsigned p=r;p+24<=end && !d;++p)
-                if(!memcmp(image+p,d0,4) && !memcmp(image+p+5,d1,4) && !memcmp(image+p+10,d2,4) && !memcmp(image+p+15,d3,5))d=p;
-            if(!d)return false;
-            auto rel8=[&](unsigned at){return at+2+static_cast<unsigned>(static_cast<int>(static_cast<signed char>(image[at+1])));};
-            if(rel8(d+3)!=starts[3] || rel8(d+8)!=starts[2] || rel8(d+13)!=starts[1] || d+24!=starts[0])return false;
-            const int ks[4]={9,8,5,4};
-            for(unsigned i=0;i<4;++i) {
-                diplomacy_intel::CoefficientIds f;
-                if(!diplomacy_intel::coefficient_ids(ks[i],f))return false;
-                const unsigned p=starts[i];
-                if(rip(p,6)!=f.divisor || rip(p+6,7)!=f.multiplier || rip(p+13,7)!=f.offset || rip(p+20,6)!=f.floor || rip(p+26,7)!=f.rate_divisor)return false;
-            }
-            return true;
-        }()),track("advisor_briefing",advisor_briefing_guards_match()),track("terrain_edit",terrain_edit_guards_match())
+        // diplomacy_rate_form / diplomacy_coeff_ids removed 2026-12-07 with the archived overinvest (development/retired/20261207_diplomacy_overinvest)
+        track("advisor_briefing",advisor_briefing_guards_match()),track("terrain_edit",terrain_edit_guards_match())
 #ifdef SPLIT_FIXTURE_MODPACK
         ,track("trait_hover",trait_hover_guards_ok()),track("battle_deaths",battle_deaths_guards_ok()),
         // docs/HISTORY.md 4-2: the four CALL rows (E8 -> original callee), the 295C5F span bytes and its je target, from the profile tables

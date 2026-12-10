@@ -32,8 +32,6 @@
   "src/native_ccz_settings.inl",
   "src/native_ccz_sprites.inl",
   "src/native_ccz_title.inl",
-  "src/native_ui_call_trace.inl",
-  "src/native_unified_dialogs.inl",
   "tests/ccz_battle_build.ps1",
   "tests/ccz_battle_fixture.cpp",
   "tests/ccz_native_editor_build.ps1",
@@ -45,6 +43,8 @@
   "tests/verify_ccz_select.py",
   "tests/verify_ccz_settings.py",
   "tests/verify_ccz_sprites.py",
+  "tests/verify_band_portraits.py",
+  "tools/band_portraits_build.ps1",
   "tools/ccz_build_catalog.py",
   "tools/ccz_extract_units.py",
   "tools/prepare_ccz_title_layout.py"
@@ -54,7 +54,6 @@
   "src/ccz_appearance_io.h",
   "src/ccz_appearance_labels.h",
   "src/native_ccz_editor.inl",
-  "src/native_ui_call_trace.inl",
   "tests/ui_call_trace_fixture.cpp",
   "tools/inspect_ccz_ui_trace.py",
   "src/native_ccz_preview.inl",
@@ -90,6 +89,10 @@
   "tools/ccz_extract_units.py",
   "assets/ccz/ccz_units.bin",
   "tests/verify_ccz_sprites.py",
+  "tests/verify_band_portraits.py",
+  "tools/band_portraits_build.ps1",
+  "assets/ccz/band_portraits.bin",
+  "assets/ccz/band_portraits.json",
   "tests/shared_overlay_fixture.cpp",
   "tools/build_shared_overlay_fixture.ps1"
  ],
@@ -113,6 +116,10 @@
   {
    "section": "ccz",
    "key": "band_morale"
+  },
+  {
+   "section": "ccz",
+   "key": "band_setting"
   },
   {
    "section": "ccz",
@@ -206,16 +213,22 @@
    },
    {
     "section": "ccz",
-    "key": "band_troops"
+    "key": "band_troops",
+    "retired": true
+   },
+   {
+    "section": "ccz",
+    "key": "band_morale",
+    "retired": true
+   },
+   {
+    "section": "ccz",
+    "key": "band_setting"
    },
    {
     "section": "diagnostics",
     "key": "band_dev_spawn",
     "retired": true
-   },
-   {
-    "section": "ccz",
-    "key": "band_morale"
    },
    {
     "section": "diagnostics",
@@ -510,7 +523,7 @@
     "module": "ccz-sprites",
     "cond": "defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)",
     "off_id": 38,
-    "wanted": "mod_features.ccz_sprites",
+    "wanted": "mod_features.ccz_sprites || mod_setting(L\"scenario_editor\",L\"enabled\",0)!=0",
     "install": "ccz_title::install()",
     "refused": "log_event(\"feature_off\",38,5)",
     "after": [

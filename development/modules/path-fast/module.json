@@ -12,6 +12,7 @@
  "owns": [
   "src/native_path_fast.inl",
   "src/path_fast.h",
+  "src/path_core.h",
   "tests/path_fast_fixture.cpp",
   "tests/verify_path_fast.py",
   "tools/build_path_fast_fixture.ps1"
@@ -19,6 +20,7 @@
  "sources": [
   "src/native_path_fast.inl",
   "src/path_fast.h",
+  "src/path_core.h",
   "src/native_adapter.cpp",
   "src/native_core.inl",
   "src/native_patch_core.inl",
@@ -50,14 +52,46 @@
   },
   {
    "section": "performance",
+   "key": "path_alt"
+  },
+  {
+   "section": "performance",
+   "key": "path_city_ring"
+  },
+  {
+   "section": "performance",
    "key": "path_fast"
+  },
+  {
+   "section": "performance",
+   "key": "sort_cache"
+  },
+  {
+   "section": "progress_native",
+   "key": "profile"
   }
  ],
  "installer": {
   "items": [
    {
     "section": "performance",
-    "key": "path_fast"
+    "key": "path_fast",
+    "retired": true
+   },
+   {
+    "section": "performance",
+    "key": "path_alt",
+    "retired": true
+   },
+   {
+    "section": "performance",
+    "key": "sort_cache",
+    "retired": true
+   },
+   {
+    "section": "performance",
+    "key": "path_city_ring",
+    "retired": true
    }
   ]
  },

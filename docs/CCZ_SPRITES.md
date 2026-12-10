@@ -52,7 +52,7 @@
 - 사용자 결정(2026-10-31): 조조전 자산은 저작권 제약이 없는 상태이므로 **추출한 그림을 모드에 넣는다.** 크레딧은 [assets/ccz/README.md](../assets/ccz/README.md)와 배포 크레딧 규칙을 따른다.
 - 자산: `assets/ccz/ccz_units.bin`(CCZU v2 = 0-연속 RLE, 병종 240칸, 7.2MB, 원본 바이트 일치 검사). DLL에 zlib가 없어 v1(zlib)에서 바꿨다. 색 번호 그대로 저장해 렌더러가 셰이더 팔레트로 진영색(아군·적군·중립)을 입힌다.
 - 팀색: 녹색·청록 단계(`ccz_units.json`의 `team_indices`)를 진영색으로 치환. 원작 치환표는 `Ekd5.exe`에서 찾아야 한다(현재는 색상환 회전 근사).
-- 설치 묶음에 넣는 일(`build_share.py`·설치기)은 공용 파일이라 렌더러 1단계와 함께 한다. 현재 `build_share.py`는 manifest `assets`가 있으면 멈추므로 그 규칙도 같이 바꿔야 한다(총괄 세션 확인).
+- 설치 묶음에 넣는 일(`build_share.py`·설치기)은 공용 파일이라 렌더러 1단계와 함께 한다. 현재 `build_share.py`는 manifest `assets`가 있으면 멈추므로 그 규칙도 같이 바꿔야 한다(사용자에게 제안).
 
 ## 4. 조사 목록 (REA 한 차례 + 진단 빌드 한 번에 묶음)
 

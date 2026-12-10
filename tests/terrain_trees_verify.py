@@ -74,14 +74,14 @@ ok('AcquireSRWLockExclusive(&lock)' in mark and 'fn<' not in mark and 'pointer('
 ok('terrain_trees::mark(hex,terrain,original_terrain);' in render, 'all terrain render marks also notify trees')
 ok('terrain_trees::take_ui_work(resync)' in edit and 'if(resync)for(unsigned i=0;i<changes.size();++i)' in edit,
    'tree capture and renderer resync both replay current changes')
-ok(edit.count('terrain_trees::before_world_change();') == 2, 'world identity and explicit load boundaries connected')
+ok(edit.count('terrain_trees::before_world_change();') == 3, 'world identity, explicit load boundaries and the scenario editor new world (2026-12-04 editor_sync) connected')
 ok('terrain_render::mark(c.hex,current,c.original);' in edit and
    'terrain_render::mark(c.hex,c.next,c.original);' in source('src/native_terrain_edit_save.inl'),
    'reconcile and sidecar load enter the same tree mark path')
 ok('{terrain_trees::Slot,terrain_trees::UpdateRva,reinterpret_cast<void *>(&terrain_trees::update),kPointerTerrain}' in split,
    'sole convenience owner in shared pointer publication/rollback table')
 ok('split_disable(terrain_trees::permitted,29)' in split and
-   'if(p.slot==terrain_trees::Slot)return terrain_core_on() && terrain_trees::permitted;' in split,
+   'if(p.slot==terrain_trees::Slot)return terrain_core_group() && terrain_core_on() && terrain_trees::permitted;' in split,
    'foreign tree slot/start disables tree publication independently')
 ok(split.index('!terrain_trees_guards_match()') < split.index('for(const auto &p:split_pointers)if(split_pointer_enabled(p)'),
    'tree slot is isolated before generic terrain pointer validation')

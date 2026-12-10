@@ -139,24 +139,24 @@ int main() {
         flag(m,k,257);ok(k.releases[0]==2,"prefetch reuse changes the eviction victim");
     }
     {   // User decision 2026-10-25: no requery before 10 seconds; requery at the 10-second boundary.
-        Memory memory;unsigned queries=0,load=0;
-        auto read=[&](unsigned &l,unsigned long long &a) {++queries;l=load;a=kAvailPhys;return true;};
+        Memory memory;unsigned queries=0,load=0;unsigned long long avail=kAvailPhys;
+        auto read=[&](unsigned &l,unsigned long long &a) {++queries;l=load;a=avail;return true;};
         ok(kMemoryIntervalMs==10000,"memory interval is exactly 10 seconds");
         ok(memory.sample(0,read) && queries==1 && !memory.low,"initial memory query at zero");
-        load=85;
+        load=85;avail=kAvailPhys-1;
         ok(!memory.sample(1000,read) && queries==1 && !memory.low,"one second: no memory requery");
         ok(!memory.sample(9999,read) && queries==1 && !memory.low,"before 10 seconds: no memory requery");
         ok(memory.sample(10000,read) && queries==2 && memory.low,"at 10 seconds: memory is requeried");
     }
-    {   // 85% load -> halve once per sampled 10 seconds; cache pressure until recovery.
-        Manager m(1000);Keep k;fill(m,k);k.load=85;k.now=10000;flag(m,k,257);
-        ok(k.pins.count==128 && k.releases.size()==128,"memory load 85: half the pins released");
+    {   // low available RAM -> halve once per sampled 10 seconds; cache pressure until recovery (local336: was 85% load).
+        Manager m(1000);Keep k;fill(m,k);k.available=kAvailPhys-1;k.now=10000;flag(m,k,257);
+        ok(k.pins.count==128 && k.releases.size()==128,"low available RAM: half the pins released");
         ok(!k.pins.has(257) && m.counts[257]==0,"pressure: no new pin, original releases new face");
         ok(k.releases.front()==1 && k.releases.back()==128,"memory trim follows LRU order");
         ok(k.events.front().reason==2 && k.events.front().remaining==255 && k.events.back().remaining==128,"memory reason and decreasing pin counts");
         for(int id=258;id<268;++id)flag(m,k,id);
         ok(k.pins.count==128 && k.queries==2,"same 10-second interval: no repeated query or half-trim");
-        k.load=0;k.now=19999;flag(m,k,268);
+        k.available=kAvailPhys;k.now=19999;flag(m,k,268);
         ok(!k.pins.has(268) && k.queries==2,"cached pressure blocks before 10 seconds elapse");
         k.now=20000;flag(m,k,269);
         ok(k.pins.has(269) && k.pins.count==129 && k.queries==3,"at 10 seconds: healthy requery resumes new pins");
@@ -165,6 +165,14 @@ int main() {
         Manager m(1000);Keep k;k.load=84;k.available=kAvailPhys;
         flag(m,k,1);flag(m,k,2);flag(m,k,3);
         ok(k.pins.count==3,"84 percent and exactly 1.5 GiB available are healthy");
+        {   // local336 (user 2026-11-25): a high load with enough available RAM is healthy (32 GB PC at 87 %, 4.3 GB free)
+            Manager h(1000);Keep q;q.load=99;q.available=kAvailPhys;flag(h,q,1);
+            ok(q.pins.count==1 && !q.memory.low && q.memory.changed && q.memory.last_load==99,"99 percent load alone keeps pinning; first sample reported");
+            q.memory.changed=false;q.now=10000;q.available=kAvailPhys-1;flag(h,q,2);
+            ok(q.memory.low && q.memory.changed,"a state change is reported once");
+            q.memory.changed=false;q.now=20000;flag(h,q,3);
+            ok(q.memory.low && !q.memory.changed,"no report while the state stays the same");
+        }
         k.now=10000;k.available=kAvailPhys-1;flag(m,k,4);
         ok(k.pins.count==1 && k.releases.size()==2 && k.releases[0]==1 && k.releases[1]==2,"below 1.5 GiB trims half, odd count rounds up");
         ok(m.counts[4]==0 && !k.pins.has(4),"low available RAM alone blocks new pins");
@@ -187,13 +195,13 @@ int main() {
         for(int id=1;id<=256;++id)k.request(m,id,&job);
         flag(m,k,257);
         ok(k.pins.count==kMax && k.releases.empty() && m.counts[257]==0,"all waiting: no release or new pin at cap");
-        k.load=85;k.now=10000;flag(m,k,258);
+        k.available=kAvailPhys-1;k.now=10000;flag(m,k,258);
         ok(k.pins.count==kMax && k.releases.empty() && m.counts[258]==0,"pressure never releases unfinished jobs even if half cannot be freed");
     }
     {   // skip waiting but still trim half when enough other entries are eligible
         Manager m(1000);Keep k;int job;
         k.request(m,1,&job);for(int id=2;id<=256;++id)flag(m,k,id);
-        k.load=85;k.now=10000;flag(m,k,257);
+        k.available=kAvailPhys-1;k.now=10000;flag(m,k,257);
         ok(k.pins.count==128 && k.pins.has(1) && k.releases.front()==2 && k.releases.back()==129,"memory LRU skips pending while trimming half");
         ok(k.pending.waiting(1,&job)>=0,"memory trim preserves pending wait record");
     }
@@ -212,7 +220,7 @@ int main() {
     }
     {   // reload: discard pins AND waiting jobs without calling the old table
         Manager a(1000),b(1000);Keep k;int job;fill(a,k);k.pending.add(1,&job);
-        k.load=85;k.now=10000;flag(b,k,257);
+        k.available=kAvailPhys-1;k.now=10000;flag(b,k,257);
         ok(k.pins.count==0 && k.pending.count==0 && k.releases.empty(),"table change under pressure resets bookkeeping without release");
         ok(a.counts[1]==1 && a.counts[256]==1,"old table reference counts untouched");
     }
@@ -229,9 +237,44 @@ int main() {
     {   // failed query is throttled too; preserve previously observed pressure
         Manager m(1000);Keep k;k.query_ok=false;flag(m,k,1);flag(m,k,2);
         ok(k.queries==1 && k.pins.count==2,"failed first query does not retry per face");
-        k.now=10000;k.query_ok=true;k.load=85;flag(m,k,3);
+        k.now=10000;k.query_ok=true;k.available=kAvailPhys-1;flag(m,k,3);
         k.now=20000;k.query_ok=false;flag(m,k,4);
         ok(k.memory.low && !k.pins.has(4) && k.pins.count==1,"query failure preserves cached low state without repeating trim");
+    }
+    {   // local336 (Fable advice 1): prefetch under pressure requests a temporary reference instead of a pin
+        Manager m(1000);Keep k;Temps t;int job[4];k.available=kAvailPhys-1;
+        auto ask=[&](int id) {return prepare_prefetch(k.pins,t,m.counts.data(),id,m.counts[id],k.memory,k.now,
+            [&k](unsigned &l,unsigned long long &a) {++k.queries;l=k.load;a=k.available;return true;},
+            [&](int i) {return k.pending.waiting(i,m.jobs[i])>=0;},[&m](int i) {return m.counts[i];},
+            [&](int i) {k.releases.push_back(i);m.release(i);},[&](int i,unsigned,size_t) {k.pending.forget(i);});};
+        ok(ask(9)==Ask::Temp,"low RAM: an unloaded face becomes a temporary request");
+        m.add(9);m.jobs[9]=&job[0];k.pending.add(9,&job[0],0);ok(t.add(9,&job[0],0) && !k.pins.has(9),"temporary is not a pin");
+        ok(ask(9)==Ask::Skip,"a requested face is not requested twice");
+        // the flag set: wait ran, the original takes its own reference, ours is released
+        k.pending.done[0]=true;m.add(9);
+        ok(consume_temp(t,9,m.counts[9],[&](int i) {m.release(i);})==1 && m.counts[9]==1 && t.count==0,"after the flag set only the flag reference remains");
+        ok(m.loads==1 && m.unloads==0,"one load, nothing unloaded under the flag");
+        // a flag that holds no reference of its own: ours is kept, only bookkeeping is dropped
+        m.add(10);t.add(10,nullptr,0);
+        ok(consume_temp(t,10,m.counts[10],[&](int i) {m.release(i);})==3 && m.counts[10]==1,"never takes the only reference away");
+        // unconsumed: released only after its job finished and kTempAgeMs passed
+        m.add(11);m.jobs[11]=&job[1];k.pending.add(11,&job[1],0);t.add(11,&job[1],0);
+        std::vector<int> gone;
+        auto expire=[&](unsigned long long now) {return expire_temps(t,now,[&](int i,const void *j) {return j && k.pending.waiting(i,j)>=0;},
+            [&m](int i) {return m.counts[i];},[&](int i) {m.release(i);},[&](int i) {gone.push_back(i);});};
+        ok(expire(kTempAgeMs)==0 && t.count==1 && m.counts[11]==1,"an unfinished job is never released, however old");
+        k.pending.done[k.pending.waiting(11,&job[1])]=true;
+        ok(expire(kTempAgeMs-1)==0 && t.count==1,"a finished job younger than kTempAgeMs is kept");
+        ok(expire(kTempAgeMs)==1 && t.count==0 && m.counts[11]==0 && gone.size()==1 && gone[0]==11,"finished and old: released once");
+        // the temporary list is bounded
+        for(int id=100;id<100+static_cast<int>(kTemps);++id)ok(t.add(id,nullptr,0),"temporary slot");
+        ok(ask(500)==Ask::Skip && !t.add(500,nullptr,0),"a full temporary list leaves further faces to the original");
+        t.reset(&job[3]);ok(t.count==0,"new table drops temporaries without release");
+        // healthy RAM: the old pin path is unchanged
+        Keep healthy;Temps t2;Manager m2(1000);
+        ok(prepare_prefetch(healthy.pins,t2,m2.counts.data(),5,0,healthy.memory,0,
+            [](unsigned &l,unsigned long long &a) {l=90;a=kAvailPhys;return true;},[](int) {return false;},
+            [&m2](int i) {return m2.counts[i];},[](int) {},[](int,unsigned,size_t) {})==Ask::Pin,"enough RAM: prefetch still pins");
     }
     std::printf("{\"status\":\"%s\",\"checks\":%d,\"failures\":%d,\"gameplay_verified\":false}\n",failures?"failed":"face_keep_fixture_passed",checks,failures);
     return failures?1:0;

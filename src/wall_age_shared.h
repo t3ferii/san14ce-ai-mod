@@ -1,5 +1,5 @@
 #pragma once
-// [combat] wall_age_pick / wall_age_siege (user 2026-11-21, docs/NEUTRAL_WALL_AGE.md 2절 A-2): one table shared by the two DLLs.
+// [combat] wall_age_pick (and wall_age_siege until local316) (user 2026-11-21, docs/NEUTRAL_WALL_AGE.md 2절 A-2): one table shared by the two DLLs.
 // SAN14_CombatAI.dll owns and writes it (daily reconcile and the target counts, game AI thread, under `lock`) and exports it:
 // SAN14CombatWallAge(kWallAgeVersion) (nullptr = other version or both switches off). SAN14_Convenience.dll only saves and
 // restores it through its sidecar plugin (wallage, order 90). Without the convenience DLL the table lives in memory only.

@@ -1,0 +1,83 @@
+{
+ "schema": 2,
+ "id": "scenario-editor",
+ "title": "scenario-editor",
+ "host": "editor",
+ "build": "split",
+ "status": "active",
+ "hub": false,
+ "alias_of": "",
+ "depends": [
+  "layout",
+  "shared-overlay"
+ ],
+ "conflicts": [],
+ "owns": [
+  "src/scenario_editor_dll.cpp",
+  "src/scenario_editor_ui.inl",
+  "src/scenario_editor_model.h",
+  "src/scenario_editor_names.h",
+  "tests/scenario_editor_fixture.cpp",
+  "tests/scenario_editor_build.ps1",
+  "tests/scenario_editor_panel_harness.cpp",
+  "tests/scenario_editor_panel_harness.ps1",
+  "distribution/fonts/NotoSansKR-Regular.ttf",
+  "distribution/fonts/NotoSansKR-Bold.ttf",
+  "distribution/fonts/OFL.txt",
+  "docs/SCENARIO_EDITOR.md"
+ ],
+ "sources": [
+  "src/scenario_editor_dll.cpp",
+  "src/scenario_editor_ui.inl",
+  "src/scenario_editor_model.h",
+  "src/scenario_editor_names.h",
+  "tests/scenario_editor_fixture.cpp",
+  "tests/scenario_editor_panel_harness.cpp",
+  "distribution/fonts/NotoSansKR-Regular.ttf",
+  "distribution/fonts/NotoSansKR-Bold.ttf"
+ ],
+ "tests": [
+  "scenario-editor"
+ ],
+ "hook_owners": [],
+ "checks": [
+  "scenario-editor"
+ ],
+ "ini": [
+  {
+   "section": "diagnostics",
+   "key": "scenario_editor_verify"
+  },
+  {
+   "section": "groups",
+   "key": "diagnostics"
+  },
+  {
+   "section": "scenario_editor",
+   "key": "enabled"
+  }
+ ],
+ "installer": {
+  "items": [
+   {
+    "section": "scenario_editor",
+    "key": "enabled"
+   },
+   {
+    "section": "diagnostics",
+    "key": "scenario_editor_verify"
+   }
+  ]
+ },
+ "ui": [],
+ "provides": [],
+ "uses": [],
+ "hooks": [],
+ "registry": {
+  "rows": [],
+  "subscriptions": [],
+  "unity": [],
+  "flags": []
+ },
+ "notes": ""
+}

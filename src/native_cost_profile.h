@@ -1,4 +1,20 @@
 #pragma once
+// 2026-12-09 appear_probe (user: "부대깃발 표시하는것도 … 더 효율적으로", coordinator: 측정 빌드 → 그림판 재사용): while one
+// army's original appearance step runs (diagnostic builds only), the texture hook, the layout load hook and the name lookup
+// add their counts and times here (core header: every module may use it); native_appear_batch.inl logs one appear_step pair per army. Same thread (UI), no game access.
+#define APPEAR_PROBE 1   // fixtures without this header skip the probe calls
+namespace appear_probe {
+struct Step {unsigned textures=0,targets=0,layouts=0,names=0;long long texture_ticks=0,layout_ticks=0,name_ticks=0;
+    unsigned widths[8]={};unsigned width_count=0;};
+inline thread_local Step *current=nullptr;
+inline void texture(unsigned width,unsigned height,unsigned bind,long long ticks) {
+    Step *s=current;if(!s)return;
+    ++s->textures;s->texture_ticks+=ticks;
+    if(bind&0x20) {++s->targets;if(s->width_count<8)s->widths[s->width_count++]=(width&0xFFFF)|(height<<16);}
+}
+inline void layout(long long ticks) {if(Step *s=current) {++s->layouts;s->layout_ticks+=ticks;}}
+inline void name(long long ticks) {if(Step *s=current) {++s->names;s->name_ticks+=ticks;}}
+}
 // Local investigation only. No game calls, memory probes or per-call file I/O.
 // Release builds do not define RUNTIME_COST_PROFILE and omit this entire writer.
 #ifdef RUNTIME_COST_PROFILE
@@ -59,13 +75,198 @@ inline void crumb(const char *name,LONG direction,uintptr_t value=0) {
     Crumb &entry=ring->entries[static_cast<unsigned>(sequence)&255];
     entry.tick=GetTickCount64();entry.thread=thread;entry.name=name;entry.enter=direction;entry.value=value;entry.repeat=1;
 }
+// Shared cost ledger (user 2026-11-24 「모드의 모든 비용을 재야겠어 … 원작이 연결되면 원작까지 정확히 측정」 after the review that the
+// per-DLL tables cannot separate mod time from original time). One per-thread scope stack for every DLL of the process (Combat
+// scopes nest inside Convenience scopes and the other way round) lives in a named mapping Local\SAN14CostLedger_<pid>; the first
+// DLL creates it, later DLLs use the creator's view (block->self). Every scope's self time (elapsed minus nested scopes) lands in
+// exactly one bucket, totalled per key and per thread class (logic thread = the one that runs speed_frame, other = AI workers):
+//   mod         Kind Mod (COST_SCOPE): the mod's own code, incl. unwrapped small original getters (stated residual).
+//   orig_alone  Kind Probe (COST_PROBE: day stages, AI roots, the original day frame): original work no mod scope covers,
+//               minus wait.
+//   orig_pass   Kind OrigPass (COST_ORIG): the hooked original called through by a mod wrapper (would run without the mod).
+//   orig_extra  Kind OrigExtra (COST_EXTRA) and everything original below it: original work the mod adds.
+//   wait        Probe wall time not spent on this thread's CPU (QueryThreadCycleTime), capped at the probe's self time.
+// Profiler overhead = calls x pair_ns (calibrated at start, header row). Written once per second by the first depth-0 exit
+// after the second elapsed: AI_TacticsMod\data\performance\cost_ledger_<pid>.csv (tools/cost_ledger_report.py).
+namespace ledger {
+enum Kind : unsigned char {Mod=0,OrigPass=1,OrigExtra=2,Probe=3};
+constexpr unsigned kKeys=1024,kThreads=256,kDepth=128,kName=64,kClasses=2;
+enum Field {Calls,Total,ModMs,Alone,Pass,Extra,Wait,Max,kFields};
+struct Frame {unsigned key;unsigned char kind;bool under_extra;LONG64 begin,children;ULONG64 cycles;};
+struct Slot {volatile LONG thread;unsigned depth;Frame frames[kDepth];};
+struct Block {
+    Block *self;volatile LONG ready;volatile LONG lock;unsigned count;
+    char names[kKeys][kName];unsigned char kinds[kKeys];
+    volatile LONG64 agg[kClasses][kKeys][kFields];
+    Slot slots[kThreads];
+    volatile LONG logic_thread;volatile LONG day;volatile LONG64 last_flush;volatile LONG flushing;volatile LONG header_written;
+    volatile LONG64 dropped;double pair_ns,cycles_per_ms;LONG64 frequency;wchar_t path[MAX_PATH];
+};
+inline Block *block;
+inline __declspec(thread) Slot *mine;
+inline Block *get() {
+    if(block)return block;
+    wchar_t name[64];swprintf_s(name,L"Local\\SAN14CostLedger_%lu",GetCurrentProcessId());
+    HANDLE map=CreateFileMappingW(INVALID_HANDLE_VALUE,nullptr,PAGE_READWRITE,0,static_cast<DWORD>(sizeof(Block)),name);
+    if(!map)return nullptr;
+    const bool created=GetLastError()!=ERROR_ALREADY_EXISTS;
+    Block *view=static_cast<Block *>(MapViewOfFile(map,FILE_MAP_ALL_ACCESS,0,0,sizeof(Block)));   // kept mapped for the process
+    if(!view)return nullptr;
+    if(created) {
+        view->self=view;LARGE_INTEGER q;QueryPerformanceFrequency(&q);view->frequency=q.QuadPart;
+        GetModuleFileNameW(nullptr,view->path,MAX_PATH);wchar_t *slash=wcsrchr(view->path,L'\\');
+        if(slash)swprintf_s(slash+1,MAX_PATH-static_cast<size_t>(slash+1-view->path),
+            L"AI_TacticsMod\\data\\performance\\cost_ledger_%lu.csv",GetCurrentProcessId());
+        else view->path[0]=0;
+        // cycles per millisecond of this CPU (busy 20 ms once, at the first DLL's start)
+        ULONG64 c0=0,c1=0;LARGE_INTEGER a,b;QueryThreadCycleTime(GetCurrentThread(),&c0);QueryPerformanceCounter(&a);
+        do {QueryPerformanceCounter(&b);} while((b.QuadPart-a.QuadPart)*50<view->frequency);
+        QueryThreadCycleTime(GetCurrentThread(),&c1);
+        view->cycles_per_ms=static_cast<double>(c1-c0)*view->frequency/(1000.0*static_cast<double>(b.QuadPart-a.QuadPart));
+        InterlockedExchange(&view->ready,1);
+    } else {
+        for(unsigned i=0;i<2000 && !InterlockedCompareExchange(&view->ready,0,0);++i)Sleep(1);
+        if(!InterlockedCompareExchange(&view->ready,0,0))return nullptr;
+    }
+    Block *shared=view->self?view->self:view;
+    InterlockedCompareExchangePointer(reinterpret_cast<void *volatile *>(&block),shared,nullptr);
+    return block;
+}
+inline void spin(Block *b) {while(InterlockedCompareExchange(&b->lock,1,0))YieldProcessor();}
+inline unsigned register_key(const char *name,Kind kind) {
+    Block *b=get();if(!b)return kKeys;
+    spin(b);unsigned i=0;
+    for(;i<b->count;++i)if(!strncmp(b->names[i],name,kName-1))break;
+    if(i==b->count && b->count<kKeys) {strncpy_s(b->names[i],name,_TRUNCATE);b->kinds[i]=kind;++b->count;}
+    InterlockedExchange(&b->lock,0);
+    return i<kKeys?i:kKeys;
+}
+inline bool thread_alive(DWORD id) {
+    const DWORD error=GetLastError();   // hooks pass LastError through (path_fast); keep it
+    HANDLE h=OpenThread(SYNCHRONIZE,FALSE,id);bool alive=false;
+    if(h) {alive=WaitForSingleObject(h,0)==WAIT_TIMEOUT;CloseHandle(h);}
+    SetLastError(error);return alive;
+}
+inline Slot *slot_of_thread(Block *b) {
+    const LONG id=static_cast<LONG>(GetCurrentThreadId());
+    if(mine && mine->thread==id)return mine;
+    for(unsigned i=0;i<kThreads;++i)if(b->slots[i].thread==id)return mine=&b->slots[i];
+    for(unsigned i=0;i<kThreads;++i)if(!InterlockedCompareExchange(&b->slots[i].thread,id,0)) {b->slots[i].depth=0;return mine=&b->slots[i];}
+    // full: reuse the slot of a thread that has ended (AI workers are short-lived)
+    for(unsigned i=0;i<kThreads;++i) {Slot &s=b->slots[i];const LONG owner=s.thread;
+        if(owner && !s.depth && !thread_alive(static_cast<DWORD>(owner)) && InterlockedCompareExchange(&s.thread,id,owner)==owner) {s.depth=0;return mine=&s;}}
+    return nullptr;
+}
+inline void add_max(volatile LONG64 &field,LONG64 value) {
+    LONG64 old=field;
+    while(value>old) {const LONG64 seen=InterlockedCompareExchange64(&field,value,old);if(seen==old)break;old=seen;}
+}
+inline void flush(Block *b);
+// local324: the innermost scopes running on a thread (outermost first, '>' between), for the stall sampler. Read without the
+// owner's cooperation: the stack may change while it is read, so a row is a hint, not an exact record.
+inline size_t scope_text(DWORD thread,char *out,size_t size) {
+    Block *b=block;if(!b || !size)return 0;out[0]=0;size_t used=0;
+    for(unsigned i=0;i<kThreads;++i) {
+        if(static_cast<DWORD>(b->slots[i].thread)!=thread)continue;
+        const unsigned depth=b->slots[i].depth<kDepth?b->slots[i].depth:kDepth;
+        for(unsigned d=depth>6?depth-6:0;d<depth;++d) {
+            const unsigned key=b->slots[i].frames[d].key;if(key>=b->count)continue;
+            const int n=_snprintf_s(out+used,size-used,_TRUNCATE,"%s%.40s",used?">":"",b->names[key]);
+            if(n<0)break;
+            used+=static_cast<size_t>(n);
+        }
+        break;
+    }
+    return used;
+}
+// Returns the frame index + 1 (0 = not recorded).
+inline unsigned enter(unsigned key) {
+    Block *b=block;if(!b || key>=kKeys)return 0;
+    Slot *s=slot_of_thread(b);if(!s) {InterlockedIncrement64(&b->dropped);return 0;}
+    if(s->depth>=kDepth) {InterlockedIncrement64(&b->dropped);return 0;}
+    Frame &f=s->frames[s->depth];f.key=key;f.kind=b->kinds[key];f.children=0;f.cycles=0;
+    f.under_extra=s->depth && (s->frames[s->depth-1].under_extra || s->frames[s->depth-1].kind==OrigExtra);
+    if(f.kind==Probe)QueryThreadCycleTime(GetCurrentThread(),&f.cycles);
+    ++s->depth;
+    LARGE_INTEGER q;QueryPerformanceCounter(&q);f.begin=q.QuadPart;
+    return s->depth;
+}
+// Re-files the running frame under another key of the same kind once its outcome is known (path_fast found / no route).
+inline void retarget(unsigned token,unsigned key) {
+    Block *b=block;Slot *s=mine;if(!b || !s || !token || token>s->depth || key>=kKeys)return;
+    s->frames[token-1].key=key;
+}
+inline void leave(unsigned token) {
+    Block *b=block;if(!b || !token)return;
+    LARGE_INTEGER q;QueryPerformanceCounter(&q);
+    Slot *s=mine;if(!s || s->depth!=token)return;   // unbalanced (exception unwinding past a frame): drop
+    Frame &f=s->frames[--s->depth];
+    const LONG64 elapsed=q.QuadPart-f.begin,self=elapsed>f.children?elapsed-f.children:0;
+    if(s->depth)s->frames[s->depth-1].children+=elapsed;
+    const unsigned cls=static_cast<LONG>(GetCurrentThreadId())==b->logic_thread?0:1;
+    volatile LONG64 *a=b->agg[cls][f.key];
+    InterlockedIncrement64(&a[Calls]);InterlockedAdd64(&a[Total],elapsed);add_max(a[Max],elapsed);
+    switch(f.kind) {
+    case Mod: InterlockedAdd64(&a[ModMs],self);break;
+    case OrigPass: InterlockedAdd64(&a[f.under_extra?Extra:Pass],self);break;
+    case OrigExtra: InterlockedAdd64(&a[Extra],self);break;
+    default: {
+        if(f.under_extra) {InterlockedAdd64(&a[Extra],self);break;}
+        ULONG64 c1=0;QueryThreadCycleTime(GetCurrentThread(),&c1);
+        const double cpu=b->cycles_per_ms>0?(c1-f.cycles)/b->cycles_per_ms*b->frequency/1000.0:static_cast<double>(elapsed);
+        LONG64 wait=elapsed>static_cast<LONG64>(cpu)?elapsed-static_cast<LONG64>(cpu):0;if(wait>self)wait=self;
+        InterlockedAdd64(&a[Wait],wait);InterlockedAdd64(&a[Alone],self-wait);
+    }
+    }
+    if(!s->depth && GetTickCount64()-static_cast<ULONG64>(b->last_flush)>=1000)flush(b);
+}
+inline void set_logic_day(int day) {
+    Block *b=block;if(!b)return;
+    InterlockedExchange(&b->logic_thread,static_cast<LONG>(GetCurrentThreadId()));InterlockedExchange(&b->day,day);
+}
+inline void flush(Block *b) {
+    if(!b->path[0] || InterlockedCompareExchange(&b->flushing,1,0))return;
+    const ULONG64 now=GetTickCount64();
+    if(now-static_cast<ULONG64>(b->last_flush)<1000) {InterlockedExchange(&b->flushing,0);return;}
+    const DWORD error=GetLastError();   // CreateFileW(OPEN_ALWAYS) sets ERROR_ALREADY_EXISTS; the hooked caller keeps its value
+    InterlockedExchange64(&b->last_flush,static_cast<LONG64>(now));
+    static char buffer[kKeys*kClasses*192+512];size_t used=0;
+    if(!InterlockedCompareExchange(&b->header_written,1,0)) {
+        int n=_snprintf_s(buffer,sizeof(buffer),_TRUNCATE,
+            "# cost_ledger pair_ns=%.1f cycles_per_ms=%.0f\r\ntick,day,class,name,kind,calls,total_ms,mod_ms,orig_alone_ms,orig_pass_ms,orig_extra_ms,wait_ms,max_ms\r\n",
+            b->pair_ns,b->cycles_per_ms);
+        if(n>0)used=static_cast<size_t>(n);
+    } else {   // a DLL calibrated after the header: the report takes the largest pair_ns of all '#' lines
+        int n=_snprintf_s(buffer,sizeof(buffer),_TRUNCATE,"# pair_ns=%.1f\r\n",b->pair_ns);
+        if(n>0)used=static_cast<size_t>(n);
+    }
+    const double ms=1000.0/static_cast<double>(b->frequency);
+    const unsigned count=b->count;
+    for(unsigned c=0;c<kClasses;++c)for(unsigned k=0;k<count;++k) {
+        volatile LONG64 *a=b->agg[c][k];
+        const LONG64 calls=InterlockedExchange64(&a[Calls],0);if(!calls)continue;
+        LONG64 v[kFields];for(unsigned f=Total;f<kFields;++f)v[f]=InterlockedExchange64(&a[f],0);
+        int n=_snprintf_s(buffer+used,sizeof(buffer)-used,_TRUNCATE,"%llu,%ld,%s,%s,%u,%lld,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f\r\n",
+            now,b->day,c?"ai":"logic",b->names[k],static_cast<unsigned>(b->kinds[k]),calls,v[Total]*ms,v[ModMs]*ms,v[Alone]*ms,v[Pass]*ms,
+            v[Extra]*ms,v[Wait]*ms,v[Max]*ms);
+        if(n<0)break;used+=static_cast<size_t>(n);
+    }
+    if(used) {
+        HANDLE file=CreateFileW(b->path,FILE_APPEND_DATA,FILE_SHARE_READ|FILE_SHARE_WRITE,nullptr,OPEN_ALWAYS,FILE_ATTRIBUTE_NORMAL,nullptr);
+        if(file!=INVALID_HANDLE_VALUE) {DWORD written=0;WriteFile(file,buffer,static_cast<DWORD>(used),&written,nullptr);CloseHandle(file);}
+    }
+    SetLastError(error);
+    InterlockedExchange(&b->flushing,0);
+}
+}
 struct Key {
-    unsigned slot;
-    explicit Key(const char *name) {
+    unsigned slot,ledger_key;
+    explicit Key(const char *name,ledger::Kind kind=ledger::Mod) {
         AcquireSRWLockExclusive(&registry_lock);
         for(slot=0;slot<registered;++slot)if(!strcmp(names[slot],name))break;
         if(slot==registered && registered<maximum)names[registered++]=name;
         ReleaseSRWLockExclusive(&registry_lock);
+        ledger_key=frequency>0?ledger::register_key(name,kind):ledger::kKeys;
     }
 };
 struct Entry {uint64_t calls;LONGLONG total,self,maximum;};
@@ -142,16 +343,19 @@ inline void flush() {
     if(ok && written==used) {memset(state.values,0,sizeof(state.values));state.window=now;++state.sequence;++state.writes;}
 }
 struct Scope {
-    unsigned slot,frame;LONGLONG begin;bool active;
-    explicit Scope(const Key &key):slot(key.slot),frame(state.depth),begin(0),active(frequency>0 && slot<maximum && state.depth<128) {
+    unsigned slot,frame,token;LONGLONG begin;bool active;
+    explicit Scope(const Key &key):slot(key.slot),frame(state.depth),token(0),begin(0),active(frequency>0 && slot<maximum && state.depth<128) {
         crumb(key.slot<maximum?names[key.slot]:"unknown",true);
         if(!active)return;
         if(!state.window)state.window=GetTickCount64();state.frames[state.depth++]={};
+        token=ledger::enter(key.ledger_key);
         LARGE_INTEGER q;QueryPerformanceCounter(&q);begin=q.QuadPart;
     }
+    void retarget(const Key &key) {if(active)ledger::retarget(token,key.ledger_key);}   // ledger only; the per-DLL table keeps the first key
     ~Scope() {
         crumb(slot<maximum?names[slot]:"unknown",false);
         if(!active)return;
+        ledger::leave(token);
         LARGE_INTEGER q;QueryPerformanceCounter(&q);LONGLONG elapsed=q.QuadPart-begin;
         Entry &e=state.values[slot];++e.calls;e.total+=elapsed;
         const LONGLONG self=elapsed>state.frames[frame].children?elapsed-state.frames[frame].children:0;
@@ -161,11 +365,29 @@ struct Scope {
         else {long_root(slot,elapsed,self);if(GetTickCount64()-state.window>=1000)flush();}
     }
 };
+// Profiler overhead per scope pair (ledger + per-DLL table, crumbs off as in the measured run): 200000 empty nested scopes
+// at start; the report multiplies calls by pair_ns. The calibration keys are skipped by the report.
+inline void calibrate() {
+    if(frequency<=0 || !ledger::get())return;
+    static const Key outer("cost:calibration_outer"),inner("cost:calibration");
+    LARGE_INTEGER a,b;
+    // pair_ns is stored before the outer scope exits: that depth-0 exit is the first flush and writes the header (local321 wrote 0).
+    {Scope o(outer);QueryPerformanceCounter(&a);for(unsigned i=0;i<200000;++i) {Scope s(inner);}QueryPerformanceCounter(&b);
+     const double ns=1e9*static_cast<double>(b.QuadPart-a.QuadPart)/frequency/200000.0;
+     if(ns>ledger::block->pair_ns)ledger::block->pair_ns=ns;}   // the slower DLL's figure
+}
 }
 #define COST_JOIN_INNER(a,b) a##b
 #define COST_JOIN(a,b) COST_JOIN_INNER(a,b)
 #define COST_SCOPE_INDEX(name,n) static const costprofile::Key COST_JOIN(cost_key_,n)(name); costprofile::Scope COST_JOIN(cost_scope_,n)(COST_JOIN(cost_key_,n))
 #define COST_SCOPE(name) COST_SCOPE_INDEX(name,__COUNTER__)
+// Ledger kinds (2026-11-24): COST_ORIG = the hooked original called through by a mod wrapper, COST_EXTRA = an original call the
+// mod adds, COST_PROBE = a profile-only wrapper around original work (day stages, AI roots, the original day frame).
+#define COST_KIND_INDEX(name,kind,n) static const costprofile::Key COST_JOIN(cost_key_,n)(name,costprofile::ledger::kind); costprofile::Scope COST_JOIN(cost_scope_,n)(COST_JOIN(cost_key_,n))
+#define COST_ORIG(name) COST_KIND_INDEX(name,OrigPass,__COUNTER__)
+#define COST_EXTRA(name) COST_KIND_INDEX(name,OrigExtra,__COUNTER__)
+#define COST_PROBE(name) COST_KIND_INDEX(name,Probe,__COUNTER__)
+#define COST_LOGIC_DAY(day) costprofile::ledger::set_logic_day(day)
 #ifndef NO_RUNTIME_LOG
 #define COST_CRUMB(name,value) costprofile::crumb(name,costprofile::Enter,reinterpret_cast<uintptr_t>(value))
 #else
@@ -173,5 +395,9 @@ struct Scope {
 #endif
 #else
 #define COST_SCOPE(name) do {} while(0)
+#define COST_ORIG(name) do {} while(0)
+#define COST_EXTRA(name) do {} while(0)
+#define COST_PROBE(name) do {} while(0)
+#define COST_LOGIC_DAY(day) do {} while(0)
 #define COST_CRUMB(name,value) do {} while(0)
 #endif

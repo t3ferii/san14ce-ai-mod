@@ -1,45 +1,33 @@
 {
  "schema": 2,
- "id": "officer-rotation",
- "title": "officer-rotation",
+ "id": "army-label",
+ "title": "army-label",
  "host": "convenience",
  "build": "split",
  "status": "active",
  "hub": false,
  "alias_of": "",
  "depends": [
-  "personnel"
+  "ai"
  ],
  "conflicts": [],
  "owns": [
-  "src/native_officer_rotation.inl"
+  "src/native_army_label.inl"
  ],
  "sources": [
-  "src/native_officer_rotation.inl",
-  "src/native_domestic.inl"
+  "src/native_army_label.inl",
+  "src/army_journal_shared.h"
  ],
  "tests": [
-  "personnel",
-  "native"
+  "split-module"
  ],
  "hook_owners": [],
  "checks": [
-  "personnel",
-  "native"
+  "split-module"
  ],
- "ini": [
-  {
-   "section": "personnel",
-   "key": "officer_rotation"
-  }
- ],
+ "ini": [],
  "installer": {
-  "items": [
-   {
-    "section": "personnel",
-    "key": "officer_rotation"
-   }
-  ]
+  "items": []
  },
  "ui": [],
  "provides": [],

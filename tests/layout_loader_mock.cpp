@@ -1,6 +1,7 @@
 // Loader order mocks (user exception 2026-11-05): harmless stand-ins for SAN14_Layout.dll and
 // SAN14_Convenience.dll that append their call order to layout_order.log next to the DLL.
 // MOCK_LAYOUT: SAN14LayoutInitialize / SAN14LayoutPublish. MOCK_LAYOUT_FAIL: Initialize returns false.
+// MOCK_EDITOR / MOCK_EDITOR_FAIL (2026-12-02 user exception): SAN14_ScenarioEditor.dll stand-in, SAN14EditorInitialize.
 // default (convenience): SAN14ConvenienceInitialize + SAN14TestCalls (the shared loader fixture asks for it).
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -25,6 +26,15 @@ extern "C" __declspec(dllexport) bool __cdecl SAN14LayoutInitialize(unsigned ver
 #endif
 }
 extern "C" __declspec(dllexport) void __cdecl SAN14LayoutPublish() {record("layout_publish");}
+#elif defined(MOCK_EDITOR) || defined(MOCK_EDITOR_FAIL)
+extern "C" __declspec(dllexport) bool __cdecl SAN14EditorInitialize(unsigned version) {
+    record(version==1?"editor_init":"editor_init_bad_version");
+#ifdef MOCK_EDITOR_FAIL
+    return false;
+#else
+    return version==1;
+#endif
+}
 #else
 static volatile LONG calls;
 extern "C" __declspec(dllexport) bool __cdecl SAN14ConvenienceInitialize(unsigned,const void *) {

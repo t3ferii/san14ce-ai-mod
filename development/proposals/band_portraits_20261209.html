@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>의용병 무리 초상화 시안 (2026-12-09)</title>
+<style>
+:root{--bg:#1d1a16;--panel:#2a251f;--gold:#c9a45c;--gold2:#8a6d36;--ink:#e9dfc9;--dim:#a99c84}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.55 "Malgun Gothic","Noto Sans KR",sans-serif}
+header{padding:22px 28px 10px;border-bottom:1px solid #3a3228}
+h1{margin:0 0 6px;font-size:22px;color:var(--gold);letter-spacing:.04em}
+h2{color:var(--gold);font-size:17px;margin:26px 28px 8px}
+p,li{color:var(--dim)} .note{margin:0 28px;max-width:1100px}
+.note b{color:var(--ink)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:14px;padding:10px 28px 30px}
+.card{background:var(--panel);border:1px solid #3d352a;border-radius:4px;padding:10px;display:grid;grid-template-columns:150px 1fr;gap:10px}
+.frame{position:relative;width:150px;height:150px;background:radial-gradient(circle at 50% 38%,#4a4032,#231e18 72%);border:2px solid var(--gold2);box-shadow:inset 0 0 0 1px #000,0 0 0 1px #000}
+.frame svg{width:100%;height:100%;display:block}
+.small{display:flex;gap:6px;align-items:flex-end;margin-top:6px}
+.small .f{background:#231e18;border:1px solid var(--gold2)}
+.small .f svg{display:block}
+.meta h3{margin:0;font-size:16px;color:var(--ink)} .meta h3 span{color:var(--gold);font-size:12px;margin-left:6px}
+.meta .t{font-size:12px;color:var(--gold2);margin:2px 0 6px}
+.meta p{margin:0;font-size:12.5px}
+.ref{display:flex;gap:14px;padding:6px 28px;flex-wrap:wrap}
+.ref figure{margin:0;text-align:center;font-size:12px;color:var(--dim)}
+.ref img{width:170px;height:170px;background:radial-gradient(circle at 50% 38%,#4a4032,#231e18 72%);border:2px solid var(--gold2)}
+table{border-collapse:collapse;margin:6px 28px 30px;max-width:1100px}
+td,th{border:1px solid #3d352a;padding:6px 10px;text-align:left;vertical-align:top;color:var(--dim)} th{color:var(--gold);background:#26211b}
+</style>
+</head>
+<body>
+<header>
+<h1>의용병 무리 초상화 시안 — 삼국지14 무장 초상화 구도</h1>
+<p class="note">이 시안은 <b>의상·소품·색·표정의 설계도</b>입니다. 원작처럼 손으로 칠한 그림이 아닙니다. 구도는 원작 얼굴 그림을 따랐습니다: 투명 배경, 3/4 측면 상반신, 머리가 위 60%, 어깨는 아래에서 잘림, 한쪽에서 비치는 따뜻한 빛. 카드마다 큰 그림(약 150px)과 실제 크기(부대 깃발 약 48px, 목록 약 72px)를 함께 보입니다.</p>
+</header>
+
+<h2>원작 구도 기준 (원작 0005 얼굴, 이 파일 옆 ref_*.png)</h2>
+<div class="ref">
+<figure><img src="ref_6052.png" alt=""><figcaption>얼굴 6052 — 남만 계열 기준(깃털 관·구슬 목걸이·표범 가죽)</figcaption></figure>
+<figure><img src="ref_6051.png" alt=""><figcaption>얼굴 6051 — 북방 기마 계열 기준(털모자)</figcaption></figure>
+<figure><img src="ref_6096.png" alt=""><figcaption>얼굴 6096 — 맹수·괴력 계열 기준</figcaption></figure>
+</div>
+<p class="note">지금 게임에서 보이는 것: 조조전 그림을 켜면 조조전 병종 도트 그림(초록 아군색)을 확대해 깃발에 넣습니다. 끄면 얼굴 6187~6214의 원작 인물 그림이 그대로 나옵니다(예: 청주병 무리 대장이 여성 인물 그림 6187). 두 경우 모두 무리 종류와 맞지 않습니다.</p>
+
+<h2>28종 시안</h2>
+<div class="grid" id="grid"></div>
+
+<h2>게임에 넣는 방법 (구현 전 결정)</h2>
+<table>
+<tr><th>안</th><th>내용</th><th>판단</th></tr>
+<tr><td><b>A. 추천</b></td><td>이 설계도대로 칠한 그림 28장(2048×1024·512×512·1024×1024 세 크기)을 따로 만들고, 모드가 그 그림을 BC3 텍스처로 바꿔 얼굴 6187~6214 자리에 넣습니다. 지금 <code>ccz_portrait.h</code>는 도트 그림용 단색 블록만 쓰므로, 진짜 BC3 압축 과정과 그림 자료 파일(설치 폴더 assets)을 더해야 합니다. 조조전 그림을 켜든 끄든 같은 초상화가 나옵니다.</td><td>원작 품질에 가장 가깝습니다. 그림 28장은 바깥 그림 도구(이미지 생성 AI·직접 그리기)가 필요합니다. 제가 이 세션에서 칠한 그림을 만들 수는 없습니다.</td></tr>
+<tr><td>B</td><td>이 시안의 벡터 그림을 그대로 텍스처로 구워 넣습니다.</td><td>바로 만들 수 있지만, 원작 칠 그림 옆에서 만화처럼 보입니다.</td></tr>
+<tr><td>C</td><td>원작의 범용 무장 얼굴(도적 견본 1011·1012, 남만 견본 1013·1014 등)을 종류마다 골라 얼굴 번호만 바꿉니다.</td><td>새 그림이 필요 없습니다. 다만 범용 얼굴 수가 적어 28종이 서로 겹칩니다. 범용 얼굴 그림은 ScreenLayout 묶음 안에 있고, 아직 번호→그림 연결을 풀지 못해 미리 보기를 못 넣었습니다.</td></tr>
+</table>
+<p class="note">A안을 고르면, 그림이 준비되는 대로 같은 세션이 BC3 넣기·고정 검사·로컬 설치까지 합니다. 그림이 오기 전까지는 C안으로 임시 얼굴을 쓸 수 있습니다.</p>
+
+<script>
+// ---------- parametric bust (viewBox 512x512, transparent) ----------
+const K=[
+ // id,name,cls,title,skin,hair,beard,mouth,head,cloth,cloth2,armor,collar,prop,mark,intent
+ [1,'청주병','조조군 정예 보병','두령·거수·교위','#c99a72','#2b231c','short','closed','helmet_band','#2c3a52','#c9a227','lamellar','none','spear','','황건 항복병 출신 조조 정예. 철투구 아래 바랜 노란 두건 끝이 보여 출신을 드러냄. 짙은 남색 조조군 갑옷.'],
+ [2,'청주황건','황건 잔당','거수·대방·소방','#b98962','#1f1a15','stubble','shout','yellow_turban','#6b5236','#d8b02c','rags','none','club','黃','북해를 포위한 청주 황건. 낡은 갈색 옷, 노란 두건, 고함치는 얼굴, 몽둥이.'],
+ [3,'해적','해안 도적','두목·선장·두령','#a87650','#1a1410','full','grin','bandana','#3c2a22','#8f2a24','vest','none','saber','','바닷바람에 탄 얼굴, 붉은 두건, 금귀걸이, 뺨 흉터, 휜 칼.'],
+ [4,'호표기','조씨 친위 기병','교위·도위·장수','#d6a982','#16120e','mustache','closed','gold_helm','#1b1714','#b8892e','gold_lamellar','none','lance','','조순의 호표기. 범 무늬 금장 투구에 붉은 깃, 검은 바탕 금갑. 차분한 정예의 표정.'],
+ [5,'여남황건','여남 황건','거수·대방·소방','#b88a64','#2a221a','full','closed','yellow_turban_talisman','#5d5a33','#d8b02c','rags','none','fork','符','유벽·공도의 여남 황건. 두건에 부적을 꽂음, 농민 옷, 쇠스랑.'],
+ [6,'백파적','하동 백파곡','두령·거수·장수','#bf916a','#3b3530','full','closed','white_band','#8b8679','#e8e4da','padded','none','axe','','황건 잔당이 흰 띠로 표지를 바꾼 백파적. 잿빛 옷, 흰 머리띠, 도끼.'],
+ [7,'흉노기병','남흉노','대인·골도후·추장','#a77a52','#1d1712','braids','closed','fur_flap','#6d4a2c','#a88a5c','fur','wolf','bow','','귀덮개 털모자, 땋은 머리, 늑대 가죽 어깨걸이, 짧은 활.'],
+ [8,'흑산적','태항산 산적','두령·두목·거수','#a8805c','#0f0c0a','full','shout','black_hood','#1c1b1d','#3d3b40','padded','none','blade','','검은 두건과 복면을 내린 산적. 짙은 수염, 큰 칼, 어두운 옷.'],
+ [9,'황건적','태평도','거수·대방·소방','#c09068','#241c14','stubble','shout','yellow_turban','#b48a2a','#e3c13a','robe','none','staff','天','거록의 황건적. 노란 두건과 노란 띠, 번뜩이는 눈, 지팡이와 「黃天」 천.'],
+ [10,'백마의종','공손찬 백마 기병','교위·장수·도위','#e0b892','#1a1511','none','closed','white_helm','#d9dde2','#9aa4b0','silver_scale','cape_white','bow','','흰 투구·흰 깃·흰 망토의 젊은 기병. 은빛 비늘갑, 활.'],
+ [11,'오환돌기','오환 기병','대인·추장·두령','#b0835a','#1b1510','mustache','closed','shaved_braids','#7a3b26','#c1873f','fur','fur','bow','','정수리를 민 곤발 머리, 얼굴의 붉은 칠, 털옷, 휜 활.'],
+ [12,'단양병','단양 정예','교위·도위·대장','#c3936b','#1c1612','short','closed','steel_helm','#5c2c22','#8b6a48','padded','none','halberd','','산지 출신 단단한 보병. 둥근 철투구, 적갈색 누빈 갑옷, 방패와 극.'],
+ [13,'함진영','고순의 중보병','교위·도위·장수','#c8996f','#14100c','none','hidden','iron_mask','#24221f','#55514a','plate','none','glaive','','쇠 가면 투구로 눈만 보이는 함진영. 검은 철판 갑옷, 언월도. 말 없는 위압감.'],
+ [14,'수적','장강 수적','두목·두령·장수','#a77b54','#1a140f','stubble','grin','straw_hat','#3f5654','#6f8c84','vest','rope','trident','','삿갓, 젖은 머리, 가벼운 옷과 밧줄, 작살.'],
+ [15,'금범적','강하 금범적','두령·두목·유협','#cfa078','#1b1410','mustache','grin','feather_bells','#7b2335','#e0b640','silk','bells','saber','','비단 돛의 협객. 머리에 깃털, 허리와 목에 방울, 붉은 비단 두건. 당당한 웃음.'],
+ [16,'무릉만','무릉 오계만','대수·추장·두령','#8f6440','#120e0b','stubble','shout','feather_band','#3e5130','#b7752e','tattoo','bone','spear','','얼굴 문신, 뼈 장식, 깃털 머리띠, 녹색 잎 무늬 옷.'],
+ [17,'산월','강남 산월','종수·대수·두령','#9a6d46','#141009','stubble','closed','leaf_wrap','#4a5a2c','#7d6a3a','bamboo','none','machete','','잎을 엮은 머리싸개, 대나무 갑옷, 짧은 칼. 산속의 경계하는 눈.'],
+ [18,'백이병','유비 친위','교위·도위·장수','#d2a57d','#17120e','short','closed','white_plume','#2f4a3a','#d8d8d0','silver_scale','none','spear','','투구 위 흰 털 장식(白毦)의 촉 친위. 녹색 바탕 은갑.'],
+ [19,'오두미도','한중 장로 교단','제주·치두·대제주','#cfa47c','#d9d6cf','long','closed','tao_cap','#2b2a3a','#d1b25a','robe','none','tao_sword','米','검은 도관과 부적, 긴 흰 수염, 노란 테 도포, 칠성검.'],
+ [20,'남만병','맹획의 남만','동주·대왕·두목','#8c5f3a','#120d09','full','shout','feather_crown','#b9a17a','#c8452e','leopard','beads','spear','','깃털 관, 큰 구슬 목걸이, 표범 가죽(원작 6052와 같은 계열).'],
+ [21,'등갑병','오과국 등갑군','동주·대왕·장수','#7d5434','#0f0b08','stubble','closed','rattan_helm','#8a6a32','#c49a4a','rattan','none','spear','','기름 먹인 등나무 투구와 갑옷의 엮은 무늬. 어두운 피부, 굳은 얼굴.'],
+ [22,'맹수대','목록대왕의 맹수','동주·대왕·두목','#8a5d38','#140f0b','full','shout','tiger_hood','#6b4a2a','#d48a2a','fur','claws','whip','','범 머리 가죽을 뒤집어쓴 조련사. 발톱 목걸이, 채찍.'],
+ [23,'상아대','교주의 코끼리','동주·대왕·두령','#7c5234','#100c09','mustache','closed','ivory_crown','#6f2c26','#e9dcc0','gold_rings','tusks','goad','','상아로 만든 머리 장식과 금 고리, 코끼리 몰이 갈고리.'],
+ [24,'독사대','남방 독사','동주·대왕·두령','#86603e','#0e0b08','stubble','grin','snake_band','#2f4a2a','#79a34a','tattoo','snake','dagger','','어깨를 감은 뱀, 얼굴의 초록 칠, 독 주머니, 짧은 칼.'],
+ [25,'서량기병','마등·한수의 기병','장수·교위·도위','#cc9a70','#1b140f','short','closed','liang_helm','#7e7a74','#b0302a','silver_scale','none','lance','','은빛 투구에 붉은 술, 비늘갑, 긴 창. 서쪽 바람에 탄 얼굴.'],
+ [26,'강족기병','량주 강족','호수·추장·대인','#a3764d','#17110c','braids','closed','felt_hat','#6e5a3c','#c0a070','sheepskin','fur','lance','','펠트 모자, 땋은 머리, 양가죽 옷, 투박한 창.'],
+ [27,'낙타기병','하서회랑','대인·추장·두령','#9c6c44','#120d09','full','hidden','desert_turban','#b59a6a','#5a3a2a','layers','none','scimitar','','사막 두건과 얼굴 가리개, 겹겹의 천옷, 휜 칼. 눈만 날카로움.'],
+ [28,'선비기병','선비 기병','대인·추장·두령','#d9b08a','#2a1f16','mustache','closed','tall_fur_hat','#3b4a5c','#a0835a','scale','fur','bow','','털 테두리 높은 모자, 땋은 머리, 비늘갑, 활. 흰 피부의 북방인.']
+];
+const sh=(c,a)=>{const n=parseInt(c.slice(1),16);let r=n>>16,g=n>>8&255,b=n&255;const f=x=>Math.max(0,Math.min(255,Math.round(a<0?x*(1+a):x+(255-x)*a)));return '#'+[f(r),f(g),f(b)].map(v=>v.toString(16).padStart(2,'0')).join('')};
+function defs(i,k){const[ ,,,,skin,hair,,,,cloth,cloth2]=k;return `<defs>
+<radialGradient id="sk${i}" cx="42%" cy="38%" r="70%"><stop offset="0" stop-color="${sh(skin,.18)}"/><stop offset=".65" stop-color="${skin}"/><stop offset="1" stop-color="${sh(skin,-.45)}"/></radialGradient>
+<linearGradient id="cl${i}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${sh(cloth,.25)}"/><stop offset=".55" stop-color="${cloth}"/><stop offset="1" stop-color="${sh(cloth,-.55)}"/></linearGradient>
+<linearGradient id="c2${i}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${sh(cloth2,.35)}"/><stop offset=".6" stop-color="${cloth2}"/><stop offset="1" stop-color="${sh(cloth2,-.5)}"/></linearGradient>
+<linearGradient id="mt${i}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#eef0f2"/><stop offset=".45" stop-color="#9aa0a8"/><stop offset="1" stop-color="#3a3e44"/></linearGradient>
+<linearGradient id="gd${i}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffe6a0"/><stop offset=".45" stop-color="#c9952e"/><stop offset="1" stop-color="#5a3a10"/></linearGradient>
+<linearGradient id="hr${i}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${sh(hair,.25)}"/><stop offset="1" stop-color="${hair}"/></linearGradient>
+<filter id="sf${i}" x="-10%" y="-10%" width="120%" height="120%"><feGaussianBlur stdDeviation="1.2"/></filter>
+<filter id="sd${i}"><feDropShadow dx="-6" dy="8" stdDeviation="8" flood-color="#000" flood-opacity=".45"/></filter>
+</defs>`}
+function torso(i,k){const[ ,,,,,,,,,,,armor,collar]=k;let s=`<path d="M40 512 C52 420 120 372 196 356 L316 356 C400 372 470 420 482 512Z" fill="url(#cl${i})"/>`;
+ const plates=(fill,rows,stroke)=>{let p='';for(let r=0;r<rows;r++)for(let c=0;c<14;c++){const x=70+c*28+(r%2)*14,y=390+r*24;if(x>460)continue;p+=`<path d="M${x} ${y} h24 v14 q-12 10 -24 0z" fill="${fill}" stroke="${stroke}" stroke-width="1.5" opacity=".95"/>`}return p};
+ if(armor==='lamellar')s+=plates('url(#mt'+i+')',5,'#1d232c');
+ if(armor==='gold_lamellar')s+=plates('url(#gd'+i+')',5,'#2a1a08');
+ if(armor==='silver_scale'||armor==='scale')s+=plates('url(#mt'+i+')',5,'#3a3e44');
+ if(armor==='plate')s+=`<path d="M70 512 L96 400 L256 380 L416 400 L442 512Z" fill="url(#mt${i})" opacity=".85"/><path d="M110 430 H402 M100 470 H412" stroke="#1a1a1a" stroke-width="4"/>`;
+ if(armor==='padded')s+=`<g stroke="${sh(k[9],-.6)}" stroke-width="3" opacity=".7">${[400,428,456,484].map(y=>`<path d="M60 ${y+10} Q256 ${y-20} 452 ${y+10}" fill="none"/>`).join('')}</g>`;
+ if(armor==='rags')s+=`<path d="M60 512 L90 450 L120 480 L150 430 L190 470 L230 420 L262 470 L300 425 L330 470 L370 440 L400 482 L440 450 L470 512Z" fill="${sh(k[9],-.35)}" opacity=".7"/><path d="M190 356 L256 512 L320 356" fill="none" stroke="url(#c2${i})" stroke-width="22"/>`;
+ if(armor==='robe')s+=`<path d="M200 356 L256 470 L312 356" fill="none" stroke="url(#c2${i})" stroke-width="26"/><path d="M60 470 Q256 440 452 470" stroke="url(#c2${i})" stroke-width="14" fill="none"/>`;
+ if(armor==='vest')s+=`<path d="M190 356 L232 512 L280 512 L322 356 Z" fill="url(#sk${i})"/><path d="M190 356 L232 512 M322 356 L280 512" stroke="${sh(k[9],-.6)}" stroke-width="6"/>`;
+ if(armor==='silk')s+=`<path d="M160 360 Q256 430 352 360 L380 400 Q256 480 132 400Z" fill="url(#c2${i})"/><path d="M150 380 Q256 450 362 380" stroke="#fff4c0" stroke-width="2" fill="none" opacity=".6"/>`;
+ if(armor==='tattoo'){s+=`<path d="M180 356 Q256 420 332 356 L340 512 L172 512Z" fill="url(#sk${i})"/><g stroke="#1f2a3a" stroke-width="4" fill="none" opacity=".8"><path d="M210 410 q20 20 0 40 q-20 20 0 40"/><path d="M300 410 q-20 20 0 40 q20 20 0 40"/></g>`}
+ if(armor==='bamboo'){for(let c=0;c<16;c++)s+=`<rect x="${70+c*24}" y="392" width="20" height="120" rx="6" fill="#9a8a4a" stroke="#4b4220" stroke-width="2" opacity=".9"/>`;s+=`<path d="M70 430 H452 M70 470 H452" stroke="#4b4220" stroke-width="5"/>`}
+ if(armor==='rattan'){let p='';for(let r=0;r<6;r++)for(let c=0;c<20;c++){const x=60+c*20,y=388+r*20;p+=`<path d="M${x} ${y} l10 10 l10 -10" stroke="#5a3e14" stroke-width="3" fill="none"/>`}s+=`<path d="M60 512 L72 392 L440 392 L452 512Z" fill="url(#c2${i})"/>`+p}
+ if(armor==='leopard'||armor==='fur'||armor==='sheepskin'){const base=armor==='leopard'?'#e2d3b0':armor==='sheepskin'?'#e8e0cc':'#8a6a48';s+=`<path d="M40 512 C60 430 130 388 200 372 Q256 400 312 372 C382 388 452 430 472 512Z" fill="${base}"/>`;
+  if(armor==='leopard')for(let n=0;n<26;n++){const x=70+(n*67)%380,y=410+(n*37)%95;s+=`<ellipse cx="${x}" cy="${y}" rx="11" ry="7" fill="#2a2018" opacity=".75"/>`}
+  else for(let n=0;n<40;n++){const x=50+(n*53)%420,y=380+(n*29)%60;s+=`<path d="M${x} ${y} q6 14 0 26" stroke="${sh(base,-.35)}" stroke-width="3" fill="none"/>`}}
+ if(armor==='gold_rings')s+=`<path d="M190 356 L232 512 L280 512 L322 356 Z" fill="url(#sk${i})"/>`+[0,1,2].map(n=>`<ellipse cx="256" cy="${376+n*16}" rx="${70-n*4}" ry="10" fill="none" stroke="url(#gd${i})" stroke-width="6"/>`).join('');
+ if(armor==='layers')s+=`<path d="M40 512 C60 430 140 380 256 372 C372 380 452 430 472 512Z" fill="url(#c2${i})"/><path d="M80 512 C100 450 170 410 256 404 C342 410 412 450 432 512Z" fill="url(#cl${i})"/>`;
+ if(collar==='wolf'||collar==='fur')s+=`<path d="M120 380 Q256 330 392 380 Q400 410 380 420 Q256 380 132 420 Q112 410 120 380Z" fill="${collar==='wolf'?'#8f8a84':'#a07c56'}"/>`+Array.from({length:18},(_,n)=>`<path d="M${130+n*15} ${395-Math.sin(n/17*Math.PI)*22} l-4 22" stroke="#4a3a2a" stroke-width="3"/>`).join('');
+ if(collar==='cape_white')s+=`<path d="M60 512 Q90 400 180 360 L200 390 Q120 430 120 512Z M452 512 Q422 400 332 360 L312 390 Q392 430 392 512Z" fill="#f2f2ee"/>`;
+ if(collar==='beads'||collar==='claws'||collar==='bone')s+=Array.from({length:15},(_,n)=>{const a=Math.PI*(0.12+0.76*n/14),x=256-Math.cos(a)*92,y=360+Math.sin(a)*70;return collar==='beads'?`<circle cx="${x}" cy="${y}" r="9" fill="${['#c8452e','#d89a2a','#3aa6a0'][n%3]}" stroke="#2a1a10"/>`:`<path d="M${x} ${y} q4 18 -2 30" stroke="${collar==='bone'?'#efe6cf':'#f1ead6'}" stroke-width="7" stroke-linecap="round" fill="none"/>`}).join('');
+ if(collar==='bells')s+=[0,1,2,3,4].map(n=>`<circle cx="${196+n*30}" cy="${400+Math.abs(2-n)*-8}" r="10" fill="url(#gd${i})" stroke="#4a3010"/>`).join('');
+ if(collar==='rope')s+=`<path d="M130 400 Q256 470 382 400" stroke="#b49a68" stroke-width="10" fill="none" stroke-dasharray="14 4"/>`;
+ if(collar==='tusks')s+=`<path d="M170 420 q-30 40 -10 80" stroke="#f1e8d0" stroke-width="16" stroke-linecap="round" fill="none"/><path d="M342 420 q30 40 10 80" stroke="#f1e8d0" stroke-width="16" stroke-linecap="round" fill="none"/>`;
+ if(collar==='snake')s+=`<path d="M90 470 C140 380 240 440 256 392 C272 344 380 400 420 360" stroke="#4f7d34" stroke-width="22" fill="none" stroke-linecap="round"/><path d="M90 470 C140 380 240 440 256 392 C272 344 380 400 420 360" stroke="#c7d86a" stroke-width="5" fill="none" stroke-dasharray="6 14"/><circle cx="424" cy="356" r="16" fill="#3f6a2a"/><circle cx="430" cy="350" r="3" fill="#ffda44"/>`;
+ return s}
+function face(i,k){const[ ,,,,skin,hair,beard,mouth]=k;let s=`<path d="M226 300 L222 368 Q256 384 290 368 L286 300Z" fill="${sh(skin,-.3)}"/>`;
+ s+=`<ellipse cx="190" cy="214" rx="13" ry="22" fill="${sh(skin,-.15)}"/><path d="M188 150 C192 92 320 88 330 150 C340 214 322 272 290 300 Q258 322 228 300 C200 276 184 214 188 150Z" fill="url(#sk${i})"/>`;
+ s+=`<path d="M206 176 L246 168" stroke="${hair}" stroke-width="8" stroke-linecap="round"/><path d="M276 168 L318 178" stroke="${hair}" stroke-width="8" stroke-linecap="round"/>`;
+ if(mouth!=='hidden'||true){s+=`<path d="M214 196 Q230 186 246 196 Q230 202 214 196Z" fill="#f4ece0"/><circle cx="232" cy="195" r="5" fill="#1a120c"/><path d="M280 196 Q298 186 316 196 Q298 202 280 196Z" fill="#f4ece0"/><circle cx="298" cy="195" r="5" fill="#1a120c"/>`}
+ s+=`<path d="M262 200 L254 248 Q262 256 274 250" stroke="${sh(skin,-.4)}" stroke-width="4" fill="none"/>`;
+ if(mouth==='shout')s+=`<path d="M236 272 Q262 262 290 272 Q286 300 262 304 Q240 300 236 272Z" fill="#3a1410"/><path d="M240 274 Q262 268 286 274" stroke="#efe6d6" stroke-width="5"/>`;
+ else if(mouth==='grin')s+=`<path d="M236 274 Q262 290 290 272" stroke="#4a2018" stroke-width="5" fill="none"/><path d="M244 278 Q262 286 282 277" stroke="#efe6d6" stroke-width="3" fill="none"/>`;
+ else if(mouth!=='hidden')s+=`<path d="M240 276 Q262 282 286 275" stroke="${sh(skin,-.55)}" stroke-width="5" fill="none"/>`;
+ if(beard==='full')s+=`<path d="M206 236 C210 300 236 340 262 344 C290 340 318 300 322 236 C314 262 300 286 262 290 C226 286 214 262 206 236Z" fill="url(#hr${i})"/><path d="M232 262 Q262 254 292 262" stroke="url(#hr${i})" stroke-width="10" fill="none"/>`;
+ if(beard==='long')s+=`<path d="M214 250 C220 330 244 400 262 412 C282 400 306 330 312 250 C300 280 290 296 262 298 C236 296 224 280 214 250Z" fill="url(#hr${i})"/><path d="M232 262 Q262 252 292 262" stroke="url(#hr${i})" stroke-width="8" fill="none"/>`;
+ if(beard==='mustache'||beard==='short')s+=`<path d="M230 262 Q262 250 296 262 Q290 272 262 266 Q236 272 230 262Z" fill="${hair}"/>`+(beard==='short'?`<path d="M240 296 Q262 316 284 296 Q276 322 262 324 Q248 322 240 296Z" fill="${hair}"/>`:'');
+ if(beard==='stubble')s+=`<path d="M210 240 C214 290 236 320 262 322 C290 320 314 290 318 240 C310 290 290 306 262 308 C236 306 216 290 210 240Z" fill="${hair}" opacity=".35"/>`;
+ return s}
+function hairBack(i,k){const[ ,,,,,hair,beard]=k;let s=`<path d="M186 160 C180 80 340 70 334 160 C330 120 300 104 260 104 C220 104 192 122 186 160Z" fill="url(#hr${i})"/>`;
+ if(beard==='braids')s+=`<path d="M196 200 C186 260 192 320 200 360" stroke="url(#hr${i})" stroke-width="16" fill="none" stroke-dasharray="14 4"/><path d="M326 200 C336 260 330 320 322 360" stroke="url(#hr${i})" stroke-width="16" fill="none" stroke-dasharray="14 4"/>`;
+ return s}
+function headgear(i,k){const h=k[8],c2=k[10];const turban=(col)=>`<path d="M182 160 C178 100 340 92 338 160 C320 140 200 140 182 160Z" fill="${col}"/><path d="M180 158 Q260 128 340 158 L338 176 Q260 150 182 178Z" fill="${sh(col,-.2)}"/><path d="M332 160 q40 10 50 60 q-30 -20 -48 -30Z" fill="${sh(col,-.1)}"/>`;
+ const plume=(col,x=262,y=86)=>`<path d="M${x} ${y} C${x-30} ${y-60} ${x+10} ${y-80} ${x+44} ${y-70} C${x+20} ${y-50} ${x+16} ${y-30} ${x} ${y}Z" fill="${col}"/>`;
+ switch(h){
+ case 'yellow_turban':return turban('#d9b22e');
+ case 'yellow_turban_talisman':return turban('#d4ad2c')+`<rect x="244" y="98" width="22" height="58" fill="#efe2b8" stroke="#8a2a1a" stroke-width="2" transform="rotate(-8 255 127)"/><path d="M250 108 v40 M256 114 h-10 M256 130 h-10" stroke="#a02a1a" stroke-width="3" transform="rotate(-8 255 127)"/>`;
+ case 'white_band':return `<path d="M184 150 Q260 122 336 150 L336 168 Q260 142 184 168Z" fill="#efece4"/><path d="M332 160 q30 12 36 52 q-22 -18 -36 -24Z" fill="#dedad0"/>`;
+ case 'bandana':return turban('#9a2a22')+`<circle cx="194" cy="238" r="8" fill="none" stroke="url(#gd${i})" stroke-width="4"/><path d="M300 210 L318 246" stroke="#7a3a30" stroke-width="4"/>`;
+ case 'black_hood':return `<path d="M168 220 C150 90 370 80 352 220 C352 170 330 130 260 126 C196 130 172 170 168 220Z" fill="#1f1e22"/><path d="M168 220 Q160 300 200 360 L216 300Z M352 220 Q362 300 322 360 L304 300Z" fill="#1f1e22"/><path d="M206 300 Q262 336 318 300 L322 330 Q262 372 204 330Z" fill="#2c2b30"/>`;
+ case 'helmet_band':return `<path d="M200 156 Q262 140 324 156" stroke="#c9a227" stroke-width="10" fill="none"/><path d="M180 150 C176 70 346 64 342 150 Q262 124 180 150Z" fill="url(#mt${i})"/><path d="M178 150 Q262 126 344 150 L344 162 Q262 140 178 162Z" fill="#2c3440"/><path d="M262 66 v24" stroke="#22262c" stroke-width="8"/>`;
+ case 'gold_helm':return plume('#b3241e',262,70)+`<path d="M178 156 C170 64 352 58 344 156 Q262 128 178 156Z" fill="url(#gd${i})"/><path d="M226 120 Q262 100 298 120 Q290 140 262 132 Q234 140 226 120Z" fill="#5a3a10"/><circle cx="244" cy="118" r="4" fill="#ffe6a0"/><circle cx="280" cy="118" r="4" fill="#ffe6a0"/><path d="M176 156 Q262 128 346 156 L340 176 Q262 150 182 176Z" fill="#6a4614"/>`;
+ case 'white_helm':return plume('#f6f6f2',262,68)+`<path d="M178 156 C170 66 352 60 344 156 Q262 128 178 156Z" fill="#eceef0" stroke="#9aa4b0" stroke-width="3"/><path d="M176 156 Q262 128 346 156 L340 172 Q262 148 182 172Z" fill="#b8c0ca"/>`;
+ case 'white_plume':return `<g>${[0,1,2,3,4,5].map(n=>`<path d="M${240+n*8} 70 q${-10+n*4} -40 ${6+n*2} -60" stroke="#fbfbf6" stroke-width="7" fill="none" stroke-linecap="round"/>`).join('')}</g><path d="M178 156 C170 66 352 60 344 156 Q262 128 178 156Z" fill="url(#mt${i})"/><path d="M176 156 Q262 128 346 156 L340 172 Q262 148 182 172Z" fill="#2f4a3a"/>`;
+ case 'steel_helm':return `<path d="M176 160 C168 70 354 64 346 160 Q262 132 176 160Z" fill="url(#mt${i})"/><path d="M174 160 Q262 132 348 160 L348 172 Q262 146 174 172Z" fill="#30343a"/><path d="M182 168 L176 250 L198 240Z M340 168 L346 250 L324 240Z" fill="url(#mt${i})"/>`;
+ case 'iron_mask':return `<path d="M170 170 C160 60 362 56 352 170 L350 300 Q262 346 172 300Z" fill="url(#mt${i})"/><path d="M204 186 h48 v16 h-48z M272 186 h48 v16 h-48z" fill="#120f0c"/><circle cx="232" cy="194" r="5" fill="#d9c9a0"/><circle cx="296" cy="194" r="5" fill="#d9c9a0"/><path d="M216 250 h92 M222 270 h80 M228 290 h68" stroke="#2a2a2a" stroke-width="4"/><path d="M262 60 v130" stroke="#3a3a3a" stroke-width="6"/>`;
+ case 'straw_hat':return `<path d="M100 170 L262 70 L424 170 Q262 150 100 170Z" fill="#c6a962"/><path d="M100 170 Q262 150 424 170 Q262 186 100 170Z" fill="#8a7038"/>${[0,1,2,3,4,5,6].map(n=>`<path d="M262 70 L${120+n*48} 168" stroke="#8f7a40" stroke-width="2"/>`).join('')}`;
+ case 'feather_bells':return `${[0,1,2,3].map(n=>`<path d="M${226+n*22} 104 q${-16+n*10} -60 ${10+n*8} -84" stroke="${['#d9443a','#f0c43a','#4aa0c0','#f6f6f2'][n]}" stroke-width="9" fill="none" stroke-linecap="round"/>`).join('')}`+turban('#8f1f30')+`<circle cx="194" cy="238" r="9" fill="url(#gd${i})"/>`;
+ case 'feather_band':return `${Array.from({length:7},(_,n)=>`<path d="M${200+n*20} 140 q${-14+n*5} -64 ${8+n*3} -90" stroke="${['#d9a44a','#6a8a3a','#efe6cf'][n%3]}" stroke-width="10" fill="none" stroke-linecap="round"/>`).join('')}<path d="M182 150 Q262 124 340 150 L340 166 Q262 140 182 166Z" fill="#7a3a1e"/><g stroke="#20283a" stroke-width="4"><path d="M222 220 l-10 20 M300 220 l10 20"/></g>`;
+ case 'leaf_wrap':return turban('#4f6a2e')+`${[0,1,2,3,4].map(n=>`<path d="M${200+n*30} 140 q10 -30 26 -20 q-6 24 -26 20Z" fill="#6f8f3a"/>`).join('')}<g stroke="#20283a" stroke-width="3" opacity=".7"><path d="M214 232 q8 14 0 26 M310 232 q-8 14 0 26"/></g>`;
+ case 'tao_cap':return `<path d="M210 140 L222 60 L302 60 L314 140Z" fill="#1d1c26"/><path d="M200 146 Q262 128 324 146 L324 160 Q262 144 200 160Z" fill="#d1b25a"/><rect x="250" y="34" width="24" height="60" fill="#efe2b8" stroke="#8a2a1a" stroke-width="2"/><path d="M262 42 v44 M254 52 h16 M254 70 h16" stroke="#a02a1a" stroke-width="3"/>`;
+ case 'feather_crown':return `${Array.from({length:11},(_,n)=>{const a=Math.PI*(1.05+0.9*n/10),x=262+Math.cos(a)*90,y=150+Math.sin(a)*90;return `<path d="M262 150 L${x} ${y}" stroke="${['#f2efe6','#d9692a','#c8452e'][n%3]}" stroke-width="18" stroke-linecap="round"/>`}).join('')}<path d="M180 160 C176 92 344 88 340 160 Q262 132 180 160Z" fill="#a8432e"/><path d="M226 104 L262 92 L298 104 L262 140Z" fill="url(#gd${i})"/><circle cx="192" cy="244" r="14" fill="none" stroke="url(#gd${i})" stroke-width="5"/>`;
+ case 'rattan_helm':{let p='';for(let r=0;r<5;r++)for(let c=0;c<9;c++)p+=`<path d="M${188+c*17} ${86+r*16} l8 8 l8 -8" stroke="#5a3e14" stroke-width="3" fill="none"/>`;return `<path d="M176 162 C168 66 356 60 348 162 Q262 134 176 162Z" fill="#b08a3e"/>`+p+`<path d="M174 162 Q262 134 350 162 L346 176 Q262 150 178 176Z" fill="#7a5a22"/>`}
+ case 'tiger_hood':return `<path d="M150 260 C120 90 400 80 372 260 C360 180 330 140 262 136 C194 140 162 180 150 260Z" fill="#d8892a"/><g stroke="#1e140c" stroke-width="9" stroke-linecap="round">${[0,1,2,3].map(n=>`<path d="M${196+n*44} 112 q8 18 0 34"/>`).join('')}</g><path d="M200 140 L186 96 L222 120Z M324 140 L338 96 L302 120Z" fill="#d8892a" stroke="#1e140c" stroke-width="3"/><path d="M210 150 q52 -24 104 0" stroke="#f6e8c8" stroke-width="8" fill="none"/><path d="M222 152 l6 18 l6 -16 M290 152 l6 16 l6 -18" fill="#f6f2e6"/>`;
+ case 'ivory_crown':return `<path d="M182 160 Q262 128 340 160 L336 178 Q262 150 186 178Z" fill="url(#gd${i})"/><path d="M200 156 q-30 -40 -10 -96 q16 50 30 92Z M324 156 q30 -40 10 -96 q-16 50 -30 92Z" fill="#f1e8d0" stroke="#b0a080" stroke-width="2"/><circle cx="262" cy="148" r="11" fill="#c8452e" stroke="url(#gd${i})" stroke-width="4"/><circle cx="194" cy="242" r="14" fill="none" stroke="url(#gd${i})" stroke-width="6"/>`;
+ case 'snake_band':return turban('#2f4a2a')+`<g stroke="#79a34a" stroke-width="4" opacity=".9"><path d="M214 214 l20 6 M214 226 l20 2 M310 214 l-20 6 M310 226 l-20 2"/></g>`;
+ case 'liang_helm':return `<path d="M262 64 C240 20 300 16 300 60" stroke="#b0302a" stroke-width="18" fill="none" stroke-linecap="round"/>${Array.from({length:9},(_,n)=>`<path d="M${246+n*4} 66 q${-30+n*8} 40 ${-40+n*10} 90" stroke="#c43a30" stroke-width="5" fill="none"/>`).join('')}<path d="M178 158 C170 66 352 60 344 158 Q262 130 178 158Z" fill="url(#mt${i})"/><path d="M176 158 Q262 130 346 158 L340 174 Q262 148 182 174Z" fill="#3a3e44"/><path d="M182 170 L176 250 L198 240Z M340 170 L346 250 L324 240Z" fill="url(#mt${i})"/>`;
+ case 'fur_flap':return `<path d="M178 160 C172 80 350 74 344 160 Q262 132 178 160Z" fill="#7a5530"/><path d="M174 162 Q262 128 348 162 L346 186 Q262 156 176 186Z" fill="#c9b08a"/><path d="M178 170 Q164 230 186 270 L204 200Z M344 170 Q358 230 336 270 L318 200Z" fill="#c9b08a"/>`;
+ case 'shaved_braids':return `<path d="M188 158 C190 96 330 92 332 158 C320 126 300 116 260 116 C220 116 198 128 188 158Z" fill="${sh(k[4],.08)}"/><path d="M190 168 C176 220 182 300 196 340 M330 168 C344 220 338 300 324 340" stroke="url(#hr${i})" stroke-width="14" fill="none" stroke-dasharray="12 4"/><path d="M214 222 l26 0 M284 222 l26 0" stroke="#b02a1e" stroke-width="7" opacity=".85"/>`;
+ case 'felt_hat':return `<path d="M188 150 Q262 40 336 150Z" fill="#8a7450"/><path d="M168 156 Q262 128 356 156 Q262 176 168 156Z" fill="#e2d8c0"/><path d="M262 60 q20 -16 34 -6" stroke="#b03a2a" stroke-width="6" fill="none"/>`;
+ case 'desert_turban':return `<path d="M176 170 C166 70 356 64 346 170 Q262 140 176 170Z" fill="#cdb488"/><path d="M174 170 Q262 136 348 170 L346 188 Q262 156 176 188Z" fill="#a8905e"/><path d="M196 224 Q262 214 328 224 L332 320 Q262 350 192 320Z" fill="#5a3a2a"/><path d="M200 240 Q262 232 324 240" stroke="#7a5640" stroke-width="4"/>`;
+ case 'tall_fur_hat':return `<path d="M204 150 L216 46 Q262 30 308 46 L320 150Z" fill="#3b4a5c"/><path d="M178 158 Q262 120 346 158 L344 186 Q262 150 180 186Z" fill="#a08360"/>${Array.from({length:16},(_,n)=>`<path d="M${184+n*10} ${170-Math.sin(n/15*Math.PI)*22} l-2 18" stroke="#6a5438" stroke-width="3"/>`).join('')}<circle cx="262" cy="56" r="10" fill="url(#gd${i})"/>`;
+ default:return ''}}
+function prop(i,k){const p=k[13];const pole=(x1,y1,x2,y2,col='#5a3a1e',w=10)=>`<path d="M${x1} ${y1} L${x2} ${y2}" stroke="${col}" stroke-width="${w}" stroke-linecap="round"/>`;
+ switch(p){
+ case 'spear':return pole(430,512,470,40)+`<path d="M470 40 L460 0 L484 0Z" fill="url(#mt${i})"/><path d="M466 52 q-16 10 -14 30 q10 -12 22 -14Z" fill="#b0302a"/>`;
+ case 'lance':return pole(424,512,476,20)+`<path d="M476 20 L468 -20 L492 -14Z" fill="url(#mt${i})"/><path d="M470 40 q-26 6 -30 30 q14 -10 32 -8Z" fill="#c43a30"/>`;
+ case 'club':return pole(420,512,470,220,'#6a4a2a',18)+`<ellipse cx="472" cy="210" rx="22" ry="36" fill="#6a4a2a" transform="rotate(20 472 210)"/>`;
+ case 'saber':return `<path d="M420 512 L436 470 Q470 320 500 230 Q476 340 452 476Z" fill="url(#mt${i})"/><rect x="410" y="470" width="40" height="10" fill="url(#gd${i})" transform="rotate(20 430 475)"/>`;
+ case 'fork':return pole(430,512,470,150)+`<path d="M452 160 L446 90 M470 150 L470 80 M488 160 L494 90" stroke="url(#mt${i})" stroke-width="7"/><path d="M446 160 L494 160" stroke="#5a3a1e" stroke-width="8"/>`;
+ case 'axe':return pole(430,512,468,170)+`<path d="M462 186 Q420 160 432 120 Q470 150 478 196Z" fill="url(#mt${i})"/>`;
+ case 'bow':return `<path d="M470 120 Q400 300 470 500" stroke="#6a4a24" stroke-width="10" fill="none"/><path d="M470 120 L470 500" stroke="#e8e0cc" stroke-width="2"/>`;
+ case 'blade':return `<path d="M430 512 L446 470 L500 160 L480 150 L432 466Z" fill="url(#mt${i})"/><rect x="416" y="466" width="46" height="12" fill="#2a2420" transform="rotate(10 438 472)"/>`;
+ case 'staff':return pole(440,512,470,90,'#6a4a2a',12)+`<path d="M410 120 Q470 96 500 130 L494 230 Q470 210 418 226Z" fill="#e3c13a"/><text x="455" y="190" font-size="54" font-family="serif" fill="#7a1a10" text-anchor="middle">${k[14]||''}</text>`;
+ case 'halberd':return pole(430,512,470,60)+`<path d="M470 60 L462 20 L484 22Z" fill="url(#mt${i})"/><path d="M466 90 Q500 80 510 110 Q490 112 470 120Z" fill="url(#mt${i})"/><path d="M60 440 Q40 380 80 350 L150 380 Q140 470 90 500Z" fill="url(#c2${i})" stroke="#2a1a10" stroke-width="4"/>`;
+ case 'glaive':return pole(430,512,466,120)+`<path d="M466 120 Q500 60 470 10 Q450 70 452 130Z" fill="url(#mt${i})"/>`;
+ case 'trident':return pole(430,512,468,110)+`<path d="M452 120 L446 50 M468 110 L468 36 M484 120 L490 50 M446 120 L490 120" stroke="url(#mt${i})" stroke-width="7"/>`;
+ case 'machete':return `<path d="M430 512 L444 474 L496 300 Q510 280 498 320 L452 478Z" fill="url(#mt${i})"/>`;
+ case 'tao_sword':return `<path d="M430 512 L444 476 L494 150 L486 146 L436 470Z" fill="url(#mt${i})"/>${[0,1,2,3,4,5,6].map(n=>`<circle cx="${448+n*6.6}" cy="${420-n*40}" r="3" fill="#ffe6a0"/>`).join('')}<text x="80" y="480" font-size="60" font-family="serif" fill="#d1b25a" opacity=".85">${k[14]||''}</text>`;
+ case 'whip':return `<path d="M430 512 L452 420 Q500 320 440 260 Q400 220 470 160" stroke="#3a2614" stroke-width="7" fill="none"/>`;
+ case 'goad':return pole(430,512,470,150)+`<path d="M470 150 L476 110 Q500 100 500 130" stroke="url(#mt${i})" stroke-width="8" fill="none"/>`;
+ case 'dagger':return `<path d="M440 512 L450 480 L480 360 L470 356 L444 478Z" fill="url(#mt${i})"/><ellipse cx="96" cy="470" rx="26" ry="20" fill="#5a6a2a" stroke="#2a3010" stroke-width="3"/>`;
+ case 'scimitar':return `<path d="M420 512 L436 474 Q500 360 486 240 Q470 360 452 480Z" fill="url(#mt${i})"/>`;
+ default:return ''}}
+function bust(i,k,size){const id=i+'_'+size;const kk=k.slice();return `<svg viewBox="0 0 512 512" width="${size}" height="${size}" xmlns="http://www.w3.org/2000/svg">${defs(id,kk)}<g transform="translate(-74,-34) scale(1.3)"><g filter="url(#sd${id})">${prop(id,kk)}${torso(id,kk)}${hairBack(id,kk)}${face(id,kk)}${headgear(id,kk)}</g></g><rect width="512" height="512" fill="url(#lt${id})" opacity="0"/></svg>`}
+const g=document.getElementById('grid');
+for(const k of K){const[id,name,cls,title,, , , , , , , , , , ,intent]=k;
+ const d=document.createElement('div');d.className='card';
+ d.innerHTML=`<div><div class="frame">${bust(id,k,146)}</div><div class="small"><div class="f">${bust(id,k,48)}</div><div class="f">${bust(id,k,72)}</div></div></div><div class="meta"><h3>${id}. ${name}<span>${cls}</span></h3><div class="t">직함: ${title}</div><p>${intent}</p></div>`;
+ g.appendChild(d)}
+</script>
+</body>
+</html>

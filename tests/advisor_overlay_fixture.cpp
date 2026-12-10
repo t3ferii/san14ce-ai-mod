@@ -17,6 +17,7 @@ namespace unified_overlay {static int buffer_width=1920,buffer_height=1080;}
 static unsigned portrait_sample_logs,portrait_accept_logs;
 static void log_event(const char *kind,unsigned,unsigned,unsigned accepted){if(strcmp(kind,"advisor_portrait_sample")==0){++portrait_sample_logs;portrait_accept_logs+=accepted;}}
 #endif
+namespace layout_client {static int input_block(const char *,int){return 0;} static bool input_blocked(){return false;}}   // local471 keyboard block (Layout)
 #include "../src/native_advisor_overlay.inl"
 static unsigned checks;
 static void check(bool value,const char *why){++checks;if(!value){fprintf(stderr,"%s\n",why);exit(1);}}
@@ -104,6 +105,7 @@ static void directinput_checks(){
     const wchar_t *sys=L"C:\\Windows\\System32",*game=L"D:\\Steam\\SAN14\\SAN14CE_KO.exe";
     check(allowed_mouse_path(L"c:\\windows\\system32\\DINPUT8.DLL",sys,game),"2026-10-28: exact system dinput8 path allowed, case insensitive");
     check(allowed_mouse_path(L"D:\\Steam\\SAN14\\SAN14_AI_PreviousInput.dll",sys,game),"game directory PreviousInput chain allowed");
+    check(allowed_mouse_path(L"D:\\Steam\\SAN14\\SAN14_ScenarioEditor.dll",sys,game) && !allowed_mouse_path(L"C:\\Other\\SAN14_ScenarioEditor.dll",sys,game),"2026-12-02: game directory scenario editor filter allowed, elsewhere rejected");
     // 사용자 2026-10-28 local22: a basename alone does not establish Steam ownership.
     const wchar_t *trusted_steam=L"C:\\Program Files (x86)\\Steam\\gameoverlayrenderer64.dll";
     check(allowed_mouse_path(L"c:\\program files (x86)\\steam\\GAMEOVERLAYRENDERER64.DLL",sys,game,trusted_steam),"Steam installation's exact overlay path allowed case insensitively");
@@ -332,24 +334,19 @@ int main() {
     check((pixels[1000*1920+74]&0xffffffu)==0x34485fu,"portrait RGB stays visible even when captured source alpha is zero");
     check((pixels[520*1920+130]&0xffffffu)==0x516f66u,"사용자 결정 2026-10-28 드래그 헤드: outside the bubble shadow has exactly the 18 percent focus dim");
     {const unsigned ink=pixels[800*1920+152];check(((ink>>16)&255)<0x40 && ((ink>>8)&255)<0x40 && (ink&255)<0x40,"ink background is dark instead of washed-out gray");}
-    {   // local228: before the frame file arrives the overlay draws its own gold lines; then the original list window cell (the briefing
-        // fixture's dump of the real archive cell when this machine has the game, else a synthetic stand-in of the same shape)
+    {   // the panel frame (local228's original list window cell is no longer handed over; local356 draws its own)
         const Rect p=panel_rect(head.x);const int px0=static_cast<int>(p.x),py0=static_cast<int>(p.y),ph=static_cast<int>(p.h);
         const auto at=[&](int x,int y){return pixels[static_cast<size_t>(py0+y)*1920+px0+x];};
-        check(((at(60,1)>>16)&255)>150 && ((at(60,4)>>16)&255)>150 && ((at(7,8)>>16)&255)<0x50,"no frame file: the overlay's own gold double line along the top, no corner knot");
-        std::vector<unsigned char> cell(64*64*4,0);DWORD got=0;
-        HANDLE f=CreateFileA("advisor_frame_file.rgba",GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
-        const bool real=f!=INVALID_HANDLE_VALUE && ReadFile(f,cell.data(),static_cast<DWORD>(cell.size()),&got,nullptr) && got==cell.size();
-        if(f!=INVALID_HANDLE_VALUE)CloseHandle(f);
-        if(!real)for(unsigned y=0;y<64;++y)for(unsigned x=0;x<64;++x) {
-            unsigned char *q=cell.data()+(y*64+x)*4;if(x<4 || y<4 || x>59 || y>59){q[0]=q[1]=q[2]=q[3]=0;continue;}
-            const bool line=y==5 || y==8 || y==58 || y==55,knot=(x>=10 && x<=14 && y>=10 && y<=14) || (x>=49 && x<=53 && y>=10 && y<=14) || (x>=10 && x<=14 && y>=49 && y<=53) || (x>=49 && x<=53 && y>=49 && y<=53);
-            if(line || knot){q[0]=208;q[1]=190;q[2]=119;q[3]=255;}else{q[0]=41;q[1]=35;q[2]=18;q[3]=191;}
-        }
-        offer_frame(cell.data(),64,64);frame();c->CopyResource(readback,back);
-        check(SUCCEEDED(c->Map(readback,0,D3D11_MAP_READ,0,&mapped)),"framed overlay pixels mapped");
-        for(unsigned y=0;y<1080;++y)memcpy(pixels.data()+y*1920,static_cast<unsigned char *>(mapped.pData)+y*mapped.RowPitch,1920*4);c->Unmap(readback,0);
-        check(((at(7,8)>>16)&255)>150 && ((at(60,1)>>16)&255)>150 && ((at(1,60)>>16)&255)<0x50,real?"the original frame cell: a gold corner knot, the top line, no side line":"the synthetic frame cell: a gold corner knot, the top line, no side line");
+        // local356: our own gold frame - a 2 px line at 3 on all four sides, a 1 px line at 9, an L bracket in each corner and a knot at
+        // the top centre that interrupts the lines (red channel: gold > 150, the ink-brown fill < 0x50).
+        const auto red=[&](int x,int y){return (at(x,y)>>16)&255u;};const int kx=static_cast<int>(p.w)/2;
+        const auto own_frame=[&](const char *what){
+            check(red(60,3)>150 && red(60,4)>150 && red(3,60)>150 && red(4,60)>150 && red(static_cast<int>(p.w)-4,60)>150 && red(60,ph-4)>150,what);
+            check(red(60,9)>140 && red(9,60)>140 && red(60,6)<0x50 && red(6,60)<0x50,"local356 frame: the inner 1 px line at 9, the fill between the lines");
+            check(red(14,30)>150 && red(30,14)>150 && red(static_cast<int>(p.w)-14,30)>150 && red(14,ph-30)>150,"local356 frame: an L bracket in each corner");
+            check(red(kx-25,8)>150 && red(kx-22,9)<0x50 && red(kx,8)>150,"local356 frame: the top knot's squares and bridge, the inner line stopped under it");
+        };
+        own_frame("local356: the overlay's own gold double line on all four sides");
         const unsigned fill=at(200,ph-40);check(((fill>>16)&255)<0x40 && ((fill>>8)&255)<0x40,"the frame's fill stays the dark panel");
     }
     bitmap("advisor_briefing_preview.bmp",pixels,1920,1080);

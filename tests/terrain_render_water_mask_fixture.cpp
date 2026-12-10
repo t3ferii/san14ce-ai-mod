@@ -2,6 +2,8 @@
 #define TERRAIN_MASK_DUMP_FIXTURE 1
 #define WIN32_LEAN_AND_MEAN
 #define COST_SCOPE(name) do {} while(0)
+#define COST_ORIG(name) do {} while(0)
+#define COST_EXTRA(name) do {} while(0)
 #include <windows.h>
 #include <d3d11.h>
 #include <cstdio>
@@ -69,7 +71,8 @@ static void check_edit(ID3D11Texture2D *asset,ID3D11Texture2D *work,unsigned hex
         int gx=static_cast<int>(x)+mask_offset_x,gz=static_cast<int>(z)+mask_offset_z;
         float expected=mask[at];
         if(gx>=0 && gx<2049 && gz>=0 && gz<2049) {
-            float offset=height_at(gx,gz)-original_height[static_cast<size_t>(gz)*CtrlSize+gx]+field_at(carve_delta,gx,gz);
+            const size_t g=static_cast<size_t>(gz)*CtrlSize+gx;   // local395: the shore profile near water made ground (carve_at)
+            float offset=height_at(gx,gz)-original_height[g]+carve_at(gx,gz,mask[at]/(mask_scale!=0.0f?mask_scale:1.0f)-original_height[g]);
             if(offset!=0.0f)expected=mask[at]+offset*mask_scale;
         }
         if(expected!=mask[at])++changed;

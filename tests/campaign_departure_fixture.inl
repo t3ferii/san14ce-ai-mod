@@ -21,6 +21,16 @@ static void helm_way_tests() {
     why=99;check(!retake_path(2,a,b,cells,0,1,true,&why) && why==kPathNone,"water-only way with no water connection fails as searched without a way");
     why=99;bool land_ok=retake_path(2,a,b,cells,0,kHelmLandMul,false,&why);any_land=false;for(unsigned c:cells)any_land=any_land || !helm_water(c);
     check(land_ok && why==kPathFound && any_land,"a land hex costing kHelmLandMul times is still crossed when no water way exists (local270 건업 island)");
+    // local355: the channel is 강 (13). Before, a ship's way sailed it at water cost; now every ship way leaves it closed.
+    for(unsigned y=111;y<=117;++y)put_tile(110,y,13);
+    auto on_channel=[&]() {bool hit=false;for(unsigned c:cells) {Obj t=table(0xE270,c,48399);hit=hit || (valid(t) && t[0x10]==13);}return hit;};
+    check(!helm_water(114*220+110),"강 (13) is not ship water; 대하 (14) and 격류 (24) are (local355)");
+    why=99;check(!retake_path(2,a,b,cells,0,1,true,&why) && why==kPathNone,"a water-only way never sails a 강 channel (local355)");
+    why=99;const bool priced=retake_path(2,a,b,cells,0,kHelmLandMul,false,&why);
+    check(priced && why==kPathFound && !on_channel(),"a ship's land-priced way crosses land rather than the cheaper 강 channel (local355)");
+    check(retake_path(2,114*220+108,114*220+110,cells,0,kHelmLandMul) && cells.back()==114*220+110,"a 강 hex may still be a ship way's target");
+    check(retake_path(2,111*220+110,117*220+110,cells,0,1),"a land unit's way still crosses 강");
+    for(unsigned y=111;y<=117;++y)put_tile(110,y,1);
     why=99;check(!retake_path(2,a,120*220+102,cells,0,1,true,&why) && why==kPathTarget,"a target with no passable tile is reported as target closed");
     put_tile(120,130,1);
     why=99;check(!retake_path(2,130*220+120,b,cells,0,1,true,&why) && why==kPathStart,"a start with every neighbour closed is reported as start closed");

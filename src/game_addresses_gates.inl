@@ -34,6 +34,7 @@ static void split_address_gates(ModFeatures &f) {
     ga_gate(f.domestic,42,ga_ids_known({GA_1137FF0}) && ga::files_ok({GF_native_domestic_inl}));
     ga_gate(f.domestic_free,43,f.domestic);
     ga_gate(f.awards,44,ga_ids_known({GA_1137FF0}) && ga::files_ok({GF_native_awards_inl,GF_native_personnel_inl}));
+    ga_gate(f.awards_ai,99,ga_ids_known({GA_1137FF0}) && ga::files_ok({GF_native_awards_inl,GF_native_personnel_inl}));   // 2026-12-07 split from awards
     ga_gate(f.injury,45,ga_ids_known({GA_1137FF0}) && ga::files_ok({GF_native_injury_inl,GF_native_injury_links_inl,GF_native_personnel_inl}));
     ga_gate(f.injury_herbal,46,ga_ids_known({GA_1137FF0}) && ga::files_ok({GF_native_injury_inl,GF_native_injury_links_inl,GF_native_personnel_inl}));
     ga_gate(f.recruit,47,ga::files_ok({GF_native_recruit_ui_inl}));
@@ -41,7 +42,6 @@ static void split_address_gates(ModFeatures &f) {
     ga_gate(f.damage_preview,49,ga::files_ok({GF_damage_preview_profile_h,GF_native_damage_preview_inl}));
     ga_gate(f.building_destruction_all,50,ga::files_ok({GF_building_destruction_profile_h,GF_native_building_destruction_inl}));
     ga_gate(f.building_destruction_boost,50,ga::files_ok({GF_building_destruction_profile_h,GF_native_building_destruction_inl}));
-    ga_gate(f.diplomacy_overinvest,51,ga::files_ok({GF_diplomacy_intel_profile_h,GF_native_diplomacy_intel_inl}));
     ga_gate(f.diplomacy_counterturn,52,ga::files_ok({GF_diplomacy_intel_profile_h,GF_native_diplomacy_intel_inl}));
     // The stat-cap byte patches (modpack_bytes rows) belong to stats200/stats200_growth only; tooltip_collab, scenery_skip and
     // battle_deaths never touch them. 230098 (item-0x7b clamp): 1a4a447d uses the relay form (native_modpack.inl modpack_clamp_short, local10).
@@ -53,6 +53,7 @@ static void split_address_gates(ModFeatures &f) {
     ga_gate(f.stats200,53,modpack);ga_gate(f.stats200_growth,54,modpack);ga_gate(f.tooltip_collab,55,modpack_core);
     ga_gate(f.scenery_skip,56,modpack_core);ga_gate(f.battle_deaths,57,ga::files_ok({GF_native_battle_deaths_inl,GF_battle_deaths_profile_h}));
     ga_gate(f.lord_change,58,ga::files_ok({GF_native_lord_change_inl}));
+    ga_gate(f.officer_filter,101,ga::files_ok({GF_native_officer_filter_inl}));
     ga_gate(f.mediation_plus,59,ga::files_ok({GF_native_mediation_plus_inl}));
     ga_gate(f.occupy_fast,60,ga::files_ok({GF_native_occupy_fast_inl}));
     ga_gate(f.speed_buttons,61,ga::files_ok({GF_native_speed_buttons_inl}));
@@ -77,6 +78,10 @@ static void split_address_gates(ModFeatures &f) {
     ga_gate(f.officer_rotation,90,ga_ids_known({GA_32E3B0,GA_22E3E0,GA_231770,GA_233BE0,GA_234AB0,GA_22C4B0,GA_22BAB0,GA_22E870,
         GA_2350F0,GA_13466B0,GA_1AC60,GA_18D50,GA_27D4130,GA_22EF50,GA_1F2630,GA_1BFFF0,GA_1A4B4D0,GA_2435D0,GA_284520,GA_2780F60,GA_2CC630,GA_234880,GA_232030}));
     ga_gate(f.officer_first,89,ga_ids_known({GA_1137FF0,GA_B28D20,GA_2350F0,GA_1355B18,GA_7F4F0,GA_C4383,GA_A9960,GA_2780F60}));
+    // 97/98 (local362): the original learn node slot ai_learn now wraps; governor_lead's candidate test, re-pick and search slot.
+    ga_gate(f.ai_learn,97,ga_ids_known({GA_1137FF0,GA_B28D20,GA_2350F0,GA_134C288,GA_54330,GA_231770}));
+    ga_gate(f.governor_lead,98,ga_ids_known({GA_32E3B0,GA_231770,GA_234AB0,GA_2350F0,GA_32DD00,
+        GA_1137FF0,GA_B28D20,GA_134C580,GA_54AD0}));
     f.stats200_growth=f.stats200 && f.stats200_growth;
 }
 #else
@@ -107,5 +112,12 @@ static void combat_address_gates(ModFeatures &f) {
     ga_gate(f.computer_trade,91,ga_ids_known({GA_70F210,GA_230350,GA_6E01F0,GA_22F740,GA_32F080,GA_1EBC60,GA_134F6D8,
         GA_230270,GA_231770,GA_232030,GA_233BE0,GA_234AB0,GA_22C4B0,GA_22BAB0,GA_1AC60,GA_1BFFF0,GA_13466B0,GA_54CE0,GA_134CC78,GA_B7210,GA_22E870}));
     ga_gate(f.front_hire,92,ga_ids_known({GA_2DAB0,GA_134B390,GA_232030,GA_231770,GA_22E3E0,GA_2CC630}));
+    // 93 (local359): the military layer calls these originals itself (stage orders, the 지력 response, 71270 reach, 738A0's
+    // assignment); any unresolved one keeps the original group tree (feature_off 93 is its tree hook).
+    // local360: every GA( written inside namespace military_layer (local359 follow-up; helpers outside it keep their own gates)
+    ga_gate(f.military_layer,93,ga_ids_known({GA_D4E20,GA_2ECEA0,GA_2ECF00,GA_22F4A0,GA_22BAB0,GA_231770,GA_2CB6C0,GA_2CC630,
+        GA_234560,GA_2A9680,GA_B6F50,GA_71270,GA_13453D0,GA_13466B0,GA_22BFE0,GA_22CAD0,GA_22DB30,GA_22E2A0,GA_22E3E0,GA_22E450,
+        GA_22F190,GA_22F830,GA_22FC40,GA_2315A0,GA_26BBE0,GA_26E260,GA_27D490,GA_2A9C90,GA_2AC5A0,GA_2AD6C0,GA_2AE450,GA_2C6D40,
+        GA_A3370}));
 }
 #endif

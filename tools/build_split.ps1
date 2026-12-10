@@ -49,6 +49,10 @@ function Get-TaskVariant([string]$kind) {   # release | diag | costs | fixture -
     if($kind -ne 'fixture') {
         # 2026-11-13 user: other authors' patches = SAN14_ModPack.dll (4계절 규칙 first), loaded by the convenience module
         Add-Job 'SAN14_ModPack.dll' $f @("/I$taskSrc") @((Join-Path $taskSrc 'modpack_dll.cpp'),(Join-Path $taskSrc 'season\season_engine.c')) (@($link)+@('kernel32.lib','user32.lib')) -Dll
+        # 2026-11-24 user: 2P / network play = SAN14_Multiplay.dll (7th DLL, state only), loaded by the convenience module
+        Add-Job 'SAN14_Multiplay.dll' $f @("/I$taskSrc") @((Join-Path $taskSrc 'multiplay_dll.cpp')) (@($link)+@('kernel32.lib')) -Dll
+        # 2026-12-02 user exception: in-game scenario editor = SAN14_ScenarioEditor.dll (8th DLL), loaded by dinput8 after Layout
+        Add-Job 'SAN14_ScenarioEditor.dll' $f @("/I$taskSrc") @((Join-Path $taskSrc 'scenario_editor_dll.cpp')) (@($link)+@('kernel32.lib','user32.lib','gdi32.lib')) -Dll
         # 2026-11-01 user: 조조전 탭 = SAN14_CCZ.dll, loaded by the convenience module
         Add-Job 'SAN14_CCZ.dll' $f @("/I$taskSrc") @((Join-Path $taskSrc 'ccz_module.cpp')) (@($link)+@('kernel32.lib','user32.lib','gdi32.lib')) -Dll
         # 2026-11-05 user exception: SAN14_Layout.dll = hook manager + Present/WndProc owner, loaded first by dinput8
@@ -65,6 +69,9 @@ function Get-TaskVariant([string]$kind) {   # release | diag | costs | fixture -
         Add-Job 'LayoutMock.dll' $taskMock @('/DMOCK_LAYOUT') @((Join-Path $taskTests 'layout_loader_mock.cpp')) @('kernel32.lib') -Dll
         Add-Job 'LayoutMockFail.dll' $taskMock @('/DMOCK_LAYOUT_FAIL') @((Join-Path $taskTests 'layout_loader_mock.cpp')) @('kernel32.lib') -Dll
         Add-Job 'LayoutMockConvenience.dll' $taskMock @() @((Join-Path $taskTests 'layout_loader_mock.cpp')) @('kernel32.lib') -Dll
+        # 2026-12-02 user exception: the scenario editor loads after Layout and works without the AI modules.
+        Add-Job 'EditorMock.dll' $taskMock @('/DMOCK_EDITOR') @((Join-Path $taskTests 'layout_loader_mock.cpp')) @('kernel32.lib') -Dll
+        Add-Job 'EditorMockFail.dll' $taskMock @('/DMOCK_EDITOR_FAIL') @((Join-Path $taskTests 'layout_loader_mock.cpp')) @('kernel32.lib') -Dll
     }
     if($kind -eq 'fixture') {
         Add-Job 'split_module_fixture.exe' $f @() @((Join-Path $taskTests 'split_module_fixture.cpp')) @('kernel32.lib','user32.lib')
@@ -213,11 +220,11 @@ try {
     if($taskVariants.ContainsKey('release')) {   # release-only gates: modpack fixture, pure loader + Layout loader order, exported surface
         $taskBuild=$taskVariants['release'].Dir
         $b={param($n) Join-Path $taskBuild $n}
-        $taskDlls=@('dinput8.dll','SAN14_Layout.dll','SAN14_Convenience.dll','SAN14_CombatAI.dll','SAN14_CCZ.dll','SAN14_ModPack.dll' | ForEach-Object {& $b $_})
+        $taskDlls=@('dinput8.dll','SAN14_Layout.dll','SAN14_Convenience.dll','SAN14_CombatAI.dll','SAN14_CCZ.dll','SAN14_ModPack.dll','SAN14_Multiplay.dll','SAN14_ScenarioEditor.dll' | ForEach-Object {& $b $_})
         $taskRuns=@(
             @{Name='modpack fixture';File=(& $b 'modpack_fixture.exe');Args=@();Cwd=$taskBuild;Save=(Join-Path $taskProject 'build\modpack_fixture.json');In=@((& $b 'modpack_fixture.exe'))},
             @{Name='pure loader fixture';File=$taskPython;Args=@('-B','-X','utf8',(Join-Path $taskTests 'verify_loader.py'));Cwd=$taskBuild;In=@((Join-Path $taskTests 'verify_loader.py'),(& $b 'dinput8.dll'),(& $b 'loader_fixture.exe'),(& $b 'LoaderMockCombat.dll'),(& $b 'LoaderMockBadCombat.dll'),(& $b 'LoaderMockConvenience.dll'))},
-            @{Name='layout loader fixture';File=$taskPython;Args=@('-B','-X','utf8',(Join-Path $taskTests 'verify_layout_loader.py'));Cwd=$taskBuild;In=@((Join-Path $taskTests 'verify_layout_loader.py'),(& $b 'dinput8.dll'),(& $b 'loader_fixture.exe'),(& $b 'LayoutMock.dll'),(& $b 'LayoutMockFail.dll'),(& $b 'LayoutMockConvenience.dll'))},
+            @{Name='layout loader fixture';File=$taskPython;Args=@('-B','-X','utf8',(Join-Path $taskTests 'verify_layout_loader.py'));Cwd=$taskBuild;In=@((Join-Path $taskTests 'verify_layout_loader.py'),(& $b 'dinput8.dll'),(& $b 'loader_fixture.exe'),(& $b 'LayoutMock.dll'),(& $b 'LayoutMockFail.dll'),(& $b 'LayoutMockConvenience.dll'),(& $b 'EditorMock.dll'),(& $b 'EditorMockFail.dll'))},
             @{Name='split release exports';File=$taskPython;Args=@('-B','-X','utf8',(Join-Path $taskTests 'verify_split_exports.py'));Cwd=$taskBuild;In=@((Join-Path $taskTests 'verify_split_exports.py'),(Join-Path $PSScriptRoot 'pe_image.py'))+$taskDlls})
         for($n=0;$n -lt $taskRuns.Count;++$n){$taskRuns[$n].Stamp=Join-Path $taskBuild ('obj\gate_{0}.json' -f $n)}
         $taskGateFile=Join-Path ([IO.Path]::GetTempPath()) ('san14_gate_jobs_{0}.json' -f $PID)

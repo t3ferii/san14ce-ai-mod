@@ -205,12 +205,12 @@ static void path_wall_release(Obj army,Progress &p,unsigned reason) { COST_SCOPE
     unsigned id=p.path_wall_lock_id,hex=p.path_wall_lock_hex;
     bool same_army=!army[0x140] && p.army==army && p.root==world() &&
         p.commander==word(army,0x12) && p.force==army_force(army);
-    if(same_army && army[0x37]==6 && army[0x38]==11 && word(army,0x3A)==id) {
+    if(same_army && army[0x37]==6 && army[0x38]==11 && word(army,0x3A)==id && order_layer::allow_cancel(army,22)) {
         // PW22: native standby exactly like the existing neutral-wall cancel.
         fn<void(__fastcall *)(Obj)>(GA(GA_A3370))(army);
         fn<void(__fastcall *)(Obj,int)>(GA(GA_2ECEA0))(army,13);
         fn<void(__fastcall *)(Obj,int,int)>(GA(GA_2ECF00))(army,255,0);
-        fn<void(__fastcall *)(Obj)>(GA(GA_26E260))(army);
+        {COST_EXTRA("mod_repath:obstacles");fn<void(__fastcall *)(Obj)>(GA(GA_26E260))(army);}
     }
     if(reason==1 || reason==2)log_event("facility_destroyed_resume",army_id(army),id,hex);
     log_event("path_wall_lock_release",army_id(army),id,reason);
@@ -309,7 +309,7 @@ static void refresh_path_wall(Obj army,Progress &p) { COST_SCOPE("obstacles:refr
             p.path_wall_hex=48400;
             // wall_age_pick (docs/NEUTRAL_WALL_AGE.md 3절): the final wall within 6 hexes of this pick by age - count.
             const unsigned final_hex=route_hook::age_pick_fifth(army,hex,enemy[static_cast<unsigned>(pick)]>wall_path::enemy_near);
-            if(route_hook::assign_fifth(army,final_hex))p.path_wall_done=true;
+            if(route_hook::assign_fifth(army,final_hex,home))p.path_wall_done=true;   // local316: home = the companions' city
         }
         int detour=wall_path::distance(from,hex)+wall_path::distance(hex,goal)-wall_path::distance(from,goal);
         const int max_detour=(1<<20)-1;

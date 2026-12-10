@@ -33,7 +33,9 @@
   "merit",
   "recruitment"
  ],
- "hook_owners": [],
+ "hook_owners": [
+  "award_board"
+ ],
  "checks": [
   "awards",
   "native",
@@ -70,15 +72,22 @@
    },
    {
     "section": "personnel",
-    "key": "awards_horse"
+    "key": "awards_horse",
+    "retired": true
    },
    {
     "section": "personnel",
-    "key": "awards_v16"
+    "key": "awards_v16",
+    "retired": true
    }
   ]
  },
- "ui": [],
+ "ui": [
+  {
+   "owner": "award_board",
+   "entry": ""
+  }
+ ],
  "provides": [],
  "uses": [],
  "hooks": [
@@ -91,6 +100,26 @@
    "len": 8,
    "policy": "refuse_if_changed",
    "src": "src/native_awards_links.inl"
+  },
+  {
+   "key": "GA_1447270",
+   "kind": "vt",
+   "via": "layout",
+   "dll": "layout",
+   "owner": "award_board",
+   "len": 8,
+   "policy": "chain",
+   "src": "src/layout_registry.h"
+  },
+  {
+   "key": "GA_1447278",
+   "kind": "vt",
+   "via": "layout",
+   "dll": "layout",
+   "owner": "award_board",
+   "len": 8,
+   "policy": "chain",
+   "src": "src/layout_registry.h"
   },
   {
    "key": "GA_1EEEF0",

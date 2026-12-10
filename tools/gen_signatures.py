@@ -3,7 +3,7 @@
 
   python -X utf8 tools/gen_signatures.py analyze --ref current --target <sha8|path> [--out DIR]   # values of the target build, per id
   python -X utf8 tools/gen_signatures.py analyze --ref current --target current                     # self test: every id must stay as it is
-  python -X utf8 tools/gen_signatures.py addid <hex rva> [...] [--apply]                           # new ids for the reference table
+  python -X utf8 tools/gen_signatures.py addid <hex rva> [...] [--apply] [--table-only]            # new ids for the reference table
 
 The reference build is the one the table is named by (ids GA_<RVA of the reference build>, src/game_addresses_data.inl, one column). The
 target build is the next Steam build (an unpacked EXE, see tools/pelib.py). For every id the existing resolution method of the table is run
@@ -703,9 +703,9 @@ def cmd_addid(a):
             e.method, e.rname, e.b, e.c = M_RTTI, nm, slot, off
             if A.value(A.rb, i) != rva:
                 e.method = M_TABLE
-        elif e.kind == K_FUNC:
+        elif e.kind == K_FUNC and not a.table_only:
             A.set_sig(i)
-        elif e.kind == K_MID:
+        elif e.kind == K_MID and not a.table_only:
             A.derive_mid(i)
         elif e.kind == K_DATA and A.derive_data([i]) and A.value(A.rb, i) != rva:
             e.method = M_TABLE
@@ -728,7 +728,7 @@ def cmd_addid(a):
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
+    ap = argparse.ArgumentParser(description=__doc__.split('\n')[0], fromfile_prefix_chars='@')   # @file: one argument per line
     sub = ap.add_subparsers(dest='cmd', required=True)
     p = sub.add_parser('analyze')
     p.add_argument('--ref', default='current', help='reference build (sha8, "current" or an unpacked EXE path)')
@@ -739,6 +739,8 @@ def main():
     p.add_argument('rvas', nargs='+')
     p.add_argument('--ref', default='current')
     p.add_argument('--apply', action='store_true')
+    p.add_argument('--table-only', action='store_true',
+                   help='function / mid ids keep method table (no signature): unknown builds leave them unresolved (bulk trace hooks, local339)')
     a = ap.parse_args()
     if a.cmd == 'analyze':
         cmd_analyze(a)

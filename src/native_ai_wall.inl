@@ -13,90 +13,6 @@ static unsigned blocked_wall_force(Obj force, Obj definition) { COST_SCOPE("ai_w
         if (force && force == table(0xDF30,id,51) && valid(force)) return id != player && !tribe_force_id(id) ? id : 0;
     return 0;
 }
-// 2026-10-29: only owned castle/gate regions and their first neighbours.
-// Tile+12 and Area+56/+66 use the existing campaign region graph.
-struct CatapultGroundCache {
-    Obj root=nullptr;
-    int day=0;
-    unsigned player=0;
-    bool ready=false,blocked[501]={};
-    unsigned bases=0,seedless=0,last_seedless=0;
-};
-static CatapultGroundCache catapult_ground_cache;
-static SRWLOCK catapult_ground_lock=SRWLOCK_INIT;
-static unsigned catapult_tile_area(Obj tile) { COST_SCOPE("ai_wall:catapult_tile_area");
-    if(!valid(tile))return 0;
-    unsigned id=word(tile,0x12);
-    if(!id || id>500)return 0;
-    Obj area=fn<Obj(__fastcall *)(Obj)>(GA(GA_22B8E0))(tile);
-    return valid(area) && area==table(0x6CAF0,id,500)?id:0;
-}
-static bool catapult_player_ground(Obj tile) { COST_SCOPE("ai_wall:catapult_player_ground");
-    if(!enabled || !mod_features.ai_catapult_block)return false;
-    unsigned player=player_force();
-    if(!player)return false;
-    unsigned region=catapult_tile_area(tile);
-    if(!region)return false;
-    Obj root=world();int day=game_day();
-    AcquireSRWLockExclusive(&catapult_ground_lock);
-    auto &cache=catapult_ground_cache;
-    if(!cache.ready || cache.root!=root || cache.day!=day || cache.player!=player) {
-        CatapultGroundCache next;next.root=root;next.day=day;next.player=player;next.ready=true;
-        for(unsigned id=1;id<=61;++id) {
-            Obj base=fn<Obj(__fastcall *)(Obj,unsigned)>(GA(GA_32E3B0))(root,id);
-            if(!valid(base) || word(base,0x4E)!=id)continue;
-            Obj owner=fn<Obj(__fastcall *)(Obj)>(GA(GA_22E3E0))(base);
-            if(!valid(owner))continue;
-            auto get_id=*reinterpret_cast<unsigned(__fastcall **)(Obj)>(pointer(owner,0)+0x60);
-            if(get_id(owner)!=player)continue;
-            unsigned hex=fn<unsigned(__fastcall *)(Obj)>(GA(GA_22F190))(base);
-            unsigned seed=catapult_tile_area(table(0xE270,hex,48399));
-            ++next.bases;
-            if(!seed){++next.seedless;next.last_seedless=(id<<16)|(hex&0xFFFF);continue;}
-            next.blocked[seed]=true;
-            Obj area=table(0x6CAF0,seed,500);
-            for(unsigned i=0;i<8;++i) {
-                unsigned n=word(area,0x56+i*2);
-                if((area[0x66]&(1u<<i)) && n && n<=500 && valid(table(0x6CAF0,n,500)))
-                    next.blocked[n]=true;
-            }
-        }
-        // local19 diagnostics: one line whenever the protected region set changes (seedless bases = city hex without a region).
-        bool changed=!cache.ready || cache.player!=next.player || memcmp(cache.blocked,next.blocked,sizeof next.blocked)!=0;
-        if(changed) {
-            unsigned count=0,first=0;
-            for(unsigned i=1;i<=500;++i)if(next.blocked[i]){++count;if(!first)first=i;}
-            log_event("catapult_ground_rebuilt",player,(next.bases<<24)|(next.seedless<<16)|count,next.seedless?next.last_seedless:first);
-        }
-        cache=next;
-    }
-    bool blocked=cache.blocked[region];
-    ReleaseSRWLockExclusive(&catapult_ground_lock);
-    return blocked;
-}
-static unsigned blocked_catapult_force(Obj force,Obj tile,Obj definition) { COST_SCOPE("ai_wall:blocked_catapult_force");
-    if(!definition || definition!=table(0x73958,6,30))return 0;
-    unsigned player=player_force();
-    if(!player)return 0; // Observer mode has no player ground to protect.
-    for(unsigned id=1;id<52;++id)
-        if(force && force==table(0xDF30,id,51) && valid(force))
-            return id!=player && catapult_player_ground(tile)?id:0;
-    return 0;
-}
-static volatile LONG catapult_log_day[52];
-static volatile LONG catapult_allow_log_day[53];
-// local19 diagnostics: a catapult permission that was NOT blocked, once per force per day.
-// a = force id (52 = force pointer not in the force table), b = region<<16 | 1 if the region is player ground | 2 if player.
-static void log_catapult_allowed(Obj force,Obj tile,Obj definition) { COST_SCOPE("ai_wall:log_catapult_allowed");
-    if(!definition || definition!=table(0x73958,6,30))return;
-    unsigned id=52;
-    for(unsigned i=1;i<52;++i)if(force && force==table(0xDF30,i,51)){id=i;break;}
-    LONG stamp=static_cast<LONG>(game_day()+1);
-    if(InterlockedExchange(&catapult_allow_log_day[id],stamp)==stamp)return;
-    unsigned region=catapult_tile_area(tile),player=player_force();
-    unsigned flags=(region && catapult_player_ground(tile)?1u:0u)|(id==player?2u:0u);
-    log_event("ai_catapult_build_allowed",0,(id<<8)|flags,(region<<16)|(valid(tile)?fn<unsigned(__fastcall *)(Obj)>(GA(GA_22F830))(tile)&0xFFFF:0xFFFF));
-}
 // local166 strict build rules (user 2026-11-15 "건설 유효성을 엄격하게 해야해 / 군사시설은 군사시설끼리 2헥스의 빈공간이
 // 있어야해(원작규칙) / 성이나 관문의 3헥스 내엔 못짓게"): after the original 27AAC0 accepts, a computer force is also refused
 // (1) a military facility (class 2) within 2 hexes of any military facility on the map, finished or not: the original ring
@@ -129,6 +45,68 @@ static bool near_base_footprint(unsigned hex) { COST_SCOPE("ai_wall:near_base_fo
     for(unsigned i=0;i<local.count;++i)if(distance(local.hex[i],hex)<=4)return true;
     return false;
 }
+// local340 / stage 1 (build_kind_banned: [combat] ai_build_control 투석대·함정, siege_no_watchtower): the force id (low byte) |
+// kind << 8 when the definition is a banned kind and the force is a computer force (not the player's direct or delegated corps,
+// no tribe), else 0. Every caller of 27AAC0 gets it: the original AI's sites and starts (28A200 -> 27A8D0, 3AD0E0, ghidra callers
+// of 2DAE00 on 1a4a447d), our build_possible and the arrival re-check. 48DF60 creates only the camp (3), which is never banned.
+static volatile LONG banned_kind_log_day[52][3];
+static unsigned banned_kind_force(Obj force,Obj definition) { COST_SCOPE("ai_wall:banned_kind_force");
+    if(!force || !definition)return 0;   // 2026-12-07: 망루·투석대 are always banned (build_kind_banned)
+    unsigned kind=0;
+    for(unsigned k:{5u,6u,11u,12u,13u,14u,17u})if(table(0x73958,k,30)==definition){kind=k;break;}
+    if(!kind || !build_kind_banned(kind))return 0;
+    for(unsigned id=1;id<52;++id)if(force==table(0xDF30,id,51))return computer_side_force(id)?(id|kind<<8):0;
+    return 0;
+}
+// Stage 1 of the 2026-11-30 combat redesign ([combat] ai_build_control; user 「원작의 바보같은 행동 삭제」, proposal: 「원작 군사시설
+// 건설 출진 거절」): the original corps build sorties are refused while their decider node runs.
+// - 2AB90 (CCommandAreaTryGetDepartureNode) sends its stage-2 build unit only when 27A8D0 accepts a camp hex in the target region
+//   (ghidra 2AB90 on 1a4a447d: the whole stage-2 block with its 1EDC30 sortie sits under "hex list not empty"; stage 1, the
+//   region-capture units, makes no build check).
+// - 37210 (CGetCandidateFacilityListNode, two corps-tree nodes) lists the facilities whose 27AAC0 passes, 3A200
+//   (CGetFacilityCandidateHexListNode) their hexes; the CDepartureNode / CDepartureTroopsCreateNode (type 5) of that branch run
+//   only on a listed facility (bt_exce tree 1, nodes 3254 and 6736).
+// Inside these three nodes build_permission answers no for a computer force. The daily action-8 re-check and the arrival re-check
+// run outside them, so the mod's own builds (build_possible, morale bands) keep the original answer. The player's force (direct
+// and delegated corps) keeps the original answer everywhere. Switch off = the three slots are not published.
+static __declspec(thread) int corps_build_scope;
+static uint64_t corps_build_scoped(unsigned original,Obj node,Obj context,Obj entity) {
+    ++corps_build_scope;
+    const uint64_t result=fn<Execute>(original)(node,context,entity);
+    --corps_build_scope;
+    return result;
+}
+static uint64_t __fastcall corps_build_area_node(Obj node,Obj context,Obj entity) { COST_SCOPE("corps_build_area_node");
+    return corps_build_scoped(GA(GA_2AB90),node,context,entity);
+}
+static uint64_t __fastcall corps_build_candidate_node(Obj node,Obj context,Obj entity) { COST_SCOPE("corps_build_candidate_node");
+    return corps_build_scoped(GA(GA_37210),node,context,entity);
+}
+static uint64_t __fastcall corps_build_hex_node(Obj node,Obj context,Obj entity) { COST_SCOPE("corps_build_hex_node");
+    return corps_build_scoped(GA(GA_3A200),node,context,entity);
+}
+// The computer force id whose permission a corps build node asks right now, else 0.
+static unsigned corps_build_refused_force(Obj force) { COST_SCOPE("ai_wall:corps_build_refused_force");
+    if(!enabled || !mod_features.ai_build_control || corps_build_scope<=0 || build_unlock_scope || !force)return 0;
+    for(unsigned id=1;id<52;++id)if(force==table(0xDF30,id,51))return computer_side_force(id)?id:0;
+    return 0;
+}
+static volatile LONG corps_build_log_day[52];
+// 10.9 stage 1 (mod_build_ledger, native_ai_core.inl): force id | kind << 8 when a computer force asks for a military facility or
+// trap outside the mod's own check and the mod has no such order on its ledger, else 0.
+static volatile LONG unledgered_log_day[52];
+static unsigned unledgered_build_force(Obj force,Obj tile,Obj definition) { COST_SCOPE("ai_wall:unledgered_build_force");
+    if(!mod_build_ledger::rule_on || build_unlock_scope || !force || !valid(tile) || !valid(definition))return 0;
+    unsigned id=0;
+    for(unsigned i=1;i<52;++i)if(force==table(0xDF30,i,51)){id=i;break;}
+    if(!id || !computer_side_force(id))return 0;
+    unsigned kind=0;
+    for(unsigned k=1;k<31;++k)if(table(0x73958,k,30)==definition){kind=k;break;}
+    if(!mod_build_ledger::ruled_kind(kind))return 0;
+    const unsigned hex=fn<unsigned(__fastcall *)(Obj)>(GA(GA_22F830))(tile);
+    if(hex>=48400 || mod_build_ledger::has(id,kind,hex))return 0;
+    return id|kind<<8;
+}
 static volatile LONG strict_build_log_day[52][2];
 static bool strict_build_rules=true;   // fixture switch only
 static bool strict_build_blocked(Obj force,Obj tile,Obj definition) { COST_SCOPE("ai_wall:strict_build_blocked");
@@ -160,54 +138,70 @@ static bool __fastcall build_permission(Obj force, Obj tile, Obj definition, int
                       valid(tile) ? fn<unsigned(__fastcall *)(Obj)>(GA(GA_22F830))(tile) : 48400);
         return false;
     }
-    owner=enabled && mod_features.ai_catapult_block ? blocked_catapult_force(force,tile,definition) : 0;
-    if(owner) {
+    owner=corps_build_refused_force(force);
+    if(owner) {   // stage 1: an original corps build sortie asks; a = force, b = facility kind, c = hex; once per force and day
         LONG stamp=static_cast<LONG>(game_day()+1);
-        if(InterlockedExchange(&catapult_log_day[owner],stamp)!=stamp)
-            log_event("ai_catapult_build_blocked",0,owner,fn<unsigned(__fastcall *)(Obj)>(GA(GA_22F830))(tile));
+        if(InterlockedExchange(&corps_build_log_day[owner],stamp)!=stamp) {
+            unsigned kind=0;
+            for(unsigned k=1;k<31;++k)if(table(0x73958,k,30)==definition){kind=k;break;}
+            log_event("corps_build_refused",owner,kind,valid(tile)?fn<unsigned(__fastcall *)(Obj)>(GA(GA_22F830))(tile):48400);
+        }
         return false;
     }
-    if(enabled && mod_features.ai_catapult_block)log_catapult_allowed(force,tile,definition);
+    owner=enabled ? banned_kind_force(force,definition) : 0;
+    if(owner) {   // local340 / stage 1: a banned kind (build_kind_banned) for every computer caller
+        const unsigned kind=owner>>8;owner&=0xFF;
+        LONG stamp=static_cast<LONG>(game_day()+1);
+        const unsigned slot=kind==6?0u:kind==5?1u:2u;
+        if(InterlockedExchange(&banned_kind_log_day[owner][slot],stamp)!=stamp)
+            log_event("build_kind_blocked",owner,kind,valid(tile)?fn<unsigned(__fastcall *)(Obj)>(GA(GA_22F830))(tile):48400);
+        return false;
+    }
+    owner=enabled ? unledgered_build_force(force,tile,definition) : 0;
+    if(owner) {   // 10.9 stage 1: a computer military facility or trap the mod did not order (planned, re-checked or started)
+        const unsigned kind=owner>>8;owner&=0xFF;
+        LONG stamp=static_cast<LONG>(game_day()+1);
+        if(InterlockedExchange(&unledgered_log_day[owner],stamp)!=stamp)
+            log_event("build_refused_native",owner,kind,valid(tile)?fn<unsigned(__fastcall *)(Obj)>(GA(GA_22F830))(tile):48400);
+        return false;
+    }
     // local216: inside the mod's own check (build_possible) the original runs with the unlock check 2C6D40 on (27A8D0 passes
     // 0; 27AAC0 skips 2C6D40 only for 0, so a non-zero argument is kept).
-    if(!original_build_permission(force,tile,definition,build_unlock_scope && !check_policy?1:check_policy))return false;
+    bool allowed;{COST_ORIG("build_permission:original");allowed=original_build_permission(force,tile,definition,build_unlock_scope && !check_policy?1:check_policy)!=0;}
+    if(!allowed)return false;
     return !strict_build_blocked(force,tile,definition);
 }
 static bool cancel_wall_order(Obj army, Progress &p) { COST_SCOPE("ai_wall:cancel_wall_order");
     if (!computer_army(army) || (army[0x37] != 8 && army[0x37] != 9) ||
         (army[0x46] != 9 && army[0x46] != 10)) return false;
     unsigned facility = army[0x46], hex = word(army,0x42);
+    if(!order_layer::allow_cancel(army,2))return false;   // local361 order layer: a rule's cancel
     fn<void(__fastcall *)(Obj)>(GA(GA_A3370))(army);
     fn<void(__fastcall *)(Obj,int)>(GA(GA_2ECEA0))(army,13);
     fn<void(__fastcall *)(Obj,int,int)>(GA(GA_2ECF00))(army,255,0);
     army[0x46]=0;*reinterpret_cast<unsigned short *>(army+0x42)=48400;
     p.facility=0;p.construction_hex=48400;p.credit=false;p.build_chain=false;
     p.finished_build=false;
-    fn<void(__fastcall *)(Obj)>(GA(GA_26E260))(army);
+    {COST_EXTRA("mod_repath:ai_wall");fn<void(__fastcall *)(Obj)>(GA(GA_26E260))(army);}
     log_event("ai_wall_order_cancelled",army_id(army),facility,hex);
     return true;
 }
 
-static bool cancel_catapult_order(Obj army,Progress &p) { COST_SCOPE("ai_wall:cancel_catapult_order");
-    if(!enabled || !mod_features.ai_catapult_block || !computer_army(army) ||
-       (army[0x37]!=8 && army[0x37]!=9) || army[0x46]!=6)return false;
-    unsigned hex=word(army,0x42);
-    if(!blocked_catapult_force(table(0xDF30,army_force(army),51),table(0xE270,hex,48399),table(0x73958,6,30))) {
-        static volatile LONG kept_log_day[52];   // local19 diagnostics: order left alone, once per force per day
-        unsigned f=army_force(army);
-        LONG stamp=static_cast<LONG>(game_day()+1);
-        if(f<52 && InterlockedExchange(&kept_log_day[f],stamp)!=stamp)
-            log_event("ai_catapult_order_kept",army_id(army),(f<<16)|catapult_tile_area(table(0xE270,hex,48399)),hex);
-        return false;
-    }
+// local340 / stage 1: a computer army's build order (action 8 start / 9 continue, Army+0x46 kind) for a banned kind
+// (build_kind_banned) is taken back like the wall order above (same original calls). apply_priority asks it first, before the
+// group and mission steps that return early.
+static bool cancel_banned_build_order(Obj army,Progress *p) { COST_SCOPE("ai_wall:cancel_banned_build_order");
+    if(!enabled || !computer_army(army) || (army[0x37]!=8 && army[0x37]!=9))return false;
+    const unsigned kind=army[0x46],hex=word(army,0x42);
+    if(!build_kind_banned(kind))return false;
+    if(!order_layer::allow_cancel(army,3))return false;   // local361 order layer: a rule's cancel
     fn<void(__fastcall *)(Obj)>(GA(GA_A3370))(army);
     fn<void(__fastcall *)(Obj,int)>(GA(GA_2ECEA0))(army,13);
     fn<void(__fastcall *)(Obj,int,int)>(GA(GA_2ECF00))(army,255,0);
     army[0x46]=0;*reinterpret_cast<unsigned short *>(army+0x42)=48400;
-    p.facility=0;p.construction_hex=48400;p.credit=false;p.build_chain=false;
-    p.finished_build=false;
-    fn<void(__fastcall *)(Obj)>(GA(GA_26E260))(army);
-    log_event("ai_catapult_order_cancelled",army_id(army),6,hex);
+    if(p) {p->facility=0;p->construction_hex=48400;p->credit=false;p->build_chain=false;p->finished_build=false;}
+    {COST_EXTRA("mod_repath:ai_wall");fn<void(__fastcall *)(Obj)>(GA(GA_26E260))(army);}
+    log_event("build_kind_order_cancelled",army_id(army),kind,hex);
     return true;
 }
 

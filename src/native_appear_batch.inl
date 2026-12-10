@@ -29,7 +29,27 @@ struct Native {
     bool pending() const {return pointer(state,0x478)!=nullptr;}
     const void *head() const {return pointer(state,0x478);}
     bool stop() const {return fn<int(__fastcall *)()>(kStop)()!=0;}
-    void step() {fn<Update>(kUpdate)(state,a,b,c);}
+    void step() {
+#if !defined(NO_RUNTIME_LOG) && defined(APPEAR_PROBE)
+        if(diagnostic_logging && pending()) {probe_step();return;}
+#endif
+        fn<Update>(kUpdate)(state,a,b,c);
+    }
+#if !defined(NO_RUNTIME_LOG) && defined(APPEAR_PROBE)
+    // appear_probe (see native_cost_profile.h): one army's step with its parts. appear_step(total us, texture us, layout us),
+    // appear_step2(textures | render targets << 16, layout loads | name lookups << 16, name lookup us),
+    // appear_step_rt(first render-target sizes, width | height << 16, up to three).
+    void probe_step() {
+        appear_probe::Step s;appear_probe::current=&s;
+        LARGE_INTEGER t0,t1;QueryPerformanceCounter(&t0);
+        fn<Update>(kUpdate)(state,a,b,c);
+        QueryPerformanceCounter(&t1);appear_probe::current=nullptr;
+        auto us=[](long long ticks) {return static_cast<unsigned>(ticks*1000000/frequency);};
+        log_event("appear_step",us(t1.QuadPart-t0.QuadPart),us(s.texture_ticks),us(s.layout_ticks));
+        log_event("appear_step2",(s.textures&0xFFFF)|(s.targets<<16),(s.layouts&0xFFFF)|(s.names<<16),us(s.name_ticks));
+        if(s.width_count)log_event("appear_step_rt",s.widths[0],s.widths[1],s.widths[2]);
+    }
+#endif
     void clear_skip() {*reinterpret_cast<int *>(state+0x480)=0;}
     long long now() const {LARGE_INTEGER q;QueryPerformanceCounter(&q);return q.QuadPart*1000000/frequency;}
 };
@@ -41,6 +61,14 @@ static void __fastcall update(Obj state,unsigned long long a,unsigned long long 
     const long long left=kBudgetUs-(native.now()-begin);
     const unsigned steps=appear_batch_core::run_frame(native,left>0?left:0);
     if(steps>1)log_event("appear_batch",steps);
+#ifndef NO_RUNTIME_LOG
+    // appear_probe: this frame's length and the gap since the previous appearance frame ended (rendering in between).
+    if(diagnostic_logging) {
+        static long long last_end;const long long end=native.now();
+        log_event("appear_frame",steps,static_cast<unsigned>(end-begin),last_end && end-begin>0?static_cast<unsigned>(begin-last_end):0);
+        last_end=end;
+    }
+#endif
 }
 static bool install() {
     LARGE_INTEGER q;

@@ -40,6 +40,12 @@ static bool look_at(const float eye[3],const float target[3],float q[4]);   // l
                                                                            // matched the rotation convention on the original camera
 static bool aim_after(Obj stage,Obj cam,float eye[4],float rot0[4]);      // local299: after an aimed apply; false = it read back
                                                                            // wrong (the rotation rot0 is back, no aim for the run)
+// local447 [extensions] duel_relay_cam (MANUAL_DUEL 10-20): the hit once-flags before / after the scene tick (hit-stop), the combat
+// camera written last in the tick; cc_owns = that camera has the scene (the round pull-back stays out)
+static void cc_before(Obj manager);
+static void cc_after(Obj manager);
+static void cc_frame(Obj manager);
+static bool cc_owns(Obj manager);
 }
 namespace duel_multi {
 static const unsigned kPoolCall=GA(GA_1C6B0F),kTickCall=GA(GA_44DF40),kCloseCall=GA(GA_44AEAF),kEntryCall=GA(GA_2CE966);
@@ -88,7 +94,7 @@ static const float kLane0=600.0f,kLane1=1100.0f,kBack1=400.0f,kChargeBack=400.0f
 // other duelist, so ours at 5 / 1 o'clock and the enemy's at 7 / 11 when the player rides on the right; mirrored with the sides),
 // 12 o'clock = the travel: the first extra kSide0 out and kRear0 behind, the second kSide1 out and kRear1 behind (negative = ahead),
 // about 400 from the duelist at 30 degrees off the travel.
-static const float kSide0=200.0f,kRear0=350.0f,kSide1=200.0f,kRear1=-350.0f;
+// local452: replaced by duel_manual_script kForm (a spot per waiting rider and per formation, the user's preview numbers).
 static const float kEaseRate=0.15f,kEaseMax=80.0f,kCutEye=1500.0f,kCutMain=500.0f,kStage=20000.0f;
 // Relay scene (duel_manual, user 2026-11-22 「합류하기전엔 체력바나 같이 달리기는 없어야하고」): an extra not brought in yet stands kHideFar to
 // the side and kHideDepth under its spot; coming in it starts kEnterBack behind the spot (the easing brings it alongside).
@@ -688,6 +694,12 @@ static void __fastcall gauge_hp(Obj gauge) { COST_SCOPE("duel_multi::gauge_hp");
     Obj slot=slot_of(bank(r),s);
     return pointer(slot,kModel) && !duel_manual::rider_hidden(pointer(slot,0xB0));
 }
+// local466 duel_rec (duel_manual): an extra's place x, y, z and facing; false when it has no model or is kept off stage.
+[[maybe_unused]] static bool rider_pose(unsigned r,unsigned s,float out[4]) {
+    Obj slot=slot_of(bank(r),s);
+    if(!pointer(slot,kModel) || duel_manual::rider_hidden(pointer(slot,0xB0)))return false;
+    out[0]=flt(slot,0xC0);out[1]=flt(slot,0xC4);out[2]=flt(slot,0xC8);out[3]=flt(slot,0xF0);return true;
+}
 static void zoom_scene_reset();   // local290 round camera pull-back (defined with it below)
 static void zoom_scene_log();
 // Mirror of 37D040's per-slot release; the model is returned only to the manager it came from (a closed strategy screen frees
@@ -945,14 +957,18 @@ static bool riders_step(Obj m) {
     // local292: in states 0xA..0xE every extra gets its duelist's action kActDelay frames late instead of on the same frame.
     ++motion_frames;
     const bool delay_on=state>=0xA && state<=0xE,relay=duel_manual::scene_on(m);
+    unsigned on_stage[2]={1u,1u};   // local452: the formation = the riders on stage per side, each with its fighter
+    for(unsigned r=0;r<2;++r)for(unsigned s=0;s<2;++s)if(rider_on_stage(r,s))++on_stage[s];
     for(unsigned r=0;r<2;++r)for(unsigned s=0;s<2;++s) {
         Obj mine=slot_of(bank(r),s),orig=slot_of(m,s);
         if(!pointer(mine,kModel)){form_ok[r][s]=false;continue;}
         if(!fallen[r][s]) {
             float tx,tz;
             if(in_rounds) {
-                const float side=r?kSide1:kSide0,rear=r?kRear1:kRear0;
-                tx=mx[s]+lat[s][0]*side-rf[0]*rear;tz=mz[s]+lat[s][1]*side-rf[1]*rear;
+                // local452: the spot of this rider in the formation on stage (duel_manual_script kForm)
+                const duel_manual_script::FormSpot fs=duel_manual_script::form_spot(on_stage[enemy_side^1u],on_stage[enemy_side],s==enemy_side,r==1u && !rider_on_stage(0,s)?0u:r);   // place among those on stage
+                const float side=fs.out,ahead=fs.ahead;
+                tx=mx[s]+lat[s][0]*side+rf[0]*ahead;tz=mz[s]+lat[s][1]*side+rf[1]*ahead;
             } else {
                 const float lane=r?kLane1:kLane0,back=(r?kBack1:0.0f)+(state==6 || state==7?kChargeBack:0.0f);
                 const float bx=s?axis_u[0]:-axis_u[0],bz=s?axis_u[1]:-axis_u[1];   // away from the other side
@@ -1217,6 +1233,7 @@ static float zoom_need(Obj manager,const float *c,float &depth,float &worst,bool
 // exception; both turn the pull-back off for the process.
 static void zoom_step(Obj manager) {
     if(zoom_off || !alive)return;
+    if(duel_manual::cc_owns(manager)) {zoom_written=false;zoom_back=0.0f;zoom_fresh=true;return;}   // local447: the combat camera has the scene
     Obj stage=stage_obj(),cam=stage?pointer(stage,0x518):nullptr;
     if(!cam || !pointer(cam,0))return;
     alignas(16) float pos[4];
@@ -1429,10 +1446,35 @@ static unsigned long long __fastcall damage_hook(int *block,void *a,void *b,unsi
     if(duel_manual::force_damage(block))return result;   // the manual gate's settlement test (its own block only)
     return result;
 }
+#ifndef NO_RUNTIME_LOG
+// local451 일격 diagnostic (user 2026-12-08 「같은 세이브로 릴레이일기토 수십판 굴렸는데 이번처럼 일격이 3번연속 나온건 처음」; diagnostic
+// builds only, results unchanged). 376CC0's roll is 3FDAF0(100, 1, A, B, 0, 0): no running generator but a hash of the argument sum
+// (A = the stronger duelist's 무력 231770(p, 1, 0xFFF), B = the weaker's) + G +0x45C + G +0x450 / 1 (G = world +0x871E8, read by
+// 3FDAF0 itself), so one pair on one day always rolls the same number. The original call inside a scene entry (376020 -> 3747A0 ->
+// 374901, entry() below on the same thread) is followed by the same pure 3FDAF0 call again for the number. duel_onehit_roll: army
+// 일격 (0 / 1) | player arg row +0x1C << 8 | entry count << 16, value ids strong << 16 | weak, hex A | B << 8 | roll (0-99) << 16 | weak
+// +0xF1 << 24; duel_onehit_seed: army G +0x45C, value G +0x450, hex strong +0xF1 | the roll threshold is above the roll when 일격 = 1.
+// No roll seen in an entry (3747A0 took another path): duel_onehit_roll army 0xFF.
+static volatile DWORD onehit_thread;static unsigned onehit_row,onehit_entries;static bool onehit_seen;
+static void onehit_note(Obj strong,Obj weak,int result) {
+    onehit_seen=true;
+    const int a=fn<int(__fastcall *)(Obj,int,int)>(kStat)(strong,1,0xFFF),b=fn<int(__fastcall *)(Obj,int,int)>(kStat)(weak,1,0xFFF);
+    const unsigned rva=GA(GA_3FDAF0);
+    const unsigned roll=rva?static_cast<unsigned>(fn<unsigned long long(__fastcall *)(int,int,int,int,int,int)>(rva)(100,1,a,b,0,0)):0xFFu;
+    Obj w=world(),g=w?pointer(w,0x871E8):nullptr;
+    log_event("duel_onehit_roll",(result?1u:0u)|((onehit_row&0xFF)<<8)|((onehit_entries&0xFFFF)<<16),(id_of(strong)<<16)|id_of(weak),
+              (static_cast<unsigned>(a)&0xFF)|((static_cast<unsigned>(b)&0xFF)<<8)|((roll&0xFF)<<16)|(static_cast<unsigned>(static_cast<unsigned char>(weak[0xF1]))<<24));
+    log_event("duel_onehit_seed",g?dword(g,0x45C):0u,g?dword(g,0x450):0u,static_cast<unsigned char>(strong[0xF1]));
+}
+#endif
 // The relay settlement (duel_manual::force_onehit) skips the 일격 roll 376CC0 (374901) inside its own 3747A0 call.
 static int __fastcall onehit_hook(Obj strong,Obj weak) { COST_SCOPE("duel_multi::onehit");
     if(duel_manual::force_onehit())return 0;   // the manual gate's settlement test (same thread, inside its call only)
-    return fn<int(__fastcall *)(Obj,Obj)>(kOneHit)(strong,weak);
+    const int r=fn<int(__fastcall *)(Obj,Obj)>(kOneHit)(strong,weak);
+#ifndef NO_RUNTIME_LOG
+    if(diagnostic_logging && onehit_thread==GetCurrentThreadId() && !onehit_seen && valid(strong) && valid(weak))onehit_note(strong,weak,r);
+#endif
+    return r;
 }
 // local308: 37AD40's loser injury 27F250(loser, 3, winner, 0) at 37B016 (original: HP < 75). Inside the relay's own result calls
 // (duel_manual apply, same thread) a loser above duel_manual kLoseInjury is left out; everywhere else the original call.
@@ -1447,10 +1489,13 @@ static char __fastcall pool_init(Obj pool,unsigned long long count,Obj allocator
     return fn<char(__fastcall *)(Obj,unsigned long long,Obj,unsigned long long)>(kPoolInit)(pool,count,allocator,flag);
 }
 static void __fastcall tick(Obj manager,unsigned long long a2) { COST_SCOPE("duel_multi::tick");
+    duel_manual::cc_before(manager);   // local447: the hit once-flags before the tick
     fn<void(__fastcall *)(Obj,unsigned long long)>(kTick)(manager,a2);
+    duel_manual::cc_after(manager);    // local447: a hit this tick / a running hit-stop (before the riders follow the seats)
     duel_manual::frame(manager);   // first: a relay scene is decided before create() picks its extras
     // Only a relay scene runs this module now (its extras, until they are released).
     if(alive || duel_manual::scene_on(manager))guarded(manager);
+    duel_manual::cc_frame(manager);    // local447: the combat camera, the last camera write of the tick
 }
 static void __fastcall close_day(Obj manager) { COST_SCOPE("duel_multi::close_day");
     duel_manual::scene_close(manager);
@@ -1460,7 +1505,14 @@ static void __fastcall close_day(Obj manager) { COST_SCOPE("duel_multi::close_da
 // local276: the only scene entry (2CE966 CALL 376020(manager, 0x40 B argument: +0 / +8 the two duelists)).
 static void __fastcall entry(Obj manager,Obj arg) { COST_SCOPE("duel_multi::entry");
     Obj a=arg?pointer(arg,0):nullptr,b=arg?pointer(arg,8):nullptr;
+#ifndef NO_RUNTIME_LOG
+    onehit_row=arg?dword(arg,0x1C):0xFFu;onehit_seen=false;++onehit_entries;onehit_thread=GetCurrentThreadId();   // local451 일격 diagnostic
+#endif
     fn<void(__fastcall *)(Obj,Obj)>(kEntry)(manager,arg);
+#ifndef NO_RUNTIME_LOG
+    onehit_thread=0;
+    if(!onehit_seen)log_event("duel_onehit_roll",0xFFu|((onehit_row&0xFF)<<8)|((onehit_entries&0xFFFF)<<16),(id_of(a)<<16)|id_of(b),0);
+#endif
     ++scene_serial;
     entry_ids=(id_of(a)<<16)|id_of(b);
     duel_manual::entry(manager);   // the block and both +0xF1 of the original 3747A0 call, before anything else touches them

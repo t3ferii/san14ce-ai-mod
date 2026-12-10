@@ -86,6 +86,8 @@ struct Transaction {
     }
 };
 }
+// 2026-12-02 scenario editor v2: ccz_title also installs for [scenario_editor] enabled, so the 조조전 row checks the feature itself.
+static struct {bool ccz_sprites=true;} mod_features;
 #include "../src/native_ccz_title.inl"
 static unsigned long long __fastcall original_initialize(Obj s){
     number(fixture_peer.data(),0x40,3);
@@ -175,6 +177,12 @@ int wmain(int argc,wchar_t **argv){
     fixture_bad_root=true;check(ccz_title::initialize(fixture_state.data())==0x1122334455667788ull && registered==0 && !ccz_title::button,"foreign title root does not receive ninth menu");fixture_bad_root=false;point(fixture_state.data(),0x4B8,fixture_root.data());
     fixture_duplicate_last=true;check(ccz_title::initialize(fixture_state.data())==0x1122334455667788ull && fixture_caption==L"조조전" && registered==1,"duplicate last row does not duplicate ninth menu in one initialization");fixture_duplicate_last=false;
     point(fixture_new_root.data(),0,image+ccz_title::kRoot);number(fixture_new_root.data()+0x130,0x10,39);registered=0;fixture_new_root_state=true;check(ccz_title::initialize(fixture_state.data())==0x1122334455667788ull && registered==1,"new title root gets one menu after prior initialization");fixture_new_root_state=false;point(fixture_state.data(),0x4B8,fixture_root.data());
+    // 2026-12-02 scenario editor v2: the 41-node layout (editor row 39/40) keeps the 조조전 row; no editor row without SAN14_ScenarioEditor.dll.
+    number(fixture_new_root.data()+0x130,0x10,41);registered=0;fixture_new_root_state=true;
+    check(ccz_title::initialize(fixture_state.data())==0x1122334455667788ull && registered==1 && ccz_title::pane && !ccz_title::editor_pane,"41-node title layout keeps the 조조전 row, no editor row without the editor DLL");
+    mod_features.ccz_sprites=false;registered=0;check(ccz_title::initialize(fixture_state.data())==0x1122334455667788ull && registered==0,"조조전 row only with the 조조전 feature");mod_features.ccz_sprites=true;
+    number(fixture_new_root.data()+0x130,0x10,39);fixture_new_root_state=false;point(fixture_state.data(),0x4B8,fixture_root.data());
+    check(ccz_title::initialize(fixture_state.data())==0x1122334455667788ull && ccz_title::pane && ccz_title::current==fixture_state.data(),"39-node layout rebuilds the 조조전 row after the editor checks");
     number(fixture_state.data(),0x470,0x13);ccz_title::intro_visibility(fixture_state.data());invalidations=0;
     number(fixture_peer.data(),0x40,3);number(peer_child.data(),0x40,3);number(fixture_object.data(),0x40,0);number(child.data(),0x40,0);
     number(fixture_object.data(),0x10,0);number(child.data(),0x10,0);

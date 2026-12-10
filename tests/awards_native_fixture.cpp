@@ -318,6 +318,13 @@ int main() {
     Obj district=object(1);district[0x10]=1;slot(0xE0D0,1,district);resources=object(1);resources[0x14]=200;
     item_base=static_cast<Obj>(calloc(32,128));putptr(root,0x77B18,item_base);list_init(*reinterpret_cast<GameList *>(root+0x108));
     test_rules();test_warehouse(ruler,p,q,district);test_posts(p,q);test_ai(ruler,p,q,district);test_hooks();
+    {   // 2026-12-07 (user 「명품 자동배분은 코드를 나누자」): warehouse on = every force managed; off = only computer forces (the
+        // fixture has no computer-force getter, so none here) and the AI transfer falls back to the native 1F16B0 when unhooked
+        const bool w=mod_features.awards;
+        mod_features.awards=true;expect(award_managed_force(1));
+        mod_features.awards=false;expect(!award_managed_force(1));
+        mod_features.awards=w;
+    }
     printf("{\"status\":\"awards_native_fixture_passed\",\"checks\":%u,\"gameplay_verified\":false,\"installed\":false}\n",checks);
     return 0;
 }

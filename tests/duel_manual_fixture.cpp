@@ -303,6 +303,130 @@ static void check_camera() {
     float e[3];follow_eye(c,f,2000.0f,e);
     ok(std::fabs(e[0]-100.0f)<0.01f && std::fabs(e[1]-1050.0f)<0.01f && std::fabs(e[2]+1752.05f)<0.05f,"follow eye: back along the view");
 }
+// local447 relay combat camera math (MANUAL_DUEL 10-20): distance by headcount, one widening step capped, the spring settles without
+// overshoot, the travel axis never flips the side, the punch envelope and the shake fade out.
+static void check_combat_cam() {
+    ok(!kCcTwoShots && &cc_view(true)==&kCcCam && &cc_view(false)==&kCcCam && kCcDistNMul>1.0f,"combat cam: one shot (the two-shot pair off)");
+    ok(cc_side_toward(300.0f,-1.0f)==1.0f && cc_side_toward(-300.0f,1.0f)==-1.0f && cc_side_toward(10.0f,-1.0f)==-1.0f,"combat cam: the side toward the player's seat, kept on the line");
+    {   // local452: the offset with kCcSide puts the travel screen-right (left-handed view: right of the view = (F.z, -F.x)) at any heading
+        bool right=true,behind=true;
+        for(int k=0;k<8;++k) {
+            const float a=k*0.785398f,ux=std::sin(a),uz=std::cos(a);float o[3];
+            cc_offset(ux,uz,kCcSide,kCcCam.azim_deg*3.14159265f/180.0f,kCcCam.pitch_deg*3.14159265f/180.0f,o);
+            const float Fx=-o[0],Fz=-o[2];
+            if(!(Fz*ux-Fx*uz<0.0f))right=false;   // local457: the game's screen right is the mirror of (F.z, -F.x) (local456 duel_cam_dir)
+            if(!((o[0]*ux+o[2]*uz<0.0f)==(kCcCam.azim_deg<90.0f)))behind=false;
+            if(std::fabs(o[0]*o[0]+o[1]*o[1]+o[2]*o[2]-1.0f)>1e-4f)right=false;
+        }
+        ok(right && behind,"combat cam: kCcSide (+1) runs the riders screen-right in the game's projection; azimuth under 90 is behind the travel");
+        ok(cc_reversed(-1.0f,0.0f,1.0f,0.0f) && !cc_reversed(0.6f,0.8f,1.0f,0.0f),"combat cam: a heading past 90 degrees is a reversal (cut)");
+        ok(cc_hit(false).shake_amp==kCcCam.shake && kCcCam.shake==0.0f && cc_hit(true,9.0f).shake_amp>9.0f && cc_hit(true,0.0f).shake_amp==0.0f && cc_punch(0.08f,0.0f)==1.0f,"combat cam: shake / punch from the shot in use");
+        {   // local452 formation table (the user's preview values): every count pair resolves, counts outside 1..3 clamp
+            bool okf=true;
+            for(unsigned a=0;a<=4;++a)for(unsigned b=0;b<=4;++b)for(unsigned r=0;r<3;++r)for(int e=0;e<2;++e) {
+                const FormSpot f=form_spot(a,b,e!=0,r);
+                if(f.ahead!=f.ahead || f.out!=f.out)okf=false;
+                if(form_cam(a,b).dist<=0.0f)okf=false;
+            }
+            const FormSpot e12=form_spot(1,2,true,0),p31=form_spot(3,1,false,0),e33=form_spot(3,3,true,1);
+            ok(okf && e12.ahead==-600.0f && e12.out==150.0f && p31.ahead==-675.0f && p31.out==-325.0f && e33.ahead==-375.0f && e33.out==300.0f
+               && form_spot(9,9,true,1).ahead==e33.ahead && form_cam(1,2).azim_deg==135.0f && form_cam(3,3).azim_deg==140.0f
+               && std::fabs(form_cam(2,2).dist-640.0f)<0.01f && kCcSide==1.0f && !kCcWidenOn && form_cam(2,2).ahead==0.0f && form_cam(2,2).punch==0.0f && form_cam(2,2).pitch_deg==23.0f && form_cam(2,2).aim==120.0f && form_cam(1,2).shake==0.0f && kCcRoundCircle,
+               "relay riders: the user's formation table and camera (1:2 azimuth 135), clamped counts");
+            ok(std::fabs(cc_fov_scale(46.0f)-1.0f)<1e-4f && cc_fov_scale(60.0f)<1.0f && cc_fov_scale(30.0f)>1.0f && cc_fov_scale(0.0f)==1.0f,
+               "combat cam: distance scaled by the game's vertical FOV against the preview's 46 degrees");
+        }
+    }
+    {   // local466: the local465 log's 합 re-seats (0xA places + heading, then 0xB places only) keep the player at -140 (right of travel)
+        const float H0=0.3f,turns[6]={-153.0f,157.0f,107.0f,58.0f,-54.0f,-103.0f};
+        const float old_lat[3]={125.0f,128.0f,43.0f};
+        bool keep=true,old_ok=true,no_mirror=true;
+        for(int i=0;i<6;++i) {
+            const float t=turns[i]*3.14159265f/180.0f,cur=rs_wrap(H0+t);
+            const auto orig=[&](float lat){   // the original layout: lateral lat (hs_l sense) about (0, 0), heading H0
+                return ReSeat{lat*std::cos(H0),-lat*std::sin(H0),lat*std::cos(H0),-lat*std::sin(H0),H0};};
+            // 0xA: heading reset -> places and heading turn by cur - H0
+            ReSeat a=orig(-140.0f);reseat_turn(a,0.0f,0.0f,500.0f,-300.0f,rs_wrap(cur-H0),rs_wrap(cur-H0));
+            if(std::fabs(seat_lateral(a.x,a.z,500.0f,-300.0f,a.h)+140.0f)>0.5f)keep=false;
+            // 0xB: places only (heading kept at ours) -> places turn by cur - orig_h, heading 0
+            ReSeat b=orig(-140.0f);b.h=a.h;reseat_turn(b,0.0f,0.0f,500.0f,-300.0f,rs_wrap(b.h-H0),0.0f);
+            const float lb=seat_lateral(b.x,b.z,500.0f,-300.0f,b.h);
+            if(std::fabs(lb+140.0f)>0.5f)keep=false;
+            if(lb>kCcSideMin)no_mirror=false;
+            // local465's rule at 0xB (no turn of the places): lateral -140 cos(turn)
+            ReSeat c=orig(-140.0f);c.h=a.h;reseat_turn(c,0.0f,0.0f,0.0f,0.0f,0.0f,0.0f);
+            const float lc=seat_lateral(c.x,c.z,0.0f,0.0f,c.h);
+            if(i<3 && std::fabs(lc-old_lat[i])>4.0f)old_ok=false;
+        }
+        ReSeat m{100.0f,0.0f,100.0f,0.0f,0.0f};   // facing +z, place on +x: lateral +100 -> mirrored -100
+        seat_mirror(m,0.0f,0.0f,0.0f);
+        ok(keep && no_mirror && old_ok && std::fabs(seat_lateral(m.x,m.z,0.0f,0.0f,0.0f)+100.0f)<0.01f,
+           "relay rounds: re-seats turn the original layout, the player stays at -140 (local465 log turns; the old rule gave 125 / 128 / 43)");
+    }
+    {   // local467: a whole relay duel replayed like the local466 recording (03:20): a 4.4 s hold on the circle, then 16 합 of 66 ticks,
+        // each re-seated by the original twice (0xA places + heading on the original spot, 0xB places only), the riders moving 20 a tick
+        // along their headings (37D930, 1200 / s) between. Every tick (60 / s): a duelist moves at most 45 (250 in 0.1 s), turns at most 2 degrees (10 in 0.1 s), the player
+        // stays side by side at lateral -140 (camera side); the circle brings the pair back over the original spot (re-seats known by
+        // the spot) and none of them puts the pair back there.
+        const float pi=3.14159265f,R=1400.0f,v=20.0f,H0=0.0f,sz=-19.0f;
+        const ReSeat spot[2]={{-140.0f,sz,-140.0f,sz,H0},{140.0f,sz,140.0f,sz,H0}};   // player side 0 (hs_l -140), enemy side 1
+        ReSeat w[2]={spot[0],spot[1]};
+        FlowState f;
+        float px=0,pz=0,ph=0;bool have=false;unsigned bad_step=0,bad_turn=0,bad_lat=0,back_home=0,samples=0;float max_step=0,max_turn=0;
+        float ph_hold=H0,cx=0.0f,cz=sz;
+        const auto sample=[&](bool round_on) {
+            const float mx=(w[0].x+w[1].x)*0.5f,mz=(w[0].z+w[1].z)*0.5f;
+            const float lat=seat_lateral(w[0].x,w[0].z,mx,mz,w[0].h);
+            if(have) {
+                const float d=std::sqrt((w[0].x-px)*(w[0].x-px)+(w[0].z-pz)*(w[0].z-pz)),t=std::fabs(rs_wrap(w[0].h-ph))*180.0f/pi;
+                if(d>max_step)max_step=d;
+                if(t>max_turn)max_turn=t;
+                if(d>45.0f)++bad_step;
+                if(t>2.0f)++bad_turn;
+            }
+            if(round_on && std::fabs(lat+140.0f)>10.0f)++bad_lat;
+            if(round_on && std::fabs(w[0].x-spot[0].x)<1.0f && std::fabs(w[0].z-spot[0].z)<1.0f)++back_home;
+            px=w[0].x;pz=w[0].z;ph=w[0].h;have=true;++samples;
+        };
+        unsigned tick=0;
+        for(;tick<264;++tick) {   // the hold: hold_ride (the pair as one on the circle, centre on the camera side)
+            ph_hold=rs_wrap(ph_hold-v/R);cx+=std::sin(ph_hold)*v;cz+=std::cos(ph_hold)*v;
+            for(int k=0;k<2;++k){const float lat=k?140.0f:-140.0f;w[k].x=cx+lat*std::cos(ph_hold);w[k].z=cz-lat*std::sin(ph_hold);w[k].tx=w[k].x;w[k].tz=w[k].z;w[k].h=ph_hold;}
+            flow_step(f,w,0u,false,1.0f,R,true);
+            sample(false);
+        }
+        for(int r=0;r<16;++r)for(int k=0;k<66;++k,++tick) {
+            if(k==0){w[0]=spot[0];w[1]=spot[1];}                                            // 0xA: places and heading
+            else if(k==1)for(int q=0;q<2;++q){w[q].x=spot[q].x;w[q].z=spot[q].z;w[q].tx=spot[q].tx;w[q].tz=spot[q].tz;}   // 0xB: places only
+            else for(int q=0;q<2;++q){w[q].x+=std::sin(w[q].h)*v;w[q].z+=std::cos(w[q].h)*v;}   // 37D930 action 0x0C
+            flow_step(f,w,0u,true,1.0f,R,true);
+            sample(true);
+        }
+        ok(samples>1000 && !bad_step && !bad_turn && !bad_lat && !back_home && f.spot_moves>0 && f.mirrors==0 && max_step<=40.0f,
+           "relay rounds: a replayed duel rides on at every 합 (no jump, no turn snap, player side by side at -140, never back on the spot)");
+        if(bad_step || bad_turn || bad_lat || back_home || !f.spot_moves)
+            std::printf("{\"flow_replay\":{\"bad_step\":%u,\"bad_turn\":%u,\"bad_lat\":%u,\"back_home\":%u,\"spot_moves\":%u,\"moves\":%u,\"max_step\":%.1f,\"max_turn\":%.1f}}\n",
+                        bad_step,bad_turn,bad_lat,back_home,f.spot_moves,f.moves,max_step,max_turn);
+    }
+    ok(std::fabs(cc_widen(1800.0f)-2250.0f)<0.01f && cc_widen(3800.0f)==4000.0f,"combat cam: widen 1.25x, at most 4000");
+    float cc_v=0.0f,cc_x=0.0f,cc_peak=0.0f;bool cc_mono=true;
+    for(int i=0;i<120;++i){const float prev=cc_x;cc_x=cc_damp(cc_x,100.0f,cc_v,0.3f,1.0f/60.0f);if(cc_x<prev-1e-4f)cc_mono=false;if(cc_x>cc_peak)cc_peak=cc_x;}
+    ok(cc_mono && cc_peak<=100.001f && std::fabs(cc_x-100.0f)<0.5f,"combat cam: critically damped, no overshoot, settled in 2 s");
+    float cc_v2=0.0f,cc_y=0.0f;
+    for(int i=0;i<18;++i)cc_y=cc_damp(cc_y,100.0f,cc_v2,0.3f,1.0f/60.0f);   // 0.3 s
+    ok(cc_y>40.0f && cc_y<90.0f,"combat cam: about 0.3 s lag");
+    float fx=-1.0f,fz=0.0f;cc_axis(fx,fz,1.0f,0.0f);
+    ok(fx==1.0f && fz==0.0f,"combat cam: a reversed heading keeps the axis (no side swing)");
+    fx=0.0f;fz=1.0f;cc_axis(fx,fz,1.0f,0.0f);
+    ok(fx==0.0f && fz==1.0f,"combat cam: a turned heading is kept as it is");
+    ok(cc_punch(-1.0f,0.15f)==1.0f && cc_punch(0.0f,0.15f)==1.0f && std::fabs(cc_punch(0.08f,0.15f)-0.85f)<0.001f && cc_punch(0.3f,0.15f)==1.0f,"combat cam: punch -15 % at 0.08 s, back by 0.28 s");
+    float sh[3];cc_shake(0.25f,0.2f,10.0f,sh);
+    const bool gone=sh[0]==0.0f && sh[1]==0.0f && sh[2]==0.0f;
+    cc_shake(0.01f,0.2f,10.0f,sh);
+    ok(gone && std::fabs(sh[0])<=10.0f && std::fabs(sh[1])<=7.0f && (sh[0]!=0.0f || sh[2]!=0.0f),"combat cam: shake within its amplitude, gone after its time");
+    const CcHit small=cc_hit(false,9.0f),big=cc_hit(true,9.0f);
+    ok(!small.punch && big.punch && small.stop_ms>=40.0f && big.stop_ms<=90.0f && big.shake_amp>small.shake_amp,"combat cam: big hits stop longer, shake harder, punch");
+}
 // local301: the 교대 member pick (A: waiting members who fought), the entry 무력 gap cut (first pair, a third of the gap), the duel
 // traits' power (단기 + 확삭 by age) and the engine's side of them.
 static void check_local301() {
@@ -381,6 +505,7 @@ int main() {
     make_orig(b,0,1,100,72,100,0,2);ok(build(b,0).why==4 && build(b,7).why==4,"segment count range");
     check_plan_list();
     check_camera();
+    check_combat_cam();
     check_local301();
     std::printf("{\"status\":\"%s\",\"checks\":%d,\"failures\":%d}\n",failures?"duel_manual_fixture_failed":"duel_manual_fixture_passed",checks,failures);
     return failures?1:0;

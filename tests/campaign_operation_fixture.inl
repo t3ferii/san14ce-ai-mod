@@ -29,6 +29,7 @@ static void campaign_operation_tests() {
     for(unsigned i=1;i<=4;++i) {
         units[i]=object(i);army_ids[units[i]]=i;slot(0x7E838,i,units[i]);
         put16(units[i],0x12,i);put16(units[i],0x58,i);units[i][0x150]=2;
+        if(units[i][0x10]==2)put16(units[i],0x10,0x201);   // mock id lives in +0x10 (mock_valid: nonzero); byte +0x10 == 2 is a transport in the game (2026-11-24)
         groups[i]=object(i);slot(0x7F8D8,i,groups[i]);slot(0x158,i,object(i));
     }
     put16(table(0x158,3,6000),0x118,23);
@@ -105,17 +106,15 @@ static void campaign_operation_tests() {
     check(campaign_siege_priority(units[1],progress[1]) && units[1][0x37]==4,"one native turn of fort exposure releases the assault");
     reset();*reinterpret_cast<unsigned *>(goal+0x3C)=6000;
     BIND(0xBA100,operation_candidates);BIND(0x22F830,support_hex);
-    check(campaign_siege_priority(units[1],progress[1]) && campaign_operations[1].builder==1 && progress[2].facility==4 && units[2][0x37]==8,
-        "a stronger city prepares one legal fortress through the original native construction command");
-    check(campaign_siege_priority(units[2],progress[2]) && units[2][0x37]==8,"builder callback preserves the shared construction order");
+    campaign_siege_priority(units[1],progress[1]);
+    check(!progress[2].facility && units[2][0x37]!=8,"2026-12-09: the retired operation writer prepares no fort (try_build is band only)");
     Obj prepared=object(22071);prepared[0x12]=4;prepared[0x13]=2;put16(prepared,0x14,1000);slot(0x6DA98,1,prepared);
     put16(table(0xE270,22071,48399),0x1A,1);put16(groups[2],0x14,7);put16(groups[2],0x16,22071);fixture_day=110;
-    check(campaign_siege_priority(units[1],progress[1]) && !progress[2].facility && word(groups[2],0x14)==6 && word(groups[2],0x16)==1 && progress[2].operation_leader==1,
-        "completed construction restores the builder's original native group assignment and keeps its field role");
+    campaign_siege_priority(units[1],progress[1]);
     put16(table(0xE270,22071,48399),0x1A,0);reset();*reinterpret_cast<unsigned *>(goal+0x3C)=6000;campaign_siege_priority(units[1],progress[1]);
     fixture_day=120;
-    check(campaign_siege_priority(units[1],progress[1]) && campaign_operations[1].active && progress[2].facility==4 && units[2][0x37]==8,
-        "twenty-day construction no longer dissolves a cohort before its thirty-day stationary advance");
+    campaign_siege_priority(units[1],progress[1]);
+    check(!progress[2].facility,"2026-12-09: no retired operation fort under way");
     BIND(0xBA100,mock_candidates);BIND(0x22F830,mock_id);
     reset();slot(0x7E838,4,units[4]);units[4][0x150]=1;put16(units[4],0x2A,22066);put16(units[4],0x16,1000);
     check(campaign_siege_priority(units[1],progress[1]) && units[1][0x37]!=7 && !campaign_operations[1].enemy,

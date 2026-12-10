@@ -14,6 +14,7 @@
 #include "native_ai_wall.inl"
 #endif
 #ifdef UNITY_SLOT_DEPARTURES
+#include "move_days_core.inl"
 #include "native_district_intercept.inl"
 #if defined(SORTIE_FORMATION)
 #include "native_sortie.inl"
@@ -22,6 +23,9 @@
 #endif
 #include "native_campaign_operations.inl"
 #include "native_campaign_assault.inl"
+#if defined(SORTIE_FORMATION)
+#include "native_officer_rotation.inl"
+#endif
 #include "native_ai_nodes.inl"
 #endif
 #ifdef UNITY_SLOT_EXPERT
@@ -86,13 +90,11 @@
 #include "native_siege_guard.inl"
 #include "native_ambush_combat.inl"
 #include "native_route_hook.inl"
+#include "native_army_journal.inl"
 #endif
 #ifdef UNITY_SLOT_MODULES
 #if defined(CORPS_DOMESTIC_HOOKS)
 #include "native_corps_domestic.inl"
-#endif
-#if defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)
-#include "native_officer_rotation.inl"
 #endif
 #include "native_path_count.inl"
 #if defined(RECRUITMENT_UI_CANDIDATE) || defined(PROGRESS_NATIVE_FIXTURE)
@@ -108,6 +110,8 @@
 #endif
 #if defined(SPLIT_BASE)
 #include "native_duel_digits.inl"
+#include "native_army_label.inl"
+#include "native_route_display.inl"
 #endif
 #if defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)
 #include "native_duel_multi.inl"
@@ -118,6 +122,7 @@
 #include "native_dispatch_days.inl"
 #include "native_fast_menu.inl"
 #include "native_appear_batch.inl"
+#include "native_rank_fast.inl"
 #include "native_area_index.inl"
 #include "native_path_fast.inl"
 #include "native_face_keep.inl"
@@ -125,6 +130,7 @@
 #include "native_drag_learn.inl"
 #include "native_ui_callable.inl"
 #include "native_lord_change.inl"
+#include "native_officer_filter.inl"
 #include "native_region_officers.inl"
 #include "native_damage_preview.inl"
 #include "native_building_destruction.inl"
@@ -135,6 +141,7 @@
 #endif
 #if defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)
 #include "native_ai_trace.inl"
+#include "native_multiplay.inl"
 #endif
 #endif
 #ifdef UNITY_SLOT_UI_HOSTS

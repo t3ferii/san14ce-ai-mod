@@ -75,7 +75,7 @@ for at,size in [(0x232000,0x68)]:
 from hub_text import hub_text   # 2026-11-16 multi-unit refactor: hub = native_core.inl + native_patch_core.inl + native_adapter.cpp
 adapter=hub_text(P)
 split=(P/'src/native_split_install.inl').read_text(encoding='utf-8-sig')
-ok('f.area_index = fast && feature_key(config, L"performance", L"area_index", false);' in adapter,'feature guarded by performance group and safe missing-key default')
+ok('f.area_index = fast;' in adapter,'feature follows the single 게임 렉 제거 switch (4d0e2746: performance child keys retired)')
 ok('if(f.area_index && !area_index_guards_match())split_disable(f.area_index,22)' in split,'per-feature incompatibility disables only area_index')
 import registry_text as R
 ok('area_index::install()' in R.row('area_index') and 'mod_features.area_index' in R.row('area_index'),'convenience feature install registered')

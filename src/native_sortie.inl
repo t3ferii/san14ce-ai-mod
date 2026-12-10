@@ -38,14 +38,25 @@ static int sortie_search_next(SortieSearch next,SortieNativePath *path,Obj conte
        chain_probe->count<=8 && *to==chain_probe->dests[0]) {
         chain_probe->done=true;
         unsigned dests[8];memcpy(dests,chain_probe->dests,chain_probe->count*sizeof(unsigned));
-        // 185710 reads the second node of every later leg unchecked: no leg from a hex to itself
+        // no leg from a hex to itself (the chain is unreadable then, as before)
         bool distinct=dests[0]!=from;
         for(unsigned i=1;i<chain_probe->count;++i)distinct=distinct && dests[i]!=dests[i-1];
-        SortieNativePath chain{};
-        if(distinct && next(&chain,context,from,dests,static_cast<int>(chain_probe->count),b,c) && chain.data && chain.count<=48400)
-            chain_probe->cells->assign(chain.data,chain.data+chain.count);
+        // local314 hotfix (user report 2026-11-23, game crash EXE+0x18C267 after many turns with helm_intercept): 185710 clears
+        // its node pool once per call, and 184D60 clears only the first 0xBD10 bytes of it per leg, so a call with several
+        // destinations searched the second leg on the first leg's open-list marks and 18C1F0 removed a node that was not in
+        // the tree (null +0x24). The game never passes more than one destination. Each leg is now its own one-destination
+        // call (the whole pool cleared each time), joined as 185710 joins them: a later leg drops its first cell (the hex the
+        // leg before ended on), a leg not found adds nothing and the next leg still starts from the point before it.
+        std::vector<unsigned> joined;
+        for(unsigned i=0;distinct && i<chain_probe->count;++i) {
+            SortieNativePath leg{};unsigned goal=dests[i];
+            bool found;{COST_EXTRA("sortie_search:chain_leg");found=next(&leg,context,i?dests[i-1]:from,&goal,1,b,c)!=0;}
+            if(!found || !leg.data || !leg.count || leg.count>48400)continue;
+            for(unsigned k=i?1u:0u;k<leg.count && joined.size()<48400;++k)joined.push_back(static_cast<unsigned>(leg.data[k]));
+        }
+        if(!joined.empty())chain_probe->cells->assign(joined.begin(),joined.end());
     }
-    int result=next(path,context,from,to,a,b,c);
+    int result;{COST_ORIG("sortie_search:original");result=next(path,context,from,to,a,b,c);}
     --native_search_depth;
     native_search_caller=previous_caller;native_search_from=previous_from;
     native_search_flags=previous_flags;native_search_buffer=previous_buffer;
@@ -73,6 +84,10 @@ struct SortieProbe {unsigned calls,soldiers;bool foreign;unsigned largest;Obj la
 static constexpr unsigned sortie_big_army=20000;
 static bool sortie_big_single(const SortieProbe &probe) {return probe.calls && !probe.foreign && probe.largest>=sortie_big_army && probe.largest_city;}
 static __declspec(thread) SortieProbe *sortie_probe;
+// local356: inside sortie_issue (a departure the mod itself orders), not a native node; and the planner whose dry-run takeover of a
+// 20,000 single army failed in this run (its rerun is refused without a second try).
+static __declspec(thread) unsigned sortie_mod_issue_depth;
+static __declspec(thread) Obj sortie_big_failed_node;
 constexpr unsigned sortie_split_threshold=40000;
 // local212 (user 2026-11-17 "성에 4만명이상이 있는데 ... 병사수만 4만이상이면 가용병력 따지지 말고 우리모드 공성편성이 나가자"; the
 // local211 20,000 plan rule is withdrawn): a source city holding 40,000+ soldiers (+0x3C, before the 4,000 kept home) re-forms
@@ -118,9 +133,13 @@ static bool sortie_hostile(Obj army,unsigned city) { COST_SCOPE("sortie:sortie_h
 }
 static void sortie_assault(Obj army,unsigned city,bool clear) { COST_SCOPE("sortie:sortie_assault");
     if(city<=51) {offensive_order(army,city,clear);return;}
+    // local354: a gate target is the gate number - 51 (1..10), as 61F10/69AB0/66AE0 write it and native_campaign reads it back
+    // (+0x3A + 51); the raw 52..61 made the mod's siege progress miss the gate (40-day stall retreat). 61F10 writes no order past 61.
+    if(city>61)return;
+    if(!order_layer::allow(army,order_layer::kCampaign,23))return;   // local360 order layer
     if(clear)fn<void(__fastcall *)(Obj)>(GA(GA_A3370))(army);
     fn<void(__fastcall *)(Obj,int)>(GA(GA_2ECEA0))(army,5);
-    fn<void(__fastcall *)(Obj,int,int)>(GA(GA_2ECF00))(army,6,static_cast<int>(city));
+    fn<void(__fastcall *)(Obj,int,int)>(GA(GA_2ECF00))(army,6,static_cast<int>(city-51));
 }
 static unsigned sortie_support(Obj p);
 static unsigned sortie_facing(unsigned center,unsigned goal);
@@ -221,6 +240,37 @@ static bool sortie_likes(Obj a,Obj b) {
     const auto liked=fn<int(__fastcall *)(Obj,Obj)>(GA(GA_234880));
     return liked(a,b)!=0 || liked(b,a)!=0;
 }
+// 10.9 stage 2 (sortie::power_roster): the officer's 통솔 and trait steps. A trait (original five slots, object world +0x7DD18 + id * 8)
+// counts with its effects 5 (attack step), 7 (defense step) and 19 (both) at +0xB6 / +0xBA (id, value): no condition (+0xA4 / +0xAC)
+// = own step; condition 9 or 21 (own-force units around / own male units) = a step for the other members; any other condition is
+// left out (it may not hold on the siege day). KB structs 3.16, rules_combat 3.
+static sortie::Facts sortie_power_facts(Obj p) {
+    sortie::Facts f;f.lead=fn<int(__fastcall *)(Obj,unsigned,unsigned)>(GA(GA_231770))(p,0,0xFFF);
+    for(unsigned i=0;i<5;++i) {
+        const unsigned id=word(p,0x118+i*2);if(!id || id>0x163)continue;
+        Obj t=pointer(world(),0x7DD18+id*8u);if(!valid(t))continue;
+        const unsigned c0=t[0xA4],c1=t[0xAC];
+        const bool area=c0==9 || c0==21 || c1==9 || c1==21,plain=!c0 && !c1;
+        if(!area && !plain)continue;
+        for(unsigned e:{0xB6u,0xBAu}) {
+            const int kind=*reinterpret_cast<const short *>(t+e),value=*reinterpret_cast<const short *>(t+e+2);
+            if(kind!=5 && kind!=7 && kind!=19)continue;
+            (area?f.area_steps:f.self_steps)+=value;
+        }
+    }
+    return f;
+}
+// The formation attack / defense of formations 1..7 (formation object +0x83 / +0x86, the bytes the getters 2B4AA0 / 2AC010 return for
+// a plain formation) and the force's 진형강화 (policy effects 1..7 = formations 1..7, 41E570, KB rules_combat 4.1).
+static sortie::Coefficients sortie_coefficients(Obj force) {
+    sortie::Coefficients c=sortie::default_coefficients();
+    for(unsigned f=1;f<8;++f) {
+        Obj fo=table(0x77428,f,20);
+        if(valid(fo)) {const int a=fo[0x83],d=fo[0x86];if(a>0 && a<=45)c.attack[f]=a;if(d>0 && d<=40)c.defense[f]=d;}
+        if(valid(force)) {const int b=fn<int(__fastcall *)(Obj,unsigned)>(GA(GA_41E570))(force,f);c.boost[f]=b<0?0:b>40?40:b;}
+    }
+    return c;
+}
 static void sortie_command(Obj node,Obj target,Obj person,unsigned formation,unsigned soldiers,unsigned *cmd,bool gate_rear=false) { COST_SCOPE("sortie:sortie_command");
     memset(cmd,0,0x78);
     for(unsigned i=8;i<=12;++i)cmd[i]=48400;
@@ -238,7 +288,11 @@ static unsigned sortie_field_formation(Obj person) { COST_SCOPE("sortie:sortie_f
     return 0;
 }
 static unsigned sortie_capture_formation(Obj person) { COST_SCOPE("sortie:sortie_capture_formation");
-    if(fn<int(__fastcall *)(Obj,unsigned)>(GA(GA_233CF0))(person,7))return 7;
+    // 2026-12-07: 봉시 → 장사 → 추행 → 학익 (military_layer_policy::detach_formation's plain order), then the officer's field formation
+    for(unsigned i=0;i<military_layer_policy::kCaptureForms;++i) {
+        const unsigned f=military_layer_policy::detach_formation(i,false);
+        if(fn<int(__fastcall *)(Obj,unsigned)>(GA(GA_233CF0))(person,f))return f;
+    }
     return sortie_field_formation(person);
 }
 static void sortie_escort_clear(unsigned id);
@@ -289,7 +343,16 @@ static void computer_tactic_order(unsigned *command) { COST_SCOPE("sortie:comput
         if(valid(entry) && (dword(entry,0x6C)&(1u<<command[3])))have[n++]=t;
     }
     if(!n)return;   // nothing usable: the original choice stays
-    const bool martial=fn<int(__fastcall *)(Obj,unsigned,unsigned)>(GA(GA_231770))(person,1,0xFFF)>=fn<int(__fastcall *)(Obj,unsigned,unsigned)>(GA(GA_231770))(person,2,0xFFF);
+    const int war=fn<int(__fastcall *)(Obj,unsigned,unsigned)>(GA(GA_231770))(person,1,0xFFF);
+    const int intelligence=fn<int(__fastcall *)(Obj,unsigned,unsigned)>(GA(GA_231770))(person,2,0xFFF);
+    // local362: the trade conditions (ctac::trade_fit) come off the usable list first, so the priority pick, the strong tactic
+    // and the strong + trade set all go without them
+    {unsigned kept=0;for(unsigned i=0;i<n;++i)if(ctac::trade_fit(have[i],war,intelligence))have[kept++]=have[i];n=kept;}
+    if(!n) {   // only unfit trade tactics: the original choice stays without them
+        for(unsigned k=5;k<=7;++k)if(command[k] && command[k]<=200 && !ctac::trade_fit(command[k],war,intelligence))command[k]=0;
+        return;
+    }
+    const bool martial=war>=intelligence;
     unsigned chosen[3];ctac::pick3(have,n,martial,chosen);
     // local209: an officer holding a usable strong tactic leaves with that one only (the best by the computer order when several).
     {unsigned best=0,best_rank=ctac::kUnknown+1;
@@ -305,7 +368,10 @@ static void computer_tactic_order(unsigned *command) { COST_SCOPE("sortie:comput
 #endif
     command[5]=chosen[0];command[6]=chosen[1];command[7]=chosen[2];
 }
+static bool sortie_departure_from(Obj node,Obj target,const std::vector<Obj> &sources,unsigned cap,bool take_over);
+static unsigned sortie_big_takeover(Obj person,Obj source,Obj goal,const unsigned *copy);
 static Obj __fastcall sortie_dispatch(unsigned *command,int spend) {
+    order_layer::Scope family_scope(order_layer::kCampaign);   // local360 order layer
     COST_SCOPE("sortie_dispatch");
     NativePhase phase("sortie_dispatch");
     // Player corps policy (지원: transport only, 내정: no military departure) first.
@@ -353,9 +419,14 @@ static Obj __fastcall sortie_dispatch(unsigned *command,int spend) {
     }
     if(sortie_female_capped(person))copy[2]=(std::min)(copy[2],1000u);
     if(copy[2]<1000 || person[0x161])return nullptr;
+    // local356: a native command sending one army of 20,000+ soldiers against a hostile city leaves as the mod's siege roster, or not at all.
+    if(sortie_big_takeover(person,source,goal,copy))return nullptr;
     log_event("dispatch_native_command",copy[0],(copy[13]<<16)|copy[14],copy[15]);
     Obj army=original_sortie_dispatch(copy,spend);
     AI_TRACE_DEPARTURE(copy,army);   // diagnostic build: who ordered this departure and why
+    // army_mod_label: the departure reason (the innermost army_journal::Reason of the code that ordered it)
+    if(valid(army) && army_journal::on())army_journal::origin(army,army_journal::reason?army_journal::reason:
+        sortie_planner_node?L"원작 공격 계획(모드 편성 실패 → 원작 편성)":sortie_auto_departure_scope?L"원작 군단 출진 노드":L"원작 출진");
     // A fresh departure can reuse the same native object and commander.
     if(valid(army) && army_id(army)>0 && army_id(army)<=500) {
         unsigned fresh=army_id(army);
@@ -368,7 +439,7 @@ static Obj __fastcall sortie_dispatch(unsigned *command,int spend) {
     return army;
 }
 static Obj sortie_issue(unsigned *cmd,int spend) { COST_SCOPE("sortie:sortie_issue");
-    ++sortie_auto_departure_scope;Obj army=sortie_dispatch(cmd,spend);--sortie_auto_departure_scope;return army;
+    ++sortie_auto_departure_scope;++sortie_mod_issue_depth;Obj army=sortie_dispatch(cmd,spend);--sortie_mod_issue_depth;--sortie_auto_departure_scope;return army;
 }
 // cap: soldiers the original planner meant to send (sortie_plan probe); 0 = mod's own stock rule.
 // take_over (local226): the 20,000 single-army takeover - the city's 40,000 rule is not asked, the stock still caps it.
@@ -431,8 +502,30 @@ static bool sortie_departure_from(Obj node,Obj target,const std::vector<Obj> &so
             ++strong;
         }
         unsigned chosen[7],capacities[7]={},soldiers[7],commands[7][30],number=0;
-        if(!sortie::roster(facts,strong,chosen,stock) && !sortie::roster(facts,count,chosen,stock)) {skip(city,3,stock);continue;}
-        {   // At least one middle/rear seat (2,4) in 안행 (formation 3) to cover 방원/어린 fronts.
+        // 10.9 stage 2: the power score picks the seats (안행 first); the older seat matching stays the fallback.
+        bool powered=false;
+        {
+            const sortie::Coefficients coef=sortie_coefficients(owner);
+            sortie::Facts power[128];for(unsigned k=0;k<count;++k)power[k]=sortie_power_facts(actors[k]);
+            const unsigned liked_n=count<40?count:40;
+            std::vector<unsigned char> likes(static_cast<size_t>(count)*count,0);
+            for(unsigned i=0;i<liked_n;++i)for(unsigned j=i+1;j<liked_n;++j)if(sortie_likes(actors[i],actors[j]))likes[i*count+j]=likes[j*count+i]=1;
+            unsigned fronts=0,wedges=0;
+            powered=sortie::power_roster(facts,power,likes.data(),count,strong,coef,chosen,stock,7,&fronts,&wedges) ||
+                    sortie::power_roster(facts,power,likes.data(),count,count,coef,chosen,stock,7,&fronts,&wedges);
+            // city, fronts | wedges << 8 | support << 16, budget
+            if(powered)log_event("sortie_power_roster",word(city,0x4E),fronts|(wedges<<8)|((chosen[3]<count?1u:0u)<<16),stock);
+        }
+        if(!powered && !sortie::roster(facts,strong,chosen,stock) && !sortie::roster(facts,count,chosen,stock)) {
+#ifndef NO_RUNTIME_LOG
+            {   // local356 diagnostic: why no roster - officers listed | 통솔 70+ or support << 8 | front-capable << 16 | rear-capable << 24
+                unsigned fronts=0,rears=0;for(unsigned k=0;k<count;++k) {if(sortie::accepts(facts[k],0))++fronts;if(sortie::accepts(facts[k],6))++rears;}
+                log_event("sortie_roster_none",word(city,0x4E),(std::min)(count,255u)|((std::min)(strong,255u)<<8)|((std::min)(fronts,255u)<<16)|((std::min)(rears,255u)<<24),stock);
+            }
+#endif
+            skip(city,3,stock);continue;
+        }
+        if(!powered) {   // At least one middle/rear seat (2,4) in 안행 (formation 3) to cover 방원/어린 fronts.
             bool wedge=false;for(unsigned i:{2u,4u,6u})if(chosen[i]<count && (facts[chosen[i]].mask&(1u<<3)))wedge=true;
             if(!wedge) {
                 unsigned slot=7;int weakest=INT32_MAX;
@@ -506,6 +599,10 @@ static bool sortie_departure_from(Obj node,Obj target,const std::vector<Obj> &so
         if(!ready || money(city)<static_cast<int>(cost) || free_armies<number || free_groups<number+1) {skip(city,!ready?7:money(city)<static_cast<int>(cost)?8:9,stock);continue;}
         GameList created;list_init(created);SortieGroup g={};Obj temporary[7]={};
         bool issued=true;
+        unsigned seat_fronts=0,seat_wedges=0;for(unsigned i:{0u,1u,5u})seat_fronts+=capacities[i]?1u:0u;for(unsigned i:{6u,2u,4u})seat_wedges+=capacities[i]?1u:0u;
+        army_journal::Reason roster_why(army_journal::on()?army_journal::format_reason(L"%s · %s 전열%u+안행%u%s · 병력 %u",
+            army_journal::reason?army_journal::reason:L"모드 편성",powered?L"점수 편성":L"자리 편성",seat_fronts,seat_wedges,capacities[3]?L"+지원1":L"",total):
+            army_journal::reason);
         for(unsigned i=0;i<7;++i)if(capacities[i]) {
             ++sortie_cohort_dispatch_scope;
             Obj army=actors[chosen[i]][0x161]?nullptr:sortie_issue(commands[i],1);
@@ -553,6 +650,35 @@ static bool sortie_departure_from(Obj node,Obj target,const std::vector<Obj> &so
         log_event(stock>=20000?"cohesive_sortie_departed":"small_cohort_departed",number,total,g.city);return true;
     }
     return false;
+}
+// local356 (user 2026-12-01 「2만명 혼자오는 원작 공성출진이 종종 보여 무슨일이야」; local354 log 208.10-213.5: eight native single armies of
+// 19,000+ soldiers - four from commands outside the five siege planners (the corps tree's own departure node, estimated 35A70), which the
+// local226 takeover never saw, two where the planner's takeover failed (corps sortie slots, no roster) and two where it did not fire).
+// At the dispatch every path meets: a computer command of 20,000+ soldiers against a hostile city (action 4; in a planner also a gate,
+// action 5) leaves as the mod's siege roster from the officer's city, capped at that command's soldiers (take_over: the 40,000 city rule
+// is not asked). When no roster can be formed the command is refused, so the lone original army does not leave (the next turn decides
+// again). Departures the mod orders itself (sortie_issue) and the roster's own seats are left alone. Player corps (direct or delegated,
+// 2350F0) and tribes stay original; [combat] sortie_formation=0 = the original dispatch.
+// Returns 0 = not such a command (the original goes on), 1 = taken over, 2 = refused.
+static unsigned sortie_big_takeover(Obj person,Obj source,Obj goal,const unsigned *copy) { COST_SCOPE("sortie:sortie_big_takeover");
+    if(!mod_features.sortie_formation || sortie_mod_issue_depth || sortie_cohort_dispatch_scope || copy[2]<sortie_big_army)return 0;
+    if(copy[13]!=4 && !(sortie_planner_node && copy[13]==5))return 0;
+    if(!valid(goal) || !valid(source) || !word(goal,0x4E) || word(goal,0x4E)>61)return 0;
+    Obj corps=table(0xE0D0,person[0xE0],51);
+    if(!valid(corps) || fn<int(__fastcall *)(Obj)>(GA(GA_2350F0))(corps)!=0)return 0;
+    Obj owner=fn<Obj(__fastcall *)(Obj)>(GA(GA_22E3E0))(source),target_owner=fn<Obj(__fastcall *)(Obj)>(GA(GA_22E3E0))(goal);
+    if(!valid(owner) || !valid(target_owner))return 0;
+    const unsigned own=(*reinterpret_cast<unsigned(__fastcall **)(Obj)>(pointer(owner,0)+0x60))(owner),
+        foe=(*reinterpret_cast<unsigned(__fastcall **)(Obj)>(pointer(target_owner,0)+0x60))(target_owner);
+    if(!fn<int(__fastcall *)(unsigned,unsigned)>(GA(GA_2CC630))(own,foe))return 0;
+    // where: 1 inside a siege planner's rerun, 2 a native node under the departure scope (the personnel-hooked departure node), 3 other
+    const unsigned where=sortie_planner_node?1u:sortie_auto_departure_scope?2u:3u;
+    const bool retry=!(sortie_planner_node && sortie_planner_node==sortie_big_failed_node);
+    army_journal::Reason why(L"모드 편성(원작 2만↑ 단일 출진 인수)");
+    const bool taken=retry && sortie_departure_from(nullptr,goal,{source},copy[2],true);
+    // army = officer, value = soldiers | where << 20 | 1 << 24 when the planner's own takeover had already failed, hex = target
+    log_event(taken?"sortie_big_dispatch":"sortie_big_refused",copy[0],(copy[2]&0xFFFFFu)|(where<<20)|(retry?0u:(1u<<24)),word(goal,0x4E));
+    return taken?1u:2u;
 }
 [[maybe_unused]] static bool sortie_departure(Obj node) { COST_SCOPE("sortie:sortie_departure");
     Obj target=pointer(node,0x60),list=pointer(node,0x78);if(!list)return false;
@@ -650,16 +776,24 @@ static unsigned sortie_group_count(Obj node) {
     unsigned n=0;for(Link *l=list_first(*reinterpret_cast<GameList *>(node+0x98));l;l=l->next)++n;return n;
 }
 static uint64_t sortie_plan(Obj node,Obj context,Obj subject,unsigned index) {
+    order_layer::Scope family_scope(order_layer::kCampaign);   // local360 order layer
     COST_SCOPE("sortie_plan");
     // [combat] sortie_formation=0: native planners only (no mod groups, so group steps stay idle).
     if(!enabled || !mod_features.sortie_formation)return original_sortie_planners[index](node,context,subject);
     Obj previous=sortie_planner_node;sortie_planner_node=node;
+    Obj previous_failed=sortie_big_failed_node;sortie_big_failed_node=nullptr;
     // The original AI decides whether to send. A plan of 40,000+ soldiers, or any plan from source cities of which one holds
     // 40,000+ soldiers (local212), is re-formed into the mod's front/middle/rear roster from the same source cities and target.
     unsigned before=sortie_group_count(node);
-    SortieProbe probe={};sortie_probe=&probe;
+    // local315 (review R02): the previous probe comes back instead of nullptr, so a planner inside another planner's dry run
+    // would not end the outer one's interception. The five planners are reached only from the node dispatcher 2FE10.
+    SortieProbe probe={};SortieProbe *outer_probe=sortie_probe;sortie_probe=&probe;
+#ifndef NO_RUNTIME_LOG
+    if(outer_probe)log_event("sortie_probe_nested",index,outer_probe->calls,0);
+    const Obj target_before=pointer(node,0x60);   // local315 (review R03): the dry run writes the plan target
+#endif
     uint64_t dry=original_sortie_planners[index](node,context,subject);
-    sortie_probe=nullptr;
+    sortie_probe=outer_probe;
     unsigned after=sortie_group_count(node);
     Obj target=pointer(node,0x60);unsigned goal=valid(target)?word(target,0x4E):0;
     if(probe.calls)log_event("sortie_native_plan",probe.calls,probe.soldiers,goal);
@@ -671,20 +805,42 @@ static uint64_t sortie_plan(Obj node,Obj context,Obj subject,unsigned index) {
         bool city_ready=false;for(Obj c:sources)if(sortie_city_ready(c))city_ready=true;
         if(probe.soldiers>=sortie_split_threshold || city_ready) {
             if(probe.soldiers<sortie_split_threshold)log_event("sortie_split_city_ready",probe.calls,probe.soldiers,goal);   // local212
+            army_journal::Reason why(L"모드 공성 편성(원작 계획 4만↑ 또는 성 병력 4만↑)");
             created=sortie_departure_from(node,target,sources,(std::max)(probe.soldiers,sortie_split_threshold));
             log_event(created?"sortie_split_departed":"sortie_split_unavailable",probe.calls,probe.soldiers,goal);
         }
         // local226: the original about to send one army of 20,000+ soldiers - the mod forms the siege roster from that
         // officer's city instead (cap = the original plan's total). Two armies of 10,000 do not count.
         if(!created && sortie_big_single(probe)) {
+            army_journal::Reason why(L"모드 편성(원작 1부대 2만↑ 계획 인수)");
             created=sortie_departure_from(node,target,{probe.largest_city},probe.soldiers,true);
             log_event(created?"sortie_split_big_army":"sortie_split_big_unavailable",word(probe.largest_city,0x4E),probe.largest,goal);
+            if(!created)sortie_big_failed_node=node;   // local356: the rerun's 20,000 command is refused, not tried again
+        }
+        // 10.9 stage 2 (proposal 1 「방식 8·9·10·22 출진은 규모와 관계없이 모드가 편성」): a smaller plan of the attack planners (8, 9, 10,
+        // 22; index 3 = mode 11 stays original) leaves as the mod's roster from the same source cities, capped at the original plan's
+        // soldiers (the original decided to send and how many). Without a roster (officers, soldiers under 4,500, slots, gold) the
+        // original plan goes as before, so small attacks do not disappear.
+        if(!created && index!=3 && !sortie_big_failed_node && sortie::unit_count(probe.soldiers)>=2) {
+            army_journal::Reason why(L"모드 편성(원작 공격 계획 인수)");
+            created=sortie_departure_from(node,target,sources,probe.soldiers,true);
+            log_event(created?"sortie_power_small":"sortie_power_small_unavailable",probe.calls,probe.soldiers,goal);
         }
     }
-    uint64_t result=created?1:probe.calls?original_sortie_planners[index](node,context,subject):dry;
+    static const wchar_t *const planner_reason[5]={L"원작 공격 계획(방식 8)",L"원작 공격 계획(방식 9)",L"원작 공격 계획(방식 10)",
+        L"원작 공격 계획(방식 11)",L"원작 공격 계획(방식 22)"};
+    uint64_t result;
+    {army_journal::Reason why(planner_reason[index<5?index:0]);result=created?1:probe.calls?original_sortie_planners[index](node,context,subject):dry;}
+#ifndef NO_RUNTIME_LOG
+    // local315 (review R03): how often the dry run moved the plan target, and the rerun moved it again (pointers only).
+    // army = planner | 0x10 rerun | 0x100 dry run changed the target | 0x200 rerun changed it; value = dry-run goal.
+    if(probe.calls) {const bool rerun=!created;const Obj target_after=pointer(node,0x60);
+        log_event("sortie_plan_target",index|(rerun?0x10u:0u)|(target_before!=target?0x100u:0u)|(rerun && target_after!=target?0x200u:0u),
+            goal,probe.calls);}
+#endif
     if(!created && mod_features.support)for(Link *l=list_first(*reinterpret_cast<GameList *>(node+0x98));l;l=l->next)
         sortie_support_attach(node,l->value);
-    sortie_planner_node=previous;return result;
+    sortie_planner_node=previous;sortie_big_failed_node=previous_failed;return result;
 }
 static uint64_t __fastcall sortie_plan8(Obj n,Obj c,Obj s) { COST_SCOPE("sortie_plan8");return sortie_plan(n,c,s,0);}
 static uint64_t __fastcall sortie_plan9(Obj n,Obj c,Obj s) { COST_SCOPE("sortie_plan9");return sortie_plan(n,c,s,1);}
@@ -712,7 +868,7 @@ static volatile LONG sortie_site_groups[50],sortie_site_extra[50];
 static float sortie_movement_next(SortieMovement next,Obj army,Obj formation,int preview,int modifier,Obj tile,unsigned site=49) {
     COST_SCOPE("sortie_movement");
     float native;
-    {COST_SCOPE("native_sortie_movement");native=next(army,formation,preview,modifier,tile);}
+    {COST_ORIG("native_sortie_movement");native=next(army,formation,preview,modifier,tile);}
     SortieGroup g;unsigned id;
     if(!enabled || !(native>0) || !sortie_snapshot(army,g,id) || !sortie_valid_group(g))return native;
 #ifndef NO_RUNTIME_LOG
@@ -727,12 +883,12 @@ static float sortie_movement_next(SortieMovement next,Obj army,Obj formation,int
     if(terrain_root!=world()) {terrain_root=world();neutral=nullptr;
         for(unsigned h=0;h<48400;++h) {Obj t=table(0xE270,h,48399);if(valid(t) && t[0x10]==1) {neutral=t;break;}}}
     float slowest;
-    {COST_SCOPE("native_sortie_movement");slowest=next(army,formation,preview,modifier,neutral);}
+    {COST_EXTRA("native_sortie_movement:group");slowest=next(army,formation,preview,modifier,neutral);}
     // Reference principle: common base movement and common terrain speed.
     // Existing native getter/ABI supplies neutral terrain, not foreign RVAs.
     for(Obj other:g.army)if(other) {
         float base;
-        {COST_SCOPE("native_sortie_movement");base=next(other,fn<Obj(__fastcall *)(Obj)>(GA(GA_22CAD0))(other),preview,modifier,neutral);}
+        {COST_EXTRA("native_sortie_movement:group");base=next(other,fn<Obj(__fastcall *)(Obj)>(GA(GA_22CAD0))(other),preview,modifier,neutral);}
         if(base>0)slowest=(std::min)(slowest,base);
     }
     // Impassable terrain still returns native zero before this branch.
@@ -784,15 +940,22 @@ static float __fastcall sortie_movement(Obj army,Obj formation,int preview,int m
     // [game_flow] ambush (docs/AMBUSH.md): a hidden player army moves at half its formation mobility.
     return season_mobility::apply(value>0 && ambush_hook::slow(army)?value*0.5f:value,army,tile);   // local135: season snow / ice
 }
-static void sortie_move(Obj army,unsigned hex) { COST_SCOPE("sortie:sortie_move");
-    if(campaign_castle_locked(army))return;
-    if(native_search_depth)return;
-    if(army[0x37]==1 && army[0x38]==9 && word(army,0x3A)==hex && word(army,0x2C)==hex)return;
+static bool sortie_move_needed(Obj army,unsigned hex) {
+    return !campaign_castle_locked(army) && !native_search_depth &&
+           !(army[0x37]==1 && army[0x38]==9 && word(army,0x3A)==hex && word(army,0x2C)==hex);
+}
+// local360: the order itself; sortie_trace_path writes it as a probe and restores the order, so only sortie_move asks the order layer
+static void sortie_move_write(Obj army,unsigned hex) {
     fn<void(__fastcall *)(Obj)>(GA(GA_A3370))(army);
     fn<void(__fastcall *)(Obj,int)>(GA(GA_2ECEA0))(army,1);
     fn<void(__fastcall *)(Obj,int,int)>(GA(GA_2ECF00))(army,9,static_cast<int>(hex));
     fn<void(__fastcall *)(Obj,int,unsigned)>(GA(GA_2F05A0))(army,0,hex);
-    fn<void(__fastcall *)(Obj)>(GA(GA_26E260))(army);
+    {COST_EXTRA("mod_repath:sortie");fn<void(__fastcall *)(Obj)>(GA(GA_26E260))(army);}
+}
+static void sortie_move(Obj army,unsigned hex) { COST_SCOPE("sortie:sortie_move");
+    if(!sortie_move_needed(army,hex))return;
+    if(!order_layer::allow(army,order_layer::kCampaign,24))return;   // local360 order layer
+    sortie_move_write(army,hex);
 }
 struct SortieOrder {unsigned char bytes[0x34];unsigned flags;unsigned short future;};
 static SortieOrder sortie_order(Obj army) {SortieOrder o;memcpy(o.bytes,army+0x2C,sizeof(o.bytes));o.flags=dword(army,0x1F0);o.future=word(army,0x1F8);return o;}
@@ -800,7 +963,7 @@ static void sortie_restore(Obj army,const SortieOrder &o) {memcpy(army+0x2C,o.by
 static bool sortie_trace_path(Obj army,unsigned target,SortieTrace &trace) { COST_SCOPE("sortie:sortie_trace_path");
     if(native_search_depth)return false;
     trace={};SortieOrder saved=sortie_order(army);SortieTrace *previous=sortie_trace_output;
-    sortie_trace_output=&trace;sortie_move(army,target);fn<void(__fastcall *)(Obj)>(GA(GA_26E260))(army);
+    sortie_trace_output=&trace;if(sortie_move_needed(army,target))sortie_move_write(army,target);{COST_EXTRA("mod_repath:sortie");fn<void(__fastcall *)(Obj)>(GA(GA_26E260))(army);}
     sortie_trace_output=previous;sortie_restore(army,saved);
     if(!trace.count || trace.cells[0]!=word(army,0x2A))return false;
     for(unsigned i=1;i<trace.count;++i)if(trace.cells[i]>=48400 || distance(trace.cells[i-1],trace.cells[i])!=1)return false;
@@ -818,12 +981,13 @@ static bool sortie_chain_order(Obj army,const unsigned *points,unsigned count) {
     for(unsigned i=0;i<5;++i)same=same && word(army,0x2C+i*2)==(i<count?points[i]:48400);
     if(!same || (word(army,0x2A)!=points[count-1] &&
         (word(army,0x48)>=48400 || distance(word(army,0x2A),word(army,0x48))!=1))) {
+        if(!order_layer::allow(army,order_layer::kCampaign,25))return false;   // local360 order layer
         fn<void(__fastcall *)(Obj)>(GA(GA_A3370))(army);
         fn<void(__fastcall *)(Obj,int)>(GA(GA_2ECEA0))(army,1);
         fn<void(__fastcall *)(Obj,int,int)>(GA(GA_2ECF00))(army,9,static_cast<int>(points[count-1]));
         for(unsigned i=0;i<count;++i)fn<void(__fastcall *)(Obj,int,unsigned)>(GA(GA_2F05A0))(army,static_cast<int>(i),points[i]);
         std::vector<unsigned> trace;auto prior=campaign_native_trace;campaign_native_trace=&trace;
-        fn<void(__fastcall *)(Obj)>(GA(GA_26E260))(army);campaign_native_trace=prior;
+        {COST_EXTRA("mod_repath:sortie");fn<void(__fastcall *)(Obj)>(GA(GA_26E260))(army);}campaign_native_trace=prior;
         Obj group=table(0x7F8D8,word(army,0x58),500);
         Obj city=valid(group)?sortie_goal(word(group,0x16)):nullptr;
         bool assault=city && distance(points[count-1],fn<unsigned(__fastcall *)(Obj)>(GA(GA_22F190))(city))<=2;
@@ -934,11 +1098,12 @@ static bool sortie_forced_group_march(Obj actor,SortieGroup &g,unsigned id) { CO
         }
     } else if(g.route_count>1)for(unsigned i=0;i<7;++i)if(g.army[i]==actor) {sortie_route_issue(g,i);break;}
     for(unsigned i=0;i<7;++i)if(g.army[i] && sortie::role(i)==0 && distance(word(g.army[i],0x2A),goal)<=1) {
-        sortie_assault(g.army[i],g.city,true);fn<void(__fastcall *)(Obj)>(GA(GA_26E260))(g.army[i]);
+        sortie_assault(g.army[i],g.city,true);{COST_EXTRA("mod_repath:sortie");fn<void(__fastcall *)(Obj)>(GA(GA_26E260))(g.army[i]);}
     }
     sortie_commit(id,g);return true;
 }
 static bool sortie_support_step(Obj army) {
+    order_layer::Scope family_scope(order_layer::kCampaign);   // local360 order layer
     COST_SCOPE("sortie_support_step");
     if(!enabled || !sortie_escort_member(army))return false;unsigned id=army_id(army);
     AcquireSRWLockShared(&sortie_state_lock);SortieEscort e=sortie_escorts[id];ReleaseSRWLockShared(&sortie_state_lock);
@@ -1002,6 +1167,7 @@ static bool sortie_capture_work(SortieGroup &g,unsigned id,Progress *lead) { COS
     return false;
 }
 static bool sortie_step(Obj actor) {
+    order_layer::Scope family_scope(order_layer::kCampaign);   // local360 order layer
     COST_SCOPE("sortie_step");
     Progress *priority=observe_capture(actor);
     if(priority && campaign_forced_siege_priority(actor,*priority))return true;
@@ -1085,7 +1251,7 @@ static bool sortie_step(Obj actor) {
         unsigned slot=0;while(slot<7 && g.army[slot]!=actor)++slot;
         if(slot<7) {
             if(!g.working && (g.route_count<2 || settled) && sortie::role(slot)==0 && distance(word(actor,0x2A),goal_hex)<=1) {
-                sortie_assault(actor,g.city,true);fn<void(__fastcall *)(Obj)>(GA(GA_26E260))(actor);
+                sortie_assault(actor,g.city,true);{COST_EXTRA("mod_repath:sortie");fn<void(__fastcall *)(Obj)>(GA(GA_26E260))(actor);}
             } else {
                 bool issued=g.route_count>1?sortie_route_issue(g,slot):sortie_short_move(actor,sortie::slot_hex(g.center,slot,g.facing));
                 if(!issued)sortie_move(actor,word(actor,0x2A));
@@ -1143,7 +1309,7 @@ static bool sortie_step(Obj actor) {
             Progress &p=progress[army_id(g.army[i])];
             if(p.forced_return || p.combat_target || p.combat_city || p.facility || p.morale_recovering)continue;
             if(sortie::role(i)==0 || (sortie::role(i)==1 && word(g.army[i],0x16)>=5000)) {
-                p.siege_city=g.city<=51?g.city:0;sortie_assault(g.army[i],g.city,true);fn<void(__fastcall *)(Obj)>(GA(GA_26E260))(g.army[i]);
+                p.siege_city=g.city<=51?g.city:0;sortie_assault(g.army[i],g.city,true);{COST_EXTRA("mod_repath:sortie");fn<void(__fastcall *)(Obj)>(GA(GA_26E260))(g.army[i]);}
             } else sortie_short_move(g.army[i],sortie::slot_hex(word(g.army[6],0x2A),i,g.facing));
         }
         return true;
@@ -1154,7 +1320,7 @@ static bool sortie_step(Obj actor) {
     // rear units and the support officer keep their assigned escort seats.
     for(unsigned i=0;i<7;++i)if(!g.working && (g.route_count<2 || sortie_settled(g)) && g.army[i] && sortie::role(i)==0 &&
         distance(word(g.army[i],0x2A),goal_hex)<=1) {
-        sortie_assault(g.army[i],g.city,true);fn<void(__fastcall *)(Obj)>(GA(GA_26E260))(g.army[i]);
+        sortie_assault(g.army[i],g.city,true);{COST_EXTRA("mod_repath:sortie");fn<void(__fastcall *)(Obj)>(GA(GA_26E260))(g.army[i]);}
     }
     if(lead->region_target<48400 && lead->region_target==g.destination)
         *reinterpret_cast<unsigned *>(g.army[6]+0x1F0)|=2;

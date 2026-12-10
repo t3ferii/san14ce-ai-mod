@@ -55,7 +55,8 @@
    },
    {
     "section": "domestic",
-    "key": "region_officer_traits"
+    "key": "region_officer_traits",
+    "retired": true
    }
   ]
  },

@@ -11,7 +11,7 @@
 namespace ccz_bands {
 constexpr unsigned kFirstGeneric=4033,kSlots=68,kMaxBands=16,kNoHex=48400,kBandit=51;
 enum : unsigned {kFlagOn=1,kFlagDev=2,kFlagSetters=4,kFlagPortrait=8};   // kFlagDev: unused since 2026-11-19 (the idle rule is real)
-constexpr unsigned kTroopShift=8;   // flags bits 8..11: [ccz] band_troops 1..3
+constexpr unsigned kTroopShift=8;   // flags bits 8..11: [ccz] band_setting troops part, ignored since 2026-12-09 (random per record)
 enum : unsigned char {kFree=0,kIdle=1,kLive=2};
 struct Band {
     unsigned char state,force,last_kind;
@@ -844,20 +844,30 @@ static unsigned pick_around(const GameList &list,unsigned center,unsigned enemy_
     return best;
 }
 static unsigned spawn_face(unsigned kind);   // flag portrait section below
-// 2026-11-19 user "설치기에서 의용병 무리 최대병력을 300~500 부터 3000~5000 선택할 수 있게": [ccz] band_troops 1/2/3 = 300->3000 /
-// 400->4000 / 500->5000 (default), handed over in configure() flags bits 8..11. Set once before any band exists.
-static unsigned idle_low=500,idle_full=5000;
-// 2026-11-20 kind traits (ccz_band_kinds.h): full troops by kind (rabble 130%, elite 70%), days to full by kind (30, rabble 21).
-// The 인덕 speed-up by the ruler's 매력 was removed the same day (user "매력으로 빨리 소집되는건 지워줘").
-static int idle_age(const Band &b,int day) {return day>=b.created && b.created>=0?day-b.created:0;}
-static unsigned idle_top(const Band &b) {
-    const unsigned top=(idle_full*ccz_band_kinds::troop_cap_pct(b.kind)/100u+50u)/100u*100u;
-    return top>idle_low?top:idle_low+100u;
+// 2026-12-09 user "의용병무리 300~ 500명 시작 선택하는게 아니라 랜덤하게 결정되게해줘 3000명~5000명도 랜덤하게 시작무리랑 끝무리
+// 무조건 10배하지말고 랜덤하게" / "그리고 성장기간 1달~3달로 랜덤하게": each idle record draws its own start troops (300..500, steps of
+// 10), full troops (3000..5000, steps of 100, independent of the start) and days to full (30..90). The draw is a hash of the record's
+// tile and creation day, so a saved record gets the same numbers after loading (no save format change). Replaces the installer choice
+// (band_setting troops part, configure() flags bits 8..11 now ignored) and the 2026-11-20 kind terms (rabble 130%/21 days, elite 70%).
+namespace idle_roll {
+inline unsigned mix(unsigned site,int created) {
+    unsigned x=site*0x9E3779B1u^static_cast<unsigned>(created)*0x85EBCA77u^46546u;   // salt (decimal: not an address)
+    x^=x>>16;x*=0x7FEB352Du;x^=x>>15;x*=0x846CA68Bu;x^=x>>16;
+    return x;
 }
+inline unsigned low(unsigned h) {return 300u+(h%21u)*10u;}            // 300..500
+inline unsigned top(unsigned h) {return 3000u+((h>>8)%21u)*100u;}     // 3000..5000
+inline unsigned days(unsigned h) {return 30u+((h>>16)%61u);}          // 30..90 (1~3달)
+}
+static int idle_age(const Band &b,int day) {return day>=b.created && b.created>=0?day-b.created:0;}
+static unsigned idle_hash(const Band &b) {return idle_roll::mix(b.site,b.created);}
+static unsigned idle_low(const Band &b) {return idle_roll::low(idle_hash(b));}
+static unsigned idle_top(const Band &b) {return idle_roll::top(idle_hash(b));}
+static unsigned idle_days(const Band &b) {return idle_roll::days(idle_hash(b));}
 static unsigned idle_troops(const Band &b,int day) {
-    const int age=idle_age(b,day);
-    const unsigned top=idle_top(b),days=ccz_band_kinds::growth_days(b.kind);
-    return idle_low+(static_cast<unsigned>(age)>=days?top-idle_low:static_cast<unsigned>(age)*(top-idle_low)/days/100u*100u);
+    const unsigned h=idle_hash(b),low=idle_roll::low(h),top=idle_roll::top(h),days=idle_roll::days(h);
+    const unsigned age=static_cast<unsigned>(idle_age(b,day));
+    return age>=days?top:low+age*(top-low)/days/100u*100u;
 }
 // 2026-11-19 user "종군하면 치안이 병사수에 비례해서 최대 30까지 차감" / "5000명 되고도 회수 안해가면 그때부터 치안이 한달마다 10씩
 // 감소되서 도적화" / "치안이 60이하면 도적화": the region (+0x54 security, u8 0..100) of a record pays. Written on the game thread
@@ -929,14 +939,15 @@ static Obj spawn_unit(Band &b,unsigned force,unsigned &why,bool keep_tile=true) 
 // User: "조조전 꺼져있으면 부대깃발 초상화에 조조전 스프라이트 ... 원작 3d모델 쓰면서". A band commander of kind k (1~28) wears face
 // ccz_portrait::face_of(k) (6187~6214, the last 28 faces of the base 0005/002.bin, no scenario uses them; data_formats_archives.md
 // 1.4). The flag (1BA4E0 -> 932DD0, kind 10) and the other face views load that face through 8ACF20 -> 8AD530(manager, zp1, image
-// id, p4); while a live band of kind k wears it, hook_face_texture hands 8AD530 the CCZ class picture (ccz_portrait.h) instead.
+// id, p4); while a live band of kind k wears it, hook_face_texture hands 8AD530 that kind's painted portrait instead (since
+// 2026-12-09 from assets/ccz/band_portraits.bin; before that the CCZ class picture built by ccz_portrait.h).
 // A face another officer already wears stays his: that kind keeps the template face. Without kFlagPortrait a portrait face goes back
 // to the template face (the convenience DLL sets the flag in both picture modes since 2026-11-19).
 static Obj faces_world;
 static bool face_taken[ccz_band_kinds::kKinds];
 static Obj ids_manager;
 static int face_ids[ccz_band_kinds::kKinds][3];   // image id of face_of(k) for face kinds 9/10/11 (8AA550), 0 = not registered
-static int portrait_asset;                        // 0 not tried, 1 CCZ pictures loaded, 2 failed
+static int portrait_asset;                        // 0 not tried, 1 band_portraits.bin readable, 2 missing/bad (2026-12-09)
 static void scan_faces() {
     Obj root=world();if(root==faces_world)return;
     faces_world=root;memset(face_taken,0,sizeof(face_taken));
@@ -993,19 +1004,41 @@ static bool worn(unsigned kind) {
     }
     return false;
 }
+// 2026-12-09 user "우리 모드에 초상화로 조조전 2D 쓰지말고 이 부대초상화를 쓰도록해" / "모드 배포할떄 당연히 같이 들어가야되고": the
+// face texture is the painted portrait of that kind, a ready zp1 from assets/ccz/band_portraits.bin (ccz_portrait::asset_entry; built
+// by tools/band_portraits_build.ps1, shipped as a ccz asset). The CCZ sprite picture is no longer used here. Asset missing = original face.
+static unsigned char portrait_head[ccz_portrait::kAssetHead+ccz_portrait::kAssetMax*ccz_portrait::kAssetRow];
+static size_t portrait_have;
+static unsigned long long portrait_file;
+static wchar_t portrait_path[MAX_PATH];
+static INIT_ONCE portrait_once=INIT_ONCE_STATIC_INIT;
+static BOOL CALLBACK load_portrait_head(PINIT_ONCE,PVOID,PVOID *) {
+    portrait_asset=2;
+    if(!mod_ini_path(portrait_path,L"assets\\ccz\\band_portraits.bin"))return TRUE;
+    HANDLE file=CreateFileW(portrait_path,GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,0,nullptr);
+    if(file==INVALID_HANDLE_VALUE)return TRUE;
+    LARGE_INTEGER size{};DWORD got=0;
+    if(GetFileSizeEx(file,&size) && ReadFile(file,portrait_head,sizeof(portrait_head),&got,nullptr)) {
+        portrait_have=got;portrait_file=static_cast<unsigned long long>(size.QuadPart);
+        unsigned offset=0,length=0;
+        if(ccz_portrait::asset_entry(portrait_head,portrait_have,portrait_file,1,10,offset,length))portrait_asset=1;
+    }
+    CloseHandle(file);
+    log_event("band_portrait_asset",portrait_asset,static_cast<unsigned>(portrait_file>>10),static_cast<unsigned>(portrait_have));
+    return TRUE;
+}
 static bool portrait_bytes(unsigned kind,unsigned size,Obj &out,size_t &length) {
-    if(!portrait_asset)portrait_asset=(!ccz_sprites::entries.empty() || ccz_sprites::load_asset())?1:2;
-    if(portrait_asset!=1)return false;
-    unsigned cell=ccz_appearance::cell(ccz_band_kinds::class_of(kind));
-    std::vector<unsigned char> atlas;
-    if(!ccz_sprites::decode(cell,atlas)){cell=ccz_appearance::cell(ccz_band_kinds::class_of(0));if(!ccz_sprites::decode(cell,atlas))return false;}
-    // move frame 6 = stand, front (native_ccz_sprites.inl frame choice); palette row 0 = the CCZ colours (green ramp = 우군).
-    const ccz_portrait::Picture pic{atlas.data()+6*48*ccz_sprites::kAtlasW,ccz_sprites::kAtlasW,48,48,ccz_sprites::palette[0]};
-    const ccz_portrait::Size s=ccz_portrait::size_of(size);
-    length=ccz_portrait::zp1_size(s);
-    out=static_cast<Obj>(HeapAlloc(GetProcessHeap(),0,length));
-    if(!out)return false;
-    if(!ccz_portrait::build(pic,s,out,length)){HeapFree(GetProcessHeap(),0,out);out=nullptr;return false;}
+    InitOnceExecuteOnce(&portrait_once,load_portrait_head,nullptr,nullptr);
+    unsigned offset=0,bytes=0;
+    if(portrait_asset!=1 || !ccz_portrait::asset_entry(portrait_head,portrait_have,portrait_file,kind,size,offset,bytes))return false;
+    HANDLE file=CreateFileW(portrait_path,GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,0,nullptr);
+    if(file==INVALID_HANDLE_VALUE)return false;
+    out=static_cast<Obj>(HeapAlloc(GetProcessHeap(),0,bytes));
+    LARGE_INTEGER at{};at.QuadPart=offset;DWORD got=0;
+    const bool ok=out && SetFilePointerEx(file,at,nullptr,FILE_BEGIN) && ReadFile(file,out,bytes,&got,nullptr) && got==bytes && !memcmp(out,"zp1",3);
+    CloseHandle(file);
+    if(!ok){if(out)HeapFree(GetProcessHeap(),0,out);out=nullptr;return false;}
+    length=bytes;
     return true;
 }
 #ifndef NO_RUNTIME_LOG
@@ -1092,7 +1125,7 @@ static void start(unsigned a,int day) {
 }
 static void spawn(Band &b,Obj host,unsigned force) {
     if(b.kind>=ccz_band_kinds::kKinds)b.kind=0;
-    const unsigned troops=idle_troops(b,last_day);   // before the record turns live (idle_low..idle_full by its age)
+    const unsigned troops=idle_troops(b,last_day),full=idle_top(b);   // before the record turns live (its start..full by its age)
     SpawnKind wearing(b.kind);
     unsigned why=0;Obj u=spawn_unit(b,force,why);
     if(!u) {log_event("band_spawn_fail",b.site,why,force);return;}
@@ -1120,7 +1153,7 @@ static void spawn(Band &b,Obj host,unsigned force) {
     }
     *reinterpret_cast<unsigned short *>(u+0x16)=static_cast<unsigned short>(troops);
     log_event("band_troops",commander,troops,static_cast<unsigned>(last_day-b.created));
-    cut_security(b.site,(std::min)(30u,(troops*30u+idle_full/2)/idle_full),1);   // start troops -> 3, full -> 30 (500/5000, 300/3000, ...; user cap 30)
+    cut_security(b.site,(std::min)(30u,(troops*30u+full/2)/full),1);   // share of this record's full troops x 30 (start ~3, full 30; user cap 30)
     own_order=true;
     auto near_action=fn<void(__fastcall *)(Obj,unsigned,unsigned)>(GA(GA_2F03D0));
     near_action(u,0,2);   // engage when an enemy comes near
@@ -1200,15 +1233,17 @@ static void idle_rule(int day) {
     // neighbour when there is one.
     struct Post {unsigned area,center,enemy_tile;bool ready;};
     Post post[64];unsigned posts=0,regions=0,front=0;   // front = ready count (log field kept)
-    unsigned why=0;   // 0 ok, 1 no player force, 2 ruler not in a city, 3 the city has no player 거점, 4 none at 치안 100, 5 over 10 cities
+    unsigned why=0;   // 0 ok, 1 no player force, 2 ruler not in a city, 3 the city has no player 거점, 4 none at 치안 100, 5 over kMaxPlayerCities cities
     unsigned castle[62]={};   // building tiles of cities and gates (any owner): a 거점 center never sits on one
     for(unsigned c=1;c<=61;++c){Obj bld=table(0x6DA98,c,3000);castle[c]=bld?word(bld,0x10):kNoHex;}
     // 2026-11-20 user "의용병무리가 플레이어 세력이가진 성이 10개 이하일때만 켜지도록" / "성 11개 이상일때 종군무리 그대로 둬": cities
-    // 1..46 whose building tile the player holds. Over 10: no idle record (the existing ones go, why 8); live bands stay.
+    // 1..46 whose building tile the player holds. Over kMaxPlayerCities: no idle record (the existing ones go, why 8); live bands stay.
+    // 2026-12-09 user "플레이어 성이 3개 이하일때만 나오도록 바꿔줘": 10 -> 3.
+    constexpr unsigned kMaxPlayerCities=3;
     unsigned cities=0;
     for(unsigned c=1;c<=46 && player;++c){Obj hex=hex_at(castle[c]);cities+=hex && hex[0x14]==player?1u:0u;}
     if(!player)why=1;
-    else if(cities>10)why=5;
+    else if(cities>kMaxPlayerCities)why=5;
     else if(!city || city>46)why=2;
     else {
         for(unsigned a=1;a<=500;++a) {
@@ -1240,9 +1275,9 @@ static void idle_rule(int day) {
         const unsigned r=region_of(b);bool kept=false;
         for(unsigned k=0;k<posts && !kept;++k)kept=post[k].area==r;
         if(!kept){free_band(b,8);continue;}
-        // full (5000) at 30 days; not taken: -10 security at 60, 90, ... days (b.cuts = cuts done)
-        const int age=idle_age(b,day);
-        const unsigned due=age>=60?static_cast<unsigned>((age-30)/30):0u;
+        // full on its own day (idle_days, 30..90 since 2026-12-09); not taken: -10 security every 30 days after that (b.cuts = cuts done)
+        const int age=idle_age(b,day),full_day=static_cast<int>(idle_days(b));
+        const unsigned due=age>=full_day+30?static_cast<unsigned>((age-full_day)/30):0u;
         while(b.cuts<due && b.cuts<10){cut_security(b.site,10,2);++b.cuts;}
         Obj area=site_area(b.site);
         if(area && area[0x54]<=60)banditize(b,day);
@@ -1413,7 +1448,7 @@ static void publish_idle() {
     const int day=last_day>=0?last_day:ccz_sprites::game_day_read();   // right after a load no day pass has run yet
     for(const Band &b:bands)if(b.state==kIdle && b.site<kNoHex && k<ccz_idle::kMax) {
         InterlockedExchange(&ccz_idle::site_kinds[k],static_cast<LONG>(b.kind));   // kind first: a torn pair shows one frame of the old kind
-        InterlockedExchange(&ccz_idle::site_fill[k],static_cast<LONG>((idle_troops(b,day)-idle_low)*1000/(idle_top(b)-idle_low)));   // per mille
+        InterlockedExchange(&ccz_idle::site_fill[k],static_cast<LONG>((idle_troops(b,day)-idle_low(b))*1000/(idle_top(b)-idle_low(b))));   // per mille
         InterlockedExchange64(&ccz_idle::sites[k++],static_cast<LONG64>(b.site)+1);
     }
     while(k<ccz_idle::kMax){InterlockedExchange64(&ccz_idle::sites[k],0);InterlockedExchange(&ccz_idle::site_kinds[k],0);InterlockedExchange(&ccz_idle::site_fill[k],0);++k;}
@@ -1450,9 +1485,6 @@ static bool __cdecl configure(void *const *gates,unsigned new_flags) {
     morale_pct=level==1?50u:level==3?150u:100u;
     if((new_flags&kFlagSetters) && (!o.set_action || !o.set_target))return false;
     if((new_flags&kFlagPortrait) && !o.face_texture)return false;
-    const unsigned pick=(new_flags>>kTroopShift)&15u,step=pick>=1 && pick<=3?pick+2u:5u;   // 0 (older convenience DLL) = 500/5000
-    idle_low=step*100u;idle_full=step*1000u;
-    log_event("band_troop_range",idle_low,idle_full,pick);
     original=o;flags=new_flags;return true;
 }
 static void __cdecl reset() {

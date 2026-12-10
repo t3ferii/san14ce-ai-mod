@@ -1218,6 +1218,8 @@ static void qraw_log(unsigned kind,unsigned result,const float q[4],const float 
 // other one), each rider a box of the horse and rider (forward -155..210, side -40..40, height 0..295 over the ground).
 static unsigned model_points(V3 P,V3 f,V3 cs,float g,V3 *pts,unsigned &riders_p,unsigned &riders_e) {
     unsigned n=0;riders_p=riders_e=1;
+    unsigned on_stage[2]={1u,1u};   // local452: the formation on stage (duel_multi's spots)
+    for(unsigned r=0;r<2;++r)for(unsigned s=0;s<2;++s)if(dm::rider_on_stage(r,s))++on_stage[s];
     for(unsigned s=0;s<2;++s) {
         const bool mine=s==player_side;
         const float u0=off0_f[s],v0=-cam_side*off0_l[s];   // the seat along the travel / towards the camera (cs = -cam_side * left)
@@ -1225,7 +1227,8 @@ static unsigned model_points(V3 P,V3 f,V3 cs,float g,V3 *pts,unsigned &riders_p,
         for(unsigned r=0;r<3;++r) {
             if(r && !dm::rider_on_stage(r-1,s))continue;
             if(r)++(mine?riders_p:riders_e);
-            const float rear=r==0?0.0f:r==1?dm::kRear0:dm::kRear1,out=r==0?0.0f:r==1?dm::kSide0:dm::kSide1;
+            const sc::FormSpot fs=r?sc::form_spot(on_stage[player_side],on_stage[player_side^1u],!mine,r==2u && !dm::rider_on_stage(0,s)?0u:r-1):sc::FormSpot{0.0f,0.0f};
+            const float rear=-fs.ahead,out=fs.out;   // local452 (duel_multi's spots)
             const float u=u0-rear,v=v0+sign*out;
             for(float du:{-155.0f,210.0f})for(float dv:{-40.0f,40.0f})for(float y:{0.0f,295.0f}) {
                 V3 p=vadd(vadd(P,vmul(f,u+du)),vmul(cs,v+dv));p.y=g+y;pts[n++]=p;
@@ -1275,9 +1278,12 @@ static bool side_aim(float g,float D,float out[3],unsigned &riders_p,unsigned &r
     return good;
 }
 // The pair back on its hold-start heading and offsets about its middle now: the release cut, a skip, a bail, a stopped follow ride.
-static void pair_home(Obj m) {
+// local465 (user 16:56 「합겨룰떄도 원을돌게」): the release cut keeps the circle's heading (keep_turn, combat camera on) so the rounds ride
+// on from where and how the hold left the pair (cc_flow turns state 9's re-seat onto it).
+static void pair_home(Obj m,bool keep_turn=false) {
     memcpy(off_f,hs_f,sizeof off_f);memcpy(off_l,hs_l,sizeof off_l);memcpy(off_dh,hs_dh,sizeof off_dh);
-    ph=ph0=hs_h;place_pair(m,pc_x,pc_z,hs_h);
+    const float h=keep_turn?ph:hs_h;
+    ph=ph0=h;place_pair(m,pc_x,pc_z,h);
 }
 // The ride's first frame: the original seats and heading (local307; local298-306 turned the pair around here when the player sat on
 // the far side). With our side camera the camera goes to the player's side (cam_side: the player's duelist nearest the camera; flipped
@@ -1296,6 +1302,7 @@ static void gap_start() {
     const ULONGLONG used=GetTickCount64()-hold_start;
     const unsigned len=gap_len();
     gap_left_ms=used<len?static_cast<unsigned>(len-used):0;
+    if(mod_features.duel_relay_cam)return;   // local457 flow: the gap rides on from where the pair is (cc_flow), no start behind the seats
     const float left=static_cast<float>(gap_left_ms)*0.001f;
     float fx,fz;dir_of(hs_h,fx,fz);
     pc_x=hs_cx-fx*kRideSpeed*left;pc_z=hs_cz-fz*kRideSpeed*left;
@@ -1591,7 +1598,7 @@ static void hold_finish(Obj m,unsigned why) {
                       (hold_frames&0xFFFF)|(((gap_left_ms/10)&0xFF)<<16)|(((gap_len()/10)&0xFF)<<24));
         }
     }
-    if(side_mode){pair_home(m);++snaps;}
+    if(side_mode){pair_home(m,mod_features.duel_relay_cam && sc::kCcRoundCircle);++snaps;}
     follow_end();
     log_event("duel_manual_turnback",why|(side_mode<<4)|(flipped?1u<<8:0u),static_cast<unsigned>(static_cast<int>(turn*180.0f/kPi)+1000),
               (hold_frames&0xFFFF)|((eye_clamps&0xFF)<<16)|((ground_misses&0xFF)<<24));
@@ -1599,6 +1606,465 @@ static void hold_finish(Obj m,unsigned why) {
     log_event("duel_manual_ride",side_mode|(why<<4)|(fol_stopped?1u<<8:0u)|((ground_misses&0xFF)<<16),
               enc_i16(seen?ride_dmin:0.0f)|(enc_i16(seen?ride_dmax:0.0f)<<16),(ride_frames&0xFFFF)|((static_cast<unsigned>(ride_len*0.1f)&0xFFFF)<<16));
 }
+// ---- local447 combat camera and hit feel ([extensions] duel_relay_cam, user 2026-12-08 「1단계 바로 구현」, MANUAL_DUEL 10-20) ----
+// local452 (MANUAL_DUEL 10-21): one shot sc::kCcCam (sc::kCcTwoShots: the round / hold pair with a hard cut, off), the side the
+// player's duelist's at every cut, a hold whose player sits on the left of the travel turned around; the text below is local447's.
+// One side tracking shot of the relay scene from its first hold to the duel end: every tick of states 9..0x10 (hold, rounds 9 / 0xA /
+// 0xB / 0xD / 0xE) the stage camera is written last (duel_multi tick, after 37D600's clip, the hold camera and the riders), so the
+// original round clips, the hold's distance jumps (kGapDist / kHoldDist) and duel_multi's round pull-back (skipped while we own the
+// camera) no longer cut the view. The eye sits kCamAzim off the pair's travel axis on the player's side (fixed for the scene;
+// duel_manual_script cc_axis keeps a reversed heading on the same side), kCamPitch down, sc::cc_distance by headcount; target = the
+// pair's middle at chest height; both follow sc::cc_damp (kCcSmooth); the eye never under its ground + kEyeClear (that floor is damped
+// too). A middle jumping more than sc::kCcSnap in one frame (state 9's re-seat, a hold start) is a match cut (no glide over the jump).
+// The rotation is the absolute one (sc::cam_abs); the scene's first write is read back in the same tick (eye within kEyeApplied,
+// forward / up within kQuatFwd / kQuatUp): no block for kQuatTries ticks or a wrong read-back ends this camera for the run (cc_dead,
+// a wrong rotation also sets abs_dead), and the earlier cameras run again from the next tick. A rider box (seats, extras on stage) off
+// the screen marks the scene; the next round boundary (state 9 begins, or a hold begins) widens once (sc::cc_widen), never mid-round.
+// Hit feel: the hit is the original's once-flag of the HP step (decompile 1a4a447d: 377350 state 0xB +0x4BC, 377E60 state 0xD +0x4B8 /
+// +0x4BC / +0x4C0, 377930 state 0xE +0x4B8; each also writes the seat HP +0x15C / +0x31C). On the tick it rises: hit-stop (the scene
+// timer +0x4B0 and both seats' place / heading put back after each tick for sc::cc_hit stop_ms; a state or round change ends it at
+// once; rider actions are never changed: local310 / v16.7 lessons; the model animation is not ours and may play on), a shake on the
+// eye, and for a big hit (state 0xD / 0xE, a special in the 합, the last 합) the punch zoom. Results are untouched.
+static const unsigned kCcLogs=80,kCcOutEvery=4;
+static bool cc_on,cc_dead,cc_verified,cc_out,cc_have,cc_hold_prev,cc_punch,cc_pre_ok;
+static unsigned cc_serial=~0u,cc_vtries,cc_last_state,cc_frames,cc_snaps,cc_widens,cc_hits,cc_bigs,cc_stops,cc_outs,cc_logs,cc_fighters;
+static float cc_D,cc_side,cc_ux,cc_uz,cc_vux,cc_vuz,cc_floor,cc_vfloor,cc_dt=1.0f/60.0f;
+static V3 cc_T,cc_E,cc_vT,cc_vE,cc_mid;
+static LARGE_INTEGER cc_qpc;
+static float cc_hit_t=-1.0f,cc_shake_amp,cc_shake_s;   // seconds since the last hit (-1 none)
+static unsigned cc_pre_state,cc_pre_round,cc_pre_f[4];
+// local452: the shot in use (0 none yet, 1 one shot or the round shot, 2 the hold shot of sc::kCcTwoShots; a change is a cut), the
+// framing shot's distance (widened once a boundary when a rider left it), the cuts logged, the
+// 일격 scene (a player duel whose original block rolled 일격: duel_manual_begin why 0x12, the original states play; the camera and its
+// shake / punch only, from state 8 to the end, nothing of the scene is written), per-scene screen direction / nearest seat counts.
+// local457: the pair's real motion (smoothed steps of the middle; the travel axis while it moves), the geometry log count, the
+// flow (state 9's re-seat moved back onto the ride: the pair's middle last tick, moves made)
+static float cc_mv_x,cc_mv_z;static V3 cc_mlast;static bool cc_mlast_ok,cc_flow_ok;static V3 cc_flow_mid;
+static unsigned cc_geo_logs,cc_flow_moves,cc_flow_logs;
+static unsigned cc_mode,cc_cut_logs,cc_form;static float cc_hold_D,cc_wide=1.0f,cc_fov_k=1.0f,cc_shake_now;
+static float cc_fovy=-1.0f;static void rec_reset();   // local466 duel_rec
+static unsigned cc_circle_logs,cc_circle_ticks,cc_mirrors;static sc::FlowState cc_fs;   // local467 round flow (sc::flow_step)
+static Obj oh_scene;static unsigned oh_serial=~0u,oh_player;
+static unsigned cc_dir_r,cc_dir_l,cc_inner,cc_outer,cc_flips;
+static float cc_freeze_ms,cc_freeze_timer,cc_freeze_pos[2][4],cc_freeze_drift;
+static unsigned cc_freeze_state,cc_freeze_round,cc_freeze_frames;
+static void cc_reset() {
+    cc_on=cc_verified=cc_out=cc_have=cc_hold_prev=cc_punch=cc_pre_ok=false;
+    cc_vtries=cc_last_state=cc_frames=cc_snaps=cc_widens=cc_hits=cc_bigs=cc_stops=cc_outs=cc_logs=cc_fighters=0;
+    cc_hit_t=-1.0f;cc_freeze_ms=0.0f;cc_freeze_drift=0.0f;cc_freeze_frames=0;
+    cc_dir_r=cc_dir_l=cc_inner=cc_outer=cc_flips=0;cc_mode=cc_cut_logs=0;
+    cc_mv_x=cc_mv_z=0.0f;cc_mlast_ok=cc_flow_ok=false;cc_fs=sc::FlowState{};cc_mirrors=0;rec_reset();cc_geo_logs=cc_flow_moves=cc_flow_logs=cc_circle_logs=cc_circle_ticks=0;cc_form=~0u;cc_wide=1.0f;cc_fov_k=1.0f;cc_shake_now=sc::kCcCam.shake;
+}
+static bool cc_oh(Obj m) {return mod_features.duel_relay_cam && m && m==oh_scene && oh_serial==dm::scene_serial;}
+static bool cc_live(Obj m) {
+    return (mod_features.duel_relay_cam && scene && m==scene && on && !bailed && !auto_original && engine_on) || cc_oh(m);
+}
+static unsigned cc_player(Obj m) {return cc_oh(m)?oh_player:player_side;}
+static bool cc_owns(Obj m) {return cc_on && !cc_dead && cc_live(m);}
+// duel_cam_scene (scene end or stop): army why (1 duel end, 2 the scene left: bail / original / new scene, 3 camera dead) | frames
+// written << 8 (cap 0xFFFF), value snaps | widens << 8 | off-screen marks << 16, hex hits | big hits << 8 | hit-stop ticks << 16.
+static void cc_stop(unsigned why) {
+    if(!cc_on)return;
+    cc_on=false;
+    log_event("duel_cam_scene",why|((cc_frames<65535u?cc_frames:65535u)<<8),(cc_snaps&0xFF)|((cc_widens&0xFF)<<8)|((cc_outs&0xFFFF)<<16),
+              (cc_hits&0xFF)|((cc_bigs&0xFF)<<8)|((cc_stops&0xFFFF)<<16));
+    // duel_cam_dir (local452): army sampled frames with the riders running screen-right | screen-left << 16, value frames with the
+    // player's duelist nearer the eye | farther << 16, hex side + 2 (1 right of the travel, 3 left) | side changes << 8 | 일격 scene << 16.
+    log_event("duel_cam_dir",(cc_dir_r&0xFFFF)|((cc_dir_l&0xFFFF)<<16),(cc_inner&0xFFFF)|((cc_outer&0xFFFF)<<16),
+              static_cast<unsigned>(static_cast<int>(cc_side)+2)|((cc_flips&0xFF)<<8)|(oh_serial==dm::scene_serial?1u<<16:0u));
+}
+// The pair now: middle (x, z, the seats' mean height), the travel axis when both ride one way (false: keep the axis in use).
+static bool cc_pair(Obj m,V3 &mid,float &fx,float &fz) {
+    Obj sa=seat(m,0),sb=seat(m,1);
+    mid=V3{(dm::flt(sa,0xC0)+dm::flt(sb,0xC0))*0.5f,(dm::flt(sa,0xC4)+dm::flt(sb,0xC4))*0.5f,(dm::flt(sa,0xC8)+dm::flt(sb,0xC8))*0.5f};
+    const float ha=dm::flt(sa,0xF0),hb=dm::flt(sb,0xF0),sx=std::sin(ha)+std::sin(hb),sz=std::cos(ha)+std::cos(hb),n=std::sqrt(sx*sx+sz*sz);
+    if(!(n>1.0f))return false;   // riding apart (a clash): the axis stays
+    fx=sx/n;fz=sz/n;return true;
+}
+// duel_cam_start: army fighters | side + 1 << 8 | axis from the seats << 10, value distance.
+static void cc_start(Obj m) {
+    const bool oh=cc_oh(m);
+    cc_reset();cc_on=true;
+    if(oh)cc_fighters=2;
+    else for(unsigned s=0;s<2;++s)for(unsigned i=0;i<kMembers;++i)if(member[s][i])++cc_fighters;
+    cc_D=cc_hold_D=sc::cc_view(true).dist;
+    {   // local452: the game's vertical FOV against the preview's (sc::cc_fov_scale). duel_cam_fovk: army game fovy in 0.01 degrees, value
+        // the distance factor * 1000, hex the preview's fovy in 0.01 degrees
+        float c[80];unsigned vt=0;
+        if(!dm::read_cam(c,vt) && c[49]>0.0f) {
+            const float fovy=2.0f*std::atan(1.0f/c[49])*180.0f/kPi;
+            cc_fovy=fovy;
+            cc_fov_k=sc::cc_fov_scale(fovy);
+            log_event("duel_cam_fovk",static_cast<unsigned>(fovy*100.0f),static_cast<unsigned>(cc_fov_k*1000.0f),static_cast<unsigned>(sc::kCcPreviewFovY*100.0f));
+        }
+    }
+    V3 mid;float fx=0.0f,fz=1.0f;
+    const bool axis=cc_pair(m,mid,fx,fz);
+    if(!axis) {
+        if(oh){const float h=dm::flt(seat(m,oh_player),0xF0);fx=std::sin(h);fz=std::cos(h);}   // the player's duelist's heading
+        else dir_of(hs_h,fx,fz);
+    }
+    cc_ux=fx;cc_uz=fz;cc_vux=cc_vuz=0.0f;
+    // local452: the side is taken at every cut from the player's seat (sc::cc_side_toward; frame), sc::kCcSide until then
+    cc_side=sc::kCcSide;
+    log_event("duel_cam_start",(cc_fighters&0xFF)|(static_cast<unsigned>(cc_side+1.0f)<<8)|(axis?1u<<10:0u)|(oh?1u<<11:0u),
+              enc_u16(cc_D),0);
+}
+static float cc_tick_dt() {
+    LARGE_INTEGER now;QueryPerformanceCounter(&now);
+    if(!qpc_freq.QuadPart)QueryPerformanceFrequency(&qpc_freq);
+    float dt=1.0f/60.0f;
+    if(cc_qpc.QuadPart && qpc_freq.QuadPart)dt=static_cast<float>(static_cast<double>(now.QuadPart-cc_qpc.QuadPart)/static_cast<double>(qpc_freq.QuadPart));
+    cc_qpc=now;
+    if(dt<0.0f || dt>0.25f)dt=1.0f/60.0f;
+    else if(dt>0.05f)dt=0.05f;
+    return dt;
+}
+// The first write read back (the apply rewrites the block in the same tick, MOD_DEV_LESSONS L local290). duel_cam_verify: army result
+// (0 good, 1 no block yet, 2 the eye is not ours, 3 forward / up off) | tries << 8, value forward dot * 1000 + 1000 | up dot << 16, hex eye gap.
+static unsigned cc_verify(V3 E,V3 F,V3 U) {
+    float c[80];unsigned vt=0;
+    if(dm::read_cam(c,vt)){if(++cc_vtries>=kQuatTries)log_event("duel_cam_verify",1|(cc_vtries<<8),0,vt&0xFFFF);return 1;}
+    // duel_cam_fov (local452, once a scene with the first read-back): the projection's scales c[44] / c[49] give the horizontal /
+    // vertical field of view: army 2 atan(1 / c[44]) in 0.01 degrees, value 2 atan(1 / c[49]) in 0.01 degrees, hex c[44] * 1000.
+    if(c[44]>0.0f && c[49]>0.0f)
+        log_event("duel_cam_fov",static_cast<unsigned>(2.0f*std::atan(1.0f/c[44])*18000.0f/kPi),static_cast<unsigned>(2.0f*std::atan(1.0f/c[49])*18000.0f/kPi),
+                  static_cast<unsigned>(c[44]*1000.0f));
+    const float e3[3]={E.x,E.y,E.z},gap=dm::zoom_dist(c,e3);
+    V3 Fb{c[63],c[67],c[71]},Ub{c[61],c[65],c[69]},Ue=U;
+    const bool axes=vunit(Fb) && vunit(Ub) && vunit(Ue);
+    const float df=axes?vdot(Fb,F):-1.0f,du=axes?vdot(Ub,Ue):-1.0f;
+    const unsigned r=gap>=kEyeApplied?2u:!(df>kQuatFwd && du>kQuatUp)?3u:0u;
+    log_event("duel_cam_verify",r|(cc_vtries<<8),enc_dot(df)|(enc_dot(du)<<16),enc_u16(gap));
+    return r;
+}
+// A rider box off the screen in the block just applied (every kCcOutEvery frames): seats and the extras on stage, feet and head.
+static bool cc_offscreen(Obj m) {
+    float c[80];unsigned vt=0;
+    if(dm::read_cam(c,vt))return false;
+    auto out=[&](Obj x) {
+        for(float up:{0.0f,295.0f}) {
+            const dm::ZoomClip k=dm::zoom_clip(c,dm::flt(x,0xC0),dm::flt(x,0xC4)+up,dm::flt(x,0xC8));
+            if(k.w<1.0f || std::fabs(k.x)>0.95f*k.w || std::fabs(k.y)>0.95f*k.w)return true;
+        }
+        return false;
+    };
+    for(unsigned s=0;s<2;++s)if(out(seat(m,s)))return true;
+    for(unsigned r=0;r<2;++r)for(unsigned s=0;s<2;++s)if(dm::rider_on_stage(r,s) && out(dm::slot_of(dm::bank(r),s)))return true;
+    return false;
+}
+// local452: the riders' screen direction through the block just applied (the pair riding together only) and which seat is nearer the
+// eye (counts only: the side is the player's, never flipped by what the screen shows).
+static void cc_screen_check(Obj m,V3 mid,bool together) {
+    float c[80];unsigned vt=0;
+    if(dm::read_cam(c,vt))return;
+    const unsigned me=cc_player(m);
+    Obj ps=seat(m,me),es=seat(m,1-me);
+    auto d2=[&](Obj x){const float dx=dm::flt(x,0xC0)-c[0],dz=dm::flt(x,0xC8)-c[2];return dx*dx+dz*dz;};
+    if(d2(ps)<=d2(es))++cc_inner;else ++cc_outer;
+    if(!together)return;
+    const dm::ZoomClip a=dm::zoom_clip(c,mid.x,mid.y,mid.z),k=dm::zoom_clip(c,mid.x+cc_ux*100.0f,mid.y,mid.z+cc_uz*100.0f);
+    if(a.w<1.0f || k.w<1.0f)return;
+    const float sx=k.x/k.w-a.x/a.w;
+    if(sx>0.0f)++cc_dir_r;else if(sx<0.0f)++cc_dir_l;
+}
+// ---- local466 duel_rec (diagnostic builds): the scene recorded at kRecHz for the preview player (user 「게임실행전에 게임하고 동일하게 ..
+// 일기토 를 볼 수 있음녀 좋을텐데」). Places relative to the scene's first recorded middle (rec_o, ground height), whole units.
+// tools/duel_rec_export.py turns the lines into JSON (docs/MANUAL_DUEL.md 10-21). Per record:
+//   duel_rec_cam   army record | state << 16 | holding << 24 | 일격 << 25 | camera side right << 26, value eye x + 32768 | z << 16,
+//                  hex eye y + 32768 | aim y << 16
+//   duel_rec_aim   army record | fovy in 0.01 degrees << 16 (65535 unread), value aim x + 32768 | z << 16, hex engine round | player
+//                  side << 8 | ms since the scene start / 10 << 12
+//   duel_rec_seat  army record | kind (0 duelist, 1 extra) << 16 | side << 17 | rank << 18 | player's << 19, value x + 32768 | z << 16,
+//                  hex y + 32768 | facing (0..65535 = 0..2 pi) << 16
+// Started by duel_rec_start: army scene serial, value rec_o x as an int + 2^31, hex rec_o z + 2^31 (rec_o y in duel_rec_start2 value).
+#ifndef NO_RUNTIME_LOG
+static const float kRecHz=10.0f;static const unsigned kRecMax=3000;   // 5 minutes at 10 / s
+static float rec_acc;static unsigned rec_n,rec_serial;static bool rec_on;static V3 rec_o;static ULONGLONG rec_t0;
+static unsigned rec_ang(float h) {float a=std::fmod(h,2.0f*kPi);if(a<0.0f)a+=2.0f*kPi;return static_cast<unsigned>(a/(2.0f*kPi)*65535.0f)&0xFFFF;}
+static void rec_reset() {rec_on=false;rec_acc=0.0f;rec_n=0;}
+static void rec_frame(Obj m,unsigned state,V3 E,V3 T) {
+    if(rec_n>=kRecMax)return;
+    rec_acc+=cc_dt;
+    if(rec_on && rec_acc<1.0f/kRecHz)return;
+    rec_acc=0.0f;
+    Obj a=seat(m,0),b=seat(m,1);
+    if(!rec_on) {
+        rec_on=true;++rec_serial;rec_t0=GetTickCount64();
+        rec_o=V3{(dm::flt(a,0xC0)+dm::flt(b,0xC0))*0.5f,(dm::flt(a,0xC4)+dm::flt(b,0xC4))*0.5f,(dm::flt(a,0xC8)+dm::flt(b,0xC8))*0.5f};
+        log_event("duel_rec_start",rec_serial,static_cast<unsigned>(static_cast<long long>(rec_o.x)+2147483648LL),static_cast<unsigned>(static_cast<long long>(rec_o.z)+2147483648LL));
+        log_event("duel_rec_start2",rec_serial,static_cast<unsigned>(static_cast<long long>(rec_o.y)+2147483648LL),static_cast<unsigned>(kRecHz));
+    }
+    const unsigned n=rec_n++&0xFFFF;
+    const auto xz=[&](float x,float z){return enc_i16(x-rec_o.x)|(enc_i16(z-rec_o.z)<<16);};
+    log_event("duel_rec_cam",n|((state&0xFF)<<16)|(holding?1u<<24:0u)|(cc_oh(m)?1u<<25:0u)|(cc_side>0.0f?1u<<26:0u),xz(E.x,E.z),enc_i16(E.y-rec_o.y)|(enc_i16(T.y-rec_o.y)<<16));
+    const unsigned ms10=static_cast<unsigned>((GetTickCount64()-rec_t0)/10)&0xFFFFF;
+    log_event("duel_rec_aim",n|((cc_fovy>0.0f?static_cast<unsigned>(cc_fovy*100.0f)&65535u:65535u)<<16),xz(T.x,T.z),
+              (static_cast<unsigned>(duel.round)&0xFF)|((player_side&0xF)<<8)|(ms10<<12));
+    for(unsigned s2=0;s2<2;++s2) {
+        Obj x=seat(m,s2);
+        log_event("duel_rec_seat",n|((s2&1u)<<17)|(s2==player_side?1u<<19:0u),xz(dm::flt(x,0xC0),dm::flt(x,0xC8)),enc_i16(dm::flt(x,0xC4)-rec_o.y)|(rec_ang(dm::flt(x,0xF0))<<16));
+    }
+    for(unsigned r=0;r<2;++r)for(unsigned s2=0;s2<2;++s2) {
+        float p4[4];
+        if(!dm::rider_pose(r,s2,p4))continue;
+        log_event("duel_rec_seat",n|(1u<<16)|((s2&1u)<<17)|(r<<18)|(s2==player_side?1u<<19:0u),xz(p4[0],p4[2]),enc_i16(p4[1]-rec_o.y)|(rec_ang(p4[3])<<16));
+    }
+}
+#else
+static void rec_reset() {}
+static void rec_frame(Obj,unsigned,V3,V3) {}
+#endif
+static void cc_frame_raw(Obj m) {
+    if(cc_serial!=dm::scene_serial){cc_stop(2);cc_reset();cc_serial=dm::scene_serial;}
+    const bool live=cc_live(m);
+    const unsigned state=dword(m,0x4A0);
+    const bool oh=cc_oh(m);
+    if(!cc_on) {
+        if(!live || cc_dead || abs_dead || !(oh?state==8:holding) || state>=0x11)return;   // relay: the first hold; 일격: its strike (state 8)
+        cc_start(m);
+    }
+    if(!live || cc_dead){cc_stop(cc_dead?3u:2u);return;}
+    if(state>=0x11){cc_stop(1);return;}
+    const float dt=cc_dt;
+    if(cc_hit_t>=0.0f)cc_hit_t+=dt;
+    // a round boundary: the hold shot's one widening (never mid-round)
+    const bool boundary=(state==9 && cc_last_state!=9) || (holding && !cc_hold_prev);
+    cc_last_state=state;cc_hold_prev=holding;
+    // a rider off the screen: one widening (sc::kCcWiden) at the next boundary, once a scene; local457: off (the user framed every
+    // formation and asked for closer; local456 widened 1415 -> 1769 in both scenes of its run)
+    if(sc::kCcWidenOn && boundary && cc_out && cc_wide<sc::kCcWiden) {
+        cc_out=false;cc_wide=sc::kCcWiden;++cc_widens;
+        log_event("duel_cam_widen",cc_widens,enc_u16(cc_hold_D*cc_wide),state);
+    }
+    if(state<(oh?8u:9u))return;
+    // local452: the shot (user 「이런식의 느낌」, San11 duel): the hold shot while a hold runs (gap, 교대, 난입, the full hold), the round shot
+    // otherwise and in the 일격 scene; a change is a hard cut
+    const unsigned mode=sc::kCcTwoShots && !oh && holding?2u:1u;
+    // local452 (user values 「이렇게 한번 해보자」): the camera of the formation on stage (sc::form_cam; the 일격 scene is 1:1), its distance
+    // scaled to the game's FOV (cc_fov_k). duel_cam_form (on a change, up to the cut logs): army player count | enemy count << 4 |
+    // state << 8, value distance, hex azimuth.
+    unsigned np=1,ne=1;
+    if(!oh) {
+        const unsigned ps=player_side;
+        for(unsigned r=0;r<2;++r){if(dm::rider_on_stage(r,ps))++np;if(dm::rider_on_stage(r,ps^1u))++ne;}
+    }
+    const sc::CcView &view=sc::kCcTwoShots?sc::cc_view(mode==2u):sc::form_cam(np,ne);
+    const bool framing=!sc::kCcTwoShots || mode==2u;   // the shot that keeps every rider in (widened)
+    const bool mode_cut=cc_mode!=0u && mode!=cc_mode;
+    const unsigned form=np|(ne<<4);
+    if(form!=cc_form && cc_cut_logs<20){++cc_cut_logs;log_event("duel_cam_form",form|((state&0xFF)<<8),enc_u16(view.dist*cc_fov_k),enc_u16(view.azim_deg));}
+    cc_form=form;cc_hold_D=view.dist*cc_fov_k;cc_shake_now=view.shake;
+    cc_mode=mode;cc_D=framing?cc_hold_D*cc_wide:view.dist*cc_fov_k;
+    Obj st=nullptr,cam=stage_camera(st);
+    if(!cam || cam_dead)return;
+    V3 mid;float fx=cc_ux,fz=cc_uz;
+    bool together=cc_pair(m,mid,fx,fz);
+    // local457: the travel is the pair's real motion while it moves (the seats' heading only when it stands); local456's round shots
+    // were reported from behind with azimuth 140 (in front), so the heading may not be the motion there (duel_cam_geo measures it)
+    const float hfx=fx,hfz=fz;
+    {
+        const float mdx=mid.x-cc_mlast.x,mdz=mid.z-cc_mlast.z;
+        if(cc_mlast_ok && mdx*mdx+mdz*mdz<sc::kCcSnap*sc::kCcSnap){cc_mv_x=cc_mv_x*0.85f+mdx;cc_mv_z=cc_mv_z*0.85f+mdz;}
+        else{cc_mv_x=cc_mv_z=0.0f;}
+        cc_mlast=mid;cc_mlast_ok=true;
+    }
+    const float mv=std::sqrt(cc_mv_x*cc_mv_x+cc_mv_z*cc_mv_z);
+    const bool moving=mv>sc::kCcMoveMin;
+    if(moving){fx=cc_mv_x/mv;fz=cc_mv_z/mv;together=true;}
+    // local452: a pair riding the other way is a cut onto the same screen direction (local447 kept the axis, so the riders then ran
+    // the other way on the screen: 「언제는 왼쪽으로 가다가 언제는 오른쪽으로」)
+    const bool reversed=together && sc::cc_reversed(fx,fz,cc_ux,cc_uz);
+    bool gok=false;const float g=dm::ground_at(m,mid.x,mid.z,gok);
+    V3 Td{mid.x,(gok && g>mid.y?g:mid.y)+view.aim,mid.z};
+    const float jx=mid.x-cc_mid.x,jz=mid.z-cc_mid.z;
+    const bool snap=!cc_have || reversed || mode_cut || jx*jx+jz*jz>sc::kCcSnap*sc::kCcSnap;
+    cc_mid=mid;
+    if(snap) {
+        cc_ux=fx;cc_uz=fz;cc_vux=cc_vuz=0.0f;
+        // local452 (user 「원래는 플레이어가 안쪽으로」): the camera on the player's duelist's side of the travel at every cut
+        Obj ps=seat(m,cc_player(m));
+        const float lat=(dm::flt(ps,0xC0)-mid.x)*-cc_uz+(dm::flt(ps,0xC8)-mid.z)*cc_ux;
+        const float side=sc::cc_side_toward(lat,cc_side);
+        if(side!=cc_side){cc_side=side;++cc_flips;}
+        if(cc_cut_logs<20) {   // duel_cam_cut (up to 20 a scene): army shot | state << 8 | reversed << 16 | shot changed << 17, value side + 2, hex lateral + 32768
+            ++cc_cut_logs;
+            log_event("duel_cam_cut",mode|((state&0xFF)<<8)|(reversed?1u<<16:0u)|(mode_cut?1u<<17:0u),static_cast<unsigned>(static_cast<int>(cc_side)+2),enc_i16(lat));
+        }
+    }
+    else {
+        cc_ux=sc::cc_damp(cc_ux,fx,cc_vux,sc::kCcAxisSmooth,dt);cc_uz=sc::cc_damp(cc_uz,fz,cc_vuz,sc::kCcAxisSmooth,dt);
+        const float n=std::sqrt(cc_ux*cc_ux+cc_uz*cc_uz);
+        if(n>1e-3f){cc_ux/=n;cc_uz/=n;}else{cc_ux=fx;cc_uz=fz;}
+    }
+    Td.x+=cc_ux*view.ahead;Td.z+=cc_uz*view.ahead;   // local452: the aim along the travel (sc::CcView ahead)
+    float o3[3];sc::cc_offset(cc_ux,cc_uz,cc_side,view.azim_deg*kPi/180.0f,view.pitch_deg*kPi/180.0f,o3);
+    const V3 o{o3[0],o3[1],o3[2]};
+    const V3 Ed=vadd(Td,vmul(o,cc_D));
+    bool fok=false;const float gf=dm::ground_at(m,Ed.x,Ed.z,fok);
+    const float floor_d=fok?gf+kEyeClear:-1e9f;
+    // local465: the spring works on the aim and eye relative to the pair's middle (cc_T / cc_E are offsets from M), so the shot moves
+    // with the riders and only turns and height changes glide. local447-457 sprang the world points: at the ride's 1200 / s the
+    // critically damped 0.3 s spring trails by 1200 x 0.3 = 360, so in every ride (holds) the aim sat behind the pair and the eye
+    // about 360 nearer: the pair low on the screen, the shot close (user 「대기화면」 vs the rounds, local457).
+    // The offsets spring in the travel's frame (ahead, left, up): on the circle the frame turns with the axis and the spring adds no
+    // turn lag of its own (world offsets lagged the circle's 0.86 rad / s by another 0.3 s, about 15 degrees of azimuth).
+    const V3 M{mid.x,0.0f,mid.z};
+    const auto to_frame=[&](V3 v){return V3{v.x*cc_ux+v.z*cc_uz,v.y,-v.x*cc_uz+v.z*cc_ux};};
+    const auto from_frame=[&](V3 v){return V3{v.x*cc_ux-v.z*cc_uz,v.y,v.x*cc_uz+v.z*cc_ux};};
+    const V3 Tdo=to_frame(vsub(Td,M)),Edo=to_frame(vsub(Ed,M));
+    if(snap) {
+        if(cc_have)++cc_snaps;
+        cc_T=Tdo;cc_E=Edo;cc_vT=cc_vE=V3{0.0f,0.0f,0.0f};cc_floor=floor_d;cc_vfloor=0.0f;cc_have=true;
+    } else {
+        cc_T=V3{sc::cc_damp(cc_T.x,Tdo.x,cc_vT.x,sc::kCcSmooth,dt),sc::cc_damp(cc_T.y,Tdo.y,cc_vT.y,sc::kCcSmooth,dt),sc::cc_damp(cc_T.z,Tdo.z,cc_vT.z,sc::kCcSmooth,dt)};
+        cc_E=V3{sc::cc_damp(cc_E.x,Edo.x,cc_vE.x,sc::kCcSmooth,dt),sc::cc_damp(cc_E.y,Edo.y,cc_vE.y,sc::kCcSmooth,dt),sc::cc_damp(cc_E.z,Edo.z,cc_vE.z,sc::kCcSmooth,dt)};
+        if(fok)cc_floor=cc_floor<-1e8f?floor_d:sc::cc_damp(cc_floor,floor_d,cc_vfloor,sc::kCcSmooth,dt);
+    }
+    if(cc_E.y<cc_floor)cc_E.y=cc_floor;
+    // hit feel on top of the smoothed shot (never fed back into the spring)
+    V3 T=vadd(M,from_frame(cc_T)),E=vadd(M,from_frame(cc_E));
+    if(cc_punch && cc_hit_t>=0.0f && view.punch>0.0f)E=vadd(T,vmul(vsub(E,T),sc::cc_punch(cc_hit_t,view.punch)));
+    float sh[3];sc::cc_shake(cc_hit_t,cc_shake_s,cc_shake_amp,sh);
+    const V3 shv{sh[0],sh[1],sh[2]};
+    T=vadd(T,shv);E=vadd(E,shv);
+    if(E.y<cc_floor)E.y=cc_floor;
+    V3 F=vsub(T,E);
+    if(!vunit(F))return;
+    const V3 U=vsub(V3{0.0f,1.0f,0.0f},vmul(F,F.y));
+    const float f3[3]={F.x,F.y,F.z},u3[3]={U.x,U.y,U.z};
+    alignas(16) float cur[4],cq[4],q[4];
+    if(!sc::cam_abs(f3,u3,q) || !cam_get_safe(cam,cur,cq))return;
+    alignas(16) float e4[4]={E.x,E.y,E.z,cur[3]};
+    if(!cam_set_safe(st,cam,e4,q))return;
+    ++cc_frames;
+    rec_frame(m,state,E,T);
+    // duel_cam_geo (local457, at the first frame, every 120 frames and at a reversal, up to 40 a scene): army state | shot << 8 |
+    // holding << 12 | moving << 13, value the eye's ground distance from the aim | eye height over the aim << 16, hex dot(eye direction,
+    // travel in use) | dot(seats' heading, motion) << 16 (both * 1000 + 1000; the second 1000 when standing)
+    if((cc_frames==1 || cc_frames%120==0 || reversed) && cc_geo_logs<40) {
+        ++cc_geo_logs;
+        const float ex=E.x-T.x,ez=E.z-T.z,eh=std::sqrt(ex*ex+ez*ez);
+        const float de=eh>1.0f?(ex*cc_ux+ez*cc_uz)/eh:0.0f,dh=moving?(hfx*cc_mv_x+hfz*cc_mv_z)/mv:0.0f;
+        log_event("duel_cam_geo",(state&0xFF)|(mode<<8)|(holding?1u<<12:0u)|(moving?1u<<13:0u),enc_u16(eh)|(enc_u16(E.y-T.y)<<16),enc_dot(de)|(enc_dot(dh)<<16));
+    }
+    if(!cc_verified) {
+        const unsigned r=cc_verify(E,F,U);
+        if(r==0)cc_verified=true;
+        else if(r==3){abs_dead=true;cc_dead=true;}
+        else if(r==2 || cc_vtries>=kQuatTries)cc_dead=true;
+        if(cc_dead){log_event("duel_cam_dead",r,cc_frames,0);cc_stop(3);}
+        return;
+    }
+    if(cc_frames%kCcOutEvery==0)cc_screen_check(m,mid,together);
+    if(framing && !cc_out && cc_frames%kCcOutEvery==0 && cc_offscreen(m)){cc_out=true;++cc_outs;}   // the framing shot keeps every rider in
+}
+// Before the scene tick: the state, round and the hit once-flags (+0x4B8 / +0x4BC / +0x4C0) the tick may raise; the frame time.
+static void cc_before_raw(Obj m) {
+    cc_dt=cc_tick_dt();   // once a tick: the hit-stop and the camera share it
+    cc_pre_ok=cc_live(m);
+    if(!cc_pre_ok)return;
+    cc_pre_state=dword(m,0x4A0);cc_pre_round=dword(m,0x4A8);
+    for(unsigned i=0;i<4;++i)cc_pre_f[i]=dword(m,0x4B8+4*i);   // +0x4C4: state 8's (일격) HP step (379790)
+}
+static void cc_freeze_end(unsigned why) {   // duel_cam_freeze: army why (1 time up, 2 state or round changed) | ticks << 8, value drift put back (whole units)
+    if(cc_freeze_ms<=0.0f && !cc_freeze_frames)return;
+    log_event("duel_cam_freeze",why|((cc_freeze_frames&0xFFFF)<<8),enc_u16(cc_freeze_drift),0);
+    cc_freeze_ms=0.0f;cc_freeze_frames=0;cc_freeze_drift=0.0f;
+}
+// After the scene tick (before the relay's own frame and the riders): a running hit-stop puts the timer and the seats back; else a
+// once-flag that rose this tick is a hit. duel_cam_hit (up to kCcLogs a scene): army state | big << 8 | flags risen << 9 | camera ours
+// << 12 | hit-stop << 13, value seat HP side 0 | side 1 << 16, hex engine round | timer * 100 << 8.
+// local457 flow (user 「합싸우는것도 매번 같은장소를 걷게하니까 한합겨루고 버벅버벅거리고」): state 9 re-seats the pair at the same place after
+// every 합 (the original round setup); outside a hold a jump of the pair's middle (sc::kCcSnap .. sc::kCcFlowMax) in states 9..0x10 is
+// moved back: both seats (place, the 37D930 target +0xE0 / +0xE8, height from the ground) by the jump, so the ride and the 합 go on
+// where the pair is. The round states re-centre +0x5D0 on the seats every frame. duel_cam_flow (up to 12 a scene): army state | moves
+// << 8, value the jump's x + 32768 | z << 16.
+// local465 circle (user 16:56 「합겨룰떄도 원을돌게 만들어야함. 안그러면 지형이 이상한곳으로 가버려」): outside a hold the rounds ride the
+// hold's circle on: every tick both seats' heading (+0xF0, 37D930 moves 0x0C along it) turns by the pair's forward step / kCircleR
+// towards the camera side (hold_ride's turn), cc_phi the turn so far against the original's frame. A heading the original rewrote
+// (not the value written last tick) gets cc_phi on top. State 9's re-seat (a jump of the middle) is turned about the original middle by
+// the player's heading change (last tick's - the re-seat's) and moved back onto the ride, so the 합 starts on the circle where the pair
+// is. duel_cam_circle (up to 40 a scene): a re-seat (local466): army state | re-seats << 8 | heading reset << 24 | mirrored << 25 | cam_side +1 << 26 | known by the original spot << 27 (local467),
+// value places' turn in degrees + 1000 | heading's turn + 1000 << 16, hex the player's lateral (hs_l sense, + 32768) before a mirror; every 120 round ticks: army state | 0xFF << 8, value cc_phi in degrees + 1000 | forward step + 32768 << 16, hex headings the
+// original changed | of those taken as resets << 16.
+static void cc_flow(Obj m,unsigned state) {
+    if(!cc_on || cc_oh(m)){cc_fs.ok=cc_fs.hd_ok=false;cc_flow_ok=false;return;}
+    const bool run=!holding && state>=9 && state<=0x10;
+    sc::ReSeat rs[2];
+    for(unsigned k=0;k<2;++k){Obj x=seat(m,k);rs[k]=sc::ReSeat{dm::flt(x,0xC0),dm::flt(x,0xC8),dm::flt(x,0xE0),dm::flt(x,0xE8),dm::flt(x,0xF0)};}
+    const sc::FlowOut o=sc::flow_step(cc_fs,rs,player_side,run,cam_side,kCircleR,sc::kCcRoundCircle);
+    cc_flow_mid=V3{cc_fs.mid_x,0.0f,cc_fs.mid_z};cc_flow_ok=true;
+    if(!o.moved)return;
+    for(unsigned k=0;k<2;++k) {
+        Obj x=seat(m,k);
+        dm::flt(x,0xC0)=rs[k].x;dm::flt(x,0xC8)=rs[k].z;dm::flt(x,0xE0)=rs[k].tx;dm::flt(x,0xE8)=rs[k].tz;dm::flt(x,0xF0)=rs[k].h;
+        bool ok=false;const float fl_y=dm::ground_at(m,rs[k].x,rs[k].z,ok);
+        if(ok)dm::flt(x,0xC4)=fl_y;
+    }
+    if(o.reseat) {
+        cc_flow_moves=cc_fs.moves;cc_mirrors=cc_fs.mirrors;
+        if(cc_flow_logs<12){++cc_flow_logs;log_event("duel_cam_flow",(state&0xFF)|((cc_flow_moves&0xFFFF)<<8),enc_i16(o.dx)|(enc_i16(o.dz)<<16),0);}
+        if(cc_circle_logs<40){++cc_circle_logs;log_event("duel_cam_circle",(state&0xFF)|((cc_flow_moves&0xFFFF)<<8)|(o.hd_reset?1u<<24:0u)|(o.mirrored?1u<<25:0u)|(cam_side>0.0f?1u<<26:0u)|(o.by_spot?1u<<27:0u),
+            static_cast<unsigned>(static_cast<int>(o.turn*180.0f/kPi)+1000)|(static_cast<unsigned>(static_cast<int>(o.hturn*180.0f/kPi)+1000)<<16),enc_i16(o.hl));}
+    } else if(++cc_circle_ticks%120u==0u && cc_circle_logs<40u) {
+        ++cc_circle_logs;log_event("duel_cam_circle",(state&0xFF)|(0xFFu<<8),
+            static_cast<unsigned>(static_cast<int>(cc_fs.phi*180.0f/kPi)+1000)|(enc_i16(o.step)<<16),(cc_fs.rewrites&0xFFFF)|((cc_fs.resets&0xFFFF)<<16));
+    }
+}
+static void cc_after_raw(Obj m) {
+    if(!cc_pre_ok)return;
+    const unsigned state=dword(m,0x4A0),rnd=dword(m,0x4A8);
+    const bool same=state==cc_pre_state && rnd==cc_pre_round;
+    if(cc_freeze_ms>0.0f) {
+        if(!same || state!=cc_freeze_state || rnd!=cc_freeze_round){cc_freeze_end(2);return;}
+        for(unsigned s=0;s<2;++s) {
+            Obj x=seat(m,s);
+            const float dx=dm::flt(x,0xC0)-cc_freeze_pos[s][0],dz=dm::flt(x,0xC8)-cc_freeze_pos[s][2];
+            cc_freeze_drift+=std::sqrt(dx*dx+dz*dz);
+            dm::flt(x,0xC0)=cc_freeze_pos[s][0];dm::flt(x,0xC4)=cc_freeze_pos[s][1];dm::flt(x,0xC8)=cc_freeze_pos[s][2];dm::flt(x,0xF0)=cc_freeze_pos[s][3];
+        }
+        dm::flt(m,0x4B0)=cc_freeze_timer;
+        ++cc_stops;++cc_freeze_frames;
+        cc_freeze_ms-=cc_dt*1000.0f;
+        if(cc_freeze_ms<=0.0f)cc_freeze_end(1);
+        return;
+    }
+    cc_flow(m,state);   // local457
+    if(!same)return;
+    unsigned rose=0;
+    for(unsigned i=0;i<4;++i)if(!cc_pre_f[i] && dword(m,0x4B8+4*i))rose|=1u<<i;
+    const bool oh=cc_oh(m);
+    rose&=oh?(state==8?8u:0u):state==0xB?2u:state==0xD?7u:state==0xE?1u:0u;
+    if(!rose)return;
+    bool big=true;   // 일격: the strike
+    if(!oh) {
+        const s11::RoundResult &rr=rounds[0].r;
+        const bool special=block_n>=1 && ((rr.side[0].special>=0 && rr.side[0].special<8) || (rr.side[1].special>=0 && rr.side[1].special<8));
+        big=state==0xD || state==0xE || special || final_ready;
+    }
+    const sc::CcHit h=sc::cc_hit(big,cc_shake_now);   // the shot in use (local452)
+    ++cc_hits;if(big)++cc_bigs;
+    const bool cam=cc_owns(m);
+    if(cam){cc_hit_t=0.0f;cc_shake_amp=h.shake_amp;cc_shake_s=h.shake_s;cc_punch=h.punch;}
+    const bool stop=!holding && !oh;   // the 일격 scene is never held (its states and seats stay the original's)
+    if(stop) {
+        cc_freeze_ms=h.stop_ms;cc_freeze_timer=dm::flt(m,0x4B0);cc_freeze_state=state;cc_freeze_round=rnd;cc_freeze_frames=0;cc_freeze_drift=0.0f;
+        for(unsigned s=0;s<2;++s){Obj x=seat(m,s);cc_freeze_pos[s][0]=dm::flt(x,0xC0);cc_freeze_pos[s][1]=dm::flt(x,0xC4);cc_freeze_pos[s][2]=dm::flt(x,0xC8);cc_freeze_pos[s][3]=dm::flt(x,0xF0);}
+    }
+    if(cc_logs<kCcLogs) {
+        ++cc_logs;
+        const float t100=dm::flt(m,0x4B0)*100.0f;
+        log_event("duel_cam_hit",(state&0xFF)|(big?1u<<8:0u)|(rose<<9)|(cam?1u<<12:0u)|(stop?1u<<13:0u),seat_hp(m),
+                  (static_cast<unsigned>(duel.round)&0xFF)|((t100>0.0f && t100<16777215.0f?static_cast<unsigned>(t100):0u)<<8));
+    }
+}
+// duel_cam_exception: army 1 camera / 2 before / 3 after (the feature stops for the run)
+static void cc_fault(unsigned where) {cc_dead=true;cc_on=false;cc_freeze_ms=0.0f;cc_pre_ok=false;log_event("duel_cam_exception",where,0,0);}
+static void cc_before(Obj m) {if(!mod_features.duel_relay_cam || !m || cc_dead)return;__try {cc_before_raw(m);}__except(EXCEPTION_EXECUTE_HANDLER) {cc_fault(2);}}
+static void cc_after(Obj m) {if(!mod_features.duel_relay_cam || !m || cc_dead)return;__try {cc_after_raw(m);}__except(EXCEPTION_EXECUTE_HANDLER) {cc_fault(3);}}
+static void cc_frame(Obj m) {if(!mod_features.duel_relay_cam || !m || cc_dead)return;__try {cc_frame_raw(m);}__except(EXCEPTION_EXECUTE_HANDLER) {cc_fault(1);}}
+
 // duel_multi's round crane: rounds keep the original rotation (local300: the user asked for the hold only; local299 never aimed either).
 static bool look_at(const float *,const float *,float *) {return false;}
 static bool aim_after(Obj,Obj,float *,float *) {return true;}
@@ -1921,6 +2387,17 @@ static void hold_begin(Obj m) {
             hs_f[s]=dx*fx+dz*fz;hs_l[s]=dx*fz-dz*fx;hs_dh[s]=wrap_pi(dm::flt(x,0xF0)-hs_h);
             if(std::fabs(hs_dh[s])>kSameHeading)heading_forced=true;   // not riding the same way: the ride eases both to one heading
         }
+        // local452 (user 「원래는 플레이어가 안쪽으로해서 오른쪽으로 달리던 화면」, always screen-right with the player inner): the combat
+        // camera stands on the player's side; a player whose hs_l is positive would get side -1 and run the pair screen-left (local457:
+        // the sign the game showed, sc::kCcSide); both turn around where they stand (local298's turn): the travel reverses. The turn is
+        // at the hold's cut (heading forced: the ride takes the new heading at once). duel_manual_turn: army side, value the player's
+        // seat hs_l + 32768. local456 turned on the other sign (every hold of its run, hs_l -140), which put the holds screen-left.
+        if(mod_features.duel_relay_cam && hs_l[player_side]>sc::kCcSideMin) {
+            log_event("duel_manual_turn",player_side,enc_i16(hs_l[player_side]),0);
+            hs_h=ph0=ph=wrap_pi(hs_h+kPi);
+            for(unsigned s=0;s<2;++s){hs_f[s]=-hs_f[s];hs_l[s]=-hs_l[s];hs_dh[s]=wrap_pi(hs_dh[s]-kPi);}
+            heading_forced=true;
+        }
         memcpy(off_f,hs_f,sizeof off_f);memcpy(off_l,hs_l,sizeof off_l);memcpy(off_dh,hs_dh,sizeof off_dh);
     }
     side_mode=0;side_wait=true;gap_shifted=false;gap_left_ms=0;verify_due=flipped=orig_ok=false;ride_t=0.0f;side_tries=eye_clamps=ground_misses=0;qpc_last.QuadPart=0;
@@ -2076,6 +2553,9 @@ static void decide(Obj m) {
     log_event("duel_manual_begin",why|((static_cast<unsigned>(prow)&0xF)<<8),(dm::id_of(arg_person[0])<<16)|dm::id_of(arg_person[1]),
               (static_cast<unsigned>(orig[sc::row_base(0)+2])&0xFF)|((static_cast<unsigned>(orig[sc::row_base(1)+2])&0xFF)<<8)|
               ((static_cast<unsigned>(orig[sc::row_base(0)+3])&0xFF)<<16)|((static_cast<unsigned>(orig[sc::row_base(1)+3])&0xFF)<<24));
+    if(why==0x12 && mod_features.duel_relay_cam) {   // local452: the original 일격 scene gets the combat camera (visuals only)
+        for(unsigned s=0;s<2;++s)if(static_cast<int>(dword(seat(m,s),0xA4))==prow){oh_scene=m;oh_serial=dm::scene_serial;oh_player=s;}
+    }
     if(why)return;
     scene=m;on=true;hold_due=true;player_side=side_of_row[prow];
     const int hp[2]={orig[sc::row_base(static_cast<int>(row_of_side[0]))+2],orig[sc::row_base(static_cast<int>(row_of_side[1]))+2]};

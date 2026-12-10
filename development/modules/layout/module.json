@@ -17,6 +17,7 @@
   "src/native_layout_client.inl",
   "src/native_layout_core.inl",
   "src/native_layout_present.inl",
+  "src/native_layout_input.inl",
   "src/native_layout_ui.inl",
   "tests/layout_fixture.cpp",
   "tests/layout_loader_mock.cpp",
@@ -31,6 +32,7 @@
   "src/layout_main.cpp",
   "src/native_layout_core.inl",
   "src/native_layout_present.inl",
+  "src/native_layout_input.inl",
   "src/native_layout_ui.inl",
   "src/native_layout_wait.inl",
   "src/native_unified_overlay.inl",
@@ -54,6 +56,7 @@
  ],
  "hook_owners": [
   "layout_events*",
+  "layout_input*",
   "layout_present*"
  ],
  "checks": [
@@ -69,6 +72,26 @@
  "provides": [],
  "uses": [],
  "hooks": [
+  {
+   "key": "GA_3F62D0",
+   "kind": "block",
+   "via": "direct",
+   "dll": "layout",
+   "owner": "layout_input_pressed",
+   "len": 8,
+   "policy": "refuse_if_changed",
+   "src": "src/native_layout_input.inl"
+  },
+  {
+   "key": "GA_3F6704",
+   "kind": "call",
+   "via": "direct",
+   "dll": "layout",
+   "owner": "layout_input",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_layout_input.inl"
+  },
   {
    "key": "GA_8678B0",
    "kind": "block",

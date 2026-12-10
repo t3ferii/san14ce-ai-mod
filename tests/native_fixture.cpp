@@ -16,6 +16,7 @@ static BOOL WINAPI fixture_flush(HANDLE process,LPCVOID address,SIZE_T size) {
 #undef FlushInstructionCache
 namespace lord_change {static void map_tick() {}}
 #include "../src/native_fast_menu.inl"
+#include "../src/computer_tactics.h"   // local362 trade_fit
 static std::map<unsigned, void *> functions;
 static std::map<Obj, unsigned> army_ids;
 static void *fixture_function(unsigned rva) {
@@ -57,6 +58,8 @@ static int __fastcall mock_resource(Obj) { return money; }
 static int __fastcall mock_hostile(unsigned a, unsigned b) { return a != b; }
 static Obj __fastcall mock_area(Obj tile) { auto found=tile_areas.find(tile);return found==tile_areas.end()?area:found->second; }
 static int __fastcall mock_distance(int a, int b) { return abs(a - b); }
+static Obj fixture_representative;   // local340 camp gate: what the mocked 22FC40 answers
+static Obj __fastcall mock_representative(Obj) { return fixture_representative; }
 static Obj __fastcall mock_origin(Obj) { return origin; }
 static Obj __fastcall mock_district(Obj) { return district; }
 static Obj __fastcall mock_goal(Obj, unsigned) { return goal; }
@@ -68,6 +71,7 @@ static unsigned __fastcall mock_siege_castle_hex(Obj) { return siege_castle_hex;
 static float __fastcall mock_route_speed(Obj,Obj,int,int,Obj tile) {return region_available && (!tile || valid(tile))?1.0f:0.0f;}
 static int __fastcall mock_daily_points(Obj army) {float s=*reinterpret_cast<float *>(army+0x180);return s>0?static_cast<int>(s*100):100;}
 static Obj __fastcall mock_terrain(Obj tile) {return tile;}
+static unsigned __fastcall mock_max_morale(Obj) {return 100;}   // 2026-12-07 band rule (230460)
 static int __fastcall mock_hex_cost(Obj) {return 100;}
 static int __fastcall mock_zone_flag(Obj a) { return a && a[0x34]?1:0; }
 static bool __fastcall mock_cap(Obj) {return cap_reached;}
@@ -221,7 +225,7 @@ BIND(0x22E450,mock_person_force); BIND(0x2C6D40,mock_unlocked);
     BIND(0x61C90,mock_original); BIND(0x32DD00,mock_day); BIND(0x22F190,mock_goal_hex);
     BIND(0x2A9C90,mock_nearby); BIND(0x234020,mock_zone_flag); BIND(0x234590,mock_zone_flag); BIND(0xCC560,mock_region);
     original_damage=mock_damage;BIND(0x22CAD0,mock_active_formation);BIND(0x2B2550,mock_route_speed);
-    BIND(0x26AB00,mock_daily_points);BIND(0x233310,mock_terrain);BIND(0xBF1B0,mock_hex_cost);
+    BIND(0x26AB00,mock_daily_points);BIND(0x233310,mock_terrain);BIND(0x230460,mock_max_morale);BIND(0xBF1B0,mock_hex_cost);
     BIND(0x2CC1E0,mock_cap);BIND(0x16AFE0,mock_pair);original_adjacency=mock_adjacency;
     Obj manager=object(1);putptr(manager,0x28,manager);putptr(image,0x1B9D4F0,manager);
     for(unsigned rva : {0x20040u,0x1FFC0u,0x1FF40u,0x1F100u,0x1FE80u,0x1FEE0u}) BIND(rva,mock_alternative);
@@ -231,6 +235,7 @@ static unsigned checks,failures;
 static void check(bool condition, const char *description) {
     if (!condition) { fprintf(stderr, "FAIL: %s\n", description); ++failures; }
     ++checks;
+    order_layer::reset();   // local360: each case is its own AI turn (the cases share army ids and fixture_day)
 }
 static std::map<unsigned,Obj> catapult_bases;
 static unsigned catapult_base_lookups;
@@ -239,8 +244,10 @@ static Obj __fastcall mock_catapult_base(Obj,unsigned id) {
 }
 static Obj __fastcall mock_catapult_base_owner(Obj base) {return table(0xDF30,base[0x150],51);}
 static unsigned __fastcall mock_catapult_base_hex(Obj base) {return word(base,0x2A);}
+static int corps_node_seen=-1;
+static uint64_t __fastcall mock_corps_node(Obj,Obj,Obj) {corps_node_seen=corps_build_scope;return 7;}
 static void catapult_policy_tests(Obj army) {
-    auto saved_features=mod_features;auto saved_cache=catapult_ground_cache;auto saved_tile_areas=tile_areas;
+    auto saved_features=mod_features;auto saved_tile_areas=tile_areas;
     int saved_day=fixture_day;unsigned saved_lookups=catapult_base_lookups;
     const bool saved_strict=strict_build_rules;strict_build_rules=false;   // local166 base cache would add its own lookups
     auto saved_goal=functions[0x32E3B0],saved_owner=functions[0x22E3E0],saved_hex=functions[0x22F190];
@@ -262,82 +269,87 @@ static void catapult_policy_tests(Obj army) {
     put16(castle,0x4E,1);put16(castle,0x2A,48000);castle[0x150]=1;
     put16(gate,0x4E,52);put16(gate,0x2A,48005);gate[0x150]=1;
     put16(computer_castle,0x4E,2);put16(computer_castle,0x2A,48007);computer_castle[0x150]=2;
-    catapult_bases={{1,castle},{2,computer_castle},{52,gate}};catapult_ground_cache={};
+    catapult_bases={{1,castle},{2,computer_castle},{52,gate}};
     Obj force=table(0xDF30,2,51),definition=table(0x73958,6,30);
     auto allows=[&](unsigned i,Obj actor=nullptr) {return build_permission(actor?actor:force,tiles[i],definition,7);};
-    unsigned calls=build_permission_calls,lookups=catapult_base_lookups;
-    check(!mod_features.ai_catapult_block,"catapult policy code default is off");
-    check(allows(0) && build_permission_calls==calls+1 && permission_force==force && permission_tile==tiles[0] &&
-          permission_definition==definition && permission_policy==7,"option off forwards original arguments on castle region");
-    check(!build_permission(force,tiles[0],definition,0),"option off preserves native rejection");
-    check(!catapult_ground_cache.ready && catapult_base_lookups==lookups,"option off does not compute forbidden regions");
-    mod_features.ai_wall_block=false;mod_features.ai_catapult_block=true;calls=build_permission_calls;
-    check(!allows(0) && build_permission_calls==calls,"2026-10-29 owned castle region blocked even with AI center owner");
-    lookups=catapult_base_lookups;
-    check(!allows(1),"2026-10-29 first adjacent enemy-owned region blocked");
-    check(!allows(2),"2026-10-29 first adjacent player-owned region blocked");
-    check(allows(3),"2026-10-29 second neighbour allowed instead of recursive expansion");
-    check(allows(4),"2026-10-29 distant player-owned region allowed instead of center-owner rule");
-    check(!allows(5),"2026-10-29 owned gate region blocked instead of distance-six ring");
-    check(!allows(6),"2026-10-29 gate first adjacent region blocked regardless of hex distance");
-    check(allows(7) && allows(8),"2026-10-29 computer castle region and its neighbour allowed");
-    check(allows(9),"disabled adjacency bit does not protect its stored region ID");
-    check(catapult_base_lookups==lookups,"same world day player reuses forbidden region cache across candidate tiles");
-    check(allows(0,player),"player catapult forwarded in forbidden region");
-    check(allows(0,object(51)),"unregistered force catapult forwarded");
-    for(unsigned id:{4u,7u,9u})check(build_permission(force,tiles[0],table(0x73958,id,30),7),"other facility forwarded independently of catapult policy");
-    enabled=0;check(allows(0),"disabled module forwards catapult");enabled=1;
-    Obj normal_player=player,context=pointer(root,0x871E8);unsigned control=context[0x3A];player=object(0);
-    check(allows(0),"missing player force forwards catapult");context[0x3A]=0;
-    check(allows(0) && catapult_base_lookups==lookups,"observer mode forwards without rebuilding cache");
-    player=normal_player;context[0x3A]=static_cast<unsigned char>(control);
+    unsigned calls=build_permission_calls;
+    check(!mod_features.ai_build_control,"stage 1: ai_build_control code default is off");
+    {   // 2026-12-09: 투석대 is refused whatever the switches, so the forwarding is checked with the fort
+        Obj fort_def=table(0x73958,4,30);
+        check(build_permission(force,tiles[0],fort_def,7) && build_permission_calls==calls+1 && permission_force==force && permission_tile==tiles[0] &&
+              permission_definition==fort_def && permission_policy==7,"option off forwards original arguments");
+        check(!build_permission(force,tiles[0],fort_def,0),"option off preserves native rejection");
+        check(!allows(0),"2026-12-09: a computer 투석대 is refused with the switch off too");
+    }
+    // stage 1 (2026-11-30 combat redesign, decision 「투석대는 건설 허가에서 늘 막음」, user 「함정도 제거하고」): every computer
+    // 투석대 and trap is refused before the original runs; the player force and other kinds keep the original answer.
+    mod_features.ai_wall_block=false;mod_features.ai_build_control=true;calls=build_permission_calls;
+    check(!allows(0) && !allows(4) && !allows(9) && build_permission_calls==calls,"stage 1: a computer 투석대 is refused everywhere");
+    check(allows(0,player),"stage 1: player 투석대 forwarded");
+    check(allows(0,object(51)),"stage 1: unregistered force 투석대 forwarded");
+    for(unsigned id:{11u,12u,13u,14u,17u})check(!build_permission(force,tiles[0],table(0x73958,id,30),7),"stage 1: every computer trap kind refused");
+    for(unsigned id:{11u,12u,13u,14u,17u})check(build_permission(player,tiles[0],table(0x73958,id,30),7),"stage 1: player traps forwarded");
+    for(unsigned id:{3u,4u,7u})check(build_permission(force,tiles[0],table(0x73958,id,30),7),"stage 1: camp, fort and band keep the original answer");
+    check(!build_permission(force,tiles[0],table(0x73958,5,30),7),"2026-12-09: a computer watchtower is refused");
+    enabled=0;check(allows(0),"stage 1: disabled module forwards 투석대");enabled=1;
+    Obj normal_player=player,context=pointer(root,0x871E8);unsigned control=context[0x3A];
+    {   // stage 1: original corps build sorties. Inside 2AB90 / 37210 / 3A200 a computer force gets no permission at all; the mod's
+        // own check (build_possible), the daily re-check and the arrival re-check (outside those nodes) keep the original answer.
+        Obj camp=table(0x73958,3,30);
+        ++corps_build_scope;calls=build_permission_calls;
+        check(!build_permission(force,tiles[0],camp,7) && build_permission_calls==calls,"stage 1: inside a corps build node a computer camp is refused");
+        check(build_permission(player,tiles[0],camp,7),"stage 1: inside a corps build node the player force (direct and delegated) keeps the original answer");
+        ++build_unlock_scope;check(build_permission(force,tiles[0],camp,7),"stage 1: the mod's own check keeps the original answer inside a corps node");--build_unlock_scope;
+        mod_features.ai_build_control=false;check(build_permission(force,tiles[0],camp,7),"stage 1: switch off = original answer inside a corps node");
+        mod_features.ai_build_control=true;
+        enabled=0;check(build_permission(force,tiles[0],camp,7),"stage 1: disabled module = original answer inside a corps node");enabled=1;
+        --corps_build_scope;
+        check(build_permission(force,tiles[0],camp,7),"stage 1: outside the corps nodes (daily and arrival re-checks) the camp keeps the original answer");
+        // the three node wrappers raise the scope only around the original call and hand its result back unchanged
+        auto saved_area=functions[0x2AB90],saved_list=functions[0x37210],saved_hexes=functions[0x3A200];
+        BIND(0x2AB90,mock_corps_node);BIND(0x37210,mock_corps_node);BIND(0x3A200,mock_corps_node);
+        corps_node_seen=-1;
+        check(corps_build_area_node(force,nullptr,nullptr)==7 && corps_node_seen==1 && corps_build_scope==0,"stage 1: 2AB90 wrapper scopes the original");
+        corps_node_seen=-1;
+        check(corps_build_candidate_node(force,nullptr,nullptr)==7 && corps_node_seen==1 && corps_build_scope==0,"stage 1: 37210 wrapper scopes the original");
+        corps_node_seen=-1;
+        check(corps_build_hex_node(force,nullptr,nullptr)==7 && corps_node_seen==1 && corps_build_scope==0,"stage 1: 3A200 wrapper scopes the original");
+        functions[0x2AB90]=saved_area;functions[0x37210]=saved_list;functions[0x3A200]=saved_hexes;
+    }
     Progress p={};p.campaign=true;p.city=9;p.facility=6;p.construction_hex=48001;p.credit=true;p.build_chain=true;p.finished_build=true;
     army[0x150]=2;army[0x37]=8;army[0x46]=6;put16(army,0x42,48001);
-    mod_features.ai_catapult_block=false;
-    check(!cancel_catapult_order(army,p) && army[0x37]==8 && p.facility==6,"option off preserves catapult order");
-    mod_features.ai_catapult_block=true;unsigned finish=finalized;
-    check(cancel_catapult_order(army,p) && army[0x37]==13 && army[0x46]==0 && word(army,0x42)==48400 &&
+    mod_features.ai_build_control=false;army[0x46]=12;
+    check(!cancel_banned_build_order(army,&p) && army[0x37]==8 && army[0x46]==12,"stage 1: option off preserves a trap order");
+    army[0x46]=6;
+    mod_features.ai_build_control=true;unsigned finish=finalized;
+    check(cancel_banned_build_order(army,&p) && army[0x37]==13 && army[0x46]==0 && word(army,0x42)==48400 &&
           !p.facility && p.construction_hex==48400 && !p.credit && !p.build_chain && !p.finished_build &&
-          p.campaign && p.city==9 && finalized==finish+1,"2026-10-29 forbidden adjacent-region order cancelled preserving campaign");
-    army[0x37]=9;army[0x46]=6;put16(army,0x42,48005);
-    check(cancel_catapult_order(army,p),"2026-10-29 gate-region construction order cancelled");
-    army[0x37]=8;army[0x46]=6;put16(army,0x42,48003);
-    check(!cancel_catapult_order(army,p) && army[0x37]==8 && word(army,0x42)==48003,"2026-10-29 second-neighbour order retained");
-    put16(army,0x42,48004);
-    check(!cancel_catapult_order(army,p) && army[0x37]==8,"2026-10-29 distant player-region order retained");
-    put16(army,0x42,48001);army[0x150]=1;
-    check(!cancel_catapult_order(army,p) && army[0x37]==8 && army[0x46]==6,"player catapult order retained");army[0x150]=2;
-    player=object(0);context[0x3A]=0;
-    check(!cancel_catapult_order(army,p) && army[0x37]==8,"observer catapult order retained");
+          p.campaign && p.city==9 && finalized==finish+1,"stage 1: a computer 투석대 order is cancelled, the campaign kept");
+    army[0x37]=9;army[0x46]=12;put16(army,0x42,48005);
+    check(cancel_banned_build_order(army,&p),"stage 1: a computer trap order under way is cancelled");
+    army[0x37]=8;army[0x46]=6;put16(army,0x42,48001);army[0x150]=1;
+    check(!cancel_banned_build_order(army,&p) && army[0x37]==8 && army[0x46]==6,"stage 1: player 투석대 order retained");army[0x150]=2;
+    player=object(0);
+    check(allows(0) && !cancel_banned_build_order(army,&p) && army[0x37]==8,"stage 1: missing player force (not observer) forwards and keeps the order");
+    context[0x3A]=0;
+    check(!allows(0) && cancel_banned_build_order(army,&p),"stage 1: observer mode = every force is a computer force: 투석대 refused and cancelled");
     player=normal_player;context[0x3A]=static_cast<unsigned char>(control);
-    army[0x37]=4;check(!cancel_catapult_order(army,p),"stale catapult field cannot cancel city attack");
-    army[0x37]=8;army[0x46]=4;check(!cancel_catapult_order(army,p),"other facility order retained");
-    castle[0x150]=2;
-    check(!allows(0) && catapult_base_lookups==lookups,"same-day cache remains a snapshot of base ownership");
-    ++fixture_day;check(allows(0) && catapult_base_lookups==lookups+61,"day change rebuilds cache and removes captured castle regions");
-    castle[0x150]=1;lookups=catapult_base_lookups;
-    Obj alternate_root=static_cast<Obj>(malloc(0x90000));memcpy(alternate_root,root,0x90000);putptr(image,0x2780F60,alternate_root);
-    check(!allows(0) && catapult_base_lookups==lookups+61,"world change rebuilds cache even with same day and player");
-    putptr(image,0x2780F60,root);free(alternate_root);allows(0);lookups=catapult_base_lookups;
-    player=force;
-    check(!allows(7,normal_player) && catapult_base_lookups==lookups+61,"player force change rebuilds around the new player's castle");
-    player=normal_player;check(!allows(0),"restored player rebuilds its own region set");
-    catapult_bases.erase(1);put16(castle,0x4E,51);catapult_bases[51]=castle;
-    catapult_bases.erase(52);put16(gate,0x4E,61);catapult_bases[61]=gate;++fixture_day;
-    check(!allows(0) && !allows(5),"last castle and gate IDs included in forbidden region set");
-    lookups=catapult_base_lookups;mod_features.ai_catapult_block=false;++fixture_day;
-    check(allows(0) && catapult_base_lookups==lookups,"option off skips refresh even after key change");
+    army[0x37]=4;army[0x46]=6;check(!cancel_banned_build_order(army,&p),"stage 1: a stale kind field cannot cancel a city attack");
+    army[0x37]=8;army[0x46]=4;check(!cancel_banned_build_order(army,&p),"stage 1: a fort order is retained");
+    mod_features.ai_build_control=false;
     {   // local166 strict build rules (user 2026-11-15): computer force only, after the original permission accepts.
-        strict_build_rules=true;mod_features.ai_catapult_block=false;mod_features.ai_wall_block=false;++fixture_day;
+        strict_build_rules=true;mod_features.ai_build_control=false;mod_features.ai_wall_block=false;++fixture_day;
         Obj cat_def=table(0x73958,6,30),plain_def=table(0x73958,4,30);const unsigned char saved_class=cat_def[0x2C];cat_def[0x2C]=2;
+        // 2026-12-09: 투석대 is refused for a computer force whatever the switches; the spacing is checked with the camp (military class)
+        Obj mil_def=table(0x73958,3,30);const unsigned char saved_mil=mil_def[0x2C];mil_def[0x2C]=2;
         Obj t_near=object(47000),t_touch=object(47003),t_clear=object(47005),t_site=object(47002);t_site[0x12]=6;
         Obj saved_building=table(0x6DA98,2999,3000);slot(0x6DA98,2999,t_site);
-        check(!build_permission(force,t_near,cat_def,7),"local166: military site two hexes from an unfinished military facility refused");
-        check(!build_permission(force,t_touch,cat_def,7),"local166: military site next to a military facility refused");
-        check(build_permission(force,t_clear,cat_def,7),"local166: military site three hexes away allowed");
+        check(!build_permission(force,t_near,mil_def,7),"local166: military site two hexes from an unfinished military facility refused");
+        check(!build_permission(force,t_touch,mil_def,7),"local166: military site next to a military facility refused");
+        check(build_permission(force,t_clear,mil_def,7),"local166: military site three hexes away allowed");
         check(build_permission(force,t_near,plain_def,7),"local166: non-military facility not held to the military spacing");
         check(build_permission(player,t_near,cat_def,7),"local166: player force keeps the original check only");
-        check(!build_permission(force,t_clear,cat_def,0),"local166: original rejection still wins");
+        check(!build_permission(force,t_clear,mil_def,0),"local166: original rejection still wins");
         Obj t_inside=object(48011),t_outside=object(48012);
         check(!build_permission(force,t_inside,plain_def,7),"local166: any facility within 3 hexes of a castle footprint refused");
         check(build_permission(force,t_outside,plain_def,7),"local166: castle centre distance 5 allowed");
@@ -347,16 +359,17 @@ static void catapult_policy_tests(Obj army) {
               "local166: same hex, 3 hexes and non-military picks pass");
         check(!military_order_near(other,6,47101),"local166: an army's own order does not block it");
         enabled=0;check(build_permission(force,t_near,cat_def,7),"local166: combat AI off = original");enabled=1;
-        slot(0x7E838,499,saved_army);slot(0x6DA98,2999,saved_building);cat_def[0x2C]=saved_class;
+        slot(0x7E838,499,saved_army);slot(0x6DA98,2999,saved_building);cat_def[0x2C]=saved_class;mil_def[0x2C]=saved_mil;
         free(t_near);free(t_touch);free(t_clear);free(t_site);free(t_inside);free(t_outside);free(other);
     }
     for(unsigned i=0;i<10;++i) {slot(0x6CAF0,450+i,old_areas[i]);slot(0xE270,48000+i,old_tiles[i]);}
     slot(0x6CAF0,499,missing_area);tile_areas=saved_tile_areas;catapult_bases.clear();catapult_base_lookups=saved_lookups;
     functions[0x32E3B0]=saved_goal;functions[0x22E3E0]=saved_owner;functions[0x22F190]=saved_hex;
-    fixture_day=saved_day;catapult_ground_cache=saved_cache;mod_features=saved_features;strict_build_rules=saved_strict;
+    fixture_day=saved_day;mod_features=saved_features;strict_build_rules=saved_strict;
 }
 #include "domestic_fixture.inl"
 #include "obstacle_fixture.inl"
+#include "multiplay_fixture.inl"
 #include "campaign_revision_fixture.inl"
 #include "campaign_support_fixture.inl"
 #include "campaign_operation_fixture.inl"
@@ -440,6 +453,21 @@ static void fast_menu_tests() {
 }
 int main() {
     setup();
+    // 2026-12-06 combat unification stage 1: the legacy build sequence below exercises the retired computer writers and the
+    // original permission without the ledger; the new rules are checked in the 10.9 block (stage 1 permission section).
+    check(mod_build_ledger::rule_on && mod_build_ledger::retire_old_writers && !layer_retired::legacy_writers,
+          "10.9: game defaults: build ledger rule on, old computer builds and pre-layer siege writers off");
+    {   // 2026-12-07 (user 「컴퓨터 군세는 망루 투석대 짓지말고 지금처럼 요새/진, 군악대만」), 2026-12-09 (switches retired): 망루·투석대 always banned
+        const bool c=mod_features.ai_build_control;
+        mod_features.ai_build_control=false;
+        check(build_kind_banned(5) && build_kind_banned(6) && !build_kind_banned(3) && !build_kind_banned(4) && !build_kind_banned(7) && !build_kind_banned(13),
+              "10.18: game default: 망루 and 투석대 banned with every switch off, 진·요새·군악대 allowed; traps follow ai_build_control");
+        mod_features.ai_build_control=true;
+        check(build_kind_banned(13) && build_kind_banned(17),"stage 1: traps banned with ai_build_control");
+        mod_features.ai_build_control=c;
+    }
+    mod_build_ledger::rule_on=false;mod_build_ledger::retire_old_writers=false;
+    layer_retired::legacy_writers=true;   // 10.9 stage 4: the legacy siege-writer sequences (off in the game)
     fast_menu_tests();
     crash_diagnostic_tests();
     Obj army = object(1); army[0x150] = 2; put16(army,0x12,1); put16(army,0x58,1); put16(army,0x2A,101); slot(0x7E838,1,army); current_army = army;
@@ -468,17 +496,17 @@ int main() {
     // Saved 278FA0 calls 279190; emulate that edge to exercise builder fallback.
     {
         Progress saved=*p;unsigned char order[0x34];memcpy(order,army+0x2C,sizeof(order));
-        auto saved_cache=catapult_ground_cache;Obj old_tile=table(0xE270,200,48399);unsigned old_city=word(goal,0x4E);
-        slot(0xE270,200,center);put16(goal,0x4E,1);catapult_ground_cache={};
-        original_build_permission=mock_build_permission;mock_native_build_hook=true;mod_features.ai_catapult_block=true;
-        check(try_build(army,*p) && p->facility==4,"2026-10-29 castle-region catapult denial falls through to fortress via native permission");
+        Obj old_tile=table(0xE270,200,48399);unsigned old_city=word(goal,0x4E);
+        slot(0xE270,200,center);put16(goal,0x4E,1);
+        original_build_permission=mock_build_permission;mock_native_build_hook=true;mod_features.ai_build_control=true;
+        check(!try_build(army,*p) && !p->facility,"2026-12-09: try_build starts no siege facility (morale band only)");
         p->facility=6;p->construction_hex=105;
-        check(!continue_build(army,*p) && !p->facility,"2026-10-29 continued catapult plan rechecks castle-region permission");
-        mod_features.ai_catapult_block=false;mock_native_build_hook=false;catapult_ground_cache=saved_cache;
+        check(!continue_build(army,*p) && !p->facility,"stage 1: a continued 투석대 plan is dropped");
+        mod_features.ai_build_control=false;mock_native_build_hook=false;
         slot(0xE270,200,old_tile);put16(goal,0x4E,old_city);*p=saved;memcpy(army+0x2C,order,sizeof(order));
     }
     {   // [combat] mission_v2 siege ground (user 2026-11-01): sites stand 3..6 hexes from the hostile castle;
-        // a 건설 5 ruler fills regardless only while builder_ruler_fill is on.
+        // (builder_ruler_fill, the 건설 5 ruler exception, archived 2026-12-07: development/retired/20261207_builder_timer)
         Progress saved=*p;unsigned char order[0x34];memcpy(order,army+0x2C,sizeof(order));
         auto saved_hex=functions[0x22F190];BIND(0x22F190,mock_siege_castle_hex);mod_features.mission_v2=true;
         Obj force=table(0xDF30,2,51),ruler=object(77);unsigned short saved_ruler=word(force,0x10);
@@ -489,44 +517,26 @@ int main() {
             return try_build(army,*p);
         };
         check(hostile_city(army,9),"siege-ground fixture goal is hostile");
-        check(!attempt(107),"mission_v2: a site two hexes from the castle is inside its attack range");
-        check(!attempt(108) && !attempt(109),"local166: sites three and four hexes from the castle centre stay inside the footprint rule");
-        check(attempt(110) && p->facility && word(army,0x42)==105,"mission_v2: a site five hexes from the castle builds");
-        check(attempt(111) && p->facility,"mission_v2: a site six hexes from the castle builds");
-        check(!attempt(112) && !p->facility,"mission_v2: a site seven hexes from the castle is beyond siege ground");
-        {   // local264 (user 2026-11-19): a watchtower only while the catapult is not unlocked, a camp only while the fort is not
-            Obj tower=object(5);slot(0x73958,5,tower);   // the watchtower definition, for this block only
-            const unsigned saved_legal=legal_facilities;legal_facilities=(1u<<5)|(1u<<3);   // only watchtower and camp sites pass
-            check(!attempt(110) && !p->facility,"local264: an unlocked catapult/fort without a site leaves no watchtower or camp");
-            locked_facilities=(1u<<6)|(1u<<4);
-            check(attempt(110) && p->facility==5,"local264: a catapult the force has not unlocked lets the watchtower take its place");
-            locked_facilities=1u<<4;legal_facilities=1u<<3;
-            check(attempt(110) && p->facility==3,"local264: a fort the force has not unlocked lets the camp take its place");
-            locked_facilities=0;legal_facilities=saved_legal;slot(0x73958,5,nullptr);free(tower);
-        }
+        check(!attempt(107) && !attempt(110) && !attempt(111) && !p->facility,"2026-12-09: the retired siege ring builds nothing (try_build is band only)");
         Obj saved_owner=goal_owner,own=object(2);putptr(own,0,pointer(force,0));put16(own,0x10,2);goal_owner=own;
         check(!attempt(110),"mission_v2: without a hostile goal castle the army builds nothing");goal_owner=saved_owner;
         *reinterpret_cast<short *>(ruler+0x180)=20;
-        check(!attempt(107),"builder_ruler_fill off: a 건설 5 ruler keeps the siege-ground range");
-        mod_features.builder_ruler_fill=true;
-        check(attempt(107) && p->facility,"builder_ruler_fill on: a 건설 5 ruler builds outside the siege range");
-        mod_features.builder_ruler_fill=false;mod_features.mission_v2=false;
+        check(!attempt(107),"a 건설 5 ruler keeps the siege-ground range (no builder exception)");
+        mod_features.mission_v2=false;
         put16(force,0x10,saved_ruler);put16(goal,0x4E,saved_city);functions[0x22F190]=saved_hex;*p=saved;memcpy(army+0x2C,order,sizeof(order));
     }
     legal_facilities = (1u<<4)|(1u<<7)|(1u<<3);
-    check(try_build(army,*p) && p->facility==4,"unavailable catapult falls through to fortress");
+    // 2026-12-09: try_build is band only; the continue path below starts from a fort order the layer would write
+    check(set_build(army,4,105),"set_build writes a fort order");
+    p->facility=4;p->construction_hex=105;p->credit=false;p->build_chain=true;p->built_once=true;p->finished_build=false;
     check(!p->credit && army[0x37]==8 && army[0x38]==9 && word(army,0x42)==105,"build consumes one capture and sets native target");
     check(continue_build(army,*p),"keep planned construction before city attack");
     auto tile = table(0xE270,105,48399); put16(tile,0x1A,1); building[0x12]=4; building[0x13]=2; put16(building,0x14,500);
     check(continue_build(army,*p),"unfinished building continues");
     put16(building,0x14,1000); check(!continue_build(army,*p) && !p->facility,"completed building releases army"); put16(tile,0x1A,0);
     p->credit=true; money=0; check(!try_build(army,*p) && p->credit,"insufficient money does not issue building"); money=10000;
-    fixture_day+=10;legal_facilities=~0u; check(try_build(army,*p) && p->facility==6,"catapult has first priority after temporary resource retry");
-    p->facility=0;p->credit=true;locked_facilities=1u<<6;
-    check(try_build(army,*p) && p->facility && p->facility!=6,"local214: a catapult the force has not unlocked (one original check with the unlock on) falls through to the next missing type");
-    locked_facilities=0;
-    p->facility=0; p->credit=true; put16(ai_enemy,0x2A,105);
-    check(!try_build(army,*p),"occupied hex is rejected"); put16(ai_enemy,0x2A,0);
+    fixture_day+=10;legal_facilities=~0u;
+    p->facility=0;p->credit=false;p->build_chain=true;
     army[0x37]=4; army[0x38]=5; p->credit=false;
     check(apply_priority(army,nullptr,nullptr) && p->build_chain && army[0x37]!=11,"temporarily blocked captured-base construction cannot fall through into native retreat");
     Obj node=object(1); cut_available=true;
@@ -538,8 +548,8 @@ int main() {
     check(belongs_to_troops(army,troops2) && !belongs_to_troops(ai_enemy,troops2),
           "troop membership resolves object identity despite shared state fields");
     BIND(0x69AB0,mock_city_capture);
-    check(city_node(node,node,troops2)==1 && army[0x37]==8 && army[0x46]==6,
-          "city hook observes capture and builds for the actual troop group");
+    check(city_node(node,node,troops2)==1 && army[0x46]!=6,
+          "2026-12-09: city hook observes capture; the retired capture build starts no 투석대");
     BIND(0x69AB0,mock_original);
     // A new operation after the previous construction test. Target city 9
     // remains the strategic goal even when native construction changes action.
@@ -568,8 +578,8 @@ int main() {
     check(campaign_step(army,*p) && p->region_target==110,"unfinished region mission retained");
     region1[0x14]=2;put16(army,0x2A,110);observe_capture(army);
     check(p->credit,"next captured region grants fresh construction credit");
-    check(try_build(army,*p) && p->facility==6,"newly captured region repeats construction");
-    put16(tile,0x1A,1);building[0x12]=6;building[0x13]=2;put16(building,0x14,1000);
+    p->facility=4;p->construction_hex=105;p->credit=false;p->build_chain=true;   // 2026-12-09: a fort order, as the layer writes it
+    put16(tile,0x1A,1);building[0x12]=4;building[0x13]=2;put16(building,0x14,1000);
     check(!continue_build(army,*p) && p->finished_build,"finished construction keeps remembered campaign");
     check(campaign_step(army,*p) && p->region_target==120 && p->city==9,
           "construction completion proceeds to another region instead of returning home");
@@ -617,6 +627,30 @@ int main() {
     p->built_once=true;p->finished_build=true;p->return_deadline_day=219;calls=original_nodes;
     check(retreat_node(node,node,army)==1 && original_nodes==calls,
           "healthy army remains useful after construction protection expires");
+    {   // 2026-12-08 (user 「군악대를 왜 완공안하고 바로 다른행동하는거야」): a band under way is finished before the original retreat
+        std::vector<Progress> saved_progress(progress,progress+501);
+        unsigned char saved_army[0x400];memcpy(saved_army,army,sizeof(saved_army));
+        const bool saved_morale=mod_features.morale;mod_features.morale=true;
+        Obj band=object(120);band[0x12]=7;band[0x13]=static_cast<unsigned char>(army_force(army));put16(band,0x14,400);slot(0x6DA98,120,band);
+        mock_clear(army);put16(army,0x16,3000);army[0x37]=9;army[0x38]=0x0B;put16(army,0x3A,120);put16(army,0x42,120);
+        memset(p,0,sizeof(*p));observe_capture(army);p->facility=0;p->forced_return=false;
+        check(building_own_band(army),"2026-12-08 act 9 on an unfinished own band is a band build");
+        calls=original_nodes;
+        check(retreat_node(node,node,army)==1 && original_nodes==calls && army[0x37]==9,
+              "2026-12-08 a 3,000-soldier band builder skips the original retreat until the band stands");
+        put16(band,0x14,1000);
+        check(!building_own_band(army),"2026-12-08 a finished band is no build");
+        put16(band,0x14,400);army[0x37]=8;army[0x46]=7;
+        check(building_own_band(army),"2026-12-08 act 8 with build kind 7 is a band build");
+        army[0x37]=9;band[0x12]=4;
+        check(!building_own_band(army),"2026-12-08 act 9 on another kind is not a band build");
+        band[0x12]=7;put16(army,0x16,999);calls=original_nodes;
+        check(retreat_node(node,node,army)==2 && original_nodes==calls+1,"2026-12-08 under 1,000 soldiers the original retreat stands");
+        put16(army,0x16,3000);mod_features.morale=false;calls=original_nodes;
+        check(retreat_node(node,node,army)==2 && original_nodes==calls+1,"2026-12-08 morale switch off = original retreat");
+        slot(0x6DA98,120,nullptr);free(band);mod_features.morale=saved_morale;
+        memcpy(army,saved_army,sizeof(saved_army));memcpy(progress,saved_progress.data(),sizeof(progress));
+    }
     {   // User decision 2026-10-29: no work must fall through without forty idle days.
         std::vector<Progress> saved_progress(progress,progress+501);
         unsigned char saved_army[0x400];memcpy(saved_army,army,sizeof(saved_army));
@@ -641,12 +675,8 @@ int main() {
     // Continuous construction, actual cap vs no money, ownership/threat gates.
     put16(army,0x2A,101);p->build_center=100;p->build_chain=true;p->cycle_mask=1u<<4;p->credit=false;
     legal_facilities=(1u<<4)|(1u<<7);put16(tile,0x1A,0);region_tiles.clear();
-    check(try_build(army,*p) && p->facility==7,"completed fortress continues into music platform without another capture");
-    p->facility=0;p->build_chain=true;put16(human,0x2A,104);
-    check(try_build(army,*p) && p->build_chain,"nearby player presence alone cannot cancel a captured-base construction obligation");put16(human,0x2A,0);
-    p->credit=true;p->build_chain=true;cap_reached=true;
-    p->facility=0;army[0x46]=0;
-    check(!try_build(army,*p) && !p->credit && !p->build_chain,"allied capacity completion releases the captured-base obligation");
+    // 2026-12-09: the captured-base build chain (fort -> band, capacity release) is retired with the old try_build
+    p->facility=0;army[0x46]=0;p->credit=false;p->build_chain=false;
     Obj native_builder=object(1);army_ids[native_builder]=6;native_builder[0x1A]=100;slot(0x7E838,6,native_builder);
     native_builder[0x150]=2;put16(native_builder,0x12,1);put16(native_builder,0x2A,101);
     Progress *np=observe_capture(native_builder);check(!np->facility,"idle native unit has no construction assignment");
@@ -852,8 +882,8 @@ int main() {
     put16(army,0x2A,101);army[0x37]=4;army[0x38]=5;army[0x46]=0;put16(army,0x42,48400);
     memset(&progress[1],0,sizeof(progress[1]));center[0x14]=3;
     p=observe_capture(army);center[0x14]=2;observe_capture(army);
-    check(p->credit && try_build(army,*p) && p->facility==6,"demo region capture grants credit and starts construction");
-    check(apply_priority(army,node,node) && army[0x37]==8,"demo priority callback preserves ongoing construction");
+    check(p->credit,"demo region capture grants credit");
+    check(!try_build(army,*p) && !p->facility,"2026-12-09: the demo capture starts no retired build");
     put16(pair+8,0,2);*reinterpret_cast<unsigned *>(pair+12)=27;combat_pair_scores(pair,nullptr,nullptr);
     check(observed_adjacency>1.119f && observed_adjacency<1.121f,"demo AI battle uses four percent per full region");
     put16(pair+8,0,3);combat_pair_scores(pair,nullptr,nullptr);
@@ -946,13 +976,8 @@ int main() {
     }
     army[0x46]=0;army[0x37]=4;progress[1].facility=0;put16(army,0x42,48400);
     cap_reached=false;legal_facilities=1u<<4;money=10000;cut_available=false;
-    check(try_build(recovery,*rp) && rp->facility==4,"already-owned region can begin an eligible fortress after loading");
     legal_facilities=(1u<<6)|(1u<<4)|(1u<<7)|(1u<<3);rp->facility=0;rp->build_chain=true;rp->cycle_mask=0;
-    check(try_build(recovery,*rp) && rp->facility==6,"all four facilities available always select catapult before camp");
-    legal_facilities=(1u<<4)|(1u<<7)|(1u<<3);rp->facility=0;rp->build_chain=true;
-    check(try_build(recovery,*rp) && rp->facility==4,"unavailable catapult still selects fortress before music and camp");
-    legal_facilities=(1u<<7)|(1u<<3);rp->facility=0;rp->build_chain=true;
-    check(try_build(recovery,*rp) && rp->facility==7,"camp cannot precede an eligible music platform");
+    check(!try_build(recovery,*rp) && !rp->facility,"2026-12-09: the retired siege order (투석대 > 요새 > 군악대 > 진) starts nothing");
     pause_assembly(*rp);
     check(rp->staging_hex==48400,"construction keeps no artificial staging marker");
     rp->facility=0;rp->build_chain=false;rp->credit=false;recovery[0x46]=0;put16(recovery,0x42,48400);
@@ -1040,8 +1065,7 @@ int main() {
           "saved eight-thousand-soldier HEX hold immediately becomes active region movement without waiting");
     put16(active,0x2A,110);region1[0x14]=2;observe_capture(active);
     check(ap->credit && word(active,0x2A)==110,"regional movement reaches its center and records observed ownership change");
-    check(apply_priority(active,node,node) && active[0x37]==8 && ap->facility==6,
-          "occupation leads into eligible construction before any city assault");
+    apply_priority(active,node,node);   // 2026-12-09: the occupation build (투석대 first) is retired
     ap->facility=0;ap->credit=false;ap->build_chain=false;active[0x46]=0;put16(active,0x42,48400);
     region2[0x14]=3;region_tiles={region1,region2};
     check(campaign_step(active,*ap) && ap->region_target==120 && active[0x37]==1,
@@ -1075,9 +1099,10 @@ int main() {
           "human construction forwards force tile definition and fourth argument exactly");
     check(!build_permission(player,center,stone,0),"human illegal stone wall remains illegal under native rules");
     check(build_permission(player,center,stone,7),"player legal stone wall remains buildable");
-    mod_features.ai_catapult_block=false; // Existing non-wall baseline keeps the new option off.
-    for(unsigned facility:{6u,4u,7u,3u,11u,12u,14u,13u})
+    mod_features.ai_build_control=false; // Existing non-wall baseline keeps the stage 1 bans off.
+    for(unsigned facility:{4u,7u,3u,11u,12u,14u,13u})
         check(build_permission(ai_force,center,table(0x73958,facility,30),7),"AI non-wall native eligibility preserved");
+    check(!build_permission(ai_force,center,table(0x73958,6,30),7),"2026-12-09: AI 투석대 refused whatever the switches");
     center[0x14]=1;
     check(!build_permission(ai_force,center,earth,7),"AI wall stays blocked on a player-owned tile");
     center[0x14]=2;
@@ -1116,11 +1141,267 @@ int main() {
     check(destructible(wall_builder,neutral_wall),"neutral earthen wall destruction remains available");
     neutral_wall[0x12]=10;check(destructible(wall_builder,neutral_wall),"neutral stone wall destruction remains available");
     neutral_wall[0x13]=1;check(destructible(wall_builder,neutral_wall),"hostile player wall destruction remains available");
+    {   // local340 / stage 1 (2026-11-30 combat redesign): ai_build_control bans 투석대 and every trap from every computer build,
+        // siege_no_watchtower the watchtower; the original camp of a computer 61F10 group is refused (camp gate); our own 공성군세
+        // builds are no longer stopped (siege_no_build retired).
+        const unsigned char saved37=wall_builder[0x37],saved46=wall_builder[0x46];const unsigned short saved42=word(wall_builder,0x42);
+        const Progress saved_p=*wp;
+        for(unsigned k:{5u,17u})if(!valid(table(0x73958,k,30)))slot(0x73958,k,object(k));
+        auto def=[](unsigned k) {return table(0x73958,k,30);};
+        check(!mod_features.ai_build_control,"stage 1: ban switch default off in code");
+        for(unsigned k:{13u,17u})check(build_permission(ai_force,center,def(k),7),"stage 1: switches off = original trap permission");
+        for(unsigned k:{5u,6u})check(!build_permission(ai_force,center,def(k),7),"2026-12-09: computer 망루·투석대 refused whatever the switches");
+        mod_features.ai_build_control=true;calls=build_permission_calls;
+        check(!build_permission(ai_force,center,def(6),7) && build_permission_calls==calls,"stage 1: computer catapult refused before the original permission");
+        check(build_permission(player,center,def(6),7),"stage 1: player catapult keeps the original answer");
+        for(unsigned k:{11u,12u,13u,14u,17u})check(!build_permission(ai_force,center,def(k),7),"stage 1: computer trap refused");
+        check(!build_permission(ai_force,center,def(5),7),"local340: computer watchtower refused");
+        for(unsigned k:{3u,4u,7u})check(build_permission(ai_force,center,def(k),7),"stage 1: camp, fort and band keep the original answer");
+        check(build_permission(player,center,def(13),7),"stage 1: player trap keeps the original answer");
+        enabled=0;check(build_permission(ai_force,center,def(6),7),"stage 1: combat AI off = original permission");enabled=1;
+        check(!set_build(wall_builder,6,105) && !set_build(wall_builder,5,105) && !set_build(wall_builder,17,105),
+              "stage 1: set_build refuses banned kinds for a computer army");
+        wall_builder[0x37]=8;wall_builder[0x46]=6;put16(wall_builder,0x42,105);wp->facility=6;
+        check(cancel_banned_build_order(wall_builder,wp) && !wp->facility && wall_builder[0x46]==0 && wall_builder[0x37]==13,
+              "stage 1: a computer army's catapult order is taken back");
+        wall_builder[0x37]=9;wall_builder[0x46]=12;
+        check(cancel_banned_build_order(wall_builder,wp),"stage 1: a trap continue order is taken back");
+        wall_builder[0x37]=8;wall_builder[0x46]=4;
+        check(!cancel_banned_build_order(wall_builder,wp) && wall_builder[0x37]==8 && wall_builder[0x46]==4,"stage 1: a fort order is kept");
+        wall_builder[0x150]=1;wall_builder[0x46]=6;
+        check(!cancel_banned_build_order(wall_builder,wp) && wall_builder[0x46]==6,"stage 1: the player's catapult order is kept");
+        wall_builder[0x150]=2;
+        // wp is a campaign army (its group attacks city 9): its fort order stays (siege_no_build retired).
+        wall_builder[0x37]=8;wall_builder[0x46]=4;wp->campaign=true;
+        check(!cancel_banned_build_order(wall_builder,wp) && wall_builder[0x37]==8,"stage 1: a 공성군세's fort order is kept");
+        {   // 2026-12-06 combat unification stage 1 (COMBAT_REDESIGN 10.9): the mod build ledger and the retired computer writers
+            const bool saved_control=mod_features.ai_build_control;mod_features.ai_build_control=true;mod_build_ledger::rule_on=true;
+            const unsigned char s37=wall_builder[0x37],s46=wall_builder[0x46];const unsigned short s42=word(wall_builder,0x42);
+            const unsigned ch=fn<unsigned(__fastcall *)(Obj)>(GA(GA_22F830))(center);
+            unsigned char saved_class[3];for(unsigned i=0;i<3;++i) {saved_class[i]=def(3u+(i==2?4u:i))[0x2C];def(3u+(i==2?4u:i))[0x2C]=2;}   // camp 3, fort 4, band 7: military class
+            mod_build_ledger::adopted_root=nullptr;wall_builder[0x37]=4;   // a fresh world, nothing pending for this army
+            for(unsigned k:{3u,4u,7u})check(!build_permission(ai_force,center,def(k),7),"10.9: an original computer camp, fort or band outside the ledger is refused");
+            check(build_permission(player,center,def(4),7),"10.9: the player's fort keeps the original answer");
+            ++build_unlock_scope;check(build_permission(ai_force,center,def(4),7),"10.9: the mod's own site check (build_unlock_scope) is not refused");--build_unlock_scope;
+            mod_build_ledger::note(wall_builder,4,ch);
+            check(build_permission(ai_force,center,def(4),7),"10.9: a fort the mod ordered passes the daily and arrival re-check");
+            check(!build_permission(ai_force,center,def(3),7),"10.9: another kind on the same hex stays refused");
+            enabled=0;check(build_permission(ai_force,center,def(3),7),"10.9: combat AI off = original permission");enabled=1;
+            mod_build_ledger::adopted_root=nullptr;   // a load: the ledger starts again and adopts the pending computer orders
+            wall_builder[0x37]=8;wall_builder[0x46]=7;put16(wall_builder,0x42,static_cast<unsigned short>(ch));
+            check(build_permission(ai_force,center,def(7),7),"10.9: a computer band order pending at load is adopted and keeps going");
+            mod_build_ledger::retire_old_writers=true;
+            wall_builder[0x37]=4;wall_builder[0x46]=0;put16(wall_builder,0x42,48400);
+            const Progress kept=*wp;wp->credit=true;wp->build_chain=true;wp->facility=0;
+            check(!try_build(wall_builder,*wp) && !wp->facility && wall_builder[0x37]==4,"10.9: a computer army's capture-credit build is retired");
+            *wp=kept;mod_build_ledger::retire_old_writers=false;
+            wall_builder[0x37]=s37;wall_builder[0x46]=s46;put16(wall_builder,0x42,s42);
+            for(unsigned i=0;i<3;++i)def(3u+(i==2?4u:i))[0x2C]=saved_class[i];
+            mod_build_ledger::rule_on=false;mod_build_ledger::adopted_root=nullptr;mod_features.ai_build_control=saved_control;
+        }
+        {   // 2026-12-07 army_mod_label: the journal of one army and its label text
+            mod_features.army_mod_label=true;
+            const unsigned id=army_id(wall_builder);
+            wchar_t text[2048];
+            check(id && army_journal::describe(id,text,2048) && wcsstr(text,L"불러오기 전 출진"),"army label: no departure record = 불러오기 전 출진");
+            {army_journal::Reason why(L"모드 편성(시험)");army_journal::origin(wall_builder,army_journal::reason);}
+            for(unsigned i=0;i<8;++i)army_journal::note(wall_builder,L"판단 %u",i);
+            check(army_journal::describe(id,text,2048) && wcsstr(text,L"출진: 모드 편성(시험)") && !wcsstr(text,L"판단 1\n") &&
+                  wcsstr(text,L"판단 2") && wcsstr(text,L"판단 7"),"army label: the reason and the last six decisions (older ones drop)");
+            const unsigned char s37=wall_builder[0x37];const unsigned short s3a=word(wall_builder,0x3A);
+            army_journal::written(wall_builder,order_layer::kLayer,28);army_journal::flush();
+            check(army_journal::describe(id,text,2048) && wcsstr(text,L"모드(공성 레이어 · 레이어 이동"),"army label: the order the mod wrote is shown as the mod's");
+            put16(wall_builder,0x3A,static_cast<unsigned short>(s3a+1));
+            check(army_journal::describe(id,text,2048) && wcsstr(text,L"원작이 다시 씀"),"army label: an order changed after the mod's write is the original's");
+            put16(wall_builder,0x3A,s3a);wall_builder[0x37]=s37;
+            army_journal::entries[id].root=nullptr;   // a load
+            check(army_journal::describe(id,text,2048) && wcsstr(text,L"불러오기 전 출진") && !wcsstr(text,L"최근:"),"army label: a load starts the journal over");
+            {   // group kinds: an intercept group's target is a caution-troops id, never a castle
+                wchar_t g[128];army_journal::group_text(1,7,g,128);
+                check(wcsstr(g,L"요격") && wcsstr(g,L"경계군세 7"),"army label: kind 1 reads +0x16 as a caution-troops id");
+                army_journal::group_text(5,22050,g,128);check(wcsstr(g,L"건설") && wcsstr(g,L"(50,100)"),"army label: kind 5 reads a hex");
+                const unsigned char s10=wall_builder[0x10];wall_builder[0x10]=2;
+                check(army_journal::describe(id,text,2048) && wcsstr(text,L"수송대"),"army label: a transport says so");
+                wall_builder[0x10]=s10;
+            }
+            mod_features.army_mod_label=false;
+            check(!army_journal::describe(id,text,2048),"army label: switch off = no text");
+        }
+        {   // 2026-12-07 band rule: morale <= 70, or <= 80 % of the maximum (100 here), or a cut supply; never on a mountain way
+            const unsigned char s1a=wall_builder[0x1A],s26=wall_builder[0x26];unsigned short relays[5];
+            for(unsigned i=0;i<5;++i){relays[i]=word(wall_builder,0x2C+i*2);put16(wall_builder,0x2C+i*2,48400);}
+            wall_builder[0x26]=2;
+            wall_builder[0x1A]=81;check(!band_needed(wall_builder),"band rule: morale 81 of 100, supplied = no band");
+            wall_builder[0x1A]=80;check(band_needed(wall_builder),"band rule: morale 80 of 100 (80 %) = band");
+            wall_builder[0x1A]=95;wall_builder[0x26]=0;check(band_needed(wall_builder),"band rule: a cut supply = band");
+            for(unsigned i=0;i<5;++i)put16(wall_builder,0x2C+i*2,relays[i]);
+            wall_builder[0x1A]=s1a;wall_builder[0x26]=s26;
+        }
+        {   // 2026-12-07 cut test (retake_supplied_without): the foe of force 5 walks its own tiles to its base; a one-hex neck is cut
+            // by turning it and its neighbours, a four-hex-wide way is not.
+            std::vector<std::pair<unsigned,Obj>> made;
+            auto own_tile=[&](unsigned x,unsigned y){const unsigned h=y*220+x;Obj t=object(h);t[0x14]=5;slot(0xE270,h,t);made.push_back({h,t});};
+            for(unsigned x=60;x<=72;++x) {own_tile(x,150);if(x!=66)own_tile(x,151);}   // width 2, one hex wide at x = 66
+            const CutFoe narrow{150*220+60,150*220+72,5,8000};
+            check(retake_supplied_without(narrow,nullptr,0),"cut test: the foe is supplied along its own tiles");
+            unsigned turned[7];turned[0]=150*220+66;for(unsigned d=0;d<6;++d)turned[d+1]=sortie::neighbor(turned[0],d);
+            check(!retake_supplied_without(narrow,turned,7),"cut test: turning the one-hex neck and its neighbours cuts the foe off");
+            std::vector<unsigned> line;
+            // (the fixture distance is the hex number difference, so the reach is given in those units)
+            check(retake_cut_line_for(narrow,150*220+66,100000,line) && line.size()==1 && line[0]==150*220+66,"cut line: the one-hex neck is the line");
+            check(!retake_cut_line_for(narrow,0,0,line),"cut line: a line out of the unit's reach is not taken");
+            for(auto &m:made)slot(0xE270,m.first,nullptr);made.clear();
+            for(unsigned x=60;x<=72;++x)for(unsigned y=146;y<=154;++y)own_tile(x,y);   // nine hexes wide
+            check(retake_supplied_without(narrow,turned,7),"cut test: a wide way stays supplied");
+            {std::vector<unsigned> wide;check(!retake_cut_line_for(narrow,150*220+66,100000,wide),"cut line: no line of five hexes or fewer across a nine-hex way");}
+            for(auto &m:made)slot(0xE270,m.first,nullptr);
+        }
+        // original camp gate (61F10 CALLs 64907 / 64912): 11 hexes for a computer army, the real distance otherwise.
+        void *saved_rep=functions[0x22FC40];BIND(0x22FC40,mock_representative);fixture_representative=wall_builder;
+        put16(wall_builder,0x2A,101);
+        check(camp_gate_hook::representative(nullptr)==wall_builder,"stage 1: the watched representative CALL returns the original army");
+        check(camp_gate_hook::distance_gate(101,105)==11,"stage 1: camp reservation distance answers 11 for a computer army");
+        check(camp_gate_hook::distance_gate(101,105)==4,"stage 1: without the representative CALL just before, the real distance");
+        camp_gate_hook::representative(nullptr);
+        check(camp_gate_hook::distance_gate(101,120)==19,"stage 1: a real distance over 10 stays as it is");
+        camp_gate_hook::representative(nullptr);
+        check(camp_gate_hook::distance_gate(102,105)==3,"stage 1: a hex that is not the representative's keeps the real distance");
+        {   // no mod progress and a group that is not attacking (after a load): still a computer army, still refused
+            wp->campaign=false;wp->siege_unit=false;
+            Obj wt=table(0x7F8D8,word(wall_builder,0x58),500);
+            const unsigned short saved_mode=word(wt,0x14);
+            put16(wt,0x14,0);
+            camp_gate_hook::representative(nullptr);
+            check(camp_gate_hook::distance_gate(101,105)==11,"stage 1: the camp gate holds for any computer army");
+            put16(wt,0x14,saved_mode);
+        }
+        wall_builder[0x150]=1;camp_gate_hook::representative(nullptr);
+        check(camp_gate_hook::distance_gate(101,105)==4,"stage 1: the player's army keeps the real distance");
+        wall_builder[0x150]=2;
+        camp_gate_hook::failed=true;camp_gate_hook::representative(nullptr);
+        check(camp_gate_hook::distance_gate(101,105)==4,"stage 1: a refused gate CALL turns only the camp refusal off");
+        check(!build_permission(ai_force,center,def(6),7),"stage 1: the 투석대 ban stays when the camp gate is off");
+        camp_gate_hook::failed=false;
+        mod_features.ai_build_control=false;camp_gate_hook::representative(nullptr);
+        check(camp_gate_hook::distance_gate(101,105)==4,"stage 1: switch off = the real distance");
+        functions[0x22FC40]=saved_rep;fixture_representative=nullptr;
+        *wp=saved_p;wall_builder[0x37]=saved37;wall_builder[0x46]=saved46;put16(wall_builder,0x42,saved42);
+    }
+    {   // local351 military_layer / saturated_departures (docs/COMBAT_REDESIGN.md 10): the pure stage rules, and the switch-off, player
+        // and stamp cases of the layer's game side (its stages call the original only in-game; not verified here).
+        using namespace military_layer_policy;
+        check(fall_days(3000,0)==9999 && fall_days(3000,300)==10 && fall_days(3000,301)==10 && fall_days(0,10)==0,"local351: fall days round up, no damage = never");
+        check(fort_first(10,0,30000) && !fort_first(9,14999,30000) && fort_first(1,15000,30000) && !fort_first(1,0,0),
+              "local351: fort first when the target holds 10+ days or its garrison is half our army or more");
+        check(walk_days(0)==0 && walk_days(5)==2 && walk_days(10)==4,"local351: walk estimate 3 hexes a day");
+        check(spring_exit(5,2,0)==1 && spring_exit(4,2,19)==0 && spring_exit(0,2,20)==2,"local351: spring ends on buff >= walk + 3 or after 20 days");
+        check(fallback(kMarch,false,20) && fallback(kAssault,false,20) && !fallback(kMarch,false,19) && !fallback(kMarch,true,30) &&
+              !fallback(kBuild,false,30) && !fallback(kSpring,false,30),"local355: the safety valve only for a moving stage with nobody busy, after two turns still");
+        check(engaged(4,4) && engaged(5,0) && !engaged(4,5) && !engaged(1,0) && !engaged(8,1),"local355: a city / gate attack within 4 hexes of the target is busy for the valve");
+        check(own_spaced(5) && !own_spaced(4) && !own_spaced(1),"local355: the force's own military sites stand 5 hexes apart");
+        check(kSiteCapRange==5 && kOwnSpacing==4,"local357: the site-centred cap counts the force's own capped sites within 5 hexes; own sites stay 5 apart");
+        check(sight_radius(0)==3 && sight_radius(64)==3 && sight_radius(65)==6 && sight_radius(74)==6 && sight_radius(75)==9 && sight_radius(84)==9 &&
+              sight_radius(85)==12 && sight_radius(120)==12,"2026-12-09: the response sight by the commander's 지력 = 3/6/9/12 (user 「6/9/12/15 -> 3/6/9/12」)");
+        check(reachable(0.0f) && reachable(1.0f) && !reachable(1.01f) && !reachable(-1.0f),"local359: respond only to a foe the member reaches within 1순 (71270)");
+        check(response_allowed(kMarch,true) && response_allowed(kSpring,true) && response_allowed(kAssault,false) && !response_allowed(kAssault,true) &&
+              !response_allowed(kBuild,false),"local359: no response while building, nor in the target region during the assault");
+        check(kAssignRange==8 && kReachTries==3,"local359: the response takes hostile armies within 8 hexes of the foe (738A0); at most 3 reach checks");
+        check(helm_policy::reach_hexes(0,10,16,30)==16 && helm_policy::reach_hexes(10,0,16,30)==16 && helm_policy::reach_hexes(1,13,16,30)==16 &&
+              helm_policy::reach_hexes(2,13,16,30)==24 && helm_policy::reach_hexes(10,13,16,30)==30,
+              "local359: the helm reach = 1.3순 (156 ticks) of mobility over the hex cost, 16..30 hexes");
+        check(helm_policy::hold(true,0,99999,3000)==1 && helm_policy::hold(false,1,99999,3000)==2 && helm_policy::hold(false,0,12999,3000)==3 &&
+              helm_policy::hold(false,0,13000,3000)==0,"local355: a 조타 ship sails only with no foe within 10, none of its ships out and 3,000 + 10,000 at home");
+        {   // local360 order layer: one mod order family per army and AI turn
+            namespace ol = order_layer_policy;
+            check(ol::verdict(ol::kNone,ol::kCampaign)==ol::kTake && ol::verdict(ol::kCampaign,ol::kCampaign)==ol::kKeep &&
+                  ol::verdict(ol::kCampaign,ol::kHelm)==ol::kTake && ol::verdict(ol::kHelm,ol::kRetake)==ol::kDeny &&
+                  ol::verdict(ol::kLayer,ol::kCampaign)==ol::kDeny && ol::verdict(ol::kLayer,ol::kWork)==ol::kDeny &&
+                  ol::verdict(ol::kLayer,ol::kReturn)==ol::kTake && ol::verdict(ol::kReturn,ol::kLayer)==ol::kDeny &&
+                  ol::verdict(ol::kReturn,ol::kReturn)==ol::kKeep,"local360: a higher family takes the army over within the turn, a lower one skips");
+            check(ol::verdict(ol::kLayer,ol::kUrgent)==ol::kTake && ol::verdict(ol::kRetake,ol::kUrgent)==ol::kTake &&
+                  ol::verdict(ol::kHelm,ol::kUrgent)==ol::kTake && ol::verdict(ol::kNone,ol::kUrgent)==ol::kTake &&
+                  ol::verdict(ol::kReturn,ol::kUrgent)==ol::kDeny && ol::verdict(ol::kUrgent,ol::kUrgent)==ol::kKeep &&
+                  ol::verdict(ol::kUrgent,ol::kLayer)==ol::kDeny && ol::verdict(ol::kUrgent,ol::kWork)==ol::kDeny &&
+                  ol::verdict(ol::kUrgent,ol::kRelay)==ol::kDeny && ol::verdict(ol::kUrgent,ol::kCorrection)==ol::kKeep &&
+                  ol::verdict(ol::kUrgent,ol::kReturn)==ol::kTake,"2026-12-07: the urgent morale band ranks below a return, above every other family");
+            check(ol::verdict(ol::kLayer,ol::kCorrection)==ol::kKeep && ol::verdict(ol::kCampaign,ol::kCorrection)==ol::kKeep &&
+                  ol::verdict(ol::kNone,ol::kCorrection)==ol::kKeep && ol::verdict(ol::kReturn,ol::kCorrection)==ol::kDeny,
+                  "local360: a route correction (and the original's planned cut) rides on any owner but a return and claims nothing");
+            check(ol::verdict(ol::kNone,ol::kRelay)==ol::kKeep && ol::verdict(ol::kHelm,ol::kRelay)==ol::kKeep &&
+                  ol::verdict(ol::kLayer,ol::kRelay)==ol::kKeep && ol::verdict(ol::kRetake,ol::kRelay)==ol::kDeny &&
+                  ol::verdict(ol::kCampaign,ol::kRelay)==ol::kDeny && ol::verdict(ol::kWork,ol::kRelay)==ol::kDeny &&
+                  ol::verdict(ol::kReturn,ol::kRelay)==ol::kDeny,"local360: a supply relay only behind an original order, a 조타 ship or a military-layer member");
+            // local361: a rule's cancel inside the work scope (apply_priority) is no work write: it rides on a campaign owner, never on a return
+            order_layer::reset();
+            const bool claimed=order_layer::claim(army,ol::kCampaign,40);
+            bool work_refused,cancel_kept;
+            {order_layer::Scope work(ol::kWork);work_refused=!order_layer::allow(army,ol::kWork,3);cancel_kept=order_layer::allow_cancel(army,3);}
+            const bool still_campaign=order_layer::owner(1,game_day())==ol::kCampaign;
+            const bool returned=order_layer::claim(army,ol::kReturn,11),cancel_refused=!order_layer::allow_cancel(army,3);
+            order_layer::reset();
+            check(claimed && work_refused && cancel_kept && still_campaign && returned && cancel_refused,
+                  "local361: a banned-kind / wall / neutral-wall cancel is refused only under a return and claims nothing");
+            check(ctac::trade_fit(137,50,0) && !ctac::trade_fit(137,49,100) && ctac::trade_fit(138,0,60) && !ctac::trade_fit(138,100,59) &&
+                  ctac::trade_fit(139,0,0) && ctac::trade_fit(17,0,0),"local362: 아수라진 needs 무력 50, 안식사법 지력 60, 구갑대열 and the rest nothing");
+            check(military_layer_policy::sight_radius(64)==3 && military_layer_policy::sight_radius(85)==12,
+                  "local362 / 2026-12-09: the supply relay search radius = the layer sight by 지력 (3 below 65, 12 from 85, user 「같은 범위로 바꿔」)");
+        }
+        check(breach(100,5000,1,50,0)==100 && breach(100,5000,2,50,0)==150 && breach(100,5000,2,0,0)==100 && breach(100,5000,3,0,-200)==1 &&
+              breach(100,5000,3,0,20)==120 && breach(100,60,2,0,0)==60 && breach(0,100,2,10,0)==0,"local351: breach = the damage preview arithmetic");
+        check(saturated(70000) && !saturated(69999) && campaign::available(70000)==66000,"local351: a saturated city sends all but 4,000");
+        check(another_column(10000,2) && !another_column(9999,0) && !another_column(50000,3),"local351: up to 3 columns while 10,000+ can leave");
+        check(build_room(0,1) && build_room(2,1) && !build_room(3,1) && build_room(1,2) && !build_room(2,2),"local353: the building force's own facilities near the target stay below 4 in total");
+        // local367 (local363 log review): one fort per target, the band, the near base, the layer cut range, the detachments
+        check(build_exit(20,false,false)==0 && build_exit(21,false,false)==5 && build_exit(40,true,true)==0 && build_exit(40,true,false)==11 &&
+              build_exit(61,true,true)==5 && build_exit(60,true,true)==0,"local367: build waits while the fort rises (walk 20, stall, cap 60)");
+        check(kBandMembers==2 && kBandMin==1 && kBandMax==6,"2026-12-09: with a fort order and 2+ free members a band goes to the legal tile nearest the fort (searched up to 6)");
+        check(near_base(8,10,13) && !near_base(9,10,13) && !near_base(8,11,13) && !near_base(-1,0,10) && near_base(0,10,10) && kNearTries==2,   // 2026-12-07: 8 / 5
+              "local367: a base within 6 hexes and a detour of 3 or less comes before the route list");
+        check(cut_victim(true,false,-1) && !cut_victim(false,false,3) && cut_victim(false,true,6) && !cut_victim(false,true,7) && !cut_victim(false,true,-1),
+              "local367: a layer member also cuts a hostile computer army within 6 hexes; others player armies only");
+        check(detach_room(5000,0) && !detach_room(4999,0) && detach_room(9000,2) && !detach_room(9000,3),"local367: up to 3 detachments while 4,000 + 1,000 stay");
+        check(detach_formation(0,false)==2 && detach_formation(1,false)==6 && detach_formation(2,false)==7 && detach_formation(3,false)==5 &&
+              detach_formation(0,true)==6 && detach_formation(1,true)==2 && detach_formation(4,false)==0 && kDetachSoldiers==1000,
+              "2026-12-07: 봉시·장사·추행·학익, 장사 first on a mountain base");
+        Obj wt=table(0x7F8D8,word(wall_builder,0x58),500);
+        const unsigned short layer_saved_kind=word(wt,0x14),layer_saved_goal=word(wt,0x16);
+        put16(wt,0x14,10);put16(wt,0x16,9);
+        check(!mod_features.military_layer && !mod_features.saturated_departures && !mod_features.siege_detachments,"local351: both switches default off in code (local367: siege_detachments too)");
+        check(!military_layer::run(wt) && !military_layer::member(wall_builder),"local351: switch off = the original group tree, no layer member");
+        mod_features.military_layer=true;
+#ifndef SORTIE_FORMATION
+        check(!military_layer::run(wt) && !military_layer::member(wall_builder),"local351: without SORTIE_FORMATION the layer is absent (original tree)");
+#else
+        check(!military_layer::member(wall_builder),"local351: a group the layer never stepped keeps the older mod writers");
+        const unsigned char saved150=wall_builder[0x150];wall_builder[0x150]=1;
+        check(!military_layer::run(wt),"local351: a group with a player army runs the original tree");
+        wall_builder[0x150]=saved150;
+        military_layer::Mission &m=military_layer::missions[word(wall_builder,0x58)];
+        const military_layer::Mission saved_m=m;
+        m=military_layer::Mission{};m.root=world();m.group=wt;m.city=9;m.stamp=game_day();
+        check(military_layer::member(wall_builder),"local351: a member of a group the layer stepped today");
+        m.stamp=game_day()-1;check(military_layer::member(wall_builder),"local351: yesterday's step still counts (tree order unknown)");
+        m.stamp=game_day()-2;check(!military_layer::member(wall_builder),"local351: two days without a step = the older writers again");
+        m.stamp=-1000000;check(!military_layer::member(wall_builder),"local351: a fallback day clears the stamp");
+        m.stamp=game_day();put16(wt,0x16,8);check(!military_layer::member(wall_builder),"local351: a new group target ends the membership");
+        put16(wt,0x16,9);
+        m.stamp=-1000000;m.fallback_day=game_day()-10;
+        check(!military_layer::member(wall_builder) && military_layer::recent(wall_builder),"local355: ten days after a fallback the older build writers still skip the group");
+        m.fallback_day=game_day()-11;check(!military_layer::recent(wall_builder),"local355: eleven days after the last step or fallback the older writers return");
+        m.stamp=game_day()-3;check(military_layer::recent(wall_builder),"local355: a recent step counts as recent too");
+        m.stamp=game_day();m.fallback_day=-1000000;mod_features.military_layer=false;
+        check(!military_layer::recent(wall_builder),"local355: switch off = no recent layer group");
+        check(!military_layer::member(wall_builder),"local351: switch off = no layer member");
+        m=saved_m;
+#endif
+        mod_features.military_layer=false;put16(wt,0x14,layer_saved_kind);put16(wt,0x16,layer_saved_goal);
+    }
     catapult_policy_tests(wall_builder);
     slot(0x7E838,9,nullptr);
     unsigned allocated=next_handle;
     check(frees==allocated,"all temporary native lists released");
     obstacle_policy_tests();
+    multiplay_policy_tests();
     domestic_tests();
     recheck_tests();
     corridor_tests();
@@ -1235,8 +1516,8 @@ int main() {
         build_permission(player,center,earth,0);const int outside=seen_policy;original_build_permission=keep;
         check(inside==1 && inside_kept==7 && outside==0,"local216: inside the mod's own build check 0 becomes 1 (unlock check on); other calls keep their argument");
     }
-    check(installed_permission(ai_force,center,table(0x73958,6,30),7),
-          "actual installed native entry preserves AI catapult eligibility");
+    check(!installed_permission(ai_force,center,table(0x73958,6,30),7) && installed_permission(ai_force,center,table(0x73958,4,30),7),
+          "2026-12-09: actual installed native entry refuses an AI catapult, keeps the AI fort");
     adj_score=0;check(original_adjacency(center,2,&adj_score)==1.72f && adj_score==300,
                       "native trampoline preserves original return value, output pointer and stack");
     combat_scope={2,3,true};

@@ -11,6 +11,7 @@
   "wrappers": [
     {"name": "prepare_message_link", "site_arg": 1, "len_arg": 3, "kind": "jmp5", "why": "advisor entry JMP + NOP padding over the displaced instructions (native_advisor_briefing.inl)"},
     {"name": "prepare_picture_link", "site_arg": 1, "len_arg": 3, "kind": "jmp5", "why": "advisor picture hook, E9 + NOP padding (native_advisor_briefing.inl)"},
+    {"name": "prepare_entry", "site_arg": 1, "kind": "jmp5", "why": "multiplay whole-body entry JMP to a near relay, no return into the original (native_multiplay.inl)"},
     {"name": "jump_patch", "site_arg": 1, "len_arg": 2, "kind": "jmp5", "why": "drag_learn E9 + NOP padding over `length` bytes (native_drag_learn.inl)"}
   ],
   "bindings": [

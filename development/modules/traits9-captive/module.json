@@ -59,7 +59,8 @@
   "items": [
    {
     "section": "extensions",
-    "key": "traits9"
+    "key": "traits9",
+    "retired": true
    }
   ]
  },

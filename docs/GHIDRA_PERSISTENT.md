@@ -4,7 +4,7 @@
 
 ## 먼저 사용할 자료
 
-[원작 통합 조사본](../../San14Sim/docs/orig/README.md) → 해당 종류 문서·origlib → 저장한 함수 추출본 순서로 찾는다. 원작 EXE에 REA를 새로 열거나 전체 재분석하지 않는다. 게임 루트에서 다음을 사용한다.
+[원작 통합 조사본](../../San14Library/docs/orig/README.md) → 해당 종류 문서·origlib → 저장한 함수 추출본 순서로 찾는다. REA는 [SESSION_RULES](SESSION_RULES.md) 7절이 허용하는 일(재구성 대조 등)에만 언팩본에 쓴다(사용자 2026-11-26). 게임 루트에서 다음을 사용한다.
 
 ```powershell
 python -X utf8 AI_TacticsMod/tools/ghidra_full.py func 862030

@@ -3,6 +3,7 @@
     [string]$Modules='',
     [switch]$Gui,
     [string]$Note='',
+    [string]$Layout='',   # 2026-11-24: folder with a rebuilt ScreenLayout bank, passed to install_local.py prepare --layout
     [switch]$CheckOnly
 )
 # One command for the owner's local install from a worktree (2026-11-16 user: 검사·설치를 빨리빨리). Replaces the hand-run
@@ -36,7 +37,9 @@ function Invoke-Git([string]$repo) {   # git.exe; dash arguments are passed quot
     if($LASTEXITCODE -ne 0){throw ("git {0} failed in {1}: {2}" -f ($args -join ' '),$repo,($out -join ' '))}
     $out
 }
-if(-not $CheckOnly -and (Get-Process -Name 'SAN14CE_KO' -ErrorAction SilentlyContinue)){throw 'Close the game first (installs run only with the game closed).'}
+# 2026-12-03 (user 「도구 고쳐서 설치」): a game killed while it hung can stay listed with no threads (CPU 0, no image path, the system keeps the
+# process object; Stop-Process is denied, only a reboot clears it). It runs nothing and holds no file, so only processes with threads count.
+if(-not $CheckOnly -and @(Get-Process -Name 'SAN14CE_KO' -ErrorAction SilentlyContinue | Where-Object {$_.Threads.Count -gt 0}).Count){throw 'Close the game first (installs run only with the game closed).'}
 $taskDirty=@(Invoke-Git $taskProject status '--porcelain' '--untracked-files=no')
 if($taskDirty.Count){throw ("Commit the worktree first:`n"+($taskDirty -join "`n"))}
 $taskHead=(Invoke-Git $taskProject rev-parse HEAD | Select-Object -Last 1).Trim()
@@ -87,7 +90,7 @@ if(-not $taskSame) {
 $taskPy=@('-B','-X','utf8')
 Step 'prepare' {
     $a=$taskPy+@((Join-Path $taskMain 'tools\install_local.py'),'prepare',$Version,'--modules',$Modules)
-    if($Gui){$a+='--gui'};if($Note){$a+=@('--note',$Note)}
+    if($Gui){$a+='--gui'};if($Note){$a+=@('--note',$Note)};if($Layout){$a+=@('--layout',$Layout)}
     Push-Location -LiteralPath $taskMain;try {& python @a;if($LASTEXITCODE -ne 0){throw 'install_local.py prepare failed.'}} finally {Pop-Location}
 }
 Step 'install (guarded Apply + verification)' {

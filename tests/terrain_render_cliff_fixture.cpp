@@ -1,6 +1,8 @@
 // User/Claude 2026-10-29: standalone fixture instrumentation declaration.
 #ifndef COST_SCOPE
 #define COST_SCOPE(name) do {} while(0)
+#define COST_ORIG(name) do {} while(0)
+#define COST_EXTRA(name) do {} while(0)
 #endif
 // User/Claude 2026-10-29 local48: production cliff profiles, CPU and WARP GPU.
 #define WIN32_LEAN_AND_MEAN
@@ -182,6 +184,86 @@ int main() {
         require(section.lo==800 && section.hi==800,"map boundary only samples valid adjacent centres");
         Center e=center(edge);require(sample(e.x,e.z)==1200,"boundary plateau remains finite");
         mark(edge,1,1);
+    }
+    // local382 (user 2026-12-04 「바다를 평지로 바꾸면 평지가 바다보다 엄청 높아보여」): an edit that changes the kind of ground stands at
+    // the height that kind has around it; floods / season cells (local=false), same-kind, water and ice targets keep height_change.
+    {
+        clear_targets_locked();std::fill(original_height.begin(),original_height.end(),800.0f);
+        static uint8_t base[HexCount];std::fill(base,base+HexCount,static_cast<uint8_t>(1));
+        for(unsigned h=0;h<HexCount;++h) {   // sea west of column 60 (bed 100), coast columns 60..62 (550), inland flats (800)
+            const unsigned col=h%220;
+            if(col<60) {base[h]=14;set_center(h,100);} else if(col<=62)set_center(h,550);
+        }
+        for(unsigned r=15;r<=45;++r)for(unsigned k=150;k<=175;++k) {base[r*220+k]=19;set_center(r*220+k,2500);}   // highland (험산 2072)
+        for(unsigned r=29;r<=31;++r)for(unsigned k=165;k<=167;++k) {base[r*220+k]=1;set_center(r*220+k,2300);}   // its flat patch
+        a.reset();b.reset();upload_asset();
+        const unsigned shore=100*220+59,deep=100*220+20,inland=100*220+100,high=30*220+160,inside=100*220+58;
+        mark(shore,1,14);require(height_delta[shore]==height_change(1,14),"before the base terrain arrives an edit keeps the median gap");
+        set_base_terrain(base);
+        require(std::fabs(height_delta[shore]-450.0f)<0.01f,"the base terrain recomputes the marked edit: sea -> flat next to a 550 coast stands at 550");
+        mark(shore,1,14,false);require(height_delta[shore]==height_change(1,14),"a flood / season mark keeps the median gap");
+        mark(shore,1,14);require(std::fabs(height_delta[shore]-450.0f)<0.01f,"sea -> flat at the coast height, not bed + 708");
+        {   // local392: water made ground fills its pixels up to its level (centre 100 + 450) and lifts no pixel above it
+            const Center s=center(shore);
+            {const float mid=sample(s.x,s.z);require(mid>100.0f && mid<550.0f,"sea -> flat rises from the bed toward the coast level by the distance to the water (local396)");}
+            require(sample(s.x+200.0,s.z)==800.0f,"a pixel above the level keeps its own height (no lip on the old bank)");
+            require(std::fabs(sample(s.x+300.0,s.z)-800.0f)<0.01f && fill_on[shore],"the fill flag stays with the edit");
+        }
+        verify_box(shore,a,b);
+        mark(deep,1,14);require(std::fabs(height_delta[deep]-450.0f)<0.01f,"open sea -> flat takes the median coast height");
+        mark(high,1,19);require(std::fabs(height_delta[high]+200.0f)<0.01f,"highland -> flat takes the nearby flats (2300), not 2500 - 1286");
+        mark(inland,5,1);require(height_delta[inland]==height_change(5,1),"same-kind edits keep the median gap");
+        mark(inland,13,1);require(height_delta[inland]==height_change(13,1),"water targets keep the median gap");
+        mark(deep,25,14);require(height_delta[deep]==height_change(25,14) && ice_flag[deep]>0,"ice keeps the ice surface");
+        mark(deep,14,14);mark(inland,1,1);
+        mark(shore,1,14,true,250);require(std::fabs(height_delta[shore]-700.0f)<0.01f,"the editor's own height goes on top");
+        mark(shore,14,14,true,-100);require(height_delta[shore]==-100.0f && goals[shore]==RestoreOriginal && has_goal[shore],"a height alone on the original terrain");
+        verify_box(shore,a,b);
+        // Order does not matter: a cell the snapshot had wrong (sea) corrects itself and the edits around it.
+        set_center(inside,700);base[inside]=14;set_base_terrain(base);
+        mark(shore,1,14);require(std::fabs(height_delta[shore]-450.0f)<0.01f,"the snapshot's sea cell is no sample");
+        mark(inside,5,1);const float first=height_delta[shore];
+        require(base_terrain[inside]==1 && std::fabs(first-500.0f)<0.01f,"the corrected cell (flat, 700) joins the samples of the edit beside it");
+        mark(inside,1,1,false);mark(shore,14,14);set_base_terrain(base);require(base_terrain[inside]==14,"snapshot again");
+        mark(inside,5,1);mark(shore,1,14);
+        require(height_delta[shore]==first,"marks in either order give the same height");
+        mark(inside,1,1,false);mark(shore,14,14);set_center(inside,100);base[inside]=14;set_base_terrain(base);
+        // New ground heights after the marks: the next UI work recomputes the edits.
+        mark(shore,1,14);
+        for(unsigned h=0;h<HexCount;++h)if(h%220>=60 && h%220<=62)set_center(h,650);
+        a.reset();b.reset();upload_asset();
+        heights_recompute=true;bool idle=false;require(!take_ui_work(idle),"no resync");
+        require(std::fabs(height_delta[shore]-550.0f)<0.01f && !heights_recompute,"new heights recompute the edits");
+        verify_box(shore,a,b);
+        mark(shore,14,14);mark(deep,14,14);mark(high,19,19);
+        // local385 (advisor: at a load the editor writes its tiles before its marks, so the snapshot holds the painted values and every
+        // replayed mark moves a base): 2000 editor cells in one batch over a wrong snapshot give the right snapshot's heights, fast.
+        std::vector<unsigned> blob;for(unsigned r=120;r<170;++r)for(unsigned k=20;k<60;++k)blob.push_back(r*220+k);
+        auto target=[](unsigned h){return ((h/220)+(h%220))%3==0?19u:1u;};
+        auto run=[&](bool wrong)->double {
+            clear_targets_locked();a.reset();b.reset();upload_asset();
+            static uint8_t snap[HexCount];memcpy(snap,base,sizeof(snap));
+            if(wrong)for(unsigned h:blob)snap[h]=static_cast<uint8_t>(target(h));
+            set_base_terrain(snap);
+            LARGE_INTEGER f,t0,t1;QueryPerformanceFrequency(&f);QueryPerformanceCounter(&t0);
+            begin_batch();for(unsigned h:blob)mark(h,target(h),14);end_batch();
+            QueryPerformanceCounter(&t1);return static_cast<double>(t1.QuadPart-t0.QuadPart)*1000.0/static_cast<double>(f.QuadPart);
+        };
+        const double right_ms=run(false);std::vector<float> right;for(unsigned h:blob)right.push_back(height_delta[h]);
+        bool varied=false;for(float value:right)varied=varied || value!=right[0];
+        require(varied,"the blob's heights differ (coast, flats, mountains)");
+        const double wrong_ms=run(true);bool same=true;for(size_t i=0;i<blob.size();++i)same=same && height_delta[blob[i]]==right[i];
+        require(same,"a wrong snapshot (the painted values) gives the right snapshot's heights after one batch");
+        require(base_terrain[blob[0]]==14 && !batch_recompute && !batching && !batch_depth,"the batch ends clean, with the marks' originals");
+        verify_box(blob.front(),a,b);verify_box(blob[blob.size()/2],a,b);verify_box(blob.back(),a,b);
+        printf("{\"terrain_render_editor_batch\":{\"cells\":%u,\"right_snapshot_ms\":%.1f,\"wrong_snapshot_ms\":%.1f}}\n",static_cast<unsigned>(blob.size()),right_ms,wrong_ms);
+        // Measured 2026-12-04: one batch 22-28 ms either way; the same marks one by one over the wrong snapshot 2007 ms.
+        require(wrong_ms<right_ms*5.0+100.0,"a wrong snapshot costs about what the right one does (one recompute at the batch end)");
+        // A batch inside a batch ends with the outer one.
+        clear_targets_locked();a.reset();b.reset();upload_asset();set_base_terrain(base);
+        begin_batch();begin_batch();mark(blob[0],1,14);end_batch();require(batching && batch_depth==1,"the inner end keeps the outer batch");
+        end_batch();require(!batching && !batch_depth,"the outer end closes it");verify_box(blob[0],a,b);
+        mark(blob[0],14,14);
     }
     clear_targets_locked();require(!cliff[hex],"target reset clears all cliff flags");
     heightfields[0]=heightfields[1]=nullptr;restore();staging->Release();context->Release();device->Release();

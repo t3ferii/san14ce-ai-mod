@@ -47,7 +47,8 @@
    },
    {
     "section": "officer_ui",
-    "key": "drag_learn_multi"
+    "key": "drag_learn_multi",
+    "retired": true
    }
   ]
  },

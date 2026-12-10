@@ -54,7 +54,8 @@
   "items": [
    {
     "section": "combat",
-    "key": "district_intercept_block"
+    "key": "district_intercept_block",
+    "retired": true
    }
   ]
  },

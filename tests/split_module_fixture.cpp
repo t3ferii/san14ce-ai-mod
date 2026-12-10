@@ -159,6 +159,7 @@ static void seed_pointers() {
     put(0x13542C0,0x8F810);   // CVariableGetPersonInfoNode (combat: ai_max_aggression)
     put(0x1350268,0x7EBA0);put(0x13547C8,0x92080);   // attack_recheck_fix nodes
     put(0x134B390,0x2DAB0);put(0x134CC78,0x54CE0);   // local167 front_hire / computer_trade nodes
+    put(0x1349260,0x2AB90);put(0x1349F48,0x37210);put(0x134A000,0x3A200);   // stage 1 ai_build_control corps build nodes
     for(const auto &x:recruit_ui_links)put(x.slot,x.original);
     for(const auto &x:recruit_ai_links)put(x.slot,x.original);
     for(const auto &x:injury_links)put(x.slot,x.original);

@@ -13,6 +13,8 @@
  "conflicts": [],
  "owns": [
   "src/campaign_policy.h",
+  "src/native_army_journal.inl",
+  "src/native_officer_rotation.inl",
   "src/native_ai_build.inl",
   "src/native_ai_core.inl",
   "src/native_ai_nodes.inl",
@@ -46,6 +48,8 @@
   "tests/obstacle_fixture.inl"
  ],
  "sources": [
+  "src/native_army_journal.inl",
+  "src/native_officer_rotation.inl",
   "src/native_campaign.inl",
   "src/native_facilities.inl",
   "src/native_adjacency.inl",
@@ -71,6 +75,14 @@
   "native"
  ],
  "ini": [
+  {
+   "section": "combat",
+   "key": "aggression"
+  },
+  {
+   "section": "combat",
+   "key": "ai_build_control"
+  },
   {
    "section": "combat",
    "key": "ai_catapult_block"
@@ -129,11 +141,19 @@
   },
   {
    "section": "combat",
+   "key": "military_layer"
+  },
+  {
+   "section": "combat",
    "key": "mission_v2"
   },
   {
    "section": "combat",
    "key": "morale"
+  },
+  {
+   "section": "combat",
+   "key": "neutral_wall"
   },
   {
    "section": "combat",
@@ -145,7 +165,15 @@
   },
   {
    "section": "combat",
+   "key": "officer_rotation"
+  },
+  {
+   "section": "combat",
    "key": "path_wall"
+  },
+  {
+   "section": "combat",
+   "key": "path_wall_siege"
   },
   {
    "section": "combat",
@@ -165,7 +193,15 @@
   },
   {
    "section": "combat",
+   "key": "saturated_departures"
+  },
+  {
+   "section": "combat",
    "key": "ship_repair_strike"
+  },
+  {
+   "section": "combat",
+   "key": "siege_detachments"
   },
   {
    "section": "combat",
@@ -174,6 +210,10 @@
   {
    "section": "combat",
    "key": "siege_native"
+  },
+  {
+   "section": "combat",
+   "key": "siege_no_build"
   },
   {
    "section": "combat",
@@ -222,6 +262,18 @@
   {
    "section": "combat",
    "key": "wall_hold_chase"
+  },
+  {
+   "section": "diagnostics",
+   "key": "army_mod_label"
+  },
+  {
+   "section": "officer_ui",
+   "key": "move_estimate"
+  },
+  {
+   "section": "personnel",
+   "key": "officer_rotation"
   }
  ],
  "installer": {
@@ -238,7 +290,8 @@
    },
    {
     "section": "combat",
-    "key": "stationary_retreat"
+    "key": "stationary_retreat",
+    "retired": true
    },
    {
     "section": "combat",
@@ -251,11 +304,13 @@
    },
    {
     "section": "combat",
-    "key": "mission_v2"
+    "key": "mission_v2",
+    "retired": true
    },
    {
     "section": "combat",
-    "key": "siege_stall_near"
+    "key": "siege_stall_near",
+    "retired": true
    },
    {
     "section": "combat",
@@ -264,23 +319,33 @@
    },
    {
     "section": "combat",
-    "key": "siege_ring10"
+    "key": "siege_ring10",
+    "retired": true
    },
    {
     "section": "combat",
-    "key": "siege_no_catapult"
+    "key": "siege_no_catapult",
+    "retired": true
    },
    {
     "section": "combat",
-    "key": "siege_no_watchtower"
+    "key": "siege_no_watchtower",
+    "retired": true
    },
    {
     "section": "combat",
-    "key": "siege_no_trap"
+    "key": "siege_no_trap",
+    "retired": true
    },
    {
     "section": "combat",
-    "key": "siege_fort_first"
+    "key": "siege_no_build",
+    "retired": true
+   },
+   {
+    "section": "combat",
+    "key": "siege_fort_first",
+    "retired": true
    },
    {
     "section": "combat",
@@ -288,7 +353,8 @@
    },
    {
     "section": "combat",
-    "key": "retake_build"
+    "key": "retake_build",
+    "retired": true
    },
    {
     "section": "combat",
@@ -300,7 +366,8 @@
    },
    {
     "section": "combat",
-    "key": "garrison_recall"
+    "key": "garrison_recall",
+    "retired": true
    },
    {
     "section": "combat",
@@ -308,55 +375,73 @@
    },
    {
     "section": "combat",
-    "key": "front_hire"
+    "key": "front_hire",
+    "retired": true
    },
    {
     "section": "combat",
-    "key": "ranged_facility_kill"
+    "key": "ranged_facility_kill",
+    "retired": true
    },
    {
     "section": "combat",
-    "key": "builder_ruler_fill"
+    "key": "builder_ruler_fill",
+    "retired": true
    },
    {
     "section": "combat",
-    "key": "ai_max_aggression"
+    "key": "ai_max_aggression",
+    "retired": true
    },
    {
     "section": "combat",
-    "key": "ai_wall_block"
+    "key": "ai_wall_block",
+    "retired": true
    },
    {
     "section": "combat",
-    "key": "ai_catapult_block"
+    "key": "ai_catapult_block",
+    "retired": true
    },
    {
     "section": "combat",
-    "key": "combat_cut"
+    "key": "combat_cut",
+    "retired": true
    },
    {
     "section": "combat",
-    "key": "hit_response"
+    "key": "hit_response",
+    "retired": true
    },
    {
     "section": "combat",
-    "key": "obstacle"
+    "key": "obstacle",
+    "retired": true
    },
    {
     "section": "combat",
-    "key": "path_wall"
+    "key": "path_wall",
+    "retired": true
    },
    {
     "section": "combat",
-    "key": "wall_age_pick"
+    "key": "wall_age_pick",
+    "retired": true
    },
    {
     "section": "combat",
-    "key": "wall_hold_chase"
+    "key": "path_wall_siege",
+    "retired": true
    },
    {
     "section": "combat",
-    "key": "wall_age_siege"
+    "key": "wall_hold_chase",
+    "retired": true
+   },
+   {
+    "section": "combat",
+    "key": "wall_age_siege",
+    "retired": true
    },
    {
     "section": "combat",
@@ -365,7 +450,8 @@
    },
    {
     "section": "combat",
-    "key": "supply_relay"
+    "key": "supply_relay",
+    "retired": true
    },
    {
     "section": "combat",
@@ -373,7 +459,8 @@
    },
    {
     "section": "combat",
-    "key": "tribe_terrain_path"
+    "key": "tribe_terrain_path",
+    "retired": true
    },
    {
     "section": "combat",
@@ -381,7 +468,52 @@
    },
    {
     "section": "combat",
-    "key": "recall_veto"
+    "key": "recall_veto",
+    "retired": true
+   },
+   {
+    "section": "officer_ui",
+    "key": "move_estimate"
+   },
+   {
+    "section": "combat",
+    "key": "ai_build_control",
+    "retired": true
+   },
+   {
+    "section": "combat",
+    "key": "military_layer",
+    "retired": true
+   },
+   {
+    "section": "combat",
+    "key": "siege_detachments"
+   },
+   {
+    "section": "combat",
+    "key": "saturated_departures",
+    "retired": true
+   },
+   {
+    "section": "combat",
+    "key": "officer_rotation"
+   },
+   {
+    "section": "combat",
+    "key": "aggression"
+   },
+   {
+    "section": "combat",
+    "key": "neutral_wall"
+   },
+   {
+    "section": "personnel",
+    "key": "officer_rotation",
+    "retired": true
+   },
+   {
+    "section": "diagnostics",
+    "key": "army_mod_label"
    }
   ]
  },
@@ -505,6 +637,16 @@
   {
    "key": "GA_25539D",
    "kind": "call",
+   "via": "direct",
+   "dll": "combat",
+   "owner": "sortie",
+   "len": 5,
+   "policy": "chain",
+   "src": "src/native_sortie_links.inl"
+  },
+  {
+   "key": "GA_267D90",
+   "kind": "jump",
    "via": "direct",
    "dll": "combat",
    "owner": "sortie",
@@ -724,6 +866,16 @@
   },
   {
    "key": "GA_44079D",
+   "kind": "call",
+   "via": "direct",
+   "dll": "combat",
+   "owner": "siege_guard",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_siege_guard.inl"
+  },
+  {
+   "key": "GA_4414D0",
    "kind": "call",
    "via": "direct",
    "dll": "combat",

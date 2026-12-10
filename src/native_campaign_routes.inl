@@ -85,7 +85,7 @@ struct CampaignChainProbe {unsigned from;const unsigned *dests;unsigned count;st
 static __declspec(thread) CampaignChainProbe *campaign_chain_probe;
 static bool campaign_generated_path(Obj army,const CampaignRoute &route) { COST_SCOPE("campaign_routes:campaign_generated_path");
     if(native_search_depth)return false;
-    fn<void(__fastcall *)(Obj)>(GA(GA_26E260))(army);
+    {COST_EXTRA("mod_repath:campaign_routes");fn<void(__fastcall *)(Obj)>(GA(GA_26E260))(army);}
     return !route.cells.empty() && (word(army,0x2A)==route.cells.back() ||
         (word(army,0x48)<48400 && distance(word(army,0x2A),word(army,0x48))==1));
 }
@@ -105,7 +105,7 @@ static CampaignRoute campaign_safe_route(Obj army,unsigned target,bool shortcut,
     fn<void(__fastcall *)(Obj)>(GA(GA_A3370))(army);
     fn<void(__fastcall *)(Obj,int)>(GA(GA_2ECEA0))(army,1);
     fn<void(__fastcall *)(Obj,int,int)>(GA(GA_2ECF00))(army,9,static_cast<int>(target));
-    fn<void(__fastcall *)(Obj)>(GA(GA_26E260))(army);
+    {COST_EXTRA("mod_repath:campaign_routes");fn<void(__fastcall *)(Obj)>(GA(GA_26E260))(army);}
     campaign_native_trace=previous;
     bool legal=word(army,0x48)<48400 && distance(from,word(army,0x48))==1 &&
         !result.cells.empty() && result.cells.front()==from && result.cells.back()==target;
@@ -125,6 +125,7 @@ static bool campaign_route_order(Obj army,const CampaignRoute &route) {
     if(route.cells.empty())return false;unsigned target=route.cells.back();
     if(army[0x37]==1 && army[0x38]==9 && word(army,0x3A)==target &&
        (word(army,0x2A)==target || (word(army,0x48)<48400 && distance(word(army,0x2A),word(army,0x48))==1)))return true;
+    if(!order_layer::allow(army,order_layer::kCampaign,16))return false;   // local360 order layer
     unsigned char saved[0x34];memcpy(saved,army+0x2C,sizeof(saved));unsigned flags=dword(army,0x1F0);unsigned short future=word(army,0x1F8);
     fn<void(__fastcall *)(Obj)>(GA(GA_A3370))(army);
     fn<void(__fastcall *)(Obj,int)>(GA(GA_2ECEA0))(army,1);
@@ -155,12 +156,13 @@ static bool campaign_assign_safe(Obj army,Progress &p,unsigned target,bool short
 // and full work site while the first five relays describe the safe approach.
 static bool campaign_build_order(Obj army,unsigned facility,unsigned hex) { COST_SCOPE("campaign_routes:campaign_build_order");
     if(native_search_depth)return false;
+    if(!order_layer::allow(army,order_layer::kWork,17))return false;   // local360 order layer
     unsigned char saved[0x34];memcpy(saved,army+0x2C,sizeof(saved));unsigned flags=dword(army,0x1F0);unsigned short future=word(army,0x1F8);
     fn<void(__fastcall *)(Obj)>(GA(GA_A3370))(army);
     fn<void(__fastcall *)(Obj,int)>(GA(GA_2ECEA0))(army,8);
     fn<void(__fastcall *)(Obj,int,int)>(GA(GA_2ECF00))(army,9,static_cast<int>(hex));
     army[0x46]=static_cast<unsigned char>(facility);*reinterpret_cast<unsigned short *>(army+0x42)=static_cast<unsigned short>(hex);
     CampaignRoute route;route.cells.push_back(hex);
-    if(campaign_generated_path(army,route))return true;
+    if(campaign_generated_path(army,route)) {mod_build_ledger::note(army,facility,hex);return true;}   // 10.9 stage 1
     memcpy(army+0x2C,saved,sizeof(saved));*reinterpret_cast<unsigned *>(army+0x1F0)=flags;*reinterpret_cast<unsigned short *>(army+0x1F8)=future;return false;
 }

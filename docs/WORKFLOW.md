@@ -54,6 +54,6 @@ python -B -X utf8 AI_TacticsMod/tools/install_local.py install <버전>
 인계 시 `python -X utf8 AI_TacticsMod/tools/generate_handoff.py`로 CURRENT를 갱신한다. 파일 해시 일치·fixture·현재 EXE 검사·실게임 관찰을 구분하며 실행하지 않은 검사를 통과했다고 기록하지 않는다. Computer Use는 금지한다.
 
 
-과거 기능·세션 전용 설치 스크립트는 기록용이며 현재 설치에 재사용하지 않는다. 공용 설치 규칙을 바꿔야 하면 전투 AI(총괄) 세션에 넘긴다. 보관 도구는 `backup/workspace_history_20261020.zip` 등 해당 기록의 원래 위치를 유지한다.
+과거 기능·세션 전용 설치 스크립트는 기록용이며 현재 설치에 재사용하지 않는다. 공용 설치 규칙을 바꿔야 하면 사용자에게 제안한다(옛 전투 AI 총괄 세션은 2026-12-08 SAN 프로젝트 전환으로 없어짐). 보관 도구는 `backup/workspace_history_20261020.zip` 등 해당 기록의 원래 위치를 유지한다.
 
 원자적 설치 쓰기는 내용 해시가 같으면 파일을 교체하지 않는다. 다른 채팅이 설치한 동일 전투 DLL의 파일 자체와 시간을 보존한다. Windows 공유/잠금/교체 제거 오류(32/33/1175)는 같은 임시 파일로 최대2회 짧게 재시도하고, 계속 실패하면 대상 경로를 포함하여 중단·원복한다. `check_feature.ps1 -Feature installer`의 `installer-atomic` 검사는 변경 없는 잠긴 DLL 유지·잠긴 변경 거부·임시 파일 정리·실제 교체를 확인한다.

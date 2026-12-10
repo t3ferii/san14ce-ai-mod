@@ -244,19 +244,26 @@ static void trait_tests(){
     // helpers
     check(waits_at_base(1) && waits_at_base(25) && !waits_at_base(2) && !waits_at_base(13) && !waits_at_base(0),"only 청주병 and 서량기병 wait at a base");
     check(shock_for(2,-10)==-15 && shock_for(9,10)==15 && shock_for(13,-10)==-5 && shock_for(13,10)==10 && shock_for(1,-10)==-10,"morale shock by kind");
-    check(troop_cap_pct(9)==130 && troop_cap_pct(4)==70 && troop_cap_pct(1)==100,"idle full troops by kind");
-    check(growth_days(5)==21 && growth_days(1)==30 && growth_days(13)==30,"days to full: 30, rabble 21 (no 매력 term)");
     check(heal_amount(0,1000,5000)==0 && heal_amount(500,1000,5000)==100 && heal_amount(2000,1000,5000)==200 && heal_amount(50,1000,5000)==50,"heal 10%, at least 100, at most the wounded");
     check(heal_amount(2000,4950,5000)==50 && heal_amount(2000,5000,5000)==0,"heal stops at the troop limit");
     check(fire_amount(21,500)==1500 && fire_amount(21,9000)==20000 && fire_amount(1,500)==500 && fire_amount(21,0)==0,"rattan armour fire x3, capped");
     check(near_value(exchange_factor(25,1,0),1.2f) && near_value(exchange_factor(7,5,0),0.8f) && near_value(exchange_factor(26,4,0),1.0f) &&
           near_value(exchange_factor(0,1,21),0.7f) && near_value(exchange_factor(25,2,21),0.84f),"exchange factor: cavalry terrain, armour target");
-    {const unsigned keep_low=idle_low,keep_full=idle_full;idle_low=500;idle_full=5000;
-     Band b{};b.created=0;b.kind=1;
-     check(idle_top(b)==5000 && idle_troops(b,10)==2000 && idle_troops(b,30)==5000,"plain idle growth: 30 days to 5000");
-     b.kind=9;check(idle_top(b)==6500 && idle_troops(b,20)<6500 && idle_troops(b,21)==6500,"rabble idle growth: 130% in 21 days");
-     b.kind=4;check(idle_top(b)==3500 && idle_troops(b,30)==3500,"elite idle growth: 70%");
-     idle_low=keep_low;idle_full=keep_full;}
+    // 2026-12-09 random idle growth (user "랜덤하게"): start 300..500, full 3000..5000 (not start x 10), 30..90 days, same per record.
+    {unsigned lows[21]={},tops[21]={},dmin=999,dmax=0,ten=0,n=0;bool ok=true;
+     for(unsigned site=0;site<4000;site+=7)for(int created=0;created<400;created+=13) {
+         Band b{};b.site=site;b.created=created;b.kind=static_cast<unsigned char>(site%28+1);
+         const unsigned lo=idle_low(b),hi=idle_top(b),d=idle_days(b);++n;
+         ok=ok && lo>=300 && lo<=500 && lo%10==0 && hi>=3000 && hi<=5000 && hi%100==0 && d>=30 && d<=90;
+         ok=ok && idle_troops(b,created)==lo && idle_troops(b,created+static_cast<int>(d))==hi && idle_troops(b,created+500)==hi;
+         ok=ok && idle_troops(b,created+static_cast<int>(d)-1)<=hi && idle_troops(b,created+static_cast<int>(d)/2)>=lo;
+         Band again{};again.site=site;again.created=created;ok=ok && idle_low(again)==lo && idle_top(again)==hi && idle_days(again)==d;
+         ++lows[(lo-300)/10];++tops[(hi-3000)/100];if(d<dmin)dmin=d;if(d>dmax)dmax=d;if(hi==lo*10)++ten;
+     }
+     unsigned lo_seen=0,hi_seen=0;for(unsigned i=0;i<21;++i){lo_seen+=lows[i]?1:0;hi_seen+=tops[i]?1:0;}
+     check(ok,"idle start 300..500, full 3000..5000, 30..90 days, start on day 0, full on its last day, same after reload");
+     check(lo_seen==21 && hi_seen==21 && dmin==30 && dmax==90,"every start, full and day count can come up");
+     check(ten*10<n,"full troops are not tied to start x 10");}
     // capture: a live band commander answers no, everyone else asks the original
     Obj cap_person=tp[0].data();short_value(cap_person,0x10,4050);point(root.data(),0x158+4050*8,cap_person);
     Obj plain_person=tp[1].data();short_value(plain_person,0x10,77);point(root.data(),0x158+77*8,plain_person);
@@ -438,6 +445,22 @@ static void portrait_tests(){
     unsigned char empty[48*48]={};
     std::vector<unsigned char> zp(zp1_size(size_of(10)));
     check(!build(Picture{empty,48,48,48,pal},size_of(10),zp.data(),zp.size()),"an empty picture builds nothing");
+    // 2026-12-09 painted portraits: band_portraits.bin table lookup (BPOR v1, rows {kind, face kind, offset, length}).
+    {
+        std::vector<unsigned char> h(kAssetHead+2*kAssetRow);
+        memcpy(h.data(),"BPOR",4);auto put=[&](size_t at,unsigned v){h[at]=static_cast<unsigned char>(v);h[at+1]=static_cast<unsigned char>(v>>8);h[at+2]=static_cast<unsigned char>(v>>16);h[at+3]=static_cast<unsigned char>(v>>24);};
+        put(4,1);put(8,2);put(12,16);
+        put(16,7);put(20,10);put(24,48);put(28,4096);   // kind 7, face 10 at 48
+        put(32,7);put(36,11);put(40,4144);put(44,9000);  // kind 7, face 11 at 4144
+        unsigned off=0,len=0;
+        check(asset_entry(h.data(),h.size(),20000,7,10,off,len) && off==48 && len==4096,"asset row found for kind 7 face 10");
+        check(asset_entry(h.data(),h.size(),20000,7,11,off,len) && off==4144 && len==9000,"asset row found for kind 7 face 11");
+        check(!asset_entry(h.data(),h.size(),20000,7,9,off,len) && !asset_entry(h.data(),h.size(),20000,8,10,off,len),"no row = no portrait");
+        check(!asset_entry(h.data(),h.size(),13000,7,11,off,len),"row past the file end refused");
+        h[0]='X';check(!asset_entry(h.data(),h.size(),20000,7,10,off,len),"wrong magic refused");h[0]='B';
+        put(4,2);check(!asset_entry(h.data(),h.size(),20000,7,10,off,len),"newer version refused");put(4,1);
+        check(!asset_entry(h.data(),kAssetHead+kAssetRow,20000,7,11,off,len),"table cut short refused");
+    }
     // The hook: without the portrait flag every call goes to the original with its own bytes.
     using namespace ccz_bands;
     unsigned char bytes[4]={};
@@ -632,6 +655,14 @@ int main(){
     check(cell_view(catalog.entries[kTextures].cell)!=nullptr,"next world atlas can still load");
     unsigned retained=0;for(unsigned i=0;i<held.size();++i)for(const auto &t:textures)if(t.cell==catalog.entries[i].cell && t.view==held[i])++retained;
     check(retained==kTextures-1,"one replacement when the cache is full");
+    // local315 (O12): the evicted atlas's lookup hint now points at a slot holding another cell, so it is made again
+    // (a new view; the held one keeps its address alive) instead of returning the other cell's picture.
+    unsigned evicted=kTextures;
+    for(unsigned i=0;i<held.size();++i){bool kept=false;for(const auto &t:textures)kept=kept || (t.cell==catalog.entries[i].cell && t.view==held[i]);if(!kept)evicted=i;}
+    check(evicted<kTextures && cell_view(catalog.entries[kTextures].cell)!=nullptr,"one atlas left the cache; the newest is found again");
+    ID3D11ShaderResourceView *again=cell_view(catalog.entries[evicted].cell);
+    unsigned owner=0;for(const auto &t:textures)owner+=t.view==again && t.cell==catalog.entries[evicted].cell?1u:0u;
+    check(again && again!=held[evicted] && owner==1,"an evicted atlas is made again through its stale hint");
     for(auto view:held)view->Release();release_resources();gpu_context->Release();gpu->Release();
     band_tests();
     trait_tests();

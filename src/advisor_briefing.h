@@ -1033,20 +1033,22 @@ inline constexpr unsigned rgb(unsigned r,unsigned g,unsigned b){return (r<<16)|(
 // local229 (user 2026-11-18 "불투명도 93%로 가자"): 93%.
 inline constexpr float kPanelOpacity=0.93f;                       // the panel lets a little of the game scene through
 inline constexpr unsigned kPanelTop=rgb(44,34,26),kPanelBottom=rgb(27,21,16);  // the toasts' and balloons' gradient
-inline constexpr unsigned kPanelFill=rgb(41,35,18),kFrameLine=rgb(208,190,119);  // the original frame's fill and line (own frame when the file is missing)
-inline constexpr int kFrameMargin=4,kFrameSlice=14;                     // the frame cell's clear margin (cut off) and its corner size after the cut
+// local356 (user 2026-12-01 「먹갈색으로 진행」): ink brown rgb(34,28,20) under our own gold frame (local228's olive rgb(41,35,18) with the
+// original list-window cell is retired); the inner fills below moved with it. kFrameLine = the frame's gold.
+inline constexpr unsigned kPanelFill=rgb(34,28,20),kFrameLine=rgb(208,190,119);
+inline constexpr unsigned kSeal=rgb(163,50,42),kSealInk=rgb(247,230,208);   // local356: the detail panel's red seal and its letter
 inline constexpr unsigned kInset=kPanelFill;                            // body area (and its frame fill): the panel itself, framed by a line
-inline constexpr unsigned kRowTint=rgb(51,44,26),kHeaderFill=rgb(66,54,32);  // alternate table rows, table header row
+inline constexpr unsigned kRowTint=rgb(44,37,27),kHeaderFill=rgb(60,49,33);  // alternate table rows, table header row
 inline constexpr unsigned kGoldBorder=rgb(166,134,88),kGoldDim=rgb(104,84,58),kGold=rgb(214,180,122);
 inline constexpr unsigned kTitle=rgb(242,222,178),kText=rgb(238,230,214),kDim=rgb(188,176,154),kDimmer=rgb(142,130,110);
-inline constexpr unsigned kButtonFill=rgb(48,41,22),kButtonHover=rgb(84,68,38),kButtonDown=rgb(30,25,12),kButtonHoverText=rgb(255,242,214);
+inline constexpr unsigned kButtonFill=rgb(44,36,25),kButtonHover=rgb(80,64,40),kButtonDown=rgb(26,21,14),kButtonHoverText=rgb(255,242,214);
 inline constexpr unsigned kPositive=rgb(140,214,150),kNegative=rgb(238,136,114);
 inline constexpr unsigned kNames[6]={rgb(110,200,220),rgb(235,130,130),rgb(140,170,240),rgb(130,210,140),rgb(200,150,230),rgb(235,180,100)};   // officer names, indexed by name_color_index
 // Report view (local222; local228 user-approved first proposal: no orange, the open tab parchment and joined to the rows).
-inline constexpr unsigned kTabFill=rgb(50,42,24),kTabEdge=kGoldDim,kTabText=rgb(184,162,122);           // closed tabs
+inline constexpr unsigned kTabFill=rgb(46,38,27),kTabEdge=kGoldDim,kTabText=rgb(184,162,122);           // closed tabs
 inline constexpr unsigned kTabPicked=rgb(228,218,192),kTabPickedEdge=kGoldBorder,kTabPickedText=rgb(60,47,34);   // the open tab (parchment)
 inline constexpr unsigned kPicked=kGold,kPickedTint=rgb(84,63,38);                                       // the selected row's border and fill
-inline constexpr unsigned kInfoFill=kPanelFill,kHeaderText=rgb(246,224,170),kRule=rgb(64,55,33);
+inline constexpr unsigned kInfoFill=kPanelFill,kHeaderText=rgb(246,224,170),kRule=rgb(60,50,36);
 // Table metrics in body texture pixels (the text column starts at 56).
 inline constexpr int kTablePad=16,kCellGap=28,kMinColumn=48,kMaxExtra=60,kLinePitch=34,kRowPad=8,kTableGap=18;
 // local232 (user 2026-11-18 "좌하단의 그 전체내역 글자가 너무 커서 레이아웃이 조금어색해. (금 군량 군단 수입같은거) 레이아웃에 맞춰서 넘치지 않게"):

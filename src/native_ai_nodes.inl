@@ -95,17 +95,29 @@ static void troops(Obj troops,const char *tag) {
 #define WATCH_AFTER(army,kind) ((void)0)
 #define WATCH_TROOPS(t,tag) ((void)0)
 #endif
+// [combat] military_layer (local351, native_siege_guard.inl): a member of a group the layer stepped today or yesterday. The layer is
+// that group's only march and build writer, so the mod's group march, operation, siege priority, idle recovery, build and campaign
+// steps below skip it; individual priorities, cuts, banned-build cancels and facility destruction (the 0th layer) stay.
+namespace military_layer { static bool member(Obj army); static bool recent(Obj army); }
 static bool apply_priority(Obj army, Obj node, Obj context)
 {
     COST_SCOPE("apply_priority");
     if(native_search_depth)return false;
     if (!campaign_controlled(army)) return false;
+    // local360 order layer: the facility, wall and build writers below count as work; the regional, campaign and sortie steps set their own
+    order_layer::Scope work_scope(order_layer::kWork);
     Progress *p = observe_capture(army);
+    const bool layered = military_layer::member(army);
+    // local355: a layer group's members build nothing through the older writers for a turn after a fallback either
+    const bool layer_build_off = layered || military_layer::recent(army);
+    // local340 / stage 1: a banned kind's build order (ai_build_control 투석대·함정, siege_no_watchtower) goes first: the group
+    // march, operation and wall-siege steps below return early and would keep it.
+    const bool build_cancelled = cancel_banned_build_order(army, p);
     if(p) {
         remember_campaign(army,*p);
         // gate_intercept: the unit behind a gate takes no other order (individual priorities, cuts, builds included).
         if(p->regional_worker && p->intercept && computer_side_army(army)) {intercept_step(army,*p);return mod_step("ap:intercept"),true;}
-        // wall_age_siege: a siege-weapon unit takes no other order either (its wall order is route_hook's breach entry).
+        // path_wall_siege: a companion takes no other order either (its wall order is route_hook's breach entry).
         if(p->regional_worker && p->siege_unit && computer_side_army(army)) {wall_siege_step(army,*p);return mod_step("ap:wall_siege"),true;}
         if(campaign_individual_priority(army,*p)) {
 #ifdef SORTIE_FORMATION
@@ -124,41 +136,46 @@ static bool apply_priority(Obj army, Obj node, Obj context)
 #ifdef SORTIE_FORMATION
         // mission_v2: route regions go into the troops work list instead (mission_route_waypoint);
         // a direct order here was reset by the original 613A0 every turn (232 of 307 in run 3).
-        if(!mod_features.mission_v2 && campaign_near_capture(army,*p))return mod_step("ap:near_capture"),true;
-        if(sortie_support_step(army) || sortie_step(army))return mod_step("ap:group_step"),true;
+        const bool legacy=layer_retired::legacy_writers && !layered;   // 10.9 stage 4: off in the game
+        if(legacy && !mod_features.mission_v2 && campaign_near_capture(army,*p))return mod_step("ap:near_capture"),true;
+        if(legacy && (sortie_support_step(army) || sortie_step(army)))return mod_step("ap:group_step"),true;
 #endif
-        if(!p->regional_worker && (p->operation_leader || (!p->credit && !p->build_chain && !p->facility)) && campaign_siege_priority(army,*p))return mod_step("ap:siege_priority"),true;
-        if(p->operation_leader)return mod_step("ap:operation_hold"),true;
+        if(layer_retired::legacy_writers && !layered && !p->regional_worker && (p->operation_leader || (!p->credit && !p->build_chain && !p->facility)) && campaign_siege_priority(army,*p))return mod_step("ap:siege_priority"),true;
+        if(layer_retired::legacy_writers && !layered && p->operation_leader)return mod_step("ap:operation_hold"),true;
     }
 #ifdef SORTIE_FORMATION
-    if(sortie_support_step(army) || sortie_step(army))return mod_step("ap:group_step"),true;
+    if(layer_retired::legacy_writers && !layered && (sortie_support_step(army) || sortie_step(army)))return mod_step("ap:group_step"),true;
 #endif
     if(p && p->forced_return)return false;
     if (p) {remember_campaign(army, *p);observe_obstacle_motion(army,*p);}
     // U39: the cut is planned only by the original cut node (cut_node below); no second cut writer here.
     if(p && restore_cut(army,*p))return mod_step("ap:restore_cut"),true;
-    bool cancelled = p && cancel_wall_order(army,*p);
-    if(p && cancel_catapult_order(army,*p))cancelled=true;
+    bool cancelled = build_cancelled;
+    if(p && cancel_wall_order(army,*p))cancelled=true;
     if(p && cancel_unqualified_neutral_order(army,*p))cancelled=true;
-    if(p && !p->regional_worker && recover_idle(army,*p))return mod_step("ap:recover_idle"),true;
+    if(p && layer_retired::legacy_writers && !layered && !p->regional_worker && recover_idle(army,*p))return mod_step("ap:recover_idle"),true;
     if(word(army,0x16)<1000)return cancelled && mod_step("ap:cancel_order");
     // local91 (user 2026-11-12 "수복부대는 건설을 off ... 옵션, 기본값 off, 매우 하드코어"): a retake unit builds only with
     // [combat] retake_build; without it the capture credit and the build chain are dropped and it goes on to the next base.
-    const bool no_build=p && p->regional_worker && p->retake && !mod_features.retake_build && !p->facility;
+    bool no_build=p && p->regional_worker && p->retake && !p->facility;   // retake_build archived 2026-12-07: never builds
     if(no_build) {p->credit=false;p->build_chain=false;}
     // local92 (user 2026-11-12 "주변에 적 건설물이 있으면 건설물 공격명령이 내려지더라고? 그것도 X"): a retake unit never takes
     // the facility-attack order; it keeps walking to its base.
     const bool retake_unit=p && p->regional_worker && p->retake;
     if(p && !retake_unit && try_destroy(army,*p,true)) {pause_assembly(*p);return mod_step("ap:destroy_priority"),true;}
-    if(p && p->facility && continue_build(army,*p)) {pause_assembly(*p);return mod_step("ap:continue_build"),true;}
+    if(p && !layered && p->facility && continue_build(army,*p)) {pause_assembly(*p);return mod_step("ap:continue_build"),true;}
+    // local317: no_build was read while a build was still under way; continue_build has just finished it (p->facility 0,
+    // build_chain set), so without retake_build the retake unit starts nothing after it (log 2026-11-23: band then camp).
+    if(p && retake_unit && !p->facility && !no_build) {no_build=true;p->credit=false;p->build_chain=false;}
     if(p && !retake_unit && try_destroy(army,*p)) {pause_assembly(*p);return mod_step("ap:destroy"),true;}
-    if(p && !no_build && (p->campaign || p->regional_worker))prepare_local_build(army,*p);
-    if (p && !no_build && try_build(army, *p)) {pause_assembly(*p);return mod_step("ap:build"),true;}
+    if(p && !layered && layer_build_off && !p->facility) {p->credit=false;p->build_chain=false;}   // local355: no build hold either
+    if(p && layer_retired::legacy_writers && !layer_build_off && !no_build && (p->campaign || p->regional_worker))prepare_local_build(army,*p);
+    if (p && !layer_build_off && !no_build && try_build(army, *p)) {pause_assembly(*p);return mod_step("ap:build"),true;}
     // Build policy v2: a blocked build never parks the army (former "build_hold_wait" stood units
     // on open ground for weeks); the mission or the original AI continues instead.
     if(mod_features.mission_v2) {
         if(p && (p->credit || p->build_chain) && !p->facility) {p->credit=false;p->build_chain=false;}
-    } else if(p && (p->credit || p->build_chain)) {
+    } else if(p && layer_retired::legacy_writers && !layered && (p->credit || p->build_chain) && order_layer::allow(army,order_layer::kWork,1)) {
         // Former policy: keep the native AI from replacing a temporarily blocked build with retreat.
         if(army[0x37]!=13)log_event("build_hold_wait",army_id(army),army[0x37],word(army,0x2A));
         fn<void(__fastcall *)(Obj)>(GA(GA_A3370))(army);
@@ -167,8 +184,8 @@ static bool apply_priority(Obj army, Obj node, Obj context)
         mod_step("ap:build_hold_wait");return true;
     }
     if(p && p->regional_worker) {if(campaign_regional_step(army,*p))return mod_step("ap:regional_step"),true;return cancelled && mod_step("ap:cancel_order");}
-    if (p && p->campaign && mod_features.mission_v2 && native_on_mission(army)) return mod_step("ap:native_on_mission"),false;
-    if (p && p->campaign && campaign_step(army, *p, node, context)) return mod_step("ap:campaign_step"),true;
+    if (p && layer_retired::legacy_writers && !layered && p->campaign && mod_features.mission_v2 && native_on_mission(army)) return mod_step("ap:native_on_mission"),false;
+    if (p && layer_retired::legacy_writers && !layered && p->campaign && campaign_step(army, *p, node, context)) return mod_step("ap:campaign_step"),true;
     if(try_other(army, node, context))return mod_step("ap:native_alternative"),true;
     return cancelled && mod_step("ap:cancel_order");
 }
@@ -210,6 +227,8 @@ static bool retake_unit_heading(unsigned own,unsigned hex) {
         if(a[0x37]==1 && a[0x38]==9 && word(a,0x3A)==hex)return true;
         const Progress &p=progress[i];
         if(p.army==a && p.commander==word(a,0x12) && p.region_target==hex)return true;
+        // local355: a unit sent for this base and still out (its tour moved region_target elsewhere) keeps it covered
+        if(p.army==a && p.root==world() && p.commander==word(a,0x12) && p.retake && p.retake_base==hex && !p.returning && !p.forced_return)return true;
     }
     return false;
 }
@@ -285,6 +304,40 @@ static bool helm_ring_out(unsigned own,unsigned city_id) {
     }
     return false;
 }
+// local355 (user 2026-12-01 「조타 요격이 병사를 너무 많이 빼가서 성이 공격받는와중에 병사가 먼저 0명이되서 함락당했어」, helm_policy in
+// siege_guard_policy.h): the 조타 ships of this force whose origin is the castle, on their way home or not.
+static unsigned helm_ships_out(unsigned own,Obj city) {
+    unsigned n=0;
+    for(unsigned i=1;i<=500;++i) {
+        Obj a=table(0x7E838,i,500);if(!valid(a) || army_force(a)!=own)continue;
+        const Progress &p=progress[i];
+        if(p.army==a && p.root==world() && p.commander==word(a,0x12) && p.helm && fn<Obj(__fastcall *)(Obj)>(GA(GA_22BFE0))(a)==city)++n;
+    }
+    return n;
+}
+// 0 = the castle may sail a ship; 1 a hostile army within 10 hexes, 2 one of its ships is out, 3 fewer than 3,000 + 10,000 soldiers.
+static unsigned helm_hold(unsigned own,Obj city,unsigned castle) {
+    unsigned foes[1];
+    const bool foe_near=castle<48400 && intercept_attackers(own,castle,helm_policy::kFoeRange,foes,1)!=0;
+    return helm_policy::hold(foe_near,helm_ships_out(own,city),dword(city,0x3C),kHelmSoldiers);
+}
+// helm_held: army = castle | reason << 8, value = watched area / ring area, hex = the castle's soldiers
+static void helm_held_log(unsigned id,unsigned hold,unsigned area,Obj city) {log_event("helm_held",id|(hold<<8),area,dword(city,0x3C));}
+// local355: a hostile army within helm_policy::kRecallRange hexes of the castle calls every 조타 ship of that castle home (the forced
+// return of garrison_recall), however far it sails. helm_recall: army = ship | castle << 16, value = castle hex, hex = ship hex.
+static void helm_recall(unsigned own,unsigned id,Obj city,unsigned castle) { COST_SCOPE("ai_nodes:helm_recall");
+    unsigned foes[1];if(castle>=48400 || !intercept_attackers(own,castle,helm_policy::kRecallRange,foes,1))return;
+    for(unsigned i=1;i<=500;++i) {
+        Obj a=table(0x7E838,i,500);if(!valid(a) || army_force(a)!=own || !computer_side_army(a))continue;
+        const Progress &q=progress[i];
+        if(q.army!=a || q.root!=world() || q.commander!=word(a,0x12) || !q.helm || q.forced_return || q.returning)continue;
+        if(fn<Obj(__fastcall *)(Obj)>(GA(GA_22BFE0))(a)!=city)continue;
+        Progress *p=observe_capture(a);if(!p)continue;
+        p->forced_return=true;p->guard_beneficiary=0;p->combat_target=0;p->combat_city=0;
+        if(!recovery_return(a,*p)) {p->forced_return=false;continue;}
+        log_event("helm_recall",army_id(a)|(id<<16),castle,word(a,0x2A));
+    }
+}
 // local184 (user 2026-11-15 "B안으로 가주고"): when the castle of a port / river region has no idle 조타 officer (why 2), the other
 // river castles of the same force (same garrison and ship checks) sail instead, nearest to the goal first, up to three tries -
 // (local185: for 시상 only, below). from = the castle that sailed; why = the last reason.
@@ -298,6 +351,7 @@ static Obj helm_neighbour(unsigned own,unsigned skip,unsigned goal,unsigned &why
         if(id==skip)continue;
         Obj city=campaign_goal(id);if(!city || intercept_base_owner(city)!=own || dword(city,0x3C)<kRetakeGarrison)continue;
         const unsigned castle=fn<unsigned(__fastcall *)(Obj)>(GA(GA_22F190))(city);if(castle>=48400)continue;
+        if(helm_hold(own,city,castle))continue;   // local355: the same departure rule for a supporting castle
         cand[n++]={distance(castle,goal),id};
     }
     std::sort(cand,cand+n);
@@ -320,9 +374,12 @@ static void helm_ring_tick(unsigned own,unsigned id,Obj city,unsigned castle,int
     const bool fell=held_day[id]>=0 && held_day[id]!=day && held<held_was[id];
     if(held_day[id]!=day) {held_was[id]=static_cast<unsigned short>((std::min)(held,65535u));held_day[id]=day;}
     if(!fell || !lost || !ring_area || helm_ring_out(own,id))return;
+    if(const unsigned hold=helm_hold(own,city,castle)) {helm_held_log(id,hold,ring_area,city);return;}   // local355
     const unsigned goal=helm_pick(own,ring_area,castle,nullptr);
     if(goal>=48400) {log_event("helm_ring_no_target",id,lost,ring_area);return;}
+    const unsigned before=dword(city,0x3C);
     unsigned why=0,from=id;Obj army=campaign_paid_single(city,city,goal,kHelmSoldiers,true,false,0,true,true,&why);
+    if(valid(army))log_event("departure_garrison",army_id(army)|(2u<<16),before,dword(city,0x3C));   // local355: 2 = ring ship
     if(!valid(army) && why==2 && (army=helm_neighbour(own,id,goal,why,from))!=nullptr)
         log_event("helm_neighbour",ring_area,from|(id<<8)|(1u<<16),goal);   // value = castle that sailed | owner castle << 8 | ring << 16
     Progress *p=valid(army)?observe_capture(army):nullptr;
@@ -337,9 +394,23 @@ static void helm_intercept_tick(unsigned own) { COST_SCOPE("ai_nodes:helm_interc
     Obj force=pointer(world(),0xDF30+(own<0x34?own:0u)*8);
     if(!valid(force) || force[0x15E]<12 || force[0x15E]>13)return;
     const int day=game_day();
+#ifndef NO_RUNTIME_LOG
+    {   // local355 diagnostic: this force's 조타 ships standing on 강 (terrain 13), closed to ships since local355
+        unsigned on=0,first=0,at=48400;
+        for(unsigned i=1;i<=500;++i) {
+            Obj a=table(0x7E838,i,500);if(!valid(a) || army_force(a)!=own)continue;
+            const Progress &q=progress[i];if(q.army!=a || q.root!=world() || !q.helm)continue;
+            Obj t=word(a,0x2A)<48400?table(0xE270,word(a,0x2A),48399):nullptr;
+            if(valid(t) && t[0x10]==13) {if(!on++) {first=i;at=word(a,0x2A);}}
+        }
+        if(on)log_event("helm_on_river",on|(own<<16),first,at);
+    }
+#endif
     for(unsigned id:kHelmCities) {
-        Obj city=campaign_goal(id);if(!city || intercept_base_owner(city)!=own || dword(city,0x3C)<kRetakeGarrison)continue;
+        Obj city=campaign_goal(id);if(!city || intercept_base_owner(city)!=own)continue;
         const unsigned castle=fn<unsigned(__fastcall *)(Obj)>(GA(GA_22F190))(city);if(castle>=48400)continue;
+        helm_recall(own,id,city,castle);   // local355: before the garrison check, so an emptied castle still calls its ships
+        if(dword(city,0x3C)<kRetakeGarrison)continue;
         helm_ring_tick(own,id,city,castle,day);
         for(unsigned n=1;n<=500;++n) {
             // local169: the castle's river regions too (helm_watch_area), not only its ports
@@ -349,12 +420,14 @@ static void helm_intercept_tick(unsigned own) { COST_SCOPE("ai_nodes:helm_interc
             const bool fell=last_day[n]>=0 && last_day[n]!=day && now<last[n];
             if(last_day[n]!=day) {last[n]=static_cast<unsigned short>(now);last_day[n]=day;}
             if(!fell || helm_unit_out(own,n))continue;
+            if(const unsigned hold=helm_hold(own,city,castle)) {helm_held_log(id,hold,n,city);continue;}   // local355
             unsigned goal=helm_pick(own,n,castle,nullptr);
             if(goal>=48400) {log_event("helm_no_target",n,now,base);continue;}
             // local166 (user 2026-11-15 "조타 실패22건은 뭐지 ... 둘다 고쳐"): half the failures were a way blocked by the attackers
             // (retake_path refuses; the same goal sailed fine days later). Then try up to two more goals, each picked again
             // with the failed ones (and 3 hexes around them) left out; any other reason (no idle 조타 officer, soldiers, gold)
             // does not change with the goal and stops at once.
+            const unsigned before=dword(city,0x3C);
             unsigned why=0,tried[3]={goal},ntried=1;Obj army=nullptr;
             for(;;) {
                 army=campaign_paid_single(city,city,goal,kHelmSoldiers,true,false,0,true,true,&why);
@@ -365,6 +438,7 @@ static void helm_intercept_tick(unsigned own) { COST_SCOPE("ai_nodes:helm_interc
                 goal=next;tried[ntried++]=next;
             }
             unsigned from=id;
+            if(valid(army))log_event("departure_garrison",army_id(army)|(1u<<16),before,dword(city,0x3C));   // local355: 1 = watch ship
             if(!valid(army) && why==2 && (army=helm_neighbour(own,id,goal,why,from))!=nullptr)
                 log_event("helm_neighbour",n,from|(id<<8),goal);   // value = castle that sailed | owner castle << 8
             Progress *p=valid(army)?observe_capture(army):nullptr;
@@ -389,7 +463,14 @@ static void garrison_recall_tick(unsigned own) { COST_SCOPE("ai_nodes:garrison_r
         Obj building=table(0x6DA98,id,3000);
         if(!valid(building) || word(building,0x10)!=castle)continue;
         const unsigned durability=word(building,0x14),soldiers=dword(city,0x3C);
-        if(!durability || soldiers>durability)continue;
+        if(!durability)continue;
+        if(soldiers>durability) {
+#ifndef NO_RUNTIME_LOG
+            unsigned close_foe[1];   // local355 diagnostic: attacked, still more soldiers than durability (no recall yet)
+            if(intercept_attackers(own,castle,3,close_foe,1))log_event("garrison_recall_hold",id,soldiers,durability);
+#endif
+            continue;
+        }
         unsigned foes[1];if(!intercept_attackers(own,castle,3,foes,1))continue;
         unsigned coming=0;std::vector<std::pair<int,Obj>> out;
         for(unsigned i=1;i<=500;++i) {
@@ -413,18 +494,16 @@ static void garrison_recall_tick(unsigned own) { COST_SCOPE("ai_nodes:garrison_r
     }
 }
 namespace trade_hire {static void trade_tick(unsigned own);static bool front_city(unsigned id,unsigned own);static bool computer_force(unsigned own);}
-// [combat] wall_age_siege (user 2026-11-21 「aging이 36순(3년)이 넘는 중립건물이 있으면 충차/투석기가 출진해서 … 전선이 아닌도시에서 …
-// 한번에 여러도시에서 최대 10부대」, docs/NEUTRAL_WALL_AGE.md 5절). Computer forces only (never the player's direct or delegated
-// corps: the corps tick skips the player force, computer_force). Pace (user 2026-11-22 「매달 상순에 … 상순마다 2부대」 → 「군주
-// 세력 전체 2부대」): only on the 상순 days (1..10) of a month, at most kWallSiegePerMonth departures per force and month, each
-// from a different castle; the daily tick retries inside 상순 until both left (trade_tick's calendar). Targets: route_hook::siege_targets
-// (finished neutral 토성·석벽·철쇄 older than 108 순 in or next to an area of the force's castles, with a hex outside hostile tower
-// range). Sources (user decision 5, no distance limit): a castle of the force that is no front castle (trade_hire::front_city)
-// but has an area touching an area of a front castle of the force (neighbour list +0x56[8], mask +0x66, neighbour +0x35), holding
-// kWallSiegeKeep + kWallSiegeSoldiers. While fewer than ten siege units of the force are out (on their way home not counted) and
-// the month's quota is open, the target with the fewest units on it (then the higher score) gets one from the nearest source that
-// has not sent one this month nor tried today.
-static constexpr unsigned kWallSiegeSoldiers=3000,kWallSiegeKeep=6000,kWallSiegePerMonth=2;
+// [combat] path_wall_siege (local316, user 2026-11-23 「공성병기가 중립건물 파괴하는거 … 없애는게 맞는거같아. 위험이 큰거같아. 대신
+// 5번째부대가 중립건물 파괴명령을 받을때 추가출진 여유가 되면 충차, 투석대가 같이 출진해서 부수는 방향」, docs/NEUTRAL_WALL_AGE.md 5절;
+// replaces the monthly wall_age_siege departures). Computer forces only (the corps tick skips the player force, computer_force).
+// route_hook::assign_fifth marks the fifth army's breach entry with its home city; on the force's next daily tick the request
+// is taken once and that city sends at most one 충차 (formation 9) and one 투석 (10), kWallSiegeSoldiers each, from an idle
+// officer who holds the formation, while the city keeps kWallSiegeKeep after each departure, the wall has fewer than
+// wall_age::companion_per_wall companions and the force fewer than wall_age::siege_cap out (on their way home not counted).
+// They march to a hex next to the wall outside hostile tower range (route_hook::companion_stand) and are units of their own,
+// not members of the fifth army's group: wall_siege_step gives them the wall order and the next wall after it.
+static constexpr unsigned kWallSiegeSoldiers=3000,kWallSiegeKeep=6000;
 static unsigned wall_siege_out(unsigned own) {
     unsigned out=0;
     for(unsigned i=1;i<=500;++i) {
@@ -434,82 +513,110 @@ static unsigned wall_siege_out(unsigned own) {
     }
     return out;
 }
-static void wall_siege_tick(unsigned own) { COST_SCOPE("ai_nodes:wall_siege_tick");
+static void companion_tick(unsigned own) { COST_SCOPE("ai_nodes:companion_tick");
     if(!trade_hire::computer_force(own) || own>=52)return;
-    Obj ctx=pointer(world(),0x871E8);if(!ctx)return;
-    const unsigned mday=ctx[0x37];if(mday<1 || mday>10)return;   // 상순 only
-    const int month=static_cast<int>(word(ctx,0x34))*12+ctx[0x36];
-    static Obj seen_root;static int skip_day[52],month_of[52];static unsigned month_sent[52];static uint64_t month_castles[52];
-    if(seen_root!=world()) {seen_root=world();for(int &d:skip_day)d=-1;for(int &m:month_of)m=-1;}
-    if(month_of[own]!=month) {month_of[own]=month;month_sent[own]=0;month_castles[own]=0;}
-    if(month_sent[own]>=kWallSiegePerMonth)return;   // this month's departures are done
-    const int day=game_day();
-    auto skip=[&](unsigned why,unsigned targets,unsigned sources) {   // once per force and day
-        if(own>=52 || skip_day[own]==day)return;
-        skip_day[own]=day;
-        log_event("wall_siege_skip",own,why,(targets&0xFFFF)|(sources<<16));
-    };
+    const std::vector<route_hook::Companion> asks=route_hook::take_companions(own);
+    if(asks.empty())return;
     unsigned out=wall_siege_out(own);
-    if(!wall_age::siege_room(out)) {skip(3,0,0);return;}
-    std::vector<wall_age::SiegeTarget> targets=route_hook::siege_targets(own);
-    if(targets.empty()) {skip(1,0,0);return;}
-    bool front[52]={},mine[52]={};
-    for(unsigned id=1;id<=51;++id) {Obj c=campaign_goal(id);mine[id]=c && intercept_base_owner(c)==own;if(mine[id])front[id]=trade_hire::front_city(id,own);}
-    struct Source {Obj city;unsigned id,castle;bool used;};
-    std::vector<Source> sources;
-    for(unsigned id=1;id<=51;++id) {
-        if(!mine[id] || front[id] || ((month_castles[own]>>id)&1u))continue;   // one departure per castle and month
-        Obj city=campaign_goal(id);
-        bool touches=false;
-        for(unsigned n=1;n<=500 && !touches;++n) {
-            Obj a=table(0x6CAF0,n,500);if(!valid(a) || a[0x35]!=id)continue;
-            for(unsigned i=0;i<8 && !touches;++i) {
-                const unsigned m=word(a,0x56+i*2);if(!(a[0x66]&(1u<<i)) || !m || m>500)continue;
-                Obj b=table(0x6CAF0,m,500);const unsigned other=valid(b)?b[0x35]:0u;
-                touches=other && other<=51 && other!=id && mine[other] && front[other];
-            }
-        }
-        if(!touches)continue;
-        const unsigned castle=fn<unsigned(__fastcall *)(Obj)>(GA(GA_22F190))(city);
-        if(castle<48400)sources.push_back({city,id,castle,false});
-    }
-    if(sources.empty()) {skip(2,static_cast<unsigned>(targets.size()),0);return;}
-    unsigned last_why=0,sent=0;
-    while(wall_age::siege_room(out) && month_sent[own]<kWallSiegePerMonth) {
-        const int k=wall_age::siege_pick(targets);if(k<0)break;
-        wall_age::SiegeTarget &t=targets[static_cast<size_t>(k)];
-        std::vector<Source *> order;
-        for(Source &s:sources)if(!s.used)order.push_back(&s);
-        if(order.empty())break;
-        std::sort(order.begin(),order.end(),[&](const Source *a,const Source *b){
-            const int da=distance(a->castle,t.hex),db=distance(b->castle,t.hex);return da!=db?da<db:a->id<b->id;});
-        Obj army=nullptr;Source *from=nullptr;
-        for(Source *s:order) {
-            if(dword(s->city,0x3C)<kWallSiegeKeep+kWallSiegeSoldiers || campaign::available(dword(s->city,0x3C))<kWallSiegeSoldiers) {s->used=true;last_why=5;continue;}
+    for(const route_hook::Companion &q:asks) {
+        // army = fifth army | why << 16, value = wall, hex = home city. why: 1 home not ours, 2 wall gone, 3 no stand outside
+        // tower range, 4 room (two on the wall or ten out), 5 soldiers, 6 officer/formation, 7 no way, 8 gold/slot/refused
+        auto skip=[&](unsigned why) {log_event("path_wall_siege_skip",q.army|(why<<16),q.wall,q.home);};
+        Obj city=campaign_goal(q.home);
+        if(!city || intercept_base_owner(city)!=own) {skip(1);continue;}
+        if(route_hook::siege_wall_hex(q.wall)!=q.hex) {skip(2);continue;}
+        const unsigned stand=route_hook::companion_stand(own,q.wall);
+        if(stand>=48400) {skip(3);continue;}
+        unsigned sent=0,last_why=0;
+        for(const unsigned formation:wall_age::companion_formations) {
+            if(!wall_age::companion_room(out,route_hook::companions_on(q.wall))) {last_why=4;break;}
+            if(dword(city,0x3C)<kWallSiegeKeep+kWallSiegeSoldiers || campaign::available(dword(city,0x3C))<kWallSiegeSoldiers) {last_why=5;break;}
             unsigned why=0;
-            army=campaign_paid_single(s->city,s->city,t.stand,kWallSiegeSoldiers,true,false,0,false,false,&why,t.id);
-            s->used=true;   // one try per castle and day
-            if(valid(army)) {from=s;break;}
-            last_why=why==1?5u:why==2 || why==6?4u:why==3?6u:7u;   // soldiers / officer·formation / no way / gold·slot·refused
+            Obj army=campaign_paid_single(city,city,stand,kWallSiegeSoldiers,true,false,0,false,false,&why,q.wall,formation);
+            if(!valid(army)) {
+                last_why=why==1?5u:why==2 || why==6?6u:why==3?7u:8u;
+                if(why==1 || why==3 || why==5)break;   // the city's soldiers, the way or the slots: the other formation fails too
+                continue;                              // no idle officer with this formation: try the other one
+            }
+            if(Progress *p=observe_capture(army))p->siege_hex=static_cast<unsigned short>(q.hex);
+            ++out;++sent;
+            // army = force | home << 8, value = companion | formation << 12 | wall << 16, hex = stand
+            log_event("path_wall_siege_departed",own|(q.home<<8),army_id(army)|(formation<<12)|(q.wall<<16),stand);
         }
-        if(!valid(army)) {
-            // this target has no source left today; leave the others a chance
-            targets.erase(targets.begin()+k);
-            if(targets.empty())break;
-            continue;
-        }
-        // The unit marches on its departure way (relays around hostile armies); wall_siege_step gives it the wall order (the
-        // route_hook breach entry) once it is near. The new destroy order counts now.
-        route_hook::siege_count(t.id);
-        ++out;++t.assigned;++sent;
-        ++month_sent[own];month_castles[own]|=1ull<<from->id;
-        const unsigned formation=army[0x1B];
-        // army = force | source castle << 8, value = army | formation << 12 | wall << 16, hex = wall hex
-        log_event("wall_siege_departed",own|(from->id<<8),army_id(army)|(formation<<12)|(t.id<<16),t.hex);
-        if(month_sent[own]>=kWallSiegePerMonth)log_event("wall_siege_month_done",own,month_sent[own],mday);
+        if(!sent)skip(last_why?last_why:6);
     }
-    if(!sent)skip(last_why?last_why:4,static_cast<unsigned>(targets.size()),static_cast<unsigned>(sources.size()));
 }
+// local367 [combat] siege_detachments (military_layer_policy kDetach*; user 「공성군세는 지금처럼 가고 추가로」): the military layer asks
+// once per new siege group (military_layer::run, new Mission: the representative's castle and the target castle); the force's daily
+// tick below sends up to kDetachUnits retake-style workers of kDetachSoldiers from that castle, each to a different open base next to
+// the target (detach_bases), while the castle keeps kDetachKeep + kDetachSoldiers. One try per request, kDetachDays at most after it.
+// Logs: army = force | source << 8 | target << 16; detach_departed value = army | unit << 16, hex = base; detach_failed value =
+// campaign_paid_single reason << 16, hex = base; detach_skipped value = 1 queue full, 2 castle gone, 3 castle not ours, 4 target not
+// hostile, 5 castle attacked, 6 no open base, 7 under kDetachKeep + kDetachSoldiers soldiers (hex = soldiers).
+namespace siege_detach {
+using namespace military_layer_policy;
+struct Request { unsigned short source = 0, city = 0; int day = -1; };
+static Obj queue_root;
+static Request queue[52][4];
+static void reset_if_new() {
+    if (queue_root == world()) return;
+    queue_root = world();
+    for (auto &force : queue) for (Request &r : force) r = Request{};
+}
+static void request(unsigned own, unsigned source, unsigned city) { COST_SCOPE("siege_detach:request");
+    if (!own || own > 51 || !source || source >= 52 || !city || city >= 52) return;
+    reset_if_new();
+    const int day = game_day();
+    Request *slot = nullptr;
+    for (Request &r : queue[own]) {
+        const bool live = r.day >= 0 && day - r.day <= kDetachDays;
+        if (live && r.source == source && r.city == city) return;
+        if (!live && !slot) slot = &r;
+    }
+    const unsigned code = own | (source << 8) | (city << 16);
+    if (!slot) { log_event("detach_skipped", code, 1, 0); return; }
+    *slot = {static_cast<unsigned short>(source), static_cast<unsigned short>(city), day};
+    log_event("detach_requested", code, 0, 0);
+}
+static void tick(unsigned own) { COST_SCOPE("siege_detach:tick");
+    if (!own || own > 51) return;
+    reset_if_new();
+    const int day = game_day();
+    for (Request &r : queue[own]) {
+        if (r.day < 0) continue;
+        const Request job = r;
+        r = Request{};   // one try per request
+        if (day - job.day > kDetachDays) continue;
+        const unsigned code = own | (static_cast<unsigned>(job.source) << 8) | (static_cast<unsigned>(job.city) << 16);
+        Obj source = campaign_goal(job.source), target = campaign_goal(job.city);
+        if (!source || !target) { log_event("detach_skipped", code, 2, 0); continue; }
+        if (campaign_city_owner(source) != own) { log_event("detach_skipped", code, 3, 0); continue; }
+        const unsigned holder = campaign_city_owner(target);
+        if (!holder || holder == own || !fn<int(__fastcall *)(unsigned, unsigned)>(GA(GA_2CC630))(own, holder)) { log_event("detach_skipped", code, 4, holder); continue; }
+        const unsigned castle = fn<unsigned(__fastcall *)(Obj)>(GA(GA_22F190))(source);
+        if (castle >= 48400 || retake_hostile_near(own, castle, 2)) { log_event("detach_skipped", code, 5, castle); continue; }
+        unsigned picks[8];
+        const unsigned n = detach_bases(own, job.city, castle, nullptr, picks, 8);
+        if (!n) { log_event("detach_skipped", code, 6, 0); continue; }
+        unsigned sent = 0;
+        for (unsigned i = 0; i < n; ++i) {
+            if (!detach_room(dword(source, 0x3C), sent)) { if (!sent) log_event("detach_skipped", code, 7, dword(source, 0x3C)); break; }
+            unsigned why = 0;
+            Obj army = campaign_paid_single(source, source, picks[i], kDetachSoldiers, true, true, 0, false, false, &why, 0, 0,
+                                            campaign_mountain(picks[i]) ? 2u : 1u);
+            if (!valid(army)) {
+                log_event("detach_failed", code, why << 16, picks[i]);
+                if (why == 3) continue;   // no way around hostile armies to this base: the next base
+                break;                    // budget, officers, money or army slots: none for the next base either
+            }
+            Progress *p = observe_capture(army);
+            if (p) p->detach_city = job.city;
+            log_event("detach_departed", code, army_id(army) | (sent << 16), picks[i]);
+            ++sent;
+        }
+    }
+}
+}   // namespace siege_detach
 static void retake_adjacent_tick(Obj context) { COST_SCOPE("ai_nodes:retake_adjacent_tick");
     static thread_local int seen_day=-1;
     const int day=game_day();
@@ -517,8 +624,10 @@ static void retake_adjacent_tick(Obj context) { COST_SCOPE("ai_nodes:retake_adja
     seen_day=day;
     // local167: the monthly computer trade rides on the same per-force daily tick, independent of mission_v2.
     const bool v2=(mod_features.retake_adjacent || mod_features.gate_intercept || mod_features.helm_intercept || mod_features.garrison_recall) && mod_features.mission_v2;
-    // wall_age_siege rides on the same per-force daily tick (its own switch, independent of mission_v2).
-    if((!v2 && !mod_features.computer_trade && !mod_features.wall_age_siege) || !enabled || in_policy)return;
+    // path_wall_siege (local316) and saturated_departures (local351) ride on the same per-force daily tick (own switches,
+    // independent of mission_v2).
+    if((!v2 && !mod_features.computer_trade && !mod_features.path_wall_siege && !mod_features.saturated_departures &&
+        !mod_features.siege_detachments && !mod_features.officer_rotation) || !enabled || in_policy)return;   // local367 / 10.9
     Obj blackboard=fn<Obj(__fastcall *)(Obj)>(GA(GA_1137FF0))(context),corps=nullptr;
     if(!blackboard || !fn<char(__fastcall *)(Obj,unsigned,Obj *,int)>(GA(GA_B28D20))(blackboard,0xD6A5EAAEu,&corps,0) || !valid(corps))
         {seen_day=-1;return;}   // not a corps tree yet: try again at a later condition of this thread
@@ -531,11 +640,16 @@ static void retake_adjacent_tick(Obj context) { COST_SCOPE("ai_nodes:retake_adja
     tick_day[own]=day;
     ++in_policy;
     AcquireSRWLockExclusive(&policy_lock);
+    // 10.9 stage 3: the officers stand at the front first, then the force's sortie / retake decisions of this turn
+    if(mod_features.officer_rotation && own<=45)officer_rotation::tick_force(own);
     if(mod_features.computer_trade)trade_hire::trade_tick(own);
-    if(v2 && mod_features.gate_intercept)gate_intercept_tick(own);
-    if(v2 && mod_features.helm_intercept)helm_intercept_tick(own);
+    // army_mod_label: each tick's departures carry its reason (army_journal::Reason)
+    if(v2 && mod_features.gate_intercept) {army_journal::Reason why(L"관문 요격(관문 피격 · 안행 2,000)");gate_intercept_tick(own);}
+    if(v2 && mod_features.helm_intercept) {army_journal::Reason why(L"조타 요격(항구 방어)");helm_intercept_tick(own);}
     if(v2 && mod_features.garrison_recall)garrison_recall_tick(own);
-    if(mod_features.wall_age_siege)wall_siege_tick(own);
+    if(mod_features.path_wall_siege) {army_journal::Reason why(L"방벽 동행(충차·투석)");companion_tick(own);}
+    if(mod_features.saturated_departures) {army_journal::Reason why(L"포화 출진(성 병력 7만↑, 4천 남김)");campaign_saturated_departures(own);}
+    if(mod_features.siege_detachments) {army_journal::Reason why(L"공성 분견대(목표 인접 거점 점령)");siege_detach::tick(own);}   // local367
     for(unsigned id=1;v2 && mod_features.retake_adjacent && id<=51;++id) {
         Obj city=campaign_goal(id);if(!city)continue;
         Obj lord=fn<Obj(__fastcall *)(Obj)>(GA(GA_22E3E0))(city);
@@ -548,29 +662,50 @@ static void retake_adjacent_tick(Obj context) { COST_SCOPE("ai_nodes:retake_adja
             const unsigned n=word(home,0x56+i*2);if(!(home[0x66]&(1u<<i)) || !n || n>500)continue;
             Obj area=table(0x6CAF0,n,500);if(!valid(area))continue;
             const unsigned base=word(area,0x3A);
-            if(campaign_transit_region(n))continue;   // a port or another castle is not a base to walk onto
+            if(retake_castle_region(n))continue;   // 2026-12-07: a castle region is not a base to walk onto; a port is
             // local86: a base still ours gets its unit before it falls, once a hostile army is within kRetakeThreat hexes.
             const bool lost=retake_first_ring_lost(own,base);
             Obj kept=base<48400?table(0xE270,base,48399):nullptr;
             const bool threatened=!lost && valid(kept) && kept[0x14]==own && retake_hostile_near(own,base,kRetakeThreat);
-            if(!lost && !threatened)continue;
-            if(n==rings.threat) {log_event("retake_max_threat",id,n,base);continue;}
+            // 2026-12-07: forward = the enemy's front next to this first-ring region holds hostile armies of 15,000+ (retake_front_alert).
+            // The alert stays on kRetakeFrontHold days per (force, region) after the armies move on (they walk into our region next).
+            unsigned front=!lost && valid(kept) && kept[0x14]==own?retake_front_alert(own,n):0u;
+            {
+                static Obj alert_root;static int alert_day[52][501];
+                if(alert_root!=world()) {alert_root=world();for(auto &row:alert_day)for(int &d:row)d=-1000;}
+                const int today=game_day();
+                if(front && own<52) {alert_day[own][n]=today;log_event("retake_front_alert",id,front|(retake_front_soldiers<<10),base);}
+                else if(!lost && own<52 && valid(kept) && kept[0x14]==own && today-alert_day[own][n]<=kRetakeFrontHold)front=n;   // held alert
+            }
+            if(!lost && !threatened && !front)continue;
+            // 2026-12-07 (user 「적의최대위협거점 안밟게하는거 그냥 밟게 바꾸고 적주변만 벌점방식으로 피하는거」): the largest threat region is a
+            // target like the others; its armies are avoided by the hostile-army rings of retake_path (closed 1, +960 at 2, +480 at 3).
+            if(n==rings.threat)log_event("retake_max_threat",id,n,base);
             if(!reviewed) {
                 reviewed=true;
                 if(retake_hostile_near(own,castle,2)) {log_event("retake_castle_attacked",id,0,castle);break;}
             }
-            if(retake_hostile_near(own,base,2)) {log_event("retake_left_to_interception",id,0,base);continue;}
+            // 2026-12-07 (user 「이부대들은 왜 성이 공격받고 나서야 움직이지? 이미 1차인접지역이 적 공성부대에 점령당하고 요새로 버프까지 받고있는데」;
+            // local418: 290 retake_left_to_interception): a lost base with hostile armies on it still gets its unit - retake_step then
+            // takes the other open bases and the cut lines around them. A base of ours under a hostile army stays the interception's.
+            // 2026-12-07: under a front alert (15,000+ on the enemy's front) the unit goes anyway
+            if(!lost && !front && retake_hostile_near(own,base,2)) {log_event("retake_left_to_interception",id,0,base);continue;}
             if(retake_unit_heading(own,base)) {log_event("retake_already_sent",id,0,base);continue;}
             // local92 (user 2026-11-12 "성에 남은 병력 6000명 미만이면 출진 X"): no unit leaves a castle holding fewer than 6,000.
             if(dword(city,0x3C)<kRetakeGarrison || campaign::available(dword(city,0x3C))<1000) {log_event("retake_no_spare",id,dword(city,0x3C),base);break;}
             // local85: no way that stays clear of hostile armies = not sent (asked again next turn).
             std::vector<unsigned> way;
-            if(!retake_path(own,castle,base,way,rings.threat)) {log_event("retake_no_safe_way",id,0,base);continue;}
+            retake_path_self=nullptr;   // the unit does not exist yet: every retake unit of the force is a crowd
+            if(!retake_path(own,castle,base,way)) {log_event("retake_no_safe_way",id,0,base);continue;}
             // local88: the units ran into the player's armies because the original group tree re-purposed their group
             // (retake_tree_hook), not because they left; the "reaches the base first" rule of local87 is gone, so a unit
             // is out before the base falls and can cut the supply of the armies that come for it.
-            Obj army=campaign_paid_single(city,city,base,kRetakeSoldiers,true,true,rings.threat);
+            const unsigned before=dword(city,0x3C);
+            army_journal::Reason why(army_journal::on()?army_journal::format_reason(L"지역 수복(%s 1차 인접 거점 (%u,%u))",
+                lost?L"잃은":threatened?L"위협받는":L"선제: 적 성 앞 지역에 적 1만5천+ · 우리",base%220,base/220):L"지역 수복");
+            Obj army=campaign_paid_single(city,city,base,kRetakeSoldiers,true,true,0);
             log_event(valid(army)?(lost?"retake_departed":"retake_guard_departed"):"retake_failed",id,valid(army)?army_id(army):0,base);
+            if(valid(army))log_event("departure_garrison",army_id(army)|(3u<<16),before,dword(city,0x3C));   // local355: 3 = retake
         }
     }
     ReleaseSRWLockExclusive(&policy_lock);
@@ -785,8 +920,9 @@ static uint64_t __fastcall bt_condition(unsigned op,unsigned char negate,Obj con
 { COST_SCOPE("bt_condition");
     if(mod_features.ai_max_aggression && op==0x73 && args)return args[0]==4?1u:0u;
     auto original=fn<BtCondition>(GA(GA_C36A0));
-    if(context)retake_adjacent_tick(context);
-    uint64_t result=original(op,negate,context,entity,args,count);
+    if(context){COST_SCOPE("bt_condition:retake_tick");retake_adjacent_tick(context);}
+    uint64_t result;
+    {COST_ORIG("bt_condition:original");result=original(op,negate,context,entity,args,count);}   // the original condition (C36A0)
     if(!mod_features.ai_max_aggression)return result;
     if(op==0x74 && !(result&0xFF) && args && context) {
         Obj corps=nullptr;Obj blackboard=fn<Obj(__fastcall *)(Obj)>(GA(GA_1137FF0))(context);
@@ -959,7 +1095,9 @@ static volatile LONG bt_condition_state; // 0 pending, 1 installed, 2 unexpected
 static void ensure_bt_condition()
 { COST_SCOPE("ai_nodes:ensure_bt_condition");
     if((!mod_features.ai_max_aggression && !mod_features.retake_adjacent && !mod_features.gate_intercept && !mod_features.helm_intercept &&
-        !mod_features.garrison_recall && !mod_features.computer_trade) || bt_condition_state)return;
+        !mod_features.garrison_recall && !mod_features.computer_trade && !mod_features.saturated_departures &&
+        !mod_features.siege_detachments && !mod_features.officer_rotation) ||
+       bt_condition_state)return;   // local351: the saturated sortie rides on retake_adjacent_tick too (local367: detachments, 10.9: officers)
     void *current=*reinterpret_cast<void **>(image+GA(GA_1B98D10));
     if(!current)return; // AI not initialised yet
     if(patch_pointer(GA(GA_1B98D10),GA(GA_C36A0),reinterpret_cast<void *>(&bt_condition))) {
@@ -983,7 +1121,8 @@ static uint64_t __fastcall first_army_node(Obj node, Obj context, Obj entity)
     WATCH_BEFORE(army,p);
 #ifdef SORTIE_FORMATION
     if(p)campaign_proactive_departures(army);
-    if(p)campaign_saturated_departures(army);
+    // stage 1 (2026-11-30) removed the old saturated-city sortie here (stock >= 90 % of the maximum and 40,000 spare); local351 brought
+    // it back as [combat] saturated_departures on the per-force daily tick (retake_adjacent_tick: 70,000+, all but 4,000 leave).
     campaign_frontier_diagnostic();
 #endif
     bool changed=p && campaign_individual_priority(army,*p);
@@ -1018,6 +1157,7 @@ static uint64_t __fastcall cut_node(Obj node, Obj context, Obj army)
     Progress *p=observe_capture(army);
     WATCH_BEFORE(army,p);
     bool changed=p && campaign_individual_priority(army,*p);
+    [[maybe_unused]] const bool individual=changed;   // local367: layer_cut_try only (diagnostic build)
     bool urgent=p && (p->forced_return || p->combat_target || p->combat_city || p->home_defense_city || campaign_castle_locked(army));
     // local45 (user 2026-11-10 "모든 컴퓨터 군세가 기본적으로 병참단절을 노려야"): the original cut node used to run only
     // after every mod priority (group march, siege priority, operation hold, sortie member) had passed, so a computer
@@ -1027,14 +1167,26 @@ static uint64_t __fastcall cut_node(Obj node, Obj context, Obj army)
     bool cut_tried=false;
     if(!changed && !urgent && mod_features.combat_cut && computer_side_army(army)) {
         cut_tried=true;
-        ++in_cut;
+        ++in_cut;cut_actor=army;   // local367: cut_player_predicate's layer member range rule
         changed=fn<Execute>(GA(GA_1F380))(node,context,supplied)==1;
-        --in_cut;
+        --in_cut;cut_actor=nullptr;
         if(changed)log_event("cut_player",army_id(army),dword(army,0x1F4),word(army,0x2A));
     }
+#ifndef NO_RUNTIME_LOG
+    // local367 diagnostics (local363 log: 0 cuts): a layer member's cut try, once per army a day.
+    // value = tried | found << 1 | urgent << 2 | individual priority << 3, hex = its tile
+    if(military_layer::member(army)) {
+        static int cut_seen[501];const unsigned id=army_id(army);
+        if(id && id<=500 && cut_seen[id]!=game_day()+1) {
+            cut_seen[id]=game_day()+1;
+            log_event("layer_cut_try",id,(cut_tried?1u:0u)|(cut_tried && changed?2u:0u)|(urgent?4u:0u)|(individual?8u:0u),word(army,0x2A));
+        }
+    }
+#endif
     if(!urgent && p && !(cut_tried && changed) && !campaign_group_member(army) && !p->regional_worker && node && context && fn<Execute>(GA(GA_20040))(node,context,army)==1)changed=true;
-    if(!changed && p && !campaign_group_member(army) && !p->regional_worker)changed=campaign_siege_priority(army,*p);
-    if(!changed && p && p->operation_leader)changed=true;
+    const bool layered=military_layer::member(army);   // local351: the layer is this group's siege writer
+    if(!changed && p && layer_retired::legacy_writers && !layered && !campaign_group_member(army) && !p->regional_worker)changed=campaign_siege_priority(army,*p);
+    if(!changed && p && layer_retired::legacy_writers && !layered && p->operation_leader)changed=true;
     if(!changed && p && p->regional_worker) {apply_priority(army,node,context);changed=true;}
 #ifdef SORTIE_FORMATION
     if(!changed && (sortie_member(army) || sortie_escort_member(army)))changed=true;
@@ -1045,9 +1197,9 @@ static uint64_t __fastcall cut_node(Obj node, Obj context, Obj army)
     // run the node unchanged = original.
     if(!changed && !cut_tried && !(p && p->forced_return)) {
         const bool filter=mod_features.combat_cut && computer_side_army(army) && !campaign_castle_locked(army);
-        if(filter)++in_cut;
+        if(filter){++in_cut;cut_actor=army;}
         changed=fn<Execute>(GA(GA_1F380))(node,context,supplied)==1;
-        if(filter)--in_cut;
+        if(filter){--in_cut;cut_actor=nullptr;}
         if(changed && filter)log_event("cut_player",army_id(army),dword(army,0x1F4),word(army,0x2A));
     }
     if(changed && p && (dword(army,0x1F0)&8))remember_cut(army,*p);
@@ -1135,10 +1287,20 @@ static uint64_t __fastcall retreat_node(Obj node, Obj context, Obj entity)
     // <=3,000 soldiers: the original retreat decision stands (user decision 2026-10-21); the mod only
     // keeps its own forced return, which also heads home.
     bool small=word(army,0x16)<=3000;
+    // local351 military_layer: above 3,000 a layer member keeps the layer's order (the mod veto as before, no mod march written
+    // here); at 3,000 or fewer the original retreat decides (user decision 2026-10-21).
+    const bool layered=p && military_layer::member(army);
     if(p && !small)changed=campaign_individual_priority(army,*p);
     if(p && p->forced_return && !changed)changed=recovery_return(army,*p);
+    // 2026-12-08 (user 「군악대를 왜 완공안하고 바로 다른행동하는거야..?」; local452 log: 20 of 42 mod band builders, nearly all of
+    // 3,000 soldiers, went home here 10..20 days into a band that takes 20..30): an army building an unfinished own band finishes it
+    // first, at any size. A forced return, fewer than 1,000 soldiers or the morale switch off keep the original retreat.
+    if(!changed && p && !p->forced_return && mod_features.morale && word(army,0x16)>=1000 && building_own_band(army)) {
+        changed=true;log_event("band_build_retreat_vetoed",army_id(army),word(army,0x16),word(army,0x42));
+    }
+    if(!changed && layered && !small && !p->forced_return && !p->returning)changed=true;
 #ifdef SORTIE_FORMATION
-    if(!changed && !small && p && !p->forced_return && !p->returning && word(army,0x16)>=1000) {
+    if(!changed && !small && p && !layered && !p->forced_return && !p->returning && word(army,0x16)>=1000) {
         SortieGroup cohort;unsigned cohort_id=0;
         bool cohort_work=sortie_snapshot(army,cohort,cohort_id,true) && sortie_valid_group(cohort);
         if(p->regional_worker || cohort_work) {
@@ -1150,7 +1312,7 @@ static uint64_t __fastcall retreat_node(Obj node, Obj context, Obj entity)
         // A 1,000-soldier support escort is below the native <=3,000 retreat
         // gate. While its leader and campaign group are valid it keeps its
         // rear seat instead of turning home on the turn after departure.
-        if(!changed && !p->regional_worker && !cohort_work && sortie_escort_member(army))changed=sortie_support_step(army);
+        if(!changed && layer_retired::legacy_writers && !p->regional_worker && !cohort_work && sortie_escort_member(army))changed=sortie_support_step(army);
         // Same gate for other small units the mod dispatched with an explicit
         // mission: 1,000 protectors, capture companions, guards and female
         // commanders capped at 1,000. Missionless/depleted units still use the
@@ -1160,15 +1322,15 @@ static uint64_t __fastcall retreat_node(Obj node, Obj context, Obj entity)
         if(!changed && mission && !p->regional_worker && !cohort_work && word(army,0x16)<=3000) {
             changed=campaign_individual_priority(army,*p);
             if(!changed)changed=apply_priority(army,node,context);
-            if(!changed && p->campaign && hostile_city(army,p->city))changed=campaign_step(army,*p,node,context);
+            if(!changed && layer_retired::legacy_writers && p->campaign && hostile_city(army,p->city))changed=campaign_step(army,*p,node,context);
             if(changed)log_event("small_mission_retreat_vetoed",army_id(army),word(army,0x16),word(army,0x2A));
         }
     }
 #endif
-    if(!changed && p && word(army,0x16)>3000)changed=campaign_individual_priority(army,*p);
-    if(!changed && p && word(army,0x16)>3000)changed=campaign_siege_priority(army,*p);
-    if(!changed && p && word(army,0x16)>3000 && p->operation_leader)changed=true;
-    if(!changed && p && word(army,0x16)>3000) {
+    if(!changed && p && !layered && word(army,0x16)>3000)changed=campaign_individual_priority(army,*p);
+    if(!changed && p && layer_retired::legacy_writers && !layered && word(army,0x16)>3000)changed=campaign_siege_priority(army,*p);
+    if(!changed && p && layer_retired::legacy_writers && !layered && word(army,0x16)>3000 && p->operation_leader)changed=true;
+    if(!changed && p && !layered && word(army,0x16)>3000) {
         if(!p->campaign) {
             unsigned city=0;int nearest=INT32_MAX;
             for(unsigned i=1;i<=500;++i) {
@@ -1182,7 +1344,7 @@ static uint64_t __fastcall retreat_node(Obj node, Obj context, Obj entity)
         changed=apply_priority(army,node,context);
         if(!changed) {
             unsigned city=campaign_field_city(army,*p);
-            if(city) {p->city=static_cast<unsigned short>(city);p->campaign=true;changed=campaign_step(army,*p,node,context);}
+            if(city && layer_retired::legacy_writers) {p->city=static_cast<unsigned short>(city);p->campaign=true;changed=campaign_step(army,*p,node,context);}
         }
         // 모드 일거리·원작 대체 행동이 모두 없으면 원작 퇴각을 허용
         // (사용자 결정 2026-10-29: 목표 상실 후 40일 제자리 대기 방지).

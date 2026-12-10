@@ -58,23 +58,28 @@
   "items": [
    {
     "section": "combat",
-    "key": "sortie_formation"
+    "key": "sortie_formation",
+    "retired": true
    },
    {
     "section": "combat",
-    "key": "attack_eval70"
+    "key": "attack_eval70",
+    "retired": true
    },
    {
     "section": "combat",
-    "key": "retreat_eval60"
+    "key": "retreat_eval60",
+    "retired": true
    },
    {
     "section": "combat",
-    "key": "siege_guard"
+    "key": "siege_guard",
+    "retired": true
    },
    {
     "section": "combat",
-    "key": "siege_guard_range"
+    "key": "siege_guard_range",
+    "retired": true
    }
   ]
  },

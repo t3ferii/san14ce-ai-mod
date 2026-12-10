@@ -1,9 +1,14 @@
-<!-- Sampled CPU stacks only. No context-switch, registry, network or UI providers. -->
+<!-- SAN14CPU: sampled CPU stacks only. SAN14WAIT (local325, user 2026-11-24): also context switches and ready-thread events with
+     stacks, so a wait shows which thread woke it and from where. No registry, network or UI providers. -->
 <WindowsPerformanceRecorder Version="1.0">
   <Profiles>
     <SystemCollector Id="SAN14CpuCollector" Name="SAN14 sampled CPU">
       <BufferSize Value="1024" />
       <Buffers Value="128" />
+    </SystemCollector>
+    <SystemCollector Id="SAN14WaitCollector" Name="SAN14 CPU and waits">
+      <BufferSize Value="1024" />
+      <Buffers Value="512" />
     </SystemCollector>
     <SystemProvider Id="SAN14CpuProvider">
       <Keywords>
@@ -13,6 +18,27 @@
       </Keywords>
       <Stacks><Stack Value="SampledProfile" /></Stacks>
     </SystemProvider>
+    <SystemProvider Id="SAN14WaitProvider">
+      <Keywords>
+        <Keyword Value="ProcessThread" />
+        <Keyword Value="Loader" />
+        <Keyword Value="SampledProfile" />
+        <Keyword Value="CSwitch" />
+        <Keyword Value="ReadyThread" />
+      </Keywords>
+      <Stacks>
+        <Stack Value="SampledProfile" />
+        <Stack Value="CSwitch" />
+        <Stack Value="ReadyThread" />
+      </Stacks>
+    </SystemProvider>
+    <Profile Id="SAN14WAIT.Verbose.File" Name="SAN14WAIT" Description="SAN14 CPU sampling, context switches and ready threads with stacks" LoggingMode="File" DetailLevel="Verbose">
+      <Collectors>
+        <SystemCollectorId Value="SAN14WaitCollector">
+          <SystemProviderId Value="SAN14WaitProvider" />
+        </SystemCollectorId>
+      </Collectors>
+    </Profile>
     <Profile Id="SAN14CPU.Verbose.File" Name="SAN14CPU" Description="SAN14 CPU sampling and stacks" LoggingMode="File" DetailLevel="Verbose">
       <Collectors>
         <SystemCollectorId Value="SAN14CpuCollector">

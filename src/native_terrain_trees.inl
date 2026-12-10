@@ -39,7 +39,7 @@ static unsigned short dirty_hex[HexCount]={};
 static unsigned dirty_head,dirty_count;
 static Obj captured_s,captured_r,captured_data; // Identity only outside the callback.
 static std::vector<unsigned char> original_resource;
-static bool active() {return permitted && enabled && mod_features.convenience && terrain_core_on();}
+static bool active() {return permitted && enabled && terrain_core_group() && terrain_core_on();}
 static bool guards_match() {
     return pointer(image,Slot)==image+UpdateRva &&
         !ga::mcmp_at(image,UpdateRva,update_bytes,sizeof(update_bytes)) &&
@@ -358,7 +358,7 @@ uint64_t __fastcall update(Obj s,Obj second,Obj context,Obj view,Obj fifth,unsig
     while(perf_us>perf_old){LONG64 seen=InterlockedCompareExchange64(&perf_max_us,perf_us,perf_old);if(seen==perf_old)break;perf_old=seen;}
 #endif
     TERRAIN_SCOPE(TreesNative);
-    COST_SCOPE("terrain_trees:native");
+    COST_ORIG("terrain_trees:native");   // the original tree update below; the mod part is the caller scope terrain_trees::update
 #ifndef NO_RUNTIME_LOG
     if(diagnostic_logging) {
         spike::enter();

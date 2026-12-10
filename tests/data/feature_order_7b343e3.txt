@@ -6,6 +6,7 @@ terrain_foam
 terrain_height_link
 terrain_diag_log
 progress_native
+strategy_chain
 name_lookup
 speed_buttons
 gpu_profile
@@ -16,15 +17,18 @@ stat_exp
 dispatch_days
 fast_menu
 area_index
+route_display
 path_fast
 path_count
 appear_batch
+rank_fast
 face_keep
 mediation_plus
 diplomacy_intel
 advisor_briefing
 drag_learn
 lord_change
+officer_filter
 tactic_priority
 region_officers
 ccz_sprites
@@ -33,7 +37,7 @@ layout_wait
 ccz_combat
 building_destruction
 damage_preview
-timer_1ms
+# 2026-12-07 timer_1ms removed (archived: development/retired/20261207_builder_timer)
 battle_deaths
 trait_hover
 traits9_screens
@@ -43,4 +47,5 @@ ambush
 season_rules
 duel_multi
 ccz_bands
+multiplay
 ai_trace

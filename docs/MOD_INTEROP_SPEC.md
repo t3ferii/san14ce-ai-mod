@@ -23,7 +23,7 @@
 ## 2. 진입점(UI) / 기능 / 엔진 서비스 분리
 
 - 서비스 목록은 `development/module_layers.json`이다. 모듈 매니페스트의 `provides`/`uses`가 여기서 나온다.
-- 엔진 서비스의 켜짐 조건은 그 서비스를 쓰는 기능 스위치들의 OR이다. 예: 지형 엔진 `terrain_core_on()` = `terrain_edit || season_tiles` (`src/terrain_core.h`, 정의는 `native_adapter.cpp`). 렌더·거품·나무·물 진단·높이 연결은 이 조건을 쓴다.
+- 엔진 서비스의 켜짐 조건은 그 서비스를 쓰는 기능 스위치들의 OR이다. 예: 지형 엔진 `terrain_core_on()` = `terrain_edit || season_tiles || scenario_editor` (`src/terrain_core.h`, 정의는 `native_core.inl`). 렌더·거품·나무·물 진단·높이 연결은 이 조건과 묶음 조건 `terrain_core_group()` = `convenience || scenario_editor`(2026-12-04, 편집기는 편의성 묶음 없이 엔진을 쓴다)를 함께 쓴다.
 - UI 진입점(부동산 개발 메뉴 `kPointerTerrain`, 사이드카 저장, 클릭 로그)은 자기 기능 스위치(`terrain_edit`)만 본다.
 - 숨은 스위치 의존은 `tools/switch_deps.py --check`가 막는다(기준 `development/switch_deps_baseline.json`, 현재 0건). 설치기 설명의 「필요:」는 실제 코드 의존과 같아야 한다.
 
@@ -45,4 +45,4 @@
 
 - 우리 모드만 설치했을 때 동작은 바뀌지 않는다: 체인의 다음은 원작이고, 엔진 서비스 OR은 예전 조건을 포함한다.
 - 스위치 끔·DLL 없음 = 원작 또는 이전 모드 동작.
-- 원작 사실은 `San14Sim/docs/orig`에만, 이 규칙과 구현 기록은 `AI_TacticsMod/docs`에만 둔다.
+- 원작 사실은 `San14Library/docs/orig`에만, 이 규칙과 구현 기록은 `AI_TacticsMod/docs`에만 둔다.

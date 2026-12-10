@@ -436,6 +436,10 @@ static void purge_created_for(const void *owner) {   // the owner's table frees 
     AcquireSRWLockExclusive(&ui_lock);
     for(unsigned i=created_count;i>0;--i)
         if(created[i-1].owner==owner && created[i-1].kind!=CK_PANE) {created[i-1]=created[created_count-1];--created_count;}
+    // 2026-12-08 officer_filter: a pane attached with svc_attach (930640) is freed by its parent's table, so its own entry goes when the
+    // pane itself is destroyed; before, every attached pane stayed in the 256-entry ledger and a later attach found the ledger full.
+    for(unsigned i=created_count;i>0;--i)
+        if(created[i-1].obj==owner) {created[i-1]=created[created_count-1];--created_count;}
     ReleaseSRWLockExclusive(&ui_lock);
 }
 static void on_destroyed(Obj layout) {
@@ -543,14 +547,22 @@ static void *svc_load_sublayout(void *parent,const char *name,float x,float y) {
         *reinterpret_cast<Obj *>(pane)=image+GA(GA_13E7F10);
         loaded=gf<unsigned long long(__fastcall *)(Obj,int,int,Obj,const char *,int,unsigned long long)>(GA(GA_870470))(
             pane,to_int(x),to_int(y),static_cast<Obj>(parent),name,0,0);
-        ok=rd32(pane,0x12C)==1 && rdptr(pane,0x98)!=nullptr;
+        // local439 (user 2026-12-08 「위임 설정버튼 눌러도 반응없고 … 설정 버튼 누르니까 게임이 튕겨」): a finished synchronous load clears
+        // +0x12C again (vt+0x140 = 8704F0 sets it to 0 once ready; San14Library ui_native 2.3 item 4, the duel gauge saw the same in
+        // local284). Loaded = the resource (+0x98) and either +0x12C still set or the node table filled (92D550: table +0x10 > 0).
+        ok=rdptr(pane,0x98)!=nullptr && (rd32(pane,0x12C)==1 || rd32(pane+0x130,0x10)>0);
     });
     if(!clean) {emit("layout_ui_fault",1,hash32(name),0);return nullptr;}   // partially built object is leaked on purpose
     if(!pane)return nullptr;
     if(!ok) {
         // triage 10-3: why the load check failed (return value of 86E0C0, dword at +0x12C, bit0 = +0x98 set, bit1 = +0x90 set).
         emit("layout_ui_load_detail",static_cast<unsigned>(loaded),rd32(pane,0x12C),(rdptr(pane,0x98)?1u:0u)|(rdptr(pane,0x90)?2u:0u));
-        raw_destroy(pane);emit("layout_ui_load_failed",hash32(name),0,0);return nullptr;
+        // 870470 has already registered the pane with its parent (vt+0xD8; UI_ADD_GUIDE G2): destroying it here left the parent a freed
+        // child and the next main-screen update crashed in 875752 (local438). Keep it hidden and tracked; ui_release removes it with the
+        // original sequence at the owner's leave.
+        guarded([&] {gf<void(__fastcall *)(Obj,int)>(GA(GA_876580))(pane,0);});
+        track(pane,CK_PANE,parent);
+        emit("layout_ui_load_failed",hash32(name),0,0);return nullptr;
     }
     track(pane,CK_PANE,parent);
     return pane;
@@ -866,6 +878,10 @@ static void tip_release(const char *owner,void *next) {
 // Original teardown of a layout owned by its creator (7DC200 leave, 933BA0): vt+0x40 (unregister from the UI manager, 86BBD0),
 // vt+0x28(obj,next) (table controls, own detach from the parent through parent vt+0xE0, 87A690) then vt[0](obj,1) (428DE0, frees 0x178).
 // `next` is the second argument of the screen's leave. Returns the number of panes released.
+// Row cells (ui_cells, below): the text nodes made inside each owner's buttons; forgotten with the owner's controls.
+struct CellSet {void *control;char feature[24];unsigned count;Obj node[12];};
+static CellSet cell_sets[64];
+static void cells_forget_locked(const char *owner) {for(CellSet &c:cell_sets)if(c.control && !strcmp(c.feature,owner))c=CellSet{};}
 static int svc_ui_release(const char *owner,void *next) {
     if(!owner || !in_event() || scope_depth<=0 || strcmp(owner,scope_owner))return -1;
     tip_release(owner,next);
@@ -876,6 +892,7 @@ static int svc_ui_release(const char *owner,void *next) {
     // forget everything the owner made inside scopes (panes, their controls, the footer button of the screen that is about to be destroyed)
     for(unsigned i=created_count;i>0;--i)
         if(!strcmp(created[i-1].feature,owner)) {created[i-1]=created[created_count-1];--created_count;}
+    cells_forget_locked(owner);   // row cells (ui_cells) die with their buttons
     ReleaseSRWLockExclusive(&ui_lock);
     int done=0;
     for(unsigned k=n;k>0;--k) {   // newest first
@@ -1189,6 +1206,123 @@ static int api_ui_select(void *radio,int on) {return svc_ui_select(radio,on);}
 static int api_ui_sync_visibility(void *own,void *source) {return svc_ui_sync_visibility(own,source);}
 static int api_ui_release(const char *owner,void *next) {return svc_ui_release(owner,next);}
 static int api_ui_enable(void *control,int on) {return svc_ui_enable(control,on);}
+// Stale hover (local504): the learn popup and the 명품 board kept earlier clicked bars lit after the mouse had moved on (hover bit 0x80
+// with no leave). Each frame the owner hands its buttons here; those lit but not under the mouse get the original leave 873230 (vt+0x48).
+// ui1210-40 (local519, user 2026-12-10 「마우스오버했을때 나오는 노란색 하이라이트? 그거 잠깐 깜빡였다 사라져」): "under the mouse" is the
+// input manager's +0x170. Its frame update 874320 hit-tests the controls and hands the hit to 875FF0, which stores it at +0x170 (leave on
+// the old one, enter on the new one, only when it changes); the same update then zeroes +0x178, which 877060 sets only for a click
+// (86D640 returns +0x178). local504 compared with 86D640, so the lit bar under a resting mouse was left every frame: one flash.
+static int svc_ui_hover_reset(void *const *controls,int n) {
+    if(!in_event() || scope_depth<=0 || !controls || n<=0)return -1;
+    Obj input=gf<Obj(__fastcall *)()>(GA(GA_10F20))();
+    if(!input || rd32(input,0x18C)!=0)return 0;   // input locked (86D640 answers "none" then too): nothing is known
+    Obj hovered=*reinterpret_cast<Obj *>(input+0x170);   // ui1210-40: the hovered control (875FF0), not the clicked one (+0x178)
+    int cleared=0;
+    for(int k=0;k<n;++k) {
+        void *control=controls[k];
+        if(!control || control==hovered || !game_object(control))continue;
+        AcquireSRWLockExclusive(&ui_lock);
+        const int i=find_created_locked(control);
+        const bool ours=i>=0 && created[i].kind==CK_BUTTON;
+        ReleaseSRWLockExclusive(&ui_lock);
+        Obj o=static_cast<Obj>(control);
+        if(!ours || (rd32(o,0x40)&0x180u)!=0x80u)continue;
+        if(guarded([&] {reinterpret_cast<void(__fastcall *)(Obj)>(vslot(o,0x48))(o);}))++cleared;
+    }
+    if(cleared)emit("layout_ui_hover_reset",static_cast<unsigned>(cleared),static_cast<unsigned>(n),hovered?1u:0u);
+    return cleared;
+}
+static int api_ui_hover_reset(void *const *controls,int n) {return svc_ui_hover_reset(controls,n);}
+// Row cells (local504, layout_api.h ui_cells): texts made the way the original list row 6C5390 makes its column texts, inside our buttons.
+static int cell_set_locked(const void *control) {
+    for(unsigned i=0;i<64;++i)if(cell_sets[i].control==control && !strcmp(cell_sets[i].feature,scope_owner))return static_cast<int>(i);
+    return -1;
+}
+static bool own_button_locked(const void *control) {
+    const int i=find_created_locked(control);
+    return i>=0 && created[i].kind==CK_BUTTON && !strcmp(created[i].feature,scope_owner);
+}
+static int svc_ui_cells(void *control,const int *spec,int n) {
+    if(!in_event() || scope_depth<=0 || !control || !spec || n<=0 || n>12 || !game_object(control) || !image)return -1;
+    AcquireSRWLockExclusive(&ui_lock);
+    int slot=-1;
+    if(own_button_locked(control) && cell_set_locked(control)<0)
+        for(unsigned i=0;i<64 && slot<0;++i)if(!cell_sets[i].control)slot=static_cast<int>(i);
+    if(slot>=0){cell_sets[slot]=CellSet{};cell_sets[slot].control=control;strncpy_s(cell_sets[slot].feature,scope_owner,_TRUNCATE);}
+    ReleaseSRWLockExclusive(&ui_lock);
+    if(slot<0)return -1;
+    Obj o=static_cast<Obj>(control);Obj made[12]={};int count=0;
+    unsigned room=0;
+    const bool clean=guarded([&] {
+        Obj scene=rdptr(o,0x98);if(!scene)return;   // 871CD0 needs the layout's scene
+        // ui1210-7: 871CD0 -> AD3900 makes a node only while the scene's node list (*(scene+0x10)+0x18, vt 16899D8) has room
+        // (vt+0x18 count < vt+0x20 capacity); a button's scene keeps 2 spare places, so the 3rd cell came back null and AC8D90 read
+        // null+0x104 (local504 log: count 2 of 3/8, every row; the 명품 board fell back to the original window). Every original
+        // caller of 871CD0 (28B9B0, 43E2F0, 5B50B0, 6C5390, ...) first calls vt+0x60(list, 0x1E) right after loading its layout:
+        // AE98C0 adds that many free cells and raises the capacity by it (additive; a fixed list, +0x90 bit 0, ignores it).
+        Obj root=rdptr(scene,0x10);if(!root)return;
+        Obj nodes=root+0x18;
+        using Count=unsigned long long(__fastcall *)(Obj);
+        const unsigned used=static_cast<unsigned>(reinterpret_cast<Count>(vslot(nodes,0x18))(nodes));
+        const unsigned before=static_cast<unsigned>(reinterpret_cast<Count>(vslot(nodes,0x20))(nodes)&0xFFFF);   // AE98C0 keeps it as a short (+0x80)
+        unsigned cap=before;
+        if(cap<used+static_cast<unsigned>(n)) {
+            reinterpret_cast<void(__fastcall *)(Obj,unsigned long long)>(vslot(nodes,0x60))(nodes,0x1E);
+            cap=static_cast<unsigned>(reinterpret_cast<Count>(vslot(nodes,0x20))(nodes)&0xFFFF);
+        }
+        room=cap>used?cap-used:0;
+        static volatile LONG once=0;
+        if(!InterlockedExchange(&once,1))emit("layout_ui_cells_room",used,before,cap);
+        for(int k=0;k<n;++k) {
+            if(static_cast<unsigned>(k)>=room)break;   // no place left: AD3900 would return null and 871CD0 would fault
+            const int *s=spec+k*6;
+            Obj node=gf<Obj(__fastcall *)(Obj,int,int,unsigned short,unsigned short,const wchar_t *)>(GA(GA_871CD0))(
+                o,s[0],s[1],static_cast<unsigned short>(s[2]),static_cast<unsigned short>(s[3]),nullptr);
+            if(!node)break;
+            Obj format=reinterpret_cast<Obj(__fastcall *)(Obj,int)>(vslot(node,0x80))(node,0);
+            if(format){*reinterpret_cast<int *>(format+0x2C)=2;format[0x5D]=2;}
+            gf<void(__fastcall *)(Obj,int)>(GA(GA_9337E0))(node,s[4]);
+            gf<void(__fastcall *)(Obj,int)>(GA(GA_933590))(node,s[5]);
+            made[count++]=node;
+        }
+    });
+    AcquireSRWLockExclusive(&ui_lock);
+    if(cell_sets[slot].control==control){cell_sets[slot].count=static_cast<unsigned>(count);memcpy(cell_sets[slot].node,made,sizeof(made));}
+    ReleaseSRWLockExclusive(&ui_lock);
+    if(!clean || count!=n)emit("layout_ui_cells_failed",static_cast<unsigned>(count),static_cast<unsigned>(n),(clean?1u:0u)|(room<<8));
+    return clean && count==n?n:-1;
+}
+static int svc_ui_cell_text(void *control,int index,const wchar_t *text,int colour) {
+    if(!in_event() || scope_depth<=0 || !control || index<0 || !image)return -1;
+    AcquireSRWLockShared(&ui_lock);
+    const int i=own_button_locked(control)?cell_set_locked(control):-1;
+    Obj node=i>=0 && static_cast<unsigned>(index)<cell_sets[i].count?cell_sets[i].node[index]:nullptr;
+    ReleaseSRWLockShared(&ui_lock);
+    if(!node)return -1;
+    return guarded([&] {
+        gf<void(__fastcall *)(Obj,const wchar_t *)>(GA(GA_9333C0))(node,text?text:L"");
+        if(colour>=0)gf<void(__fastcall *)(Obj,int)>(GA(GA_931710))(node,colour);
+    })?0:-1;
+}
+static int svc_ui_node_image(void *pane,int node,int kind,int art) {
+    if(!in_event() || scope_depth<=0 || !pane || node<0 || !image)return -1;
+    AcquireSRWLockShared(&ui_lock);
+    const int i=find_created_locked(pane);
+    const bool ours=i>=0 && created[i].kind==CK_PANE && !strcmp(created[i].feature,scope_owner);
+    ReleaseSRWLockShared(&ui_lock);
+    if(!ours)return -1;
+    Obj p=static_cast<Obj>(pane);
+    if(static_cast<unsigned>(node)>=rd32(p+0x130,0x10))return -1;
+    return guarded([&] {
+        // Fifth argument 1 (local510; 0 in local509 drew empty grey boxes): 932DD0 loads the art into the texture the node's own part uses
+        // (vt+0x70 material -> its texture id). Two picture nodes of one pane therefore need parts with different textures (the 명품 board:
+        // dummy_pad for the item, dummy_face for the portrait); nodes on the same texture show the last art (local508).
+        gf<void(__fastcall *)(Obj,int,int,int,Obj,int,int,int)>(GA(GA_932D40))(p+0x130,node,kind,art,p,1,0,1);
+    })?0:-1;
+}
+static int api_ui_cells(void *control,const int *spec,int n) {return svc_ui_cells(control,spec,n);}
+static int api_ui_cell_text(void *control,int index,const wchar_t *text,int colour) {return svc_ui_cell_text(control,index,text,colour);}
+static int api_ui_node_image(void *pane,int node,int kind,int art) {return svc_ui_node_image(pane,node,kind,art);}
 static int api_ui_tooltip(const wchar_t *text) {return svc_ui_tooltip(text);}
 static void *api_ui_duel_gauge(void *cell_a,void *cell_b,int x,int y) {return svc_ui_duel_gauge(cell_a,cell_b,x,y);}
 static int api_ui_pane_scale(void *pane,float scale) {return svc_ui_pane_scale(pane,scale);}

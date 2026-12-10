@@ -98,86 +98,6 @@
    "src": "src/native_diplomacy_intel.inl"
   },
   {
-   "key": "GA_14622F0",
-   "kind": "vt",
-   "via": "direct",
-   "dll": "convenience",
-   "owner": "diplomacy_intel",
-   "len": 8,
-   "policy": "refuse_if_changed",
-   "src": "src/native_diplomacy_intel.inl"
-  },
-  {
-   "key": "GA_14622F8",
-   "kind": "vt",
-   "via": "direct",
-   "dll": "convenience",
-   "owner": "diplomacy_intel",
-   "len": 8,
-   "policy": "refuse_if_changed",
-   "src": "src/native_diplomacy_intel.inl"
-  },
-  {
-   "key": "GA_14624D8",
-   "kind": "vt",
-   "via": "direct",
-   "dll": "convenience",
-   "owner": "diplomacy_intel",
-   "len": 8,
-   "policy": "refuse_if_changed",
-   "src": "src/native_diplomacy_intel.inl"
-  },
-  {
-   "key": "GA_14624E0",
-   "kind": "vt",
-   "via": "direct",
-   "dll": "convenience",
-   "owner": "diplomacy_intel",
-   "len": 8,
-   "policy": "refuse_if_changed",
-   "src": "src/native_diplomacy_intel.inl"
-  },
-  {
-   "key": "GA_14626C0",
-   "kind": "vt",
-   "via": "direct",
-   "dll": "convenience",
-   "owner": "diplomacy_intel",
-   "len": 8,
-   "policy": "refuse_if_changed",
-   "src": "src/native_diplomacy_intel.inl"
-  },
-  {
-   "key": "GA_14626C8",
-   "kind": "vt",
-   "via": "direct",
-   "dll": "convenience",
-   "owner": "diplomacy_intel",
-   "len": 8,
-   "policy": "refuse_if_changed",
-   "src": "src/native_diplomacy_intel.inl"
-  },
-  {
-   "key": "GA_14628A8",
-   "kind": "vt",
-   "via": "direct",
-   "dll": "convenience",
-   "owner": "diplomacy_intel",
-   "len": 8,
-   "policy": "refuse_if_changed",
-   "src": "src/native_diplomacy_intel.inl"
-  },
-  {
-   "key": "GA_14628B0",
-   "kind": "vt",
-   "via": "direct",
-   "dll": "convenience",
-   "owner": "diplomacy_intel",
-   "len": 8,
-   "policy": "refuse_if_changed",
-   "src": "src/native_diplomacy_intel.inl"
-  },
-  {
    "key": "GA_1462A50",
    "kind": "vt",
    "via": "direct",
@@ -189,26 +109,6 @@
   },
   {
    "key": "GA_813A6D",
-   "kind": "call",
-   "via": "direct",
-   "dll": "convenience",
-   "owner": "diplomacy_intel",
-   "len": 5,
-   "policy": "refuse_if_changed",
-   "src": "src/native_diplomacy_intel.inl"
-  },
-  {
-   "key": "GA_818A0E",
-   "kind": "call",
-   "via": "direct",
-   "dll": "convenience",
-   "owner": "diplomacy_intel",
-   "len": 5,
-   "policy": "refuse_if_changed",
-   "src": "src/native_diplomacy_intel.inl"
-  },
-  {
-   "key": "GA_818A4D",
    "kind": "call",
    "via": "direct",
    "dll": "convenience",
@@ -236,36 +136,6 @@
    "len": 5,
    "policy": "refuse_if_changed",
    "src": "src/native_diplomacy_intel.inl"
-  },
-  {
-   "key": "GA_82FEC3",
-   "kind": "call",
-   "via": "direct",
-   "dll": "convenience",
-   "owner": "diplomacy_intel",
-   "len": 5,
-   "policy": "refuse_if_changed",
-   "src": "src/native_diplomacy_intel.inl"
-  },
-  {
-   "key": "GA_830223",
-   "kind": "call",
-   "via": "direct",
-   "dll": "convenience",
-   "owner": "diplomacy_intel",
-   "len": 5,
-   "policy": "refuse_if_changed",
-   "src": "src/native_diplomacy_intel.inl"
-  },
-  {
-   "key": "GA_830583",
-   "kind": "call",
-   "via": "direct",
-   "dll": "convenience",
-   "owner": "diplomacy_intel",
-   "len": 5,
-   "policy": "refuse_if_changed",
-   "src": "src/native_diplomacy_intel.inl"
   }
  ],
  "registry": {
@@ -275,7 +145,7 @@
     "module": "diplomacy-intel",
     "cond": "defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)",
     "off_id": 0,
-    "wanted": "mod_features.diplomacy_overinvest || mod_features.diplomacy_counterturn",
+    "wanted": "mod_features.diplomacy_counterturn",
     "install": "(diplomacy_intel::install(),true)",
     "refused": "",
     "after": [],

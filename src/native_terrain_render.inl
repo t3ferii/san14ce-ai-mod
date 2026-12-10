@@ -65,7 +65,7 @@ static bool target(const D3D11_TEXTURE2D_DESC &d) {
     return d.Width>=1024 && d.Height>=1024 && (!bc_format(d.Format) || d.Width>=4096);
 }
 #endif
-bool active() {return enabled && mod_features.convenience && terrain_core_on() && !(mod_features.terrain_diag_mode & 2u);}
+bool active() {return enabled && terrain_core_group() && terrain_core_on() && !(mod_features.terrain_diag_mode & 2u);}
 static constexpr unsigned CtrlSize=2049,CtrlPitch=CtrlSize*4,HexCount=48400,FrameLimit=256;
 static constexpr unsigned kUploadPixels=16384;   // local144: stamped height pixels a frame (about 200 clustered cells)
 static constexpr int RestoreOriginal=-1;
@@ -107,6 +107,15 @@ static float ice_flag[HexCount]={};static unsigned ice_count;
 // local208/209 (user 2026-11-16/17 "결빙타일이 너무 일괄적으로 높아서", "좀 더 낮춰야"): the ice surface, a little above the
 // ocean-mask water level 450.
 static constexpr float kIceSurface=480.0f;
+// local382 (see local_change): each marked cell's terrains, whether it is an edit (local) and the scenario editor's own height on top;
+// base_terrain = every cell's original terrain (terrain_edit sends it, edits correct their own cell).
+static uint8_t base_terrain[HexCount],mark_terrain[HexCount],mark_original[HexCount];
+static bool base_ready,mark_local[HexCount],heights_recompute,coast_dirty=true,coast_known;
+// local392: an edit that makes water into ground (see ground_at): its pixels fill up to the cell's level instead of taking an offset.
+static bool fill_on[HexCount];
+static short mark_offset[HexCount];
+static float coast_height;
+static constexpr int kHeightOffsetMax=3000;
 static std::vector<unsigned> original_ctrl,shadow_ctrl;
 static signed char goals[HexCount]={};
 static bool queued[HexCount]={},has_goal[HexCount]={},resync_needed,render_failed,present_install_requested,world_transition;
@@ -137,6 +146,7 @@ static void clear_targets_locked() {
     memset(season_goal,0,sizeof(season_goal));memset(season_has,0,sizeof(season_has));
     memset(goals,0,sizeof(goals));memset(has_goal,0,sizeof(has_goal));memset(height_delta,0,sizeof(height_delta));
     memset(carve_delta,0,sizeof(carve_delta));memset(cliff,0,sizeof(cliff));memset(ice_flag,0,sizeof(ice_flag));ice_count=0;
+    memset(mark_local,0,sizeof(mark_local));memset(mark_offset,0,sizeof(mark_offset));memset(fill_on,0,sizeof(fill_on));
     world_transition=false;clear_queue_locked();
 }
 static void enqueue_locked(unsigned hex) {
@@ -145,6 +155,7 @@ static void enqueue_locked(unsigned hex) {
         queued[hex]=true;++dirty_count;
     }
 }
+static void enqueue_around_locked(unsigned hex);   // 2026-12-05 natural edges: the cell and its neighbours (below)
 static void discard_ctrl_locked() {
 #ifndef NO_RUNTIME_LOG
     if(readback_texture){readback_texture->Release();readback_texture=nullptr;}
@@ -188,6 +199,7 @@ static float height_change(unsigned terrain,unsigned original_terrain) {
     if(terrain==25 && water(original_terrain)) {const float d=kIceSurface-from;return d<30.0f?0.0f:d;}
     float delta=to-from;return std::fabs(delta)<30.0f?0.0f:delta;
 }
+static bool water_terrain(unsigned t) {return t==12 || t==13 || t==14 || t==21 || t==24;}
 // User 2026-10-29: the ocean HeightMask (VS t0, level 450) is the ground plus a
 // per-terrain carve; medians of (mask-ground) at original hex centres. Rapids'
 // rough water comes from this depth, not from the ground or material maps.
@@ -219,11 +231,21 @@ static void refresh_cliffs_locked(unsigned hex);
 static bool batching;static std::vector<unsigned char> batch_dirty;static unsigned batch_l,batch_t,batch_r,batch_b;
 static void cpu_stamp_locked(unsigned hex);
 static void cpu_or_stamp_locked(unsigned hex) {if(batching)cpu_stamp_locked(hex);else cpu_cell_locked(hex);}
+static void cpu_pixels_locked();
+// local385 (advisor on local382: at a load the scenario editor writes its tiles before its marks, so the base snapshot can hold the painted
+// values and every replayed mark moved a base): inside a batch a local mark that moves a base, and every local mark after it, takes the
+// plain height for now; end_batch() works out every edit's local height once (refresh_all_local_locked) before the pixels.
+static bool batch_recompute;
 #ifndef NO_RUNTIME_LOG
 static void log_cliff_locked(unsigned hex);
 #endif
+static float cell_delta_locked(unsigned hex);
+static void recompute_near_locked(unsigned hex);
 // UI/save host caller only. No game pointer crosses into the renderer.
-static void mark(unsigned hex,unsigned terrain,unsigned original_terrain) {
+// local382: local = an edit (부동산 개발, the scenario editor): its height follows the ground around it (local_change) and its original
+// terrain is the cell's base terrain; floods and ice pass false (height_change as before). offset = the scenario editor's own height.
+static bool water_now(unsigned hex);
+static void mark(unsigned hex,unsigned terrain,unsigned original_terrain,bool local=true,int offset=0) {
     if(hex>=HexCount || !active())return;
 #ifdef SAN14_TERRAIN_TREES_INCLUDED
     terrain_trees::mark(hex,terrain,original_terrain);
@@ -234,8 +256,17 @@ static void mark(unsigned hex,unsigned terrain,unsigned original_terrain) {
     // before_world_change precedes terrain_edit's CPU rollback. Those original
     // notifications must not erase the next-load targets requested by R2b.
     if(!render_failed && !(world_transition && goal==RestoreOriginal)) {
+        const bool was_water=water_now(hex);   // local397: the fill cells around re-read only when this changes
         goals[hex]=static_cast<signed char>(goal);has_goal[hex]=true;
-        height_delta[hex]=height_change(terrain,original_terrain);
+        mark_terrain[hex]=static_cast<uint8_t>(terrain);mark_original[hex]=static_cast<uint8_t>(original_terrain);mark_local[hex]=local;
+        mark_offset[hex]=static_cast<short>(offset<-kHeightOffsetMax?-kHeightOffsetMax:offset>kHeightOffsetMax?kHeightOffsetMax:offset);
+        fill_on[hex]=local && terrain!=original_terrain && water_terrain(original_terrain) && !water_terrain(terrain) && terrain!=20 && terrain!=25 &&
+            terrain_height(terrain)>=0;   // local392: water made ground (ground_kind != 0)
+        const bool base_moved=local && base_ready && base_terrain[hex]!=original_terrain;
+        if(local)base_terrain[hex]=static_cast<uint8_t>(original_terrain);
+        if(base_moved)coast_dirty=true;
+        if(batching && local && (base_moved || batch_recompute)) {batch_recompute=true;height_delta[hex]=height_change(terrain,original_terrain)+static_cast<float>(mark_offset[hex]);}
+        else height_delta[hex]=cell_delta_locked(hex);
         carve_delta[hex]=terrain==original_terrain?0.0f:carve(terrain)-carve(original_terrain);
         cliff[hex]=terrain==20 && original_terrain!=20;
         {auto water=[](unsigned t) {return t==12 || t==13 || t==14 || t==21 || t==24;};
@@ -245,8 +276,21 @@ static void mark(unsigned hex,unsigned terrain,unsigned original_terrain) {
         if(cliff[hex])log_cliff_locked(hex);
 #endif
         cpu_or_stamp_locked(hex);
-        enqueue_locked(hex);
+        enqueue_around_locked(hex);   // 2026-12-05: neighbours' pixels may read this cell
+        if(local && water_now(hex)!=was_water) {   // local396: the fill cells within two rings read this cell's water state (their shore distance)
+            // local397 (user 2026-12-05 「7칸은 렉이 안걸리는데 1칸 평지로 덮는건 조금 지연이 있네」): a single mark is no batch, so every fill
+            // cell around wrote its own 23x23 CPU box (up to 24 overlapping boxes); they now stamp once and write the union of pixels.
+            const bool outer=batching;batching=true;
+            const int row=static_cast<int>(hex/220),col=static_cast<int>(hex%220);
+            for(int r=row-2;r<=row+2;++r)for(int k=col-2;k<=col+2;++k) {
+                if(r<0 || r>=220 || k<0 || k>=220)continue;
+                const unsigned n=static_cast<unsigned>(r*220+k);
+                if(n!=hex && has_goal[n] && fill_on[n]) {cpu_or_stamp_locked(n);enqueue_locked(n);}
+            }
+            batching=outer;if(!outer)cpu_pixels_locked();
+        }
         refresh_cliffs_locked(hex);
+        if(base_moved && !batching)recompute_near_locked(hex);   // the cells around read this cell's original terrain (a batch: end_batch)
         if(!batching)publish_pending_locked();
     }
     ReleaseSRWLockExclusive(&ctrl_lock);
@@ -270,7 +314,7 @@ unsigned season_sync(int (__cdecl *kind)(int)) {
             short goal=k>0 && k<9?paint_table[k]:static_cast<short>(RestoreOriginal);
             bool has=goal!=RestoreOriginal;
             if(has==season_has[hex] && (!has || goal==season_goal[hex]))continue;
-            season_has[hex]=has;season_goal[hex]=has?goal:0;enqueue_locked(hex);++changed;
+            season_has[hex]=has;season_goal[hex]=has?goal:0;enqueue_around_locked(hex);++changed;
         }
         if(changed)publish_pending_locked();
     }
@@ -287,6 +331,8 @@ static unsigned probe_cell(unsigned hex,int *height) {
         ((static_cast<unsigned>(season_goal[hex])&0xFFFu)<<20)|(season_bake::mat_ready()?2u:0u);   // bit 1: our materials ready
 }
 #endif
+static void cell_refresh_locked(unsigned hex);
+static bool refresh_all_local_locked();
 // Invoked only by terrain_edit's existing UI/load-host paths. First queue raw
 // asset restoration of old targets; the current sidecar list overrides these.
 static bool take_ui_work(bool &install_present) {
@@ -297,9 +343,15 @@ static bool take_ui_work(bool &install_present) {
     if(resync) {
         resync_needed=false;clear_queue_locked();
         for(unsigned hex=0;hex<HexCount;++hex)if(has_goal[hex]) {
-            goals[hex]=RestoreOriginal;has_goal[hex]=false;height_delta[hex]=0.0f;carve_delta[hex]=0.0f;cliff[hex]=false;if(ice_flag[hex]>0){ice_flag[hex]=0;--ice_count;}cpu_cell_locked(hex);enqueue_locked(hex);
+            goals[hex]=RestoreOriginal;has_goal[hex]=false;height_delta[hex]=0.0f;carve_delta[hex]=0.0f;cliff[hex]=false;if(ice_flag[hex]>0){ice_flag[hex]=0;--ice_count;}cpu_cell_locked(hex);enqueue_around_locked(hex);
         }
+        memset(mark_local,0,sizeof(mark_local));memset(mark_offset,0,sizeof(mark_offset));memset(fill_on,0,sizeof(fill_on));
+        if(!original_height.empty())heights_recompute=false;   // the caller marks every cell again next, with the heights
         publish_pending_locked();
+    } else if(ctrl_texture && !render_failed && heights_recompute && !original_height.empty()) {
+        // local382: the ground heights came after the marks (or a new height asset): the edits' local heights again
+        heights_recompute=false;coast_dirty=true;
+        refresh_all_local_locked();
     }
     if(ctrl_texture && !render_failed && !present_install_requested) {
         present_install_requested=true;install_present=true;
@@ -307,6 +359,17 @@ static bool take_ui_work(bool &install_present) {
     ReleaseSRWLockExclusive(&ctrl_lock);
     return resync;
 }
+// local382: terrain_edit's UI caller, right after a resync and until the first one arrives: every cell's original terrain (its tile
+// value, or the original an edit / editor cell / flood noted). The edits marked so far keep their own original and take new heights.
+static void set_base_terrain(const uint8_t *values) {
+    AcquireSRWLockExclusive(&ctrl_lock);
+    memcpy(base_terrain,values,sizeof(base_terrain));
+    for(unsigned hex=0;hex<HexCount;++hex)if(has_goal[hex] && mark_local[hex])base_terrain[hex]=mark_original[hex];
+    base_ready=true;coast_dirty=true;
+    if(!render_failed)refresh_all_local_locked();
+    ReleaseSRWLockExclusive(&ctrl_lock);
+}
+static bool base_known() {AcquireSRWLockShared(&ctrl_lock);const bool known=base_ready;ReleaseSRWLockShared(&ctrl_lock);return known;}
 static bool control_desc(const D3D11_TEXTURE2D_DESC *d,const D3D11_SUBRESOURCE_DATA *initial) {
     return d && d->Width==CtrlSize && d->Height==CtrlSize && d->Format==DXGI_FORMAT_B8G8R8A8_TYPELESS &&
         d->MipLevels==1 && d->ArraySize==1 && d->Usage==D3D11_USAGE_IMMUTABLE &&
@@ -420,7 +483,7 @@ static bool fit_mask_locked(WaterMask &m,const float *uv,unsigned &error,MaskFit
     return mask_acceptable(best.median,best.tail,best.spread,best.inliers);
 }
 static void queue_mask_targets_locked() {
-    for(unsigned hex=0;hex<HexCount;++hex)if(has_goal[hex])enqueue_locked(hex);
+    for(unsigned hex=0;hex<HexCount;++hex)if(has_goal[hex])enqueue_around_locked(hex);
     publish_pending_locked();
 }
 #ifndef NO_RUNTIME_LOG
@@ -461,6 +524,73 @@ static void dump_mask_locked(const WaterMask &m) {
     bool mask_ok=write_mask_raw(directory,L"water_mask",m.original);
     bool ground_ok=write_mask_raw(directory,L"ground_height",original_height);
     log_event("water_mask_dump",mask_ok?1:0,ground_ok?1:0,GetCurrentProcessId());
+}
+#endif
+#ifndef NO_RUNTIME_LOG
+// 2026-12-04 (user 「원작은 어떻게 평지 - 대하를 자연스럽게 연결하지?」 -> 「진단덤프 넣어줘」): the shipped control map (2049x2049 BGRA asset
+// bytes, the ground material per pixel) once, to read offline how the original blends two materials along banks (which bytes hold the
+// second material and the weight). Diagnostic builds only. Written by its own thread from a copy (no render-thread hitch, local217) as
+// AI_TacticsMod\data\performance\terrain_ctrl.bin with CREATE_NEW: an existing file is kept, so it is written once, not every launch.
+struct DumpJob {std::vector<uint8_t> bytes;wchar_t name[32];unsigned tag;};
+static void dump_once(const void *data,size_t bytes,const wchar_t *name,unsigned tag) {
+    {   // the game only: a fixture builds these maps too
+        wchar_t host[MAX_PATH]={};const DWORD n=GetModuleFileNameW(nullptr,host,MAX_PATH);const wchar_t *exe=n && n<MAX_PATH?wcsrchr(host,L'\\'):nullptr;
+        if(!exe || _wcsnicmp(exe+1,L"SAN14",5))return;
+    }
+    auto *job=new(std::nothrow) DumpJob;if(!job)return;
+    try {job->bytes.assign(static_cast<const uint8_t *>(data),static_cast<const uint8_t *>(data)+bytes);if(wcscpy_s(job->name,name)) {delete job;return;}job->tag=tag;}
+    catch(...) {delete job;return;}
+    HANDLE thread=CreateThread(nullptr,0,[](LPVOID arg)->DWORD {
+        DumpJob *j=static_cast<DumpJob *>(arg);
+        wchar_t path[MAX_PATH]={};bool ok=false;
+        DWORD length=GetModuleFileNameW(nullptr,path,MAX_PATH);
+        wchar_t *slash=length && length<MAX_PATH?wcsrchr(path,L'\\'):nullptr;
+        if(slash) {
+            *slash=0;
+            if(!wcscat_s(path,L"\\AI_TacticsMod\\data")) {CreateDirectoryW(path,nullptr);
+                if(!wcscat_s(path,L"\\performance")) {CreateDirectoryW(path,nullptr);
+                    if(!wcscat_s(path,L"\\") && !wcscat_s(path,j->name)) {
+                        HANDLE file=CreateFileW(path,GENERIC_WRITE,FILE_SHARE_READ,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr);
+                        if(file!=INVALID_HANDLE_VALUE) {
+                            DWORD written=0,size=static_cast<DWORD>(j->bytes.size());
+                            ok=WriteFile(file,j->bytes.data(),size,&written,nullptr) && written==size;
+                            CloseHandle(file);
+                        }
+                    }
+                }
+            }
+        }
+        log_event("terrain_map_dump",ok?1u:0u,static_cast<unsigned>(j->bytes.size()/1024),j->tag);
+        delete j;return 0;
+    },job,0,nullptr);
+    if(thread)CloseHandle(thread);else delete job;
+}
+static void dump_ctrl_once(const std::vector<unsigned> &ctrl) {
+    static LONG tried;
+    if(InterlockedExchange(&tried,1) || ctrl.size()!=static_cast<size_t>(CtrlSize)*CtrlSize)return;
+    dump_once(ctrl.data(),ctrl.size()*sizeof(unsigned),L"terrain_ctrl.bin",1);
+}
+// local391 (user 2026-12-05 「평지가 여전히 튀어나와보여 원작이 평지랑 대하를 어떻게 매끄럽게 처리하는지 좀 더 조사가 필요해」): the shipped
+// ground heights (2049x2049 float, the same grid) once, to read how the original slopes flat ground into rivers.
+static void dump_height_once(const std::vector<float> &height) {
+    static LONG tried;
+    if(InterlockedExchange(&tried,1) || height.size()!=static_cast<size_t>(CtrlSize)*CtrlSize)return;
+    dump_once(height.data(),height.size()*sizeof(float),L"terrain_height.bin",2);
+}
+// local393 (user 2026-12-05 「원작의 평지-대하 경계는 헥스타일뿐만 아니라 뭔가 더 처리가 되어있는걸지도?」): the river depth is drawn from
+// the ocean HeightMask (VS t0, 2048² float = ground + per-terrain carve), not from the ground heights, which stay within 16..80 of a
+// river bed. The fitted mask once, to read the shipped bank slope of the carve; tag = 3 | (dx + 16) << 8 | (dz + 16) << 16.
+static void dump_mask_once(const std::vector<float> &mask,int dx,int dz) {
+    static LONG tried;
+    if(InterlockedExchange(&tried,1) || mask.size()!=static_cast<size_t>(MaskSize)*MaskSize)return;
+    dump_once(mask.data(),mask.size()*sizeof(float),L"terrain_mask.bin",3u|(static_cast<unsigned>(dx+16)<<8)|(static_cast<unsigned>(dz+16)<<16));
+}
+// local394: the fit runs only at the first edited-cell upload, so a load without one left no file (local393 log: two captures, no fit).
+// Every captured candidate once at capture as well (terrain_mask1.bin, terrain_mask2.bin; the shader binds the later one, local53/55).
+static void dump_mask_capture(const std::vector<float> &mask,unsigned index) {
+    static LONG tried[MaxMasks+1];
+    if(index<1 || index>MaxMasks || InterlockedExchange(&tried[index],1) || mask.size()!=static_cast<size_t>(MaskSize)*MaskSize)return;
+    dump_once(mask.data(),mask.size()*sizeof(float),index==1?L"terrain_mask1.bin":L"terrain_mask2.bin",4u|(index<<8));
 }
 #endif
 // Optional water_diag callback ([diagnostics] water_diag=1): reports whether the
@@ -510,6 +640,9 @@ static void confirm_release_masks_locked(ID3D11DeviceContext *context) {
     mask_selected=accepted?selected:-1;mask_ready=accepted>0;
     if(mask_ready){use_mask_fit(chosen);queue_mask_targets_locked();}
 #ifndef NO_RUNTIME_LOG
+    if(mask_ready)dump_mask_once(water_masks[mask_selected].original,mask_offset_x,mask_offset_z);   // local393 diagnostic (own thread)
+#endif
+#ifndef NO_RUNTIME_LOG
     log_event("water_mask_fit3",mask_offset_x+16,mask_offset_z+16,static_cast<unsigned>(chosen.median*10));
     log_event("water_mask_ready",mask_ready?1:0,accepted,static_cast<unsigned>(chosen.inliers*100));
     if(mask_selected>=0)dump_mask_locked(water_masks[mask_selected]);
@@ -545,12 +678,100 @@ static bool owns_point(unsigned hex,double px,double pz) {
     }
     return true;
 }
-static bool owns_pixel(unsigned hex,unsigned px,unsigned pz) {return owns_point(hex,px,pz);}
+[[maybe_unused]] static bool owns_pixel(unsigned hex,unsigned px,unsigned pz) {return owns_point(hex,px,pz);}   // fixtures (the DLL takes ctrl_owns)
+// 2026-12-05 natural edges (user 2026-12-04 「원작은 어떻게 평지 - 대하를 자연스럽게 연결하지? 지형편집 아무리해도 자연스럽게 경계가 원작처럼
+// 구현이 안돼」, then 「진단덤프 넣어줘」 / 「응 진행해줘」). The shipped control map (terrain_ctrl.bin, read 2026-12-05) is 99.1 % pure pixels
+// (R material, G 0xFF, B 0); 0.9 % mix a second material (G) with a weight (B 1..255). Its borders follow pixel-level curves, and water is
+// ringed by material 14 (water-14 is the second most common border, 14 lies within 3 px of water more than any other material). Edited
+// cells were written as whole hexes of one material, so they kept a hex outline and no shore.
+// - The material pixels of a cell (not its heights or cliffs, which keep owns_pixel) are owned through a smooth warp of up to kWarp
+//   pixels: an edited cell meets its neighbours on a wavy line. A cell without an edit near it writes the asset pixels as before.
+// - A land pixel within 1 px of water becomes shore 14 and within 2 px mixes in 14 (G 14, B kShoreMix), but only where an edit is
+//   involved: an edited land cell against any water, or an untouched cell against an edited water cell. Untouched coasts stay the asset.
+// - A pixel now depends on the cells around it, so a goal change queues the cell with its neighbours (enqueue_around_locked).
+static constexpr double kWarp=2.0;
+// On in the game. The fixtures that pin the strict hex pixels of R2 (one queued cell, the exact hex_box, owns_pixel) turn it off.
+static bool natural_edges=true;
+static constexpr int kShoreMaterial=14,kWaterMaterial=9;
+static constexpr unsigned kShoreMix=0x60;
+static double warp_noise(int x,int z,unsigned axis) {   // smooth value noise in [-1, 1] on a 6-pixel lattice
+    auto lattice=[axis](int i,int j)->double {
+        unsigned v=static_cast<unsigned>(i)*73856093u^static_cast<unsigned>(j)*19349663u^(axis+1u)*83492791u;
+        v^=v>>13;v*=0x5bd1e995u;v^=v>>15;
+        return static_cast<double>(v&0xFFFFu)/32767.5-1.0;
+    };
+    const int ix=x>=0?x/6:(x-5)/6,iz=z>=0?z/6:(z-5)/6;
+    const double fx=(x-ix*6)/6.0,fz=(z-iz*6)/6.0,sx=fx*fx*(3-2*fx),sz=fz*fz*(3-2*fz);
+    const double a=lattice(ix,iz)+(lattice(ix+1,iz)-lattice(ix,iz))*sx,b=lattice(ix,iz+1)+(lattice(ix+1,iz+1)-lattice(ix,iz+1))*sx;
+    return a+(b-a)*sz;
+}
+static bool ctrl_owns(unsigned hex,int x,int z) {
+    if(!natural_edges)return owns_point(hex,x,z);
+    return owns_point(hex,x+kWarp*warp_noise(x,z,0),z+kWarp*warp_noise(x,z,1));
+}
+static D3D11_BOX ctrl_box(unsigned hex) {   // hex_box widened by the warp
+    D3D11_BOX b=hex_box(hex);if(!natural_edges)return b;
+    auto grow=[](UINT v,int d) {const int r=static_cast<int>(v)+d;return static_cast<UINT>(r<0?0:r>static_cast<int>(CtrlSize)?static_cast<int>(CtrlSize):r);};
+    b.left=grow(b.left,-2);b.top=grow(b.top,-2);b.right=grow(b.right,2);b.bottom=grow(b.bottom,2);
+    return b;
+}
+static unsigned ctrl_owner(int x,int z) {   // the cell whose material a pixel shows (the warped nearest centre; ties: the lower cell)
+    const double qx=(x+kWarp*warp_noise(x,z,0))*100.0,qz=(z+kWarp*warp_noise(x,z,1))*100.0;
+    int col=static_cast<int>(std::floor((qx-37594.0)/702.0+0.5));col=col<0?0:col>219?219:col;
+    int row=static_cast<int>(std::floor((qz-13335.3-((col%2==0)?RowHeight/2:0))/RowHeight+0.5));row=row<0?0:row>219?219:row;
+    unsigned best=HexCount;double best_d=0;
+    for(int r=row-1;r<=row+1;++r)for(int k=col-1;k<=col+1;++k) {
+        if(r<0 || r>=220 || k<0 || k>=220)continue;
+        const unsigned h=static_cast<unsigned>(r*220+k);const Center c=center(h);
+        const double d=(qx-c.x)*(qx-c.x)+(qz-c.z)*(qz-c.z);
+        if(best==HexCount || d<best_d || (d==best_d && h<best)) {best=h;best_d=d;}
+    }
+    return best;
+}
+static void enqueue_around_locked(unsigned hex) {   // the cell and the cells whose material pixels may read it
+    if(!natural_edges) {enqueue_locked(hex);return;}
+    const int row=static_cast<int>(hex/220),col=static_cast<int>(hex%220);
+    for(int r=row-1;r<=row+1;++r)for(int k=col-1;k<=col+1;++k)if(r>=0 && r<220 && k>=0 && k<220)enqueue_locked(static_cast<unsigned>(r*220+k));
+}
 static unsigned write_cell(std::vector<unsigned> &pixels,const std::vector<unsigned> &original,unsigned hex,int goal) {
-    D3D11_BOX box=hex_box(hex);unsigned written=0;
-    for(unsigned z=box.top;z<box.bottom;++z)for(unsigned x=box.left;x<box.right;++x)if(owns_pixel(hex,x,z)) {
-        size_t at=static_cast<size_t>(z)*CtrlSize+x;
-        pixels[at]=goal==RestoreOriginal?original[at]:0xff00ff00u|(static_cast<unsigned>(goal)<<16);++written;
+    D3D11_BOX box=ctrl_box(hex);unsigned written=0;
+    // 2026-12-05 natural edges: warped ownership, and a shore ring only where an edit meets water (see ctrl_owns above)
+    bool water_edit_near=false;
+    {
+        const int row=static_cast<int>(hex/220),col=static_cast<int>(hex%220);
+        for(int r=row-1;r<=row+1;++r)for(int k=col-1;k<=col+1;++k)
+            if(r>=0 && r<220 && k>=0 && k<220 && cell_goal(static_cast<unsigned>(r*220+k))==kWaterMaterial)water_edit_near=true;
+    }
+    const bool land_goal=goal!=RestoreOriginal && goal!=kWaterMaterial && goal!=kShoreMaterial;
+    bool water_near=water_edit_near;
+    if(land_goal && !water_near) {   // cheap test first: asset water anywhere the ring could reach
+        const UINT top=box.top>2?box.top-2:0,left=box.left>2?box.left-2:0,bottom=std::min<UINT>(box.bottom+2,CtrlSize),right=std::min<UINT>(box.right+2,CtrlSize);
+        for(UINT z=top;z<bottom && !water_near;++z)for(UINT x=left;x<right;++x)
+            if(((original[static_cast<size_t>(z)*CtrlSize+x]>>16)&0xFFu)==static_cast<unsigned>(kWaterMaterial)) {water_near=true;break;}
+    }
+    const bool shore_work=natural_edges && ((land_goal && water_near) || (goal==RestoreOriginal && water_edit_near));
+    auto material_at=[&](int x,int z,bool &edited)->int {
+        const unsigned o=ctrl_owner(x,z);const int g=o<HexCount?cell_goal(o):RestoreOriginal;edited=g!=RestoreOriginal;
+        return edited?g:static_cast<int>((original[static_cast<size_t>(z)*CtrlSize+x]>>16)&0xFFu);
+    };
+    for(unsigned z=box.top;z<box.bottom;++z)for(unsigned x=box.left;x<box.right;++x)if(ctrl_owns(hex,static_cast<int>(x),static_cast<int>(z))) {
+        const size_t at=static_cast<size_t>(z)*CtrlSize+x;
+        unsigned v=goal==RestoreOriginal?original[at]:0xff00ff00u|(static_cast<unsigned>(goal)<<16);
+        if(shore_work) {
+            const int here=goal==RestoreOriginal?static_cast<int>((original[at]>>16)&0xFFu):goal;
+            if(here!=kWaterMaterial && here!=kShoreMaterial) {
+                int ring_hit=3;
+                for(int dz=-2;dz<=2 && ring_hit>1;++dz)for(int dx=-2;dx<=2;++dx) {
+                    const int qx=static_cast<int>(x)+dx,qz=static_cast<int>(z)+dz,ring=(std::max)(std::abs(dx),std::abs(dz));
+                    if(!ring || ring>=ring_hit || qx<0 || qz<0 || qx>=static_cast<int>(CtrlSize) || qz>=static_cast<int>(CtrlSize))continue;
+                    bool edited=false;const int m=material_at(qx,qz,edited);
+                    if(m==kWaterMaterial && (goal!=RestoreOriginal || edited))ring_hit=ring;
+                }
+                if(ring_hit<=1)v=0xff00ff00u|(static_cast<unsigned>(kShoreMaterial)<<16);
+                else if(ring_hit==2)v=0xff000000u|(static_cast<unsigned>(here)<<16)|(static_cast<unsigned>(kShoreMaterial)<<8)|kShoreMix;
+            }
+        }
+        pixels[at]=v;++written;
     }
     return written;
 }
@@ -558,12 +779,12 @@ static unsigned write_cell(std::vector<unsigned> &pixels,const std::vector<unsig
 // pixels are written, one row run at a time.
 static void mirror_cell_locked(ID3D11DeviceContext *context,unsigned hex) {
     if(!ctrl_work_count)return;
-    D3D11_BOX box=hex_box(hex);unsigned run[16];
+    D3D11_BOX box=ctrl_box(hex);unsigned run[16];
     for(unsigned z=box.top;z<box.bottom;++z) {
         for(unsigned x=box.left;x<box.right;) {
-            if(!owns_pixel(hex,x,z)){++x;continue;}
+            if(!ctrl_owns(hex,static_cast<int>(x),static_cast<int>(z))){++x;continue;}
             unsigned start=x,count=0;
-            while(x<box.right && count<16 && owns_pixel(hex,x,z))run[count++]=to_rgba(shadow_ctrl[static_cast<size_t>(z)*CtrlSize+x++]);
+            while(x<box.right && count<16 && ctrl_owns(hex,static_cast<int>(x),static_cast<int>(z)))run[count++]=to_rgba(shadow_ctrl[static_cast<size_t>(z)*CtrlSize+x++]);
             D3D11_BOX row={start,z,0,start+count,z+1,1};
             for(unsigned i=0;i<ctrl_work_count;++i)profile_upload(context,ctrl_work[i],0,&row,run,count*4,0);
         }
@@ -607,6 +828,122 @@ static unsigned center_pixel(double value) {
     int p=static_cast<int>(std::floor(value/100.0+0.5));
     return static_cast<unsigned>(p<0?0:p>=static_cast<int>(CtrlSize)?CtrlSize-1:p);
 }
+// local382 (user 2026-12-04 「바다를 평지로 바꾸면 평지가 바다보다 엄청 높아보여 … 이민족 고산지대도 평지가 엄청 튀는 … 높이를 따로
+// 지정할 수 있게」): height_change adds the map-wide median gap of the two terrains (바다 78 -> 평지 786 = +708 on the sea bed), so a
+// cell that changed its kind of ground stood far above or below the same ground next to it. An edit that changes the kind - water, flat
+// ground (평지..밀림, median < 1100), mountain (저산..험산) - now stands at the height that kind has around it: the original centre heights
+// of the nearest cells whose original terrain is of the new kind (the first ring up to 6 that holds 3 of them, else any within 6), plus
+// the small median gap within the kind; without such cells, any land within 3 rings plus the median gap; land on open sea takes the
+// median coast height (land next to water). Same-kind edits and water / cliff / ice targets keep height_change, floods and season cells
+// too (local=false). Only original heights and original terrains are read, so the order of the edits does not matter.
+static int ground_kind(unsigned t) {   // 0 none (water, cliff, ice, unknown), 1 flat ground, 2 mountain
+    const float h=terrain_height(t);
+    if(h<0 || t==20 || t==25 || water_terrain(t))return 0;
+    return h>=1100.0f?2:1;
+}
+static float centre_height(unsigned hex) {Center c=center(hex);return original_height[static_cast<size_t>(center_pixel(c.z))*CtrlSize+center_pixel(c.x)];}
+static void coast_locked() {
+    coast_dirty=false;coast_known=false;
+    if(!base_ready || original_height.empty())return;
+    std::vector<float> heights;
+    for(unsigned hex=0;hex<HexCount;++hex) {
+        if(!ground_kind(base_terrain[hex]))continue;
+        const int row=static_cast<int>(hex/220),col=static_cast<int>(hex%220),side=(col%2==0)?1:-1;
+        const int offsets[6][2]={{-1,0},{1,0},{0,-1},{side,-1},{0,1},{side,1}};
+        for(const auto &o:offsets) {
+            const int r=row+o[0],k=col+o[1];
+            if(r>=0 && r<220 && k>=0 && k<220 && water_terrain(base_terrain[r*220+k])) {heights.push_back(centre_height(hex));break;}
+        }
+    }
+    if(heights.size()<8)return;
+    std::nth_element(heights.begin(),heights.begin()+static_cast<long long>(heights.size()/2),heights.end());
+    coast_height=heights[heights.size()/2];coast_known=true;
+}
+static bool local_change(unsigned hex,unsigned terrain,unsigned original,float &out) {
+    if(!base_ready || original_height.empty() || terrain==original)return false;
+    const int to=ground_kind(terrain),from=ground_kind(original);
+    if(!to || to==from || (!from && !water_terrain(original)))return false;
+    struct Sample {float distance,estimate;bool same,bank;};
+    static Sample samples[15*17];unsigned count=0;   // ctrl_lock held exclusively
+    const int row=static_cast<int>(hex/220),col=static_cast<int>(hex%220);const Center c=center(hex);
+    const float table_to=terrain_height(terrain);
+    for(int r=row-7;r<=row+7;++r)for(int k=col-8;k<=col+8;++k) {
+        if(r<0 || r>=220 || k<0 || k>=220)continue;
+        const unsigned n=static_cast<unsigned>(r*220+k);if(n==hex)continue;
+        const unsigned b=base_terrain[n];const int kind=ground_kind(b);if(!kind)continue;
+        const Center p=center(n);const double d=std::sqrt((p.x-c.x)*(p.x-c.x)+(p.z-c.z)*(p.z-c.z))/RowHeight;
+        if(d>6.25)continue;
+        bool bank=false;   // local390: an original cell of this ground next to water
+        if(water_terrain(original)) {
+            const int side=(k%2==0)?1:-1;const int offsets[6][2]={{-1,0},{1,0},{0,-1},{side,-1},{0,1},{side,1}};
+            for(const auto &o:offsets) {const int rr=r+o[0],kk=k+o[1];if(rr>=0 && rr<220 && kk>=0 && kk<220 && water_terrain(base_terrain[rr*220+kk])) {bank=true;break;}}
+        }
+        samples[count++]={static_cast<float>(d),centre_height(n)+table_to-terrain_height(b),kind==to,bank};
+    }
+    // local390 (user 2026-12-05 「원작 평지 - 대하 이어진거랑 내가 평지 만든거랑 높이가 너무 어색하게차이나」): water made land took the
+    // average of every nearby cell of its ground, inland ones too, and stood above the banks. It now takes the banks of that ground (cells
+    // next to water): the first ring holding 2 of them, else any within 6; without banks the rule below.
+    if(water_terrain(original)) {
+        double bank_limit=-1;
+        for(int ring=1;ring<=6 && bank_limit<0;++ring) {
+            unsigned n=0;for(unsigned i=0;i<count;++i)if(samples[i].same && samples[i].bank && samples[i].distance<=ring+0.25)++n;
+            if(n>=2)bank_limit=ring+0.25;
+        }
+        if(bank_limit<0)for(unsigned i=0;i<count;++i)if(samples[i].same && samples[i].bank) {bank_limit=6.25;break;}
+        if(bank_limit>0) {
+            double sum=0,weight=0;
+            for(unsigned i=0;i<count;++i)if(samples[i].same && samples[i].bank && samples[i].distance<=bank_limit) {
+                const double w=1.0/(0.5+samples[i].distance);sum+=w*samples[i].estimate;weight+=w;
+            }
+            const float delta=static_cast<float>(sum/weight)-centre_height(hex);
+            out=std::fabs(delta)<30.0f?0.0f:delta;
+            return true;
+        }
+    }
+    double limit=-1;bool same_only=true;
+    for(int ring=1;ring<=6 && limit<0;++ring) {
+        unsigned same=0;
+        for(unsigned i=0;i<count;++i)if(samples[i].same && samples[i].distance<=ring+0.25)++same;
+        if(same>=3)limit=ring+0.25;
+    }
+    if(limit<0)for(unsigned i=0;i<count;++i)if(samples[i].same) {limit=6.25;break;}
+    if(limit<0) {same_only=false;limit=3.25;}
+    double sum=0,weight=0;
+    for(unsigned i=0;i<count;++i)if((!same_only || samples[i].same) && samples[i].distance<=limit) {
+        const double w=1.0/(0.5+samples[i].distance);sum+=w*samples[i].estimate;weight+=w;
+    }
+    float target;
+    if(weight>0)target=static_cast<float>(sum/weight);
+    else {
+        if(!water_terrain(original))return false;
+        if(coast_dirty)coast_locked();
+        if(!coast_known)return false;
+        target=coast_height+table_to-terrain_height(1);
+    }
+    const float delta=target-centre_height(hex);
+    out=std::fabs(delta)<30.0f?0.0f:delta;
+    return true;
+}
+static float cell_delta_locked(unsigned hex) {
+    float d=height_change(mark_terrain[hex],mark_original[hex]);
+    if(mark_local[hex]) {float local=0;if(local_change(hex,mark_terrain[hex],mark_original[hex],local))d=local;}
+    return d+static_cast<float>(mark_offset[hex]);
+}
+static void cell_refresh_locked(unsigned hex) {   // a marked cell whose inputs changed: new delta, heights, upload, cliffs around
+    const float d=cell_delta_locked(hex);
+    if(d==height_delta[hex])return;
+    height_delta[hex]=d;cpu_or_stamp_locked(hex);enqueue_locked(hex);refresh_cliffs_locked(hex);
+}
+static void recompute_near_locked(unsigned hex) {   // the edits whose samples hold this cell (same window as local_change)
+    const int row=static_cast<int>(hex/220),col=static_cast<int>(hex%220);
+    const bool outer=batching;batching=true;   // local385: the shared pixels once
+    for(int r=row-7;r<=row+7;++r)for(int k=col-8;k<=col+8;++k) {
+        if(r<0 || r>=220 || k<0 || k>=220)continue;
+        const unsigned n=static_cast<unsigned>(r*220+k);
+        if(n!=hex && has_goal[n] && mark_local[n])cell_refresh_locked(n);
+    }
+    batching=outer;if(!outer)cpu_pixels_locked();
+}
 struct CliffSection {float lo,hi;Center low,high;};
 static CliffSection cliff_section(unsigned hex) {
     Center c=center(hex);CliffSection section={0,0,c,c};bool found=false;
@@ -627,9 +964,120 @@ static CliffSection cliff_section(unsigned hex) {
     }
     return section;
 }
+// local392 (user 2026-12-05 「평지가 여전히 튀어나와보여 원작이 평지랑 대하를 어떻게 매끄럽게 처리하는지 좀 더 조사가 필요해」): the shipped
+// heights (terrain_height.bin, 2049² floats) put river water at 0 and rise from the nearest water pixel by a median 16 at 1 pixel, 42 at 3,
+// 60 at 6 and 70..80 from 10 on (a hex is about 7 pixels wide). A water cell made ground added one offset to all its pixels, the bank
+// pixels too, which already stood 16..60 up: they rose above the new ground as a lip along the old shore. Such a cell (fill_on) now fills
+// its pixels up to its level (centre + delta) and never lifts a pixel above it; the level fades with the same kernel as the offsets, so
+// the new ground slopes into the remaining water over about one cell, as the shipped banks do. The other edits keep their offsets.
+static bool water_now(unsigned hex);
+static bool fill_near(int row,int col) {   // local396: a fill cell within two rings
+    for(int r=row-2;r<=row+2;++r)for(int k=col-2;k<=col+2;++k)
+        if(r>=0 && r<220 && k>=0 && k<220 && has_goal[r*220+k] && fill_on[r*220+k])return true;
+    return false;
+}
+static float ground_at(unsigned px,unsigned pz,size_t at) {
+    double x=px*100.0,z=pz*100.0;
+    int col=static_cast<int>(std::floor((x-37594.0)/702.0+0.5));
+    int row=static_cast<int>(std::floor((z-13335.3-((col%2==0)?RowHeight/2:0))/RowHeight+0.5));
+    double weight=0,sum=0,fill_weight=0,fill_sum=0;
+    for(int r=row-1;r<=row+1;++r)for(int k=col-1;k<=col+1;++k) {
+        if(r<0 || r>=220 || k<0 || k>=220)continue;
+        unsigned hex=static_cast<unsigned>(r*220+k);Center c=center(hex);
+        double d=std::sqrt((x-c.x)*(x-c.x)+(z-c.z)*(z-c.z))/600.0;
+        if(d>=1.0)continue;
+        double w=(1.0-d)*(1.0-d)*(1.0-d);weight+=w;
+        if(has_goal[hex] && fill_on[hex]) {fill_weight+=w;fill_sum+=w*(centre_height(hex)+height_delta[hex]);}
+        else sum+=w*height_delta[hex];
+    }
+    const float base=original_height[at]+(weight>0?static_cast<float>(sum/weight):0.0f);
+    (void)fill_sum;if(fill_weight<=0 && !fill_near(row,col))return base;
+    // local396 (user 2026-12-05 「여전히 그대론데..?」 with screenshots: a wall into the river, a groove along the old shore): the kernel
+    // share fell from 1 to 0 within about 2 pixels of the cell edge, so the new ground dropped from the bank level (about 700) to the
+    // bed (150..300) at once, and the old bank pixels next to it (400..600) stayed below it. Shipped cross-sections at the painted cells
+    // (관도대전 편집 23) climb from the bed to 650..750 over 8..12 pixels. Each pixel near a fill cell now takes the distance to the nearest
+    // current water cell (a disc of 430 around its centre): T = h + max(0, level - h) * smoothstep(distance / 10 pixels), h = the pixel's
+    // own height (so the new shore meets the water pixels without a step; a water cell's centre is no bed: some stand 550 above their
+    // banks' foot). level = the fill cells' levels blended by (1 - d / 1200)³ (neighbouring fill cells of other levels meet smoothly).
+    // The fill cells' pixels take T, land pixels within 6 pixels of a fill cell move toward T (fading with that distance), water pixels
+    // stay. Never lower. Offline on the painted cells of 관도대전 편집 23: pixel pairs steeper than 100 within 12 pixels of them 1318
+    // (shipped 1422, local392 5757).
+    double best_fill=1e18,best_water=1e18,level_weight=0,level_sum=0;
+    for(int r=row-2;r<=row+2;++r)for(int k=col-2;k<=col+2;++k) {
+        if(r<0 || r>=220 || k<0 || k>=220)continue;
+        unsigned hex=static_cast<unsigned>(r*220+k);Center c=center(hex);
+        const double centre=std::sqrt((x-c.x)*(x-c.x)+(z-c.z)*(z-c.z)),d=centre-430.0;
+        if(has_goal[hex] && fill_on[hex]) {
+            if(d<best_fill)best_fill=d;
+            if(centre<1200.0) {const double w=(1.0-centre/1200.0)*(1.0-centre/1200.0)*(1.0-centre/1200.0);level_weight+=w;level_sum+=w*(centre_height(hex)+height_delta[hex]);}
+        } else if(water_now(hex) && d<best_water)best_water=d;
+    }
+    if(best_fill>=600.0 || level_weight<=0)return base;
+    const unsigned owner=pixel_owner(px,pz);
+    if(owner!=HexCount && water_now(owner))return base;
+    auto smooth=[](double t) {t=t<0?0:t>1?1:t;return t*t*(3.0-2.0*t);};
+    const double share=best_fill<=0?1.0:1.0-smooth(best_fill/600.0);
+    const double level=level_sum/level_weight,rise=level>base?level-base:0.0;
+    const double target=base+rise*smooth((best_water<0?0:best_water)/1000.0);
+    return static_cast<float>(base+share*(target-base));
+}
+// local395 (user 2026-12-05 「원작의 평지-대하 경계는 헥스타일뿐만 아니라 뭔가 더 처리가 되어있는걸지도?」): the river depth is the
+// ocean HeightMask (ground + carve), and its shipped carve straddles the shore (terrain_mask2.bin, offset (+1,+1), median by distance to
+// the nearest pixel of the other side): land -771 at 1 pixel, -609 at 2, -457 at 3, -318 at 4, -207 at 5, -139 at 6, -96 at 7, -65 at 8,
+// -41 at 9, -25 at 10, about 0 from 12 on; water -901 at 1, -1009 at 2, about -1045 from 3 on. A water cell made ground took the carve
+// change (+1785 for 대하) on the hex kernel: the old shore kept its dip (a crack between the old and the new ground) and the new shore
+// fell about 1800 within one cell (a wall). Near such a cell (fill_on, two rings) the carve now follows the same profile from the
+// current shore: each pixel takes the distance to the nearest hex of the other side (hex = a disc of 430), the profile value there, and
+// is only made shallower, never deeper; the fill cells' own carve change leaves the kernel. Elsewhere the kernel as before.
+static bool water_now(unsigned hex) {
+    if(has_goal[hex] && fill_on[hex])return false;
+    if(has_goal[hex] && mark_local[hex])return water_terrain(mark_terrain[hex]);
+    return base_ready && water_terrain(base_terrain[hex]);
+}
+static float shore_profile(bool water,double pixels) {
+    static const float land[15]={-850,-771,-609,-457,-318,-207,-139,-96,-65,-41,-25,-17,-11,-8,-6};
+    static const float deep[4]={-850,-901,-1009,-1045};
+    const float *t=water?deep:land;const int n=water?4:15;
+    if(pixels<=0)return t[0];
+    if(pixels>=n-1)return water?t[n-1]:0.0f;
+    const int i=static_cast<int>(pixels);const float f=static_cast<float>(pixels-i);
+    return t[i]+(t[i+1]-t[i])*f;
+}
+static float carve_at(unsigned px,unsigned pz,float original_carve) {
+    double x=px*100.0,z=pz*100.0;
+    int col=static_cast<int>(std::floor((x-37594.0)/702.0+0.5));
+    int row=static_cast<int>(std::floor((z-13335.3-((col%2==0)?RowHeight/2:0))/RowHeight+0.5));
+    double weight=0,sum=0;bool near_fill=false;
+    for(int r=row-2;r<=row+2;++r)for(int k=col-2;k<=col+2;++k) {
+        if(r<0 || r>=220 || k<0 || k>=220)continue;
+        unsigned hex=static_cast<unsigned>(r*220+k);const bool fill=has_goal[hex] && fill_on[hex];
+        if(fill)near_fill=true;
+        if(r<row-1 || r>row+1 || k<col-1 || k>col+1)continue;
+        Center c=center(hex);
+        double d=std::sqrt((x-c.x)*(x-c.x)+(z-c.z)*(z-c.z))/600.0;
+        if(d>=1.0)continue;
+        double w=(1.0-d)*(1.0-d)*(1.0-d);weight+=w;
+        if(!fill)sum+=w*carve_delta[hex];
+    }
+    float out=weight>0?static_cast<float>(sum/weight):0.0f;
+    if(!near_fill)return out;
+    const unsigned owner=pixel_owner(px,pz);if(owner==HexCount)return out;
+    const bool water=water_now(owner);double nearest=1e9;
+    for(int r=row-2;r<=row+2;++r)for(int k=col-2;k<=col+2;++k) {
+        if(r<0 || r>=220 || k<0 || k>=220)continue;
+        unsigned hex=static_cast<unsigned>(r*220+k);if(water_now(hex)==water)continue;
+        Center c=center(hex);const double d=std::sqrt((x-c.x)*(x-c.x)+(z-c.z)*(z-c.z))-430.0;
+        if(d<nearest)nearest=d;
+    }
+    const double pixels=(nearest<0?0:nearest)/100.0;
+    if(water && pixels>6.0)return out;   // open water keeps its own depth
+    const float target=shore_profile(water,pixels),have=original_carve+out;
+    if(have<target)out+=target-have;
+    return out;
+}
 static float height_at(unsigned px,unsigned pz) {
     size_t at=static_cast<size_t>(pz)*CtrlSize+px;
-    float base=original_height[at]+delta_at(px,pz);
+    float base=ground_at(px,pz,at);
     unsigned hex=pixel_owner(px,pz);
     // local209 (user 2026-11-17 screenshot: ice stood as a wall along the river): one offset per hex lifted the bed pixels next
     // to the bank, which already lie high, above the bank. A frozen pixel, or an unedited one the ice blend reaches, rises at
@@ -725,26 +1173,40 @@ static void cpu_pixels_locked() {
     TERRAIN_SCOPE(CpuCell);
     if(original_height.empty() || batch_r<=batch_l || batch_dirty.empty()) {batch_l=batch_r=batch_t=batch_b=0;return;}
     if(cpu_touched.empty()) {try {cpu_touched.assign(static_cast<size_t>(CtrlSize)*CtrlSize,0);} catch(...) {return;}}
-    unsigned *data[MaxHeightfields]={};double low[MaxHeightfields]={},span[MaxHeightfields]={};
+    // local385: the same float arithmetic as cpu_cell_locked (the double span gave other last bits, seen once the edits' local heights
+    // were worked out in a batch).
+    unsigned *data[MaxHeightfields]={};float low[MaxHeightfields]={},high[MaxHeightfields]={};
     for(unsigned i=0;i<MaxHeightfields;++i) {
         auto &o=heightfields[i];if(o && !heightfield_ok(o))o=nullptr;if(!o)continue;
         float lo=*reinterpret_cast<const float *>(o+0x50),hi=*reinterpret_cast<const float *>(o+0x54);
-        if(!(hi>lo))continue;data[i]=reinterpret_cast<unsigned *>(o+0x58);low[i]=lo;span[i]=hi-lo;
+        if(!(hi>lo))continue;data[i]=reinterpret_cast<unsigned *>(o+0x58);low[i]=lo;high[i]=hi;
     }
     for(unsigned z=batch_t;z<batch_b;++z)for(unsigned x=batch_l;x<batch_r;++x) {
         size_t at=static_cast<size_t>(z)*CtrlSize+x;if(!batch_dirty[at])continue;batch_dirty[at]=0;
         const float height=height_at(x,z);const bool same=height==original_height[at];
         if(!(same && !cpu_touched[at]))for(unsigned i=0;i<MaxHeightfields;++i)if(data[i]) {
-            double t=(height-low[i])/span[i];t=t<0?0:t>1?1:t;data[i][at]=static_cast<unsigned>(t*4294967295.0+0.5);
+            double t=(height-low[i])/(high[i]-low[i]);t=t<0?0:t>1?1:t;data[i][at]=static_cast<unsigned>(t*4294967295.0+0.5);
         }
         cpu_touched[at]=!same;
     }
     batch_l=batch_r=batch_t=batch_b=0;
 }
-static void begin_batch() {AcquireSRWLockExclusive(&ctrl_lock);batching=true;ReleaseSRWLockExclusive(&ctrl_lock);}
+// local385: every edit's local height again (new base terrains or ground heights); the pixels once, here or at the end of an outer batch.
+static bool refresh_all_local_locked() {
+    const bool outer=batching;batching=true;bool any=false;
+    for(unsigned hex=0;hex<HexCount;++hex)if(has_goal[hex] && mark_local[hex]) {cell_refresh_locked(hex);any=true;}
+    batching=outer;
+    if(!outer) {cpu_pixels_locked();if(any)publish_pending_locked();}
+    return any;
+}
+static unsigned batch_depth;   // local385: a batch inside a batch (a resync while the editor's marks run) ends with the outer one
+static void begin_batch() {AcquireSRWLockExclusive(&ctrl_lock);++batch_depth;batching=true;ReleaseSRWLockExclusive(&ctrl_lock);}
 static void end_batch() {
     AcquireSRWLockExclusive(&ctrl_lock);
-    batching=false;
+    if(batch_depth>1) {--batch_depth;ReleaseSRWLockExclusive(&ctrl_lock);return;}
+    batch_depth=0;
+    if(!render_failed && batch_recompute) {COST_SCOPE("terrain_render:end_batch_heights");refresh_all_local_locked();}   // still batching
+    batch_recompute=false;batching=false;
     if(!render_failed) {{COST_SCOPE("terrain_render:end_batch_cpu");cpu_pixels_locked();}publish_pending_locked();}
     else {batch_l=batch_r=batch_t=batch_b=0;if(!batch_dirty.empty())std::fill(batch_dirty.begin(),batch_dirty.end(),static_cast<unsigned char>(0));}
     ReleaseSRWLockExclusive(&ctrl_lock);
@@ -761,7 +1223,7 @@ void heightfield_created(unsigned index,unsigned char *object,const void *vtable
         unsigned char *others[MaxHeightfields];memcpy(others,heightfields,sizeof(others));
         for(unsigned i=0;i<MaxHeightfields;++i)if(i!=index)heightfields[i]=nullptr;
         if(!cpu_touched.empty())memset(cpu_touched.data(),0,cpu_touched.size());
-        for(unsigned hex=0;hex<HexCount;++hex)if(has_goal[hex] && (height_delta[hex]!=0.0f || cliff[hex]))cpu_cell_locked(hex);
+        for(unsigned hex=0;hex<HexCount;++hex)if(has_goal[hex] && (height_delta[hex]!=0.0f || cliff[hex] || fill_on[hex]))cpu_cell_locked(hex);
         memcpy(heightfields,others,sizeof(others));
     }
     ReleaseSRWLockExclusive(&ctrl_lock);
@@ -788,8 +1250,9 @@ static unsigned mask_cell_locked(ID3D11DeviceContext *context,const D3D11_BOX &g
                 int gx=x+mask_offset_x,gz=z+mask_offset_z;
                 if(gx<0 || gz<0 || gx>=static_cast<int>(CtrlSize) || gz>=static_cast<int>(CtrlSize)){if(count)break;++x;start=static_cast<unsigned>(x);continue;}
                 size_t at=static_cast<size_t>(z)*MaskSize+x;
-                float offset=height_at(static_cast<unsigned>(gx),static_cast<unsigned>(gz))-original_height[static_cast<size_t>(gz)*CtrlSize+gx]+
-                    field_at(carve_delta,static_cast<unsigned>(gx),static_cast<unsigned>(gz));
+                const size_t g=static_cast<size_t>(gz)*CtrlSize+gx;
+                float offset=height_at(static_cast<unsigned>(gx),static_cast<unsigned>(gz))-original_height[g]+
+                    carve_at(static_cast<unsigned>(gx),static_cast<unsigned>(gz),m.original[at]/(mask_scale!=0.0f?mask_scale:1.0f)-original_height[g]);   // local395
                 float value=offset!=0.0f?m.original[at]+offset*mask_scale:m.original[at];
                 if(!memcmp(&value,&m.shadow[at],4) && (!mask_mirror_pending || !memcmp(&value,&m.original[at],4))){if(count)break;++x;start=static_cast<unsigned>(x);continue;}
                 memcpy(&m.shadow[at],&value,4);memcpy(run+count,&value,4);++count;++x;
@@ -876,7 +1339,7 @@ static unsigned mask_stamped_locked(ID3D11DeviceContext *context) {
                 const int gx=x+mask_offset_x;
                 if(gx<0 || gx>=static_cast<int>(CtrlSize) || !stamp[gx]){if(count)break;++x;start=static_cast<unsigned>(x);continue;}
                 size_t at=static_cast<size_t>(z)*MaskSize+x,g=static_cast<size_t>(gz)*CtrlSize+gx;
-                float offset=shadow_height[g]-original_height[g]+field_at(carve_delta,static_cast<unsigned>(gx),static_cast<unsigned>(gz));
+                float offset=shadow_height[g]-original_height[g]+carve_at(static_cast<unsigned>(gx),static_cast<unsigned>(gz),m.original[at]/(mask_scale!=0.0f?mask_scale:1.0f)-original_height[g]);   // local395
                 float value=offset!=0.0f?m.original[at]+offset*mask_scale:m.original[at];
                 if(!memcmp(&value,&m.shadow[at],4) && (!mask_mirror_pending || !memcmp(&value,&m.original[at],4))){if(count)break;++x;start=static_cast<unsigned>(x);continue;}
                 memcpy(&m.shadow[at],&value,4);memcpy(run+count,&value,4);++count;++x;
@@ -984,7 +1447,7 @@ void on_present(ID3D11DeviceContext *context) {
         while(dirty_count && cells<FrameLimit && up_pixels<kUploadPixels) {
             if(cells>=8) {QueryPerformanceCounter(&budget_now);if((budget_now.QuadPart-budget_start.QuadPart)*1000>budget_freq.QuadPart*3)break;}
             unsigned hex=dirty_hex[dirty_head];dirty_head=(dirty_head+1)%HexCount;--dirty_count;queued[hex]=false;
-            D3D11_BOX box=hex_box(hex);unsigned written=write_cell(shadow_ctrl,original_ctrl,hex,cell_goal(hex));
+            D3D11_BOX box=ctrl_box(hex);unsigned written=write_cell(shadow_ctrl,original_ctrl,hex,cell_goal(hex));   // 2026-12-05: warped box
             if(written) {
                 profile_upload(context,ctrl_texture,0,&box,shadow_ctrl.data()+static_cast<size_t>(box.top)*CtrlSize+box.left,CtrlPitch,0);
                 mirror_cell_locked(context,hex);
@@ -1104,6 +1567,9 @@ struct Watch {
         LARGE_INTEGER end;QueryPerformanceCounter(&end);
         if(!frequency) {LARGE_INTEGER f;QueryPerformanceFrequency(&f);frequency=f.QuadPart;}
         const unsigned long long us=frequency>0?static_cast<unsigned long long>(end.QuadPart-start.QuadPart)*1000000ull/static_cast<unsigned long long>(frequency):0;
+#ifdef APPEAR_PROBE
+        if(desc)appear_probe::texture(desc->Width,desc->Height,desc->BindFlags,end.QuadPart-start.QuadPart);   // army appearance parts
+#endif
         if(us>=20000 && InterlockedIncrement(&slow_lines)<=64)
             log_event("texture_slow",desc?(desc->Width&0xFFFF)|(desc->Height<<16):0,
                       desc?(static_cast<unsigned>(desc->Format)&0xFFFF)|(initial?1u<<16:0u):0,us>0xFFFFFFFFull?0xFFFFFFFFu:static_cast<unsigned>(us));
@@ -1143,8 +1609,13 @@ static HRESULT STDMETHODCALLTYPE create_texture_2d(ID3D11Device *dev,const D3D11
                 bytes+static_cast<size_t>(row)*initial[0].SysMemPitch,CtrlPitch);
             shadow=base;
             AcquireSRWLockShared(&ctrl_lock);
+            std::vector<uint8_t> around(HexCount,0);   // 2026-12-05 natural edges: an edited cell and its neighbours
             for(unsigned hex=0;hex<HexCount;++hex)if(cell_goal(hex)!=RestoreOriginal) {
-                if(write_cell(shadow,base,hex,cell_goal(hex)))++initial_cells;
+                const int row=static_cast<int>(hex/220),col=static_cast<int>(hex%220);
+                for(int r=row-1;r<=row+1;++r)for(int k=col-1;k<=col+1;++k)if(r>=0 && r<220 && k>=0 && k<220 && (natural_edges || (r*220+k)==static_cast<int>(hex)))around[static_cast<size_t>(r*220+k)]=1;
+            }
+            for(unsigned hex=0;hex<HexCount;++hex)if(around[hex]) {
+                if(write_cell(shadow,base,hex,cell_goal(hex)) && cell_goal(hex)!=RestoreOriginal)++initial_cells;
             }
             ReleaseSRWLockShared(&ctrl_lock);
             writable=*desc;writable.Usage=D3D11_USAGE_DEFAULT;
@@ -1212,7 +1683,9 @@ static HRESULT STDMETHODCALLTYPE create_texture_2d(ID3D11Device *dev,const D3D11
         season_bake::mat_created(true,SUCCEEDED(r),mat_ext.cls);
         if(SUCCEEDED(r))return r;
     } else if(mat_match)season_bake::mat_created(true,false,-1);
-    HRESULT result=original(dev,(capture || height_capture || mask_capture || season_kind>=0)?&writable:desc,create_initial,out);
+    HRESULT result;
+    {COST_ORIG("create_texture_2d:original");   // the D3D11 driver call; the mod part is the capture and copy around it
+     result=original(dev,(capture || height_capture || mask_capture || season_kind>=0)?&writable:desc,create_initial,out);}
     if(season_kind>=0) {
         if(FAILED(result))result=original(dev,desc,initial,out);
         else if(*out)season_bake::map_created(dev,season_kind,desc,initial,*out);
@@ -1235,6 +1708,7 @@ static HRESULT STDMETHODCALLTYPE create_texture_2d(ID3D11Device *dev,const D3D11
             }
 #ifndef NO_RUNTIME_LOG
             log_event("water_mask_capture",mask_count,0,0);
+            if(mask_count)dump_mask_capture(water_masks[mask_count-1].original,mask_count);   // local394 diagnostic (own thread)
 #endif
             ReleaseSRWLockExclusive(&ctrl_lock);
         }
@@ -1248,7 +1722,11 @@ static HRESULT STDMETHODCALLTYPE create_texture_2d(ID3D11Device *dev,const D3D11
 #endif
             (*out)->AddRef();discard_height_locked();height_texture=*out;height_device=dev;
             original_height.swap(height_base);shadow_height=original_height;
+#ifndef NO_RUNTIME_LOG
+            dump_height_once(original_height);   // local391 diagnostic: the shipped heights once (own thread)
+#endif
             mask_fit_attempted=mask_ready=false;
+            heights_recompute=true;coast_dirty=true;   // local382: the edits' local heights read these heights
             ReleaseSRWLockExclusive(&ctrl_lock);
         }
 #ifndef NO_RUNTIME_LOG
@@ -1269,6 +1747,9 @@ static HRESULT STDMETHODCALLTYPE create_texture_2d(ID3D11Device *dev,const D3D11
                     ctrl_create=original;
 #endif
                     original_ctrl.swap(base);shadow_ctrl.swap(shadow);clear_queue_locked();world_transition=false;resync_needed=true;saved=true;
+#ifndef NO_RUNTIME_LOG
+                    dump_ctrl_once(original_ctrl);   // 2026-12-04 diagnostic: the shipped control map once (own thread)
+#endif
                 }
                 ReleaseSRWLockExclusive(&ctrl_lock);
         }
@@ -1285,7 +1766,7 @@ static HRESULT STDMETHODCALLTYPE create_texture_2d(ID3D11Device *dev,const D3D11
         if(ctrl_texture && ctrl_device==dev && !render_failed && ctrl_work_count<MaxWork) {
             (*out)->AddRef();ctrl_work[ctrl_work_count++]=*out;kept=ctrl_work_count;
             // Cells uploaded before this texture existed must be mirrored again.
-            for(unsigned hex=0;hex<HexCount;++hex)if(has_goal[hex])enqueue_locked(hex);
+            for(unsigned hex=0;hex<HexCount;++hex)if(has_goal[hex])enqueue_around_locked(hex);
             publish_pending_locked();
         }
         ReleaseSRWLockExclusive(&ctrl_lock);
@@ -1300,7 +1781,7 @@ static HRESULT STDMETHODCALLTYPE create_texture_2d(ID3D11Device *dev,const D3D11
         AcquireSRWLockExclusive(&ctrl_lock);
         if(height_texture && height_device==dev && !render_failed && height_work_count<MaxWork) {
             (*out)->AddRef();height_work[height_work_count++]=*out;kept=height_work_count;
-            for(unsigned hex=0;hex<HexCount;++hex)if(has_goal[hex])enqueue_locked(hex);
+            for(unsigned hex=0;hex<HexCount;++hex)if(has_goal[hex])enqueue_around_locked(hex);
             publish_pending_locked();
         }
         ReleaseSRWLockExclusive(&ctrl_lock);
@@ -1320,7 +1801,7 @@ static HRESULT STDMETHODCALLTYPE create_texture_2d(ID3D11Device *dev,const D3D11
             // Preserve the actual shadow for exact rollback if a late candidate
             // makes release selection ambiguous before this mirror is uploaded.
             mask_mirror_pending=true;
-            for(unsigned hex=0;hex<HexCount;++hex)if(has_goal[hex])enqueue_locked(hex);
+            for(unsigned hex=0;hex<HexCount;++hex)if(has_goal[hex])enqueue_around_locked(hex);
             publish_pending_locked();
         }
         ReleaseSRWLockExclusive(&ctrl_lock);
@@ -1492,7 +1973,7 @@ void on_device(ID3D11Device *dev) {
 static void before_world_change() {
     // R2b diagnostic: retain targets across a same-session reload. A different
     // save/new game can briefly inherit these until its sidecar resynchronizes.
-    AcquireSRWLockExclusive(&ctrl_lock);world_transition=true;memset(cliff,0,sizeof(cliff));clear_queue_locked();resync_needed=true;ReleaseSRWLockExclusive(&ctrl_lock);
+    AcquireSRWLockExclusive(&ctrl_lock);world_transition=true;memset(cliff,0,sizeof(cliff));clear_queue_locked();resync_needed=true;base_ready=false;ReleaseSRWLockExclusive(&ctrl_lock);
 #ifndef NO_RUNTIME_LOG
     if(!active())return;
     AcquireSRWLockShared(&record_lock);bool missing=!saw_2049;ReleaseSRWLockShared(&record_lock);

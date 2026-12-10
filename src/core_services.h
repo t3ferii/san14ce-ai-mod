@@ -59,9 +59,16 @@ inline void run_progress_flush() {for(unsigned i=0;i<progress_flush.count;++i)if
 // the buffer size first, kPerfTerrain is timed as terrain_us. input = window procedure hook (true = consumed).
 enum : unsigned {kOverlayContext=1,kOverlayWindow=2,kOverlayPerfTerrain=4};
 // Draw order constants (historical order of draw_locked).
-enum : unsigned {kOverlayTerrain=10,kOverlaySprites=20,kOverlayPreview=30,kOverlayDuel=35,kOverlayBriefing=40};   // kOverlayDuel: relay duel round number (local298)
+enum : unsigned {kOverlayTerrain=10,kOverlayRoute=15,kOverlaySprites=20,kOverlayPreview=30,kOverlayDuel=35,kOverlayBriefing=40,kOverlayArmyLabel=45,kOverlayDelegate=47};   // kOverlayDelegate: 위임 메뉴·설정 창 (2026-12-08)   // kOverlayArmyLabel: hovered army mod journal (2026-12-07)   // kOverlayDuel: relay duel round number (local298)
 // Entry-gate probe order constants (historical order of the gate in draw(): briefing, terrain, sprites, preview).
-enum : unsigned {kGateBriefing=10,kGateTerrain=20,kGateSprites=30,kGatePreview=40,kGateDuel=50};
+enum : unsigned {kGateBriefing=10,kGateTerrain=20,kGateRoute=25,kGateSprites=30,kGatePreview=40,kGateDuel=50,kGateArmyLabel=60,kGateDelegate=70};
+// 위임 패널 (auto_commands, user 2026-12-08 「군사보고 형식으로」): the module sets these when it installs; the overlay row calls through them,
+// so the generated row needs no symbol from a module that fixture builds leave out.
+struct DelegatePanel {bool (*gate)();void (*draw)(ID3D11Device *,ID3D11DeviceContext *,ID3D11Texture2D *,const D3D11_TEXTURE2D_DESC &,bool);bool (*input)(HWND,UINT,WPARAM,LPARAM);};
+inline DelegatePanel delegate_panel;
+inline bool delegate_gate(){return delegate_panel.gate && delegate_panel.gate();}
+inline void delegate_draw(ID3D11Device *d,ID3D11DeviceContext *c,ID3D11Texture2D *b,const D3D11_TEXTURE2D_DESC &desc,bool rgba){if(delegate_panel.draw)delegate_panel.draw(d,c,b,desc,rgba);}
+inline bool delegate_input(HWND h,UINT m,WPARAM w,LPARAM l){return delegate_panel.input && delegate_panel.input(h,m,w,l);}
 struct OverlaySub {
     unsigned flags;unsigned gate_order;
     bool (*gate)();bool (*needs)();

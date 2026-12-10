@@ -151,7 +151,8 @@ def no_game():
         entry=ProcessEntry();entry.size=ctypes.sizeof(entry)
         if not kernel.Process32FirstW(snapshot,ctypes.byref(entry)):raise ctypes.WinError(ctypes.get_last_error())
         while True:
-            if entry.name.lower()=='san14ce_ko.exe':raise RuntimeError('Close the game before changing executable files.')
+            # 2026-12-03: a killed game can stay listed with no threads (the system keeps the process object; it runs nothing, holds no file)
+            if entry.name.lower()=='san14ce_ko.exe' and entry.threads>0:raise RuntimeError('Close the game before changing executable files.')
             if not kernel.Process32NextW(snapshot,ctypes.byref(entry)):
                 if ctypes.get_last_error()!=18:raise ctypes.WinError(ctypes.get_last_error())
                 break

@@ -3,6 +3,7 @@
 #include "advisor_face_files.h"   // local224: face-file heads (kPixelBytes, kLarge, kSmall)
 #include "advisor_vs.h"
 #include "advisor_ps.h"
+#include "scenario_editor_link.h"   // v4 scenario editor: no briefing while its panel stands
 #ifndef DIRECTINPUT_VERSION
 #define DIRECTINPUT_VERSION 0x0800
 #endif
@@ -11,6 +12,13 @@
 namespace briefing_overlay {
 using namespace advisor_briefing_core;
 static volatile LONG wheel_block,block_buttons;
+// 2026-12-08 (user 「이 창이 액티브 될떄는 키보드나 줌인줌아웃 이런거 확실히 막고」): the 위임 settings window (auto_commands delegate_panel)
+// holds the wheel and the left button for the whole time it is open; the briefing's own flags follow its hover and are reset often.
+// 2 = wheel only: the original-layout settings window (09_01_01_event_list_offset_00_en) takes its own clicks.
+static volatile LONG external_hold;
+// local471: DirectInput keyboard data is dropped while Layout's keyboard block is on (layout_client::input_blocked, one state for every
+// module: officer search field, 위임 window, scenario editor); the block itself (messages, key state, bound actions) lives in Layout.
+static bool keys_blocked() {return layout_client::input_blocked();}
 #ifndef NO_RUNTIME_LOG
 static volatile LONG64 present_thread_id,present_tick_ms,wndproc_thread_id,wndproc_tick_ms;
 static volatile LONG64 lock_thread_id,lock_tick_ms;
@@ -76,11 +84,13 @@ static HRESULT STDMETHODCALLTYPE filtered_device_state(IDirectInputDevice8W *dev
 #endif
     if(SUCCEEDED(result) && data && (bytes==sizeof(DIMOUSESTATE) || bytes==sizeof(DIMOUSESTATE2)) && mouse_device(device)) {
         auto *state=static_cast<DIMOUSESTATE *>(data);bool changed=false;
-        if(InterlockedCompareExchange(&wheel_block,0,0) && state->lZ){state->lZ=0;changed=true;}
-        if(InterlockedCompareExchange(&block_buttons,0,0) && state->rgbButtons[0]){state->rgbButtons[0]=0;changed=true;}
+        if((InterlockedCompareExchange(&wheel_block,0,0) || InterlockedCompareExchange(&external_hold,0,0)) && state->lZ){state->lZ=0;changed=true;}
+        if((InterlockedCompareExchange(&block_buttons,0,0) || InterlockedCompareExchange(&external_hold,0,0)==1) && state->rgbButtons[0]){state->rgbButtons[0]=0;changed=true;}
 #ifndef NO_RUNTIME_LOG
         if(changed)InterlockedIncrement64(&di_state_modified);
 #endif
+    } else if(SUCCEEDED(result) && data && bytes==256 && keys_blocked() && !mouse_device(device)) {
+        memset(data,0,256);   // keyboard state while the search field has the focus
     }
     return result;
 }
@@ -93,12 +103,16 @@ static HRESULT STDMETHODCALLTYPE filtered_device_data(IDirectInputDevice8W *devi
 #endif
     if(SUCCEEDED(result) && data && count && bytes==sizeof(DIDEVICEOBJECTDATA) && *count<=capacity && mouse_device(device)) {
         bool changed=false;
-        for(DWORD i=0;i<*count;++i)if((data[i].dwOfs==DIMOFS_Z && InterlockedCompareExchange(&wheel_block,0,0)) || (data[i].dwOfs==DIMOFS_BUTTON0 && InterlockedCompareExchange(&block_buttons,0,0))) {
+        const LONG hold=InterlockedCompareExchange(&external_hold,0,0);   // 1 wheel and left button, 2 wheel only
+        for(DWORD i=0;i<*count;++i)if((data[i].dwOfs==DIMOFS_Z && (hold || InterlockedCompareExchange(&wheel_block,0,0))) || (data[i].dwOfs==DIMOFS_BUTTON0 && (hold==1 || InterlockedCompareExchange(&block_buttons,0,0)))) {
             changed=changed || data[i].dwData!=0;data[i].dwData=0;
         }
 #ifndef NO_RUNTIME_LOG
         if(changed)InterlockedIncrement64(&di_data_modified);
 #endif
+    } else if(SUCCEEDED(result) && data && count && bytes==sizeof(DIDEVICEOBJECTDATA) && *count<=capacity &&
+              keys_blocked() && !mouse_device(device)) {
+        for(DWORD i=0;i<*count;++i)data[i].dwData=0;   // keyboard events while the search field has the focus (key up for every key)
     }
     return result;
 }
@@ -135,8 +149,10 @@ static bool allowed_mouse_path(const wchar_t *path,const wchar_t *system_directo
     std::wstring system=std::wstring(system_directory)+L"\\dinput8.dll";
     std::wstring game=game_exe;auto slash=game.find_last_of(L"\\/");
     if(slash==std::wstring::npos)return false;
-    game.resize(slash+1);game+=L"SAN14_AI_PreviousInput.dll";
-    return !_wcsicmp(path,system.c_str()) || !_wcsicmp(path,game.c_str()) ||
+    game.resize(slash+1);
+    std::wstring editor=game+L"SAN14_ScenarioEditor.dll";   // 2026-12-02: the scenario editor's brush filter chains the same two slots
+    game+=L"SAN14_AI_PreviousInput.dll";
+    return !_wcsicmp(path,system.c_str()) || !_wcsicmp(path,game.c_str()) || !_wcsicmp(path,editor.c_str()) ||
         (steam_overlay && *steam_overlay && !_wcsicmp(path,steam_overlay));
 }
 static bool allowed_mouse_owner(void *address,unsigned kind,unsigned slot,MouseOwnerPath resolve) {
@@ -240,6 +256,16 @@ static void install_mouse_filter() {
     auto create=proxy?reinterpret_cast<InputCreate>(GetProcAddress(proxy,"DirectInput8Create")):nullptr;
     install_mouse_provider(proxy,create);
 }
+void hold_input_mode(int mode) {   // the 위임 window (auto_commands): 0 off, 1 wheel and left button (mod-drawn parts), 2 wheel only
+    InterlockedExchange(&external_hold,mode==1 || mode==2?mode:0);   // (the original-layout window takes its own clicks)
+    if(mode==1 || mode==2)install_mouse_filter();                     // installs the filter on first use
+}
+void hold_input(bool on) {hold_input_mode(on?1:0);}
+void hold_keys_by(int owner,bool on) {   // owner 1 officer_filter, 2 auto_commands 위임 window: Layout's keyboard block (one state)
+    layout_client::input_block(owner==2?"conv_delegate":"conv_officer",on?1:0);
+    if(on)install_mouse_filter();   // the DirectInput filter (keys_blocked) is installed on first use
+}
+void hold_keys(bool on) {hold_keys_by(1,on);}
 static void restore_mouse_filter() {
     InterlockedExchange(&wheel_block,0);InterlockedExchange(&block_buttons,0);
     for(auto &t:mouse_tables)if(t.table) {
@@ -434,16 +460,7 @@ static void drop_row_faces() {
     ReleaseSRWLockExclusive(&row_face_lock);
     if(offered)offered->Release();
 }
-// local228 the original list window frame (face_files::kFrameSprite, read from the archive by the briefing worker and handed over once
-// by the UI thread): RGBA, under frame_lock. Until it arrives, or when the file has none, the panel draws its own double line.
-static SRWLOCK frame_lock=SRWLOCK_INIT;
-static std::vector<unsigned char> frame_rgba;static unsigned frame_w,frame_h;
-static void offer_frame(const unsigned char *rgba,unsigned w,unsigned h) {
-    const unsigned least=2*(look::kFrameMargin+look::kFrameSlice)+1;
-    if(!rgba || w<least || h<least || w>256 || h>256)return;
-    AcquireSRWLockExclusive(&frame_lock);frame_rgba.assign(rgba,rgba+static_cast<size_t>(w)*h*4);frame_w=w;frame_h=h;ReleaseSRWLockExclusive(&frame_lock);
-    enter_model_lock(false);++content_revision;leave_model_lock(false);   // the panel rasters again with the frame
-}
+// local228's hand-over of the original list window frame (offer_frame) is gone with local356: raster() draws its own gold frame.
 static void release_device() {
     InterlockedExchange(&ready,0);InterlockedExchange(&portrait_captured,0);
     enter_model_lock(false);portrait_confirmation.reset();leave_model_lock(false);
@@ -473,7 +490,7 @@ bool set_duel(bool on) {
 }
 static void mask_report(bool value){InterlockedExchange(&report_masked,value?1:0);}
 static bool report_window(){return static_cast<LONG64>(GetTickCount64())<=InterlockedCompareExchange64(&report_window_until,0,0) && InterlockedCompareExchange64(&report_window_until,0,0)!=0;}
-bool needs_draw(){return !flag(&duel_hide) && (is_visible() || flag(&report_masked) || flag(&report_tail) || report_window());}
+bool needs_draw(){return !flag(&duel_hide) && (is_visible() || flag(&report_masked) || flag(&report_tail) || report_window()) && !scenario_editor_link::active();}
 static void progress_flags(bool show,bool clean,bool update_visible=true) {
     InterlockedExchange(&scene_clean,clean?1:0);
     if(update_visible){InterlockedExchange64(&report_window_until,GetTickCount64()+8000);InterlockedExchange(&visible,show?1:0);}
@@ -740,7 +757,7 @@ bool input(HWND hwnd,UINT message,WPARAM wparam,LPARAM lparam) {
         InterlockedExchange(&wheel_block,0);InterlockedExchange(&block_buttons,0);
         if(message!=WM_CAPTURECHANGED && GetCapture()==hwnd)ReleaseCapture();return consume;
     }
-    if(!is_visible() || !available() || flag(&duel_hide)){InterlockedExchange(&wheel_block,0);InterlockedExchange(&block_buttons,0);return false;}
+    if(!is_visible() || !available() || flag(&duel_hide) || scenario_editor_link::active()){InterlockedExchange(&wheel_block,0);InterlockedExchange(&block_buttons,0);return false;}
     if(message!=WM_MOUSEMOVE && message!=WM_LBUTTONDOWN && message!=WM_LBUTTONUP && message!=WM_LBUTTONDBLCLK && message!=WM_RBUTTONDOWN && message!=WM_RBUTTONUP && message!=WM_MOUSEWHEEL && message!=WM_KEYDOWN && message!=WM_KEYUP)return false;
     enter_model_lock(false);
     ULONGLONG now=GetTickCount64();
@@ -867,10 +884,37 @@ static HFONT cached_font(HDC dc,unsigned kind) {
 // process-wide cache (offline: a cold first draw of 300 syllables 2346 ms, 1.5 ms after a warm on a worker thread). The face file
 // worker calls this with the fixed words of the panels and the characters of each new message; it never touches fonts[] or the
 // render thread's DCs and does not log (the hud logs for it). kinds: bit k = font kind k. Returns the characters drawn.
+// local356: the panel's paper grain, -5..5 added to each channel of the fill (value noise at 48 px and 12 px plus a one-pixel speck),
+// made once for the panel size. The face file worker makes it with its first glyph warm-up, so the render thread's first open finds it.
+static const std::vector<signed char> &paper_grain() {
+    static const std::vector<signed char> grain=[]{
+        const int w=static_cast<int>(bubble.w),h=static_cast<int>(bubble.h);std::vector<signed char> g(static_cast<size_t>(w)*h);
+        auto hash=[](unsigned x,unsigned y,unsigned seed){unsigned v=x*0x8DA6B343u^y*0xD8163841u^seed*0xCB1AB31Fu;v^=v>>13;v*=0x5BD1E995u;v^=v>>15;return v;};
+        std::vector<float> row(static_cast<size_t>(w));
+        auto layer=[&](int y,int cell,unsigned seed,float amount){   // one row of bilinear value noise, smoothstep between grid points
+            const int gy=y/cell;const float fy=static_cast<float>(y%cell)/static_cast<float>(cell),sy=fy*fy*(3-2*fy);
+            auto at=[&](int ix,int iy){return (static_cast<float>(hash(static_cast<unsigned>(ix),static_cast<unsigned>(iy),seed)&255u)/127.5f-1.0f)*amount;};
+            for(int gx=0;gx*cell<w;++gx) {
+                const float a=at(gx,gy)+(at(gx,gy+1)-at(gx,gy))*sy,b=at(gx+1,gy)+(at(gx+1,gy+1)-at(gx+1,gy))*sy;
+                for(int i=0;i<cell && gx*cell+i<w;++i){const float fx=static_cast<float>(i)/static_cast<float>(cell),sx=fx*fx*(3-2*fx);row[static_cast<size_t>(gx*cell+i)]+=a+(b-a)*sx;}
+            }
+        };
+        for(int y=0;y<h;++y) {
+            std::fill(row.begin(),row.end(),0.0f);layer(y,48,1,3.0f);layer(y,12,2,1.5f);
+            for(int x=0;x<w;++x) {
+                const float v=row[static_cast<size_t>(x)]+static_cast<float>(static_cast<int>(hash(static_cast<unsigned>(x),static_cast<unsigned>(y),3)%3u)-1);
+                g[static_cast<size_t>(y)*w+x]=static_cast<signed char>((std::max)(-5.0f,(std::min)(5.0f,v)));
+            }
+        }
+        return g;
+    }();
+    return grain;
+}
 static unsigned warm_glyphs(const std::wstring &chars,unsigned kinds) {
     static HDC dc;static HFONT own[8];   // worker only, kept for the run
     if(chars.empty())return 0;
     if(!dc) {
+        paper_grain();   // local356
         BITMAPINFO bi{};bi.bmiHeader.biSize=sizeof(BITMAPINFOHEADER);bi.bmiHeader.biWidth=1024;bi.bmiHeader.biHeight=-64;bi.bmiHeader.biPlanes=1;bi.bmiHeader.biBitCount=32;
         HDC made=CreateCompatibleDC(nullptr);if(!made)return 0;
         void *bits=nullptr;HBITMAP bm=CreateDIBSection(made,&bi,DIB_RGB_COLORS,&bits,nullptr,0);   // 32 bpp like raster(): the same antialiased glyph path
@@ -962,7 +1006,7 @@ static bool raster_offer(ID3D11DeviceContext *c,unsigned kind) {   // static con
     SetBkMode(dc,TRANSPARENT);auto oldfont=SelectObject(dc,cached_font(dc,0));
     SetTextColor(dc,rgb(look::kText));
     RECT line1{22,16,w-22,48},line2{22,50,w-22,82};
-    const wchar_t *a=kind==1?L"주공, 맞닿은 지역의 적 시설을 확실히 부술 수 있습니다.":L"주공, 매복이동으로 전황을 바꿀 수도 있을 것 같습니다.",
+    const wchar_t *a=kind==1?L"주공, 적 시설을 확실히 부술 수 있습니다.":L"주공, 매복이동으로 전황을 바꿀 수도 있을 것 같습니다.",
                   *b=kind==1?L"금 1000을 주시면 파괴공작을 준비해 두겠습니다.":L"금 1000을 주시면 준비해 두겠습니다.";
     DrawTextW(dc,a,-1,&line1,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_NOPREFIX);
     DrawTextW(dc,b,-1,&line2,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_NOPREFIX);
@@ -1130,9 +1174,19 @@ static bool raster(ID3D11DeviceContext *c,const Model &m,Layer layer,unsigned bu
         return out;
     };
     const unsigned flat=detail?look::kInfoFill:coupon?look::rgb(198,152,64):body?look::kInset:ticket?look::rgb(44,92,170):badge?look::rgb(163,57,44):highlight?(state==1?look::kButtonDown:look::kButtonHover):0;
+    // local356: the panel (chrome) layer takes the paper grain over its fill; the other layers stay flat.
+    const bool grained=!(body || detail || badge || highlight || coupon || avatar) && rw==static_cast<int>(bubble.w) && rh==static_cast<int>(bubble.h);
+    const signed char *grain=grained?paper_grain().data():nullptr;
     for(int y=0;y<rh;++y) {
         const unsigned row=(body || detail || badge || highlight || coupon)?flat:avatar?mix(look::kPanelTop,look::kPanelBottom,y,h-1):look::kPanelFill;
-        for(int x=0;x<rw;++x)data[y*rw+x]=0xff000000u|row;
+        if(grain) {
+            const int r0=(row>>16)&255,g0=(row>>8)&255,b0=row&255;
+            for(int x=0;x<rw;++x) {
+                const int v=grain[y*rw+x];auto ch=[&](int c){return static_cast<unsigned>((std::max)(0,(std::min)(255,c+v)));};
+                data[y*rw+x]=0xff000000u|ch(r0)<<16|ch(g0)<<8|ch(b0);
+            }
+        }
+        else for(int x=0;x<rw;++x)data[y*rw+x]=0xff000000u|row;
     }
     if((body && !rows_view) || detail)SetViewportOrgEx(dc,-56,0,nullptr);else if(highlight)SetViewportOrgEx(dc,-bx,-by,nullptr);
     SetBkMode(dc,TRANSPARENT);HFONT font=cached_font(dc,avatar?3:(badge || coupon)?4:detail?5:0);auto oldfont=SelectObject(dc,font);
@@ -1171,9 +1225,11 @@ static bool raster(ID3D11DeviceContext *c,const Model &m,Layer layer,unsigned bu
     else {
         heading=cached_font(dc,1);caption_font=cached_font(dc,2);
         // Dialog button: dark fill, gold outline; hover brightens the fill and the outline, pressed darkens the fill.
+        // local356: a gold double outline (the outer line, a dim inner line 3 px in), the frame's look.
         auto button_box=[&](unsigned id,bool over,bool down){
             Rect r=control(id,bubble,drop);RECT box{static_cast<LONG>(r.x-bubble.x),static_cast<LONG>(r.y-bubble.y),static_cast<LONG>(r.x-bubble.x+r.w),static_cast<LONG>(r.y-bubble.y+r.h)};
-            outline(box,cr(over?look::kTitle:look::kGoldBorder),cr(down?look::kButtonDown:over?look::kButtonHover:look::kButtonFill),8,true);
+            outline(box,cr(over?look::kTitle:look::kGoldBorder),cr(down?look::kButtonDown:over?look::kButtonHover:look::kButtonFill),4,true);
+            outline({box.left+3,box.top+3,box.right-3,box.bottom-3},cr(over?look::kGold:look::kGoldDim),0,2,false);
             SelectObject(dc,id==2 || id==3 || id==4?heading:caption_font);
             const wchar_t *label=id==2?L"×":id==3?L"‹":id==4?L"›":id==5?(m.offer?L"수락":L"지우기"):id==6?(m.offer?L"거절":L"모두 지우기"):id==8?L"군사 제안":id==13?(m.settings?L"보고로":L"수집 설정"):m.city_list?L"보고로":L"부동산 개발";
             text(label,box,cr(over?look::kButtonHoverText:look::kTitle),DT_CENTER|DT_VCENTER|DT_SINGLELINE);
@@ -1225,7 +1281,8 @@ static bool raster(ID3D11DeviceContext *c,const Model &m,Layer layer,unsigned bu
             // Detail panel frame: the face square and title on the left (the text is the Detail layer), the same name's other messages on the right.
             const Rect detail=detail_rect(bubble);
             const int dx=static_cast<int>(detail.x-bubble.x),dy=static_cast<int>(detail.y-bubble.y),dw=static_cast<int>(detail.w),dh=static_cast<int>(detail.h);
-            outline({dx,dy,dx+dw,dy+dh},cr(look::kGoldDim),cr(look::kInfoFill),10,true);
+            outline({dx,dy,dx+dw,dy+dh},cr(look::kGoldBorder),cr(look::kInfoFill),0,true);   // local356: a gold double outline
+            outline({dx+3,dy+3,dx+dw-3,dy+dh-3},cr(look::kGoldDim),0,0,false);
             const int split=dx+dw*11/20;fill_rect({split,dy+14,split+1,dy+dh-14},look::kGoldDim);
             // A row with a person reserves the face square (its initial here; draw() puts the face over it) left of the title and text.
             const bool detail_face=detail_has_face(m);
@@ -1237,10 +1294,20 @@ static bool raster(ID3D11DeviceContext *c,const Model &m,Layer layer,unsigned bu
                 SelectObject(dc,head_font);text(who.name.substr(0,1),square,cr(look::kTitle),DT_CENTER|DT_VCENTER|DT_SINGLELINE);
             }
             // local228: the name large, then "topic, day" small after it (the first proposal).
+            // local356: a red seal with the topic's first letter (the selected row's first 구분 word) closes the left header line.
+            std::wstring seal;
+            if(m.selected<m.rows.size() && !m.rows[m.selected].chips.empty() && !m.rows[m.selected].chips[0].text.empty())seal=m.rows[m.selected].chips[0].text.substr(0,1);
+            const int header_end=seal.empty()?split-16:split-16-44;
             SelectObject(dc,head_font);SIZE named{};GetTextExtentPoint32W(dc,m.detail_title.c_str(),static_cast<int>(m.detail_title.size()),&named);
-            const int title_end=(std::min)(tx+static_cast<int>(named.cx),split-140);
+            const int title_end=(std::min)(tx+static_cast<int>(named.cx),header_end-124);
             text(m.detail_title,{tx,dy+8,title_end,dy+46},cr(look::kTitle),DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS);
-            SelectObject(dc,small_font);text(m.detail_caption,{title_end+12,dy+8,split-16,dy+46},cr(look::kDimmer),DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS);
+            SelectObject(dc,small_font);text(m.detail_caption,{title_end+12,dy+8,header_end,dy+46},cr(look::kDimmer),DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS);
+            if(!seal.empty()) {
+                const RECT stamp{split-16-36,dy+10,split-16,dy+46};
+                fill_rect(stamp,look::kSeal);outline({stamp.left+3,stamp.top+3,stamp.right-3,stamp.bottom-3},cr(look::kSealInk),0,0,false);
+                SelectObject(dc,head_font);text(seal,stamp,cr(look::kSealInk),DT_CENTER|DT_VCENTER|DT_SINGLELINE);
+            }
+            fill_rect({tx,dy+48,split-16,dy+49},look::kGoldDim);fill_rect({split+18,dy+48,dx+dw-16,dy+49},look::kGoldDim);   // local356: header rules
             // The text itself is the Detail layer: its own window under the title, scrolled by the wheel (draw()).
             SelectObject(dc,head_font);text(L"기록",{split+18,dy+8,split+100,dy+46},cr(look::kTitle),DT_SINGLELINE|DT_VCENTER);
             SelectObject(dc,small_font);
@@ -1288,41 +1355,45 @@ static bool raster(ID3D11DeviceContext *c,const Model &m,Layer layer,unsigned bu
                 SelectObject(dc,small_font);
                 if(r.place) {
                     const int by0=top_y+(kRowPitch-kMapHeight)/2;
-                    outline({map_x,by0,map_x+kMapWidth,by0+kMapHeight},cr(look::kGoldBorder),cr(look::kButtonFill),8,true);
+                    outline({map_x,by0,map_x+kMapWidth,by0+kMapHeight},cr(look::kGoldBorder),cr(look::kButtonFill),4,true);
+                    outline({map_x+3,by0+3,map_x+kMapWidth-3,by0+kMapHeight-3},cr(look::kGoldDim),0,2,false);   // local356: the buttons' double outline
                     text(L"지도 이동",{map_x,by0,map_x+kMapWidth,by0+kMapHeight},cr(look::kGold),DT_SINGLELINE|DT_VCENTER|DT_CENTER);
                 }
                 text(r.day,{rw-kColDayPad-kColDayWidth,top_y,rw-kColDayPad,top_y+kRowPitch},cr(look::kDim),DT_SINGLELINE|DT_VCENTER|DT_RIGHT);
             }
         };
         if(!body && !highlight){
-            // local228 frame: the original list window's cell as a nine-slice over the whole panel. Its 4 px clear margin is cut off (the
-            // panel quad rounds that corner), the corners stay 1:1 and the edges stretch; colours as stored, the panel's own opacity for
-            // the original's 75% plus blur. The cell has gold double lines along the top and bottom only, with a fret knot in each
-            // corner. Without the cell: the same two lines at top and bottom, without the knots.
-            bool framed=false;
-            AcquireSRWLockShared(&frame_lock);
-            if(!frame_rgba.empty()) {
-                const int m0=look::kFrameMargin,s=look::kFrameSlice,cw=static_cast<int>(frame_w)-2*m0,ch=static_cast<int>(frame_h)-2*m0;
-                auto cell_at=[](int at,int size,int cell,int slice){return at<slice?at:at>=size-slice?cell-(size-at):slice+(at-slice)*(cell-2*slice)/(std::max)(1,size-2*slice);};
-                GdiFlush();
-                // Pixels thinner than the 75% fill (antialiased line edges, the clear corner) blend toward the fill, so the texture stays opaque.
-                const unsigned fill[3]={(look::kPanelFill>>16)&255u,(look::kPanelFill>>8)&255u,look::kPanelFill&255u};
-                for(int y=0;y<h;++y) {
-                    const unsigned char *src=frame_rgba.data()+static_cast<size_t>(m0+cell_at(y,h,ch,s))*frame_w*4;
-                    for(int x=0;x<w;++x) {
-                        const unsigned char *p=src+static_cast<size_t>(m0+cell_at(x,w,cw,s))*4;const unsigned a=(std::min)(191u,static_cast<unsigned>(p[3]));
-                        unsigned frame_px[3];for(int k=0;k<3;++k)frame_px[k]=(fill[k]*(191-a)+p[k]*a)/191;
-                        data[y*w+x]=0xff000000u|frame_px[0]<<16|frame_px[1]<<8|frame_px[2];
-                    }
-                }
-                framed=true;
+            // local356 frame (user 2026-12-01 MeritGachaUI 「특히 테두리에 금태는 원작게임하고 잘어울린다」, proposal 「먹갈색으로 진행」): our own gold
+            // frame replaces local228's nine-slice of the original list-window cell (gold lines along the top and bottom only). A gold double
+            // line on all four sides (2 px at 3, a dimmer 1 px at 9), a fret (回紋) bracket in each corner and a double-square knot at the
+            // top centre, all drawn here (no image of the other mod is used). The head's tail meets the panel outside the line.
+            const unsigned gold=look::kFrameLine,inner=mix(look::kPanelFill,look::kFrameLine,3,4);
+            auto band=[&](int x0,int y0,int x1,int y1,unsigned c){fill_rect({x0,y0,x1,y1},c);};
+            auto box_line=[&](int x0,int y0,int x1,int y1,int t,unsigned c){band(x0,y0,x1,y0+t,c);band(x0,y1-t,x1,y1,c);band(x0,y0,x0+t,y1,c);band(x1-t,y0,x1,y1,c);};
+            box_line(3,3,w-3,h-3,2,gold);box_line(9,9,w-9,h-9,1,inner);
+            for(int corner=0;corner<4;++corner) {   // an L bracket along both edges and a small 回 inside it, mirrored per corner
+                const bool right=(corner&1)!=0,bottom=(corner&2)!=0;
+                auto cell=[&](int x0,int y0,int x1,int y1){const int a=right?w-x0:x0,b=right?w-x1:x1,p=bottom?h-y0:y0,q=bottom?h-y1:y1;band((std::min)(a,b),(std::min)(p,q),(std::max)(a,b),(std::max)(p,q),gold);};
+                cell(13,13,40,15);cell(13,13,15,40);
+                cell(19,19,31,20);cell(19,19,20,31);cell(30,19,31,31);cell(19,30,31,31);cell(23,23,27,27);
             }
-            ReleaseSRWLockShared(&frame_lock);
-            if(!framed)for(int y:{1,4,h-5,h-2})fill_rect({1,y,w-1,y+1},look::kFrameLine);   // the cell's double lines run along the top and bottom only
+            {   // the knot: two framed squares with a small square inside each, joined by a bridge; the lines stop under it
+                const int kx=w/2;band(kx-26,0,kx+26,17,look::kPanelFill);
+                for(int side=0;side<2;++side){const int x0=side?kx+4:kx-25,x1=side?kx+25:kx-4;box_line(x0,1,x1,16,2,gold);box_line(x0+6,6,x1-6,11,1,gold);}
+                band(kx-4,7,kx+4,10,gold);
+            }
             if(!rows_view)fill_rect({16,112,w-16,113},look::kGoldDim);   // title / body rule (the report view has its tabs there)
-            fill_rect({44,34,47,86},look::kGold);
-            if(!rows_view){outline({16,132,w-16,h-96},cr(look::kGoldDim),cr(look::kInset),16,true);fill_rect({56,222,w-56,223},look::kGoldDim);}
-            SelectObject(dc,heading);text(m.offer || m.advice?m.adviser+L"의 진언":m.settings?L"수집 설정":m.city_list?L"부동산 개발":m.adviser+L"의 열흘 보고",{64,30,w-354,68},cr(look::kTitle),DT_SINGLELINE|DT_VCENTER);
+            box_line(40,40,56,56,2,look::kGold);band(45,45,51,51,look::kGold);   // local356: a 回 head mark left of the title (was a gold bar)
+            if(!rows_view){outline({16,132,w-16,h-96},cr(look::kGoldBorder),cr(look::kInset),0,true);outline({19,135,w-19,h-99},cr(look::kGoldDim),0,0,false);fill_rect({56,222,w-56,223},look::kGoldDim);}
+            {   // the title, then a gold rule under it ending in a small diamond
+                const std::wstring title=m.offer || m.advice?m.adviser+L"의 진언":m.settings?L"수집 설정":m.city_list?L"부동산 개발":m.adviser+L"의 열흘 보고";
+                SelectObject(dc,heading);text(title,{64,30,w-354,68},cr(look::kTitle),DT_SINGLELINE|DT_VCENTER);
+                SIZE te{};GetTextExtentPoint32W(dc,title.c_str(),static_cast<int>(title.size()),&te);
+                const int end=(std::min)(64+static_cast<int>(te.cx)+40,w-370);
+                band(64,71,end,72,look::kGoldBorder);
+                POINT d[4]={{end+4,67},{end+8,71},{end+4,75},{end,71}};HBRUSH b=CreateSolidBrush(cr(look::kGold));HPEN pn=CreatePen(PS_SOLID,1,cr(look::kGold));
+                auto ob=SelectObject(dc,b);auto op=SelectObject(dc,pn);Polygon(dc,d,4);SelectObject(dc,ob);SelectObject(dc,op);DeleteObject(b);DeleteObject(pn);
+            }
             SelectObject(dc,caption_font);text(m.advice?L"군사 제안  /  준비된 작전":m.offer?(m.offer_kind==1?L"파괴공작  /  금 1000":L"매복기동  /  금 1000"):m.settings?L"켜면 군사가 알림함에 모아 보고  ·  끄면 원작 창과 연출 그대로":m.city_list?L"성을 고르면 그 성의 지역내정으로 이동합니다":m.collecting?L"진행 중  /  소식을 모으고 있습니다":L"다음 진행을 시작하면 지워집니다",{65,76,w-80,105},cr(look::kDim),DT_SINGLELINE);
             if(rows_view)report_chrome();
             else {SelectObject(dc,font);text(m.title,{56,184,w-412,220},cr(look::kText),DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS);}   // local240 "UI맞춰주고": on the 수집 설정/군사 제안/부동산 개발 button line (187..217)
@@ -1345,7 +1416,7 @@ static bool raster(ID3D11DeviceContext *c,const Model &m,Layer layer,unsigned bu
                 const int x1=x0+cell-2*kCardInsetX,y1=y0+pitch-2*kCardInsetY;if(y0>=rh)break;
                 const std::wstring &item=m.cities[i];const size_t dot=item.find(L"  ·  ");
                 const bool topic=dot!=std::wstring::npos;const std::wstring name=topic?item.substr(0,dot):item,status=topic?item.substr(dot+5):std::wstring();
-                const bool on=!topic || status==L"알림함";
+                const bool on=!topic || status==L"알림함" || status==L"켬";   // 2026-12-08: the 좌하단 숨김 row reads 켬/끔
                 for(int y=y0;y<y1;++y)fill_rect({x0,y,x1,y+1},mix(look::kHeaderFill,look::kButtonFill,y-y0,y1-y0));
                 outline({x0,y0,x1,y1},cr(on?look::kGoldBorder:look::kGoldDim),0,6,false);
                 fill_rect({x0+1,y0+4,x0+5,y1-4},on?look::kGold:look::kGoldDim);

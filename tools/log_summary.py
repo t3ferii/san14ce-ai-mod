@@ -10,6 +10,7 @@ launch. Then narrow with --event / --grep.
   python -B -X utf8 tools/log_summary.py --event helm_turn --show 8
   python -B -X utf8 tools/log_summary.py --grep "army=54 " --log combat
   python -B -X utf8 tools/log_summary.py --session -2         # the launch before
+  python -B -X utf8 tools/log_summary.py --shadow --log tactics  # local346 original-vs-mod cost, force gaps
   python -B -X utf8 tools/log_summary.py --selftest
 
 Line format: "YYYY-MM-DD HH:MM:SS day=N thread=T event army=A value=V hex=H".
@@ -21,6 +22,7 @@ from __future__ import annotations
 import argparse
 import collections
 import re
+import statistics
 import sys
 from pathlib import Path
 
@@ -129,6 +131,98 @@ def detail(lines: list[str], event: str | None, pattern: str | None, show: int) 
     return out
 
 
+def shadow(lines: list[str]) -> list[str]:
+    """local346 one-run cost measurement ([progress_native] profile=1): original vs mod time on sampled calls
+    and the gaps between force-AI root calls, from the tactics log of one launch."""
+    rows: dict[str, list[tuple[int, int, int, int]]] = collections.defaultdict(list)
+    for m in parse(lines):
+        try:
+            rows[m.group(4)].append((int(m.group(2)), int(m.group(5) or 0), int(m.group(6) or 0), int(m.group(7) or 0)))
+        except ValueError:
+            continue  # torn line
+    def total(event: str, k: int) -> int:
+        return sum(r[k] for r in rows.get(event, []))
+    out: list[str] = []
+    overhead_us = 0
+    # path_fast: mod time is measured on every search; the original's is scaled by the sampled ratio (whole run).
+    n, orig, fast = total("path_fast_shadow_day", 1), total("path_fast_shadow_day", 2), total("path_fast_shadow_day", 3)
+    if n:
+        only_n, only_us = total("path_fast_time_day", 1), total("path_fast_time_day", 2)
+        clear = total("path_fast_shadow_clear", 1)
+        packed = rows.get("path_fast_shadow_clear", [])
+        reused, first = sum(r[2] & 0xFFFF for r in packed), sum(r[2] >> 16 for r in packed)
+        diff = total("path_fast_shadow_clear", 3)
+        fail_n, fail_o, fail_f = (total("path_fast_shadow_fail", k) for k in (1, 2, 3))
+        fo, ff = total("path_fast_shadow_order", 1), total("path_fast_shadow_order", 2)
+        ratio = orig / fast if fast else 0.0
+        est = only_us * ratio
+        out.append(f"  path_fast: {only_n} searches, mod {only_us / 1e6:.2f} s; {n} samples original/fast = {ratio:.2f}x"
+                   f" -> original ~{est / 1e6:.2f} s, saved ~{(est - only_us) / 1e6:.2f} s")
+        # A day's totals are flushed on the next day's first search, so decision days (1st/11th/21st) are rows with
+        # (day - 1) % 10 == 0. Only these force-AI days turn the saving into wall time; progress days wait on frames.
+        dec = [r for r in rows.get("path_fast_time_day", []) if (r[0] - 1) % 10 == 0]
+        if dec:
+            dn, dus = sum(r[1] for r in dec), sum(r[2] for r in dec)
+            out.append(f"    decision days: {len(dec)}, {dn} searches, mod {dus / 1e6:.2f} s"
+                       f" -> saved ~{dus * (ratio - 1) / len(dec) / 1e6:.2f} s per decision day; other days mod"
+                       f" {(only_us - dus) / 1e6:.2f} s")
+        out.append(f"    skipped clear {clear / n:.0f} us per sampled segment (once per 185710 call in the original;"
+                   f" x segments = upper bound {clear / n * only_n / 1e6:.2f} s); turn-reuse replays {reused}; found/cost differ {diff}")
+        if fail_n:
+            out.append(f"    no-route samples {fail_n}: original {fail_o / 1e3:.1f} ms, fast {fail_f / 1e3:.1f} ms"
+                       f" (of all samples original {orig / 1e3:.1f} ms, fast {fast / 1e3:.1f} ms)")
+        if first and n - first:
+            out.append(f"    order: original first {first} -> {fo / max(ff, 1):.2f}x, fast first {n - first} ->"
+                       f" {(orig - fo) / max(fast - ff, 1):.2f}x")
+        overhead_us += clear + orig
+    b_n, b_mis, b_all = (total("path_bound_day", k) for k in (1, 2, 3))
+    if b_n:
+        b_fast, b_orig = total("path_bound_time_day", 1), total("path_bound_time_day", 2)
+        per = (b_orig - b_fast) / b_n
+        out.append(f"  cost-limit queries: {b_all} fast, {b_n} samples original {b_orig / b_n:.0f} us vs fast {b_fast / b_n:.0f} us"
+                   f" -> saved ~{per * b_all / 1e6:.2f} s; differ {b_mis}")
+        overhead_us += b_orig
+    s_n, s_diff, s_calls = (total("name_lookup_shadow_day", k) for k in (1, 2, 3))
+    if s_n:
+        ns = rows["name_lookup_shadow_ns"]
+        o_ns = sum(r[1] * c[1] for r, c in zip(ns, rows["name_lookup_shadow_day"])) / s_n
+        k_ns = sum(r[2] * c[1] for r, c in zip(ns, rows["name_lookup_shadow_day"])) / s_n
+        out.append(f"  name_lookup: ~{s_calls} calls, original {o_ns:.0f} ns vs kernel {k_ns:.0f} ns per call"
+                   f" -> saved ~{s_calls * (o_ns - k_ns) / 1e9:.3f} s; differ {s_diff}")
+        overhead_us += total("name_lookup_shadow_ns", 3)
+    d = rows.get("distance_shadow", [])
+    if d:
+        # Median of the daily batches: one preempted batch (11-30 run, day 75230: kernel 193 ns) swings a mean.
+        o_med, k_med = statistics.median(r[1] for r in d) / 100, statistics.median(r[2] for r in d) / 100
+        faster = sum(r[2] < r[1] for r in d)
+        out.append(f"  distance: {len(d)} batches, median original {o_med:.2f} ns vs kernel {k_med:.2f} ns per call"
+                   f" (kernel faster in {faster}/{len(d)}); differ {sum(r[3] for r in d)}"
+                   " (calls per day: lift prof_edges 2ACB80)")
+        overhead_us += total("distance_shadow_cost", 1)
+    spans = sorted(rows.get("progress_ai_span_us", []), key=lambda r: r[1])
+    if spans:
+        per_day: dict[int, list[int]] = collections.defaultdict(lambda: [0, 0, 0])
+        gaps: dict[int, list[int]] = collections.defaultdict(list)
+        prev_end, prev_day = None, None
+        for day, begin, dur, tail in spans:
+            t = per_day[day]
+            t[0] += 1; t[1] += dur; t[2] += tail
+            if prev_day == day and prev_end is not None and begin >= prev_end:
+                gaps[day].append(begin - prev_end)  # only between forces of the same strategy day
+            prev_end, prev_day = begin + dur, day
+        base = rows.get("progress_qpc_wall", [])
+        out.append("  force AI by day (day: forces, AI s, gaps s, gap n/median/max ms, mod tail s)"
+                   + (" — spans line up with WPR via progress_qpc_base/_wall" if base else ""))
+        for day in sorted(per_day)[:40]:
+            t, g = per_day[day], sorted(gaps.get(day, []))
+            med = g[len(g) // 2] / 1e3 if g else 0.0
+            mx = g[-1] / 1e3 if g else 0.0
+            out.append(f"    {day_text(day)}: {t[0]}, {t[1] / 1e6:.2f}, {sum(g) / 1e6:.2f}, {len(g)}/{med:.1f}/{mx:.1f}, {t[2] / 1e6:.3f}")
+    if overhead_us:
+        out.append(f"  shadow overhead inside the run (subtract from wall/WPR): {overhead_us / 1e6:.2f} s")
+    return out or ["  (no shadow lines: [progress_native] profile=1 on a diagnostic build?)"]
+
+
 def selftest() -> int:
     fake = [
         "2026-11-19 23:20:51 day=-1 thread=1 exception_diagnostic_ready army=0 value=0 hex=0",
@@ -147,6 +241,28 @@ def selftest() -> int:
     assert day_text(75150) == "208.10.1"
     d = "\n".join(detail(fake, "helm_turn", None, 3))
     assert "1 lines" in d and "54×1" in d, d
+    sh = [
+        "2026-11-30 10:00:00 day=75150 thread=3 path_fast_time_day army=6400 value=1000000 hex=0",
+        "2026-11-30 10:00:00 day=75150 thread=3 path_fast_shadow_day army=100 value=80000 hex=10000",
+        "2026-11-30 10:00:00 day=75150 thread=3 path_fast_shadow_clear army=5000 value=196658 hex=0",
+        "2026-11-30 10:00:00 day=75150 thread=3 path_fast_shadow_order army=40000 value=5000 hex=0",
+        "2026-11-30 10:00:00 day=75150 thread=3 name_lookup_shadow_day army=10 value=0 hex=640",
+        "2026-11-30 10:00:00 day=75150 thread=3 name_lookup_shadow_ns army=3000 value=500 hex=30",
+        "2026-11-30 10:00:00 day=75161 thread=3 path_fast_time_day army=100 value=500000 hex=0",
+        "2026-11-30 10:00:00 day=75150 thread=3 distance_shadow army=900 value=700 hex=0",
+        "2026-11-30 10:00:00 day=75160 thread=3 distance_shadow army=800 value=600 hex=0",
+        "2026-11-30 10:00:00 day=75170 thread=3 distance_shadow army=2500 value=19000 hex=0",
+        "2026-11-30 10:00:01 day=75150 thread=4 progress_ai_span_us army=1000 value=500 hex=0",
+        "2026-11-30 10:00:01 day=75150 thread=4 progress_ai_span_us army=2000 value=500 hex=40",
+        "2026-11-30 10:00:09 day=75160 thread=4 progress_ai_span_us army=9000000 value=500 hex=40",
+        "2026-11-30 10:00:09 day=75160 thread=4 progress_ai_span_us army=9001000 value=500 hex=x",
+    ]
+    t = "\n".join(shadow(sh))
+    assert "8.00x" in t and "saved ~10.50 s" in t and "replays 50" in t, t
+    assert "decision days: 1, 100 searches, mod 0.50 s -> saved ~3.50 s per decision day; other days mod 1.00 s" in t, t
+    assert "median original 9.00 ns vs kernel 7.00 ns per call (kernel faster in 2/3)" in t, t
+    assert "original 3000 ns vs kernel 500 ns" in t, t
+    assert "208.10.1: 2, 0.00, 0.00, 1/0.5/0.5" in t and "208.10.11: 1, 0.00, 0.00, 0/0.0/0.0" in t, t
     print("log_summary selftest ok")
     return 0
 
@@ -161,6 +277,7 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--show", type=int, default=5, help="detail lines from each end")
     ap.add_argument("--top", type=int, default=15)
     ap.add_argument("--dir", type=Path, help="folder holding the logs (default: game folder)")
+    ap.add_argument("--shadow", action="store_true", help="local346 one-run cost report (tactics log)")
     ap.add_argument("--selftest", action="store_true")
     a = ap.parse_args(argv)
     if a.selftest:
@@ -190,7 +307,11 @@ def main(argv: list[str]) -> int:
             cur = lines[s:e]
             prev = lines[ss[a.session - 1][0]:ss[a.session - 1][1]] if len(ss) >= -a.session + 1 else None
         print(f"[{fn}] launches in file: {len(ss)}, showing {a.session}")
-        if a.event or a.grep:
+        if a.shadow:
+            if n == "tactics":
+                print(f"## {fn} one-run cost (original vs mod, sampled)")
+                print("\n".join(shadow(cur)))
+        elif a.event or a.grep:
             print(f"## {fn} detail event={a.event or '*'} grep={a.grep or '-'}")
             print("\n".join(detail(cur, a.event, a.grep, a.show)))
         else:

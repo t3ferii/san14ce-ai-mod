@@ -2,6 +2,7 @@
 // Evidence/alias closure: tests/verify_path_fast.py; NATIVE_FUNCTIONS path_fast.
 #include "game_addresses.h"
 #include "path_fast.h"
+#include "path_core.h"   // 2026-12-08 path_alt: landmark lower bounds shared with San14Headless
 #include <unordered_map>
 namespace path_fast {
 static const unsigned entry=GA(GA_184D60),debug_rva=GA(GA_2144AD4);
@@ -168,6 +169,10 @@ struct SearchCells {
 #ifndef NO_RUNTIME_LOG
 static unsigned verify;
 static LONGLONG frequency;
+// local346 one-run cost measurement (U51, user 2026-11-30 "a/b측정은 내가 제일 싫어하는거야"): with [progress_native]
+// profile=1 (dev group, diagnostic builds) 1 in 64 fast searches also run the original on the same input and both times are
+// logged per day (path_fast_shadow_*, see record). The sampled search returns the original's answer when the original ran last.
+static bool shadow_on;
 struct Diagnostic {
     unsigned start=0,goal=0,flags=0,ctx10=0,ctx28=0,ctx2c=0;
     unsigned key=0,trial=0;   // local268: ctx+0x20 key id; trial bits 1 uniform, 2 probed, 4 probe closed, 8 unit memo, 16 rerun
@@ -181,7 +186,14 @@ struct Totals {
     LONGLONG only_ticks=0;
     unsigned trial_compared=0,trial_mismatch=0,trial_uniform=0,trial_memo=0;   // local268
     unsigned drift_sampled=0,drift_searches=0,drift_cells=0,drift_lines=0;
+    unsigned shadow_samples=0,shadow_reused=0,shadow_first=0,shadow_diff=0,shadow_failed=0;   // local346
+    LONGLONG shadow_clear=0,shadow_original=0,shadow_fast=0,shadow_first_original=0,shadow_first_fast=0,
+             shadow_failed_original=0,shadow_failed_fast=0;
 };
+// local346: one sampled search. clear = the 1857B5 node clear the mod skips (once per 185710 call in the original, here
+// before every sampled segment, so it is logged apart), original = 184D60 alone, fast = the mod's search incl. turn reuse.
+struct ShadowSample {LONGLONG clear=0,original=0,fast=0;Node *output=nullptr;DWORD error=0;int g=0;
+                     bool found=false,reused=false,first=false,diff=false;};
 static volatile LONG64 book_capture,book_record;   // local268 bookkeeping ticks (path_fast_book_day)
 static SRWLOCK day_lock=SRWLOCK_INIT;
 static Totals totals;
@@ -353,14 +365,56 @@ static void dup_note(Obj ctx,unsigned start,unsigned goal,unsigned flags,const N
 // [diagnostics] path_count=2 runs both searches, returns the original-heuristic one and logs path_focus_* per day.
 static unsigned focus_check,focus_calls,focus_mismatch,focus_bad;static LONGLONG focus_ticks,focus_plain_ticks;
 static unsigned bound_calls,bound_mismatch;static LONGLONG bound_ticks,bound_plain_ticks;
+static volatile LONG bound_total;   // local346: fast cost-limit queries of the day (counted only with shadow_on)
+static thread_local unsigned bound_seq;
+// 2026-12-08 path_alt check (diagnostic builds): 1 in 64 searches also run without the landmark bound first, and the found
+// costs (start node g) are compared: worse = the landmark search returned a dearer route (its bound overshot somewhere),
+// excess = the largest overshoot in per mille. Times and expanded cells of both are summed per day.
+static volatile LONG alt_sample;
+static unsigned alt_samples,alt_worse,alt_better,alt_found_diff,alt_excess;
+static LONGLONG alt_plain_total,alt_fast_total;static unsigned long long alt_plain_cells,alt_fast_cells;
+static void alt_flush() {   // under day_lock
+    if(alt_samples) {
+        log_event("path_alt_day",alt_samples,alt_worse|(alt_better<<16),alt_excess|(alt_found_diff<<16));
+        log_event("path_alt_time_day",microseconds(alt_plain_total),microseconds(alt_fast_total),0);
+        log_event("path_alt_cells_day",static_cast<unsigned>(alt_plain_cells/1000),static_cast<unsigned>(alt_fast_cells/1000),0);
+    }
+    alt_samples=alt_worse=alt_better=alt_found_diff=alt_excess=0;alt_plain_total=alt_fast_total=0;alt_plain_cells=alt_fast_cells=0;
+}
+namespace sort_cache {static void flush();}
+namespace zoc_fast {static void flush();}
+// 2026-12-09 hl1209-3 movement-cost diagnostic (user 「진단판 먼저 만들어봐」): 1 in 16 searches time each per-cell callback with the
+// cycle counter (allowed = 18B410 and the other refusals, of it 18B410 alone; terrain = 2B0A20; extra = 2C8D00 + 188D50 unit-cell
+// cost; adjust = 187880 mobility scaling; heuristic). Kinds: [0] searches with a unit, [1] without. Logged per day as
+// path_term_<kind>_day: (searches, neighbour cells, kcycles all callbacks), path_term_<kind>_split: (allowed, 18B410, terrain)
+// kcycles, path_term_<kind>_split2: (extra, adjust, heuristic) kcycles. Diagnostic builds only; answers are not changed.
+// Units: local501 logged Mcycles, truncated per day (small terms read as 0); kcycles since local502.
+static volatile LONG term_sample;
+struct TermSum {unsigned searches=0;unsigned long long cells=0,allow=0,b410=0,terrain=0,extra=0,adjust=0,heur=0;};
+static TermSum term_sums[2];
+static unsigned mcycles(unsigned long long c) {const unsigned long long m=c/1000ull;return m>0xFFFFFFFFull?0xFFFFFFFFu:static_cast<unsigned>(m);}
+static void term_flush() {   // under day_lock
+    static const char *const names[2][3]={{"path_term_unit_day","path_term_unit_split","path_term_unit_split2"},
+                                          {"path_term_cell_day","path_term_cell_split","path_term_cell_split2"}};
+    for(unsigned k=0;k<2;++k) {
+        TermSum &t=term_sums[k];if(!t.searches)continue;
+        log_event(names[k][0],t.searches,static_cast<unsigned>(t.cells>0xFFFFFFFFull?0xFFFFFFFFull:t.cells),
+                  mcycles(t.allow+t.terrain+t.adjust+t.heur));   // 18B410 and extra are parts of allowed
+        log_event(names[k][1],mcycles(t.allow),mcycles(t.b410),mcycles(t.terrain));
+        log_event(names[k][2],mcycles(t.extra),mcycles(t.adjust),mcycles(t.heur));
+        t=TermSum{};
+    }
+}
 static void focus_flush() {   // under day_lock
+    alt_flush();term_flush();sort_cache::flush();zoc_fast::flush();
     if(focus_calls) {
         log_event("path_focus_day",focus_calls,focus_mismatch,focus_bad);
         log_event("path_focus_time_day",microseconds(focus_ticks),microseconds(focus_plain_ticks),0);
     }
     focus_calls=focus_mismatch=focus_bad=0;focus_ticks=focus_plain_ticks=0;
-    if(bound_calls) {
-        log_event("path_bound_day",bound_calls,bound_mismatch,0);
+    const unsigned total=static_cast<unsigned>(InterlockedExchange(&bound_total,0));
+    if(bound_calls || total) {
+        log_event("path_bound_day",bound_calls,bound_mismatch,total);
         log_event("path_bound_time_day",microseconds(bound_ticks),microseconds(bound_plain_ticks),0);
     }
     bound_calls=bound_mismatch=0;bound_ticks=bound_plain_ticks=0;
@@ -404,13 +458,26 @@ static void kind_add(const SearchInfo &info,LONGLONG elapsed) {   // under day_l
     log_event("path_fast_slow2",(info.visits<kCellsField?info.visits:kCellsField)|permille(info.hits,info.visits)<<22,caller_now[1],caller_now[2]);
 }
 static void record(bool fast,bool compared,bool mismatch,bool dirty,std::uint64_t call,
-                   LONGLONG elapsed=0,const Diagnostic *detail=nullptr,Node *buffer=nullptr,const SearchInfo *info=nullptr) {
+                   LONGLONG elapsed=0,const Diagnostic *detail=nullptr,Node *buffer=nullptr,const SearchInfo *info=nullptr,
+                   const ShadowSample *shadow=nullptr) {
     AcquireSRWLockExclusive(&day_lock);
     const int today=game_day();
     if(today!=totals.day) {
         if(totals.day!=-1) {
             // Logger day= is the boundary day; counters belong to the preceding observed day.
             log_event("path_fast_day",totals.fast,totals.delegated,0);
+            // local346 shadow sums (us): _day (samples, original 184D60 alone, fast), _clear (skipped 1857B5 clears, turn-reuse
+            // replays | original-first samples << 16, found/cost disagreements), _fail (samples without a route, their original,
+            // their fast), _order (original-first samples: original, fast). Mod cost = path_fast_time_day; the original's
+            // estimate = only_ticks x original/fast over the run (heavy tail: no per-day ratio).
+            if(totals.shadow_samples) {
+                log_event("path_fast_shadow_day",totals.shadow_samples,microseconds(totals.shadow_original),microseconds(totals.shadow_fast));
+                log_event("path_fast_shadow_clear",microseconds(totals.shadow_clear),
+                          (totals.shadow_reused<kKindRest?totals.shadow_reused:kKindRest)|(totals.shadow_first<kKindRest?totals.shadow_first:kKindRest)<<16,
+                          totals.shadow_diff);
+                log_event("path_fast_shadow_fail",totals.shadow_failed,microseconds(totals.shadow_failed_original),microseconds(totals.shadow_failed_fast));
+                log_event("path_fast_shadow_order",microseconds(totals.shadow_first_original),microseconds(totals.shadow_first_fast),0);
+            }
             if(verify)log_event("path_fast_verify_day",totals.compared,totals.mismatches,totals.multi);
             log_event("path_fast_time_day",totals.only_fast,microseconds(totals.only_ticks),totals.all_compared);
             if(verify && totals.trial_compared)
@@ -427,6 +494,13 @@ static void record(bool fast,bool compared,bool mismatch,bool dirty,std::uint64_
     }
     if(fast)++totals.fast;else ++totals.delegated;
     if(fast && !compared) {++totals.only_fast;totals.only_ticks+=elapsed;if(info)kind_add(*info,elapsed);}
+    if(shadow) {
+        ++totals.shadow_samples;totals.shadow_clear+=shadow->clear;totals.shadow_original+=shadow->original;totals.shadow_fast+=shadow->fast;
+        if(shadow->reused)++totals.shadow_reused;
+        if(shadow->diff)++totals.shadow_diff;
+        if(shadow->first) {++totals.shadow_first;totals.shadow_first_original+=shadow->original;totals.shadow_first_fast+=shadow->fast;}
+        if(!shadow->found) {++totals.shadow_failed;totals.shadow_failed_original+=shadow->original;totals.shadow_failed_fast+=shadow->fast;}
+    }
     caller_add(elapsed);
     if(compared)++totals.all_compared;
     if(compared && !dirty)++totals.compared;
@@ -480,6 +554,76 @@ static void neighbour_fill() {
         for(unsigned d=1;d<=6;++d)neighbour_table[id*6+d-1]=next(id,d);
     InterlockedExchange(&neighbour_ready,1);
 }
+
+// 2026-12-08 path_alt (user: "우리 이동비용 길찾기 게임렉제거 모드에 통합되는거지? 그걸로 실게임 해본다음에 엔진도 같은 바탕에서",
+// coordinator relay: computer forces only, switch code default off / installer on). [performance] path_alt, child of path_fast.
+// Computer-force searches with terrain costs (flags & 5) take h = max(original, factor x landmark bound of d(v->start)), the
+// bound from path_core.h on per-cell costs R = BF1B0 of the cell's terrain kind (2B0A20's base term; 0 = never entered:
+// 험산·절벽·급류·불가). The true step is >= R: 2B0A20 adds the fire term, allowed() adds poison/danger, refusals only lengthen.
+// 187880 divides the step by the unit's mobility for the terrain kind when flags & 1 and a unit is set, so there the factor is
+// min over kinds of trunc(R/m)/R (m from 2B2550 through movement(), as the heuristic's own CALL); otherwise the factor is 1.
+// Routes may differ from the original (accepted by the user). The player force and its delegated corps keep the original.
+// Tables: two slots, rebuilt when the cost hash changes (checked on a new game day and every 512th eligible search, so a
+// loaded save on the same day is noticed too); a slot is rebuilt only while no search holds it (readers).
+struct AltSlot {path_core::Landmarks lm;std::vector<std::uint32_t> cost;std::uint32_t kinds=0,kind_cost[0x1F]={};volatile LONG readers=0;};
+static AltSlot alt_slots[2];
+static bool alt_enabled,city_ring_enabled;
+static volatile LONG alt_active=-1,alt_building=0,alt_day=-1,alt_tick=0;
+static void alt_costs(std::vector<std::uint32_t> &cost,std::uint32_t *kind_cost,std::uint32_t &kind_mask) {
+    Obj root=world();
+    const auto bf=fn<int(__fastcall *)(Obj)>(GA(GA_BF1B0));
+    for(unsigned k=0;k<0x1F;++k) {Obj type=root?pointer(root,0x73860+k*8):nullptr;const int c=type?bf(type):0;kind_cost[k]=c>0?static_cast<std::uint32_t>(c):0;}
+    cost.assign(path_fast_core::cells,0);kind_mask=0;
+    if(!root)return;
+    for(unsigned id=0;id<path_fast_core::cells;++id) {
+        Obj cell=pointer(root,0xE270+id*8);if(!cell)continue;
+        const unsigned k=cell[0x10]<0x1F?cell[0x10]:0;
+        cost[id]=kind_cost[k];if(cost[id])kind_mask|=1u<<k;
+    }
+}
+static void alt_refresh() {
+    if(!neighbour_ready)return;
+    const LONG day=game_day();
+    const LONG tick=InterlockedIncrement(&alt_tick);
+    if(alt_active>=0 && day==alt_day && (tick&511))return;
+    if(InterlockedCompareExchange(&alt_building,1,0)!=0)return;
+    InterlockedExchange(&alt_day,day);
+    try {
+        std::vector<std::uint32_t> cost;std::uint32_t kind_cost[0x1F];std::uint32_t kind_mask=0;
+        alt_costs(cost,kind_cost,kind_mask);
+        const std::uint64_t hash=path_core::hash_costs(cost.data(),path_fast_core::cells);
+        const LONG a=alt_active;
+        if(a<0 || alt_slots[a].lm.hash!=hash) {
+            const LONG b=a<0?0:1-a;
+            AltSlot &slot=alt_slots[b];
+            if(!slot.readers) {
+#ifndef NO_RUNTIME_LOG
+                const LONGLONG t0=ticks();
+#endif
+                slot.cost.swap(cost);slot.kinds=kind_mask;memcpy(slot.kind_cost,kind_cost,sizeof(kind_cost));
+                if(slot.lm.build(slot.cost.data(),neighbour_table,path_fast_core::cells,8)) {
+                    InterlockedExchange(&alt_active,b);
+#ifndef NO_RUNTIME_LOG
+                    log_event("path_alt_built",static_cast<unsigned>(b)|(slot.lm.count<<8),microseconds(ticks()-t0),static_cast<unsigned>(hash));
+#endif
+                }
+            }
+        }
+    } catch(...) {}
+    InterlockedExchange(&alt_building,0);
+}
+static LONG alt_acquire() {
+    for(;;) {
+        const LONG a=alt_active;if(a<0)return -1;
+        InterlockedIncrement(&alt_slots[a].readers);
+        if(alt_active==a)return a;
+        InterlockedDecrement(&alt_slots[a].readers);
+    }
+}
+static void alt_release(LONG slot) {if(slot>=0)InterlockedDecrement(&alt_slots[slot].readers);}
+struct AltFactor {Obj army=nullptr,a0=nullptr,a8=nullptr;int day=-1;LONG slot=-1;double k=0;};
+static thread_local AltFactor alt_factors[4];
+static thread_local unsigned alt_factor_next;
 struct Native {
     Obj ctx,army=nullptr,a0=nullptr,a8=nullptr;
     unsigned start=0,goal=0,flags=0,local_b0=0,c4=0,c8=1;
@@ -487,9 +631,22 @@ struct Native {
     float scale=1.0f;
     bool focus=false,bad=false;int boost=0;   // local71 cost-only heuristic (see focus_caller)
     Memo *seen=nullptr;unsigned seen_generation=0,last_id=0;bool hit=false;   // local72 per-search cell memo
+    bool terms=false;unsigned long long c_allow=0,c_b410=0,c_terrain=0,c_extra=0,c_adjust=0,c_heur=0;   // hl1209-3 term_flush
     unsigned visits=0,hits=0;   // local265 diagnostics: neighbour cells reached / answered from the memo
     bool began=false;           // local266 diagnostics: prepare() accepted the search and begin() ran
     bool bounded=false;int limit=0;   // local72: 1861E0 rules (no key list / +0x28 / +0x2C checks) and its cost limit
+    // 2026-12-08 (local435 run: 원작 C7E50 searches with 996 blocked cells visited 204,710 cells, 683 ms both in the mod and in the
+    // original 184D60, because every cell scanned the whole blocked list): the key list is read once per search into a sorted
+    // copy; a cell is then refused by binary search. Same answer (the same cells refused), the list is not changed during a search.
+    // the sorted copy of one blocked list lives in a thread_local vector (blocked_store), not here: path_body builds Native
+    // inside __try, which allows no object with a destructor (C2712). blocked_key starts unset in every Native, so each
+    // search reads the lists again.
+    unsigned blocked_key=~0u;
+    // path_alt (see AltSlot): the slot this search holds (released in cleanup) and its factor; raw members only (__try).
+    bool alt_allowed=alt_enabled;
+    bool ring=false;   // path_city_ring (see path_core::city_ring_refused): fixed per search in prepare()
+    const AltSlot *alt=nullptr;LONG alt_slot=-1;double alt_k=0;
+    static std::vector<Obj> &blocked_store() {static thread_local std::vector<Obj> cells;return cells;}
     bool over(std::int32_t g) const {return bounded && g>limit;}
     // local268 trial (see trial_enabled; path_fast.h uniform / probe_after)
     bool trial=trial_enabled,no_uniform=false,broken=false;
@@ -498,11 +655,21 @@ struct Native {
     bool uniform() const {return trial && !no_uniform && (flags&0xC) && !(flags&5);}
     void uniform_failed() {broken=true;}
     unsigned probe_after() const {
-        if(!trial)return 0;
         const bool unit=pointer(ctx,0)!=nullptr;
-        if(uniform())return unit?1024u:4096u;   // local266: 0x0108 failures were all shut in (461/461)
-        return unit?0u:4096u;
+        if(unit && !uniform())return 1u;   // local332/333: shut-in start probe, always on (see probe_cap)
+        if(!trial)return 0;
+        return uniform() && unit?1024u:4096u;   // local266: 0x0108 failures were all shut in (461/461)
     }
+    // local332 (user 2026-11-24 "전략중이 좀 느린데" -> proposal -> "진행해"): local328 run, kind 0x101 (unit, flags 1): 291 of
+    // 4,981 failures took almost all of the 10.1 s spent on failures (~35 ms each), and every one of them had a start region
+    // of 1 cell (all six neighbours refused). The search grows from the goal, so it scanned the whole reachable map first.
+    // Unit searches other than the uniform ones now probe at the first pop with cap 2: a shut-in start (region 1 or 2) ends
+    // as "no route" at once, any other start stops the probe after its first allowed neighbours. Same allowed() answers as
+    // the search (closed_region), so the answer is equal by construction. local332 was a trial (path_fast_verify=2 run:
+    // 37 shut-in starts ended at once, failed-search time ~1/4; 2 mismatches in 9,707 compared, both with the start open,
+    // same length, the known unit-search race pattern of MOD_DEV_LESSONS I). local333 (user 2026-11-25 "상시 적용해"):
+    // always on, also without path_fast_verify.
+    unsigned probe_cap() const {return pointer(ctx,0)!=nullptr && !uniform()?2u:path_fast_core::probe_cap;}
     void probed(unsigned region) {++probe_count;if(region)probe_region=region;}
 #ifndef NO_RUNTIME_LOG
     Shadow *shadow=nullptr;unsigned shadow_generation=0;bool shadow_store=false,shadow_compare=false;
@@ -597,6 +764,7 @@ struct Native {
             if(fn<int(__fastcall *)(Obj,int)>(GA(GA_2C5B00))(pointer(ctx,0),0x66))c8=0;
         }
         if(dword(ctx,0x10))local_b0=1;
+        ring=city_ring_enabled && valid && pointer(ctx,0) && !(flags&0xC);
         Node *root=nullptr;
         return fn<int(__fastcall *)(unsigned,int,unsigned,unsigned,const unsigned *,int,Node *,Node **)>(GA(GA_18C330))
             (flags,force,local_b0,start,&goal,1,nodes,&root)!=0;
@@ -608,6 +776,7 @@ struct Native {
 #endif
         began=true;
         aux[0]=fn<Obj(__fastcall *)(Obj *)>(GA(GA_18F0D0))(aux);
+        if(alt_allowed && (flags&5))alt_begin();
         const int base=fn<Unary>(GA(GA_BF1B0))(pointer(world(),0x73870));
         const __m128 numerator=_mm_cvtepi32_ps(_mm_cvtsi32_si128(base));
         __m128 denominator=numerator;
@@ -647,13 +816,25 @@ struct Native {
 #endif
         return pointer(world_root,0xE270+(id<path_fast_core::cells?id:0)*8);
     }
-    int terrain(Obj cell) {return hit?0:f_2B0A20(cell,force,c8);}
+    int terrain(Obj cell) {
+        if(hit)return 0;
+#ifndef NO_RUNTIME_LOG
+        if(terms) {const unsigned long long t0=__rdtsc();const int out=f_2B0A20(cell,force,c8);c_terrain+=__rdtsc()-t0;return out;}
+#endif
+        return f_2B0A20(cell,force,c8);
+    }
     bool allowed(unsigned id,Obj cell,std::int32_t &cost) {
         if(hit) {
             if(seen->value[id]==memo_blocked)return false;
             cost=seen->value[id];return true;
         }
+#ifndef NO_RUNTIME_LOG
+        const unsigned long long allow_t0=terms?__rdtsc():0;
         const bool ok=allowed_raw(id,cell,cost);
+        if(terms)c_allow+=__rdtsc()-allow_t0;
+#else
+        const bool ok=allowed_raw(id,cell,cost);
+#endif
         if(!ok && seen && id<path_fast_core::cells) {seen->stamp[id]=seen_generation;seen->value[id]=memo_blocked;}
 #ifndef NO_RUNTIME_LOG
         if(shadow && id<path_fast_core::cells)shadow_allowed(id,ok,cost);
@@ -662,7 +843,15 @@ struct Native {
     }
     bool allowed_raw(unsigned id,Obj cell,std::int32_t &cost) {
         if(!(flags&0xC)) {
+#ifndef NO_RUNTIME_LOG
+            const unsigned long long b410_t0=terms?__rdtsc():0;
+            const bool pass=f_18B410(pointer(ctx,0),cell,force,flags&0x40,c4,&goal,1)!=0;
+            if(terms)c_b410+=__rdtsc()-b410_t0;
+            if(!pass)return false;
+#else
             if(!f_18B410(pointer(ctx,0),cell,force,flags&0x40,c4,&goal,1))return false;
+#endif
+            if(ring && cell[0x10]==0x10 && city_ring(id,cell))return false;
             if(bounded) {
                 // 1861E0: no key list, +0x28 or +0x2C checks; its local_b0 rule is never reached (bounded_cost requires 0).
             } else {
@@ -670,9 +859,15 @@ struct Native {
             Obj key=pointer(ctx,0x20);
             const unsigned id_key=key?dword(key,0):0x14000;
             Obj lists=pointer(image,GA(GA_27D4140));
-            if(lists && id_key<dword(image,GA(GA_27D4170)))
-                for(Obj item=pointer(lists,id_key*8);item;item=pointer(item,8))
-                    if(pointer(item,0)==cell)return false;
+            if(lists && id_key<dword(image,GA(GA_27D4170))) {
+                std::vector<Obj> &blocked_cells=blocked_store();
+                if(blocked_key!=id_key) {
+                    blocked_key=id_key;blocked_cells.clear();
+                    for(Obj item=pointer(lists,id_key*8);item;item=pointer(item,8))blocked_cells.push_back(pointer(item,0));
+                    std::sort(blocked_cells.begin(),blocked_cells.end(),std::less<Obj>());
+                }
+                if(!blocked_cells.empty() && std::binary_search(blocked_cells.begin(),blocked_cells.end(),cell,std::less<Obj>()))return false;
+            }
             if(dword(ctx,0x28) && word(cell,0x16))return false;
             if(dword(ctx,0x2C) && cell[0x10]==7)cost=path_fast_core::add(cost,10000);
             }
@@ -685,14 +880,34 @@ struct Native {
             }
         } else if(!f_2C8C00(id,force))return false;
         if((flags&0x10) && id!=goal && f_2C8D00(id))return false;
+#ifndef NO_RUNTIME_LOG
+        const unsigned long long extra_t0=terms?__rdtsc():0;
+#endif
         if((flags&0x21)==1 && valid && f_2C8D00(id))
             cost=path_fast_core::add(cost,f_188D50(cell,pointer(ctx,0)));
+#ifndef NO_RUNTIME_LOG
+        if(terms)c_extra+=__rdtsc()-extra_t0;   // also inside c_allow (allowed times all of allowed_raw)
+#endif
         return true;
+    }
+    // path_city_ring: the city of the cell (22C290) and its centre (22F190), then the shared rule (the search start, not the
+    // unit's cell, opens a castle: 2026-12-10 hl1210-21).
+    bool city_ring(unsigned id,Obj cell) {
+        Obj city=fn<Obj(__fastcall *)(Obj)>(GA(GA_22C290))(cell);
+        if(!f_331780(city))return false;
+        const unsigned centre=static_cast<unsigned>(fn<Unary>(GA(GA_22F190))(city));
+        return path_core::city_ring_refused(id,centre,goal,start);
     }
     int adjust(int cost,Obj cell) {
         if(hit)return cost;   // the kept value is already adjusted
         if(boost && cost<boost)bad=true;   // the bound would not hold: the caller repeats without it
+#ifndef NO_RUNTIME_LOG
+        const unsigned long long adjust_t0=terms?__rdtsc():0;
         const int out=f_187880(cost,flags,cell,pointer(ctx,0),a0,a8,aux);
+        if(terms)c_adjust+=__rdtsc()-adjust_t0;
+#else
+        const int out=f_187880(cost,flags,cell,pointer(ctx,0),a0,a8,aux);
+#endif
         if(seen && last_id<path_fast_core::cells && last_id!=start) {seen->stamp[last_id]=seen_generation;seen->value[last_id]=out;}
 #ifndef NO_RUNTIME_LOG
         if(shadow && last_id<path_fast_core::cells && last_id!=start)shadow_adjust(last_id,out);
@@ -700,10 +915,72 @@ struct Native {
         return out;
     }
     void coordinate(unsigned) {}   // local25: 2B11B0 only writes id%220 / id/220 to its two outputs, which were unused
+    // path_alt: computer forces only (computer_army in the combat unity is not in this DLL: the same tests on the force
+    // prepare() resolved). The player's direct armies and delegated corps carry the player's force id.
+    bool alt_computer() const {
+        if(force<=0 || force>=52 || tribe_force_id(static_cast<unsigned>(force)))return false;
+        const unsigned player=player_force();
+        if(static_cast<unsigned>(force)==player || (player==0 && !observer_mode()))return false;
+        Obj unit=pointer(ctx,0);
+        if(unit) {
+            if(unit[0x140])return false;
+            const unsigned commander=word(unit,0x12);
+            if(commander>=4033 && commander<=4100 && force<=45)return false;   // 종군 중립군 band, as computer_army
+        }
+        return true;
+    }
+    double alt_unit_factor(const AltSlot &slot,LONG index) {
+        Obj unit=pointer(ctx,0);
+        const int day=game_day();
+        for(const AltFactor &c:alt_factors)if(c.army==unit && c.a0==a0 && c.a8==a8 && c.day==day && c.slot==index)return c.k;
+        double k=1e30;
+        alignas(16) unsigned char object[32];
+        fn<Obj(__fastcall *)(Obj)>(GA(GA_222C60))(object);
+        for(unsigned kind=1;kind<0x1F;++kind) {
+            if(!(slot.kinds>>kind&1u) || !slot.kind_cost[kind])continue;
+            Obj type=pointer(world_root,0x73860+kind*8);if(!type)continue;
+            fn<void(__fastcall *)(Obj,int)>(GA(GA_2F1930))(object,static_cast<int>(kind));
+            const float m=movement(unit,(type[0x2C]&2)?a8:a0,0,0,object);   // 187880's CALL 18793A reaches the same combat thunk
+            if(!(m>0.0f)) {k=0;break;}
+            const float r=static_cast<float>(slot.kind_cost[kind]);
+            const int c=static_cast<int>(r/m);   // 187880: (int)((float)cost / mobility)
+            const double ratio=static_cast<double>(c)/slot.kind_cost[kind];
+            if(ratio<k)k=ratio;
+        }
+        fn<void(__fastcall *)(Obj)>(GA(GA_2239F0))(object);
+        if(k>1e29)k=0;
+        AltFactor &c=alt_factors[alt_factor_next++&3];
+        c.army=unit;c.a0=a0;c.a8=a8;c.day=day;c.slot=index;c.k=k;
+        return k;
+    }
+    void alt_begin() {
+        Obj unit=pointer(ctx,0);
+        if((unit && !valid) || !alt_computer())return;
+        alt_refresh();
+        const LONG index=alt_acquire();if(index<0)return;
+        const AltSlot &slot=alt_slots[index];
+        double k=1.0;
+        if(start<path_fast_core::cells && slot.cost[start] && unit && (flags&1))k=alt_unit_factor(slot,index);
+        if(start>=path_fast_core::cells || !slot.cost[start] || !(k>0.0)) {alt_release(index);return;}
+        alt=&slot;alt_slot=index;alt_k=k;
+    }
     int heuristic(unsigned id) {
+#ifndef NO_RUNTIME_LOG
+        if(terms) {const unsigned long long t0=__rdtsc();const int h=heuristic_raw(id);c_heur+=__rdtsc()-t0;return h;}
+#endif
+        return heuristic_raw(id);
+    }
+    int heuristic_raw(unsigned id) {
         const int distance=f_2ACB80(id,start);
-        if(boost)return distance*boost;
-        return _mm_cvttss_si32(_mm_mul_ss(_mm_cvtepi32_ps(_mm_cvtsi32_si128(distance)),_mm_set_ss(scale)));
+        int h=boost?distance*boost:_mm_cvttss_si32(_mm_mul_ss(_mm_cvtepi32_ps(_mm_cvtsi32_si128(distance)),_mm_set_ss(scale)));
+        if(alt) {
+            const std::uint32_t lower=alt->lm.bound(id,start);
+            if(lower) {
+                const double a=lower*alt_k;
+                if(a>h && a<2.0e9)h=static_cast<int>(a);
+            }
+        }
+        return h;
     }
     void success() {*reinterpret_cast<unsigned *>(image+debug_rva)=0;}
     void cleanup() {
@@ -716,6 +993,7 @@ struct Native {
         root=aux[0];*reinterpret_cast<Obj *>(root+8)=root;
         *reinterpret_cast<Obj *>(root)=root;*reinterpret_cast<Obj *>(root+0x10)=root;aux[1]=nullptr;
         fn<void(__fastcall *)(Obj,int,unsigned)>(GA(GA_4EA20))(root,1,0x30);
+        if(alt_slot>=0) {alt_release(alt_slot);alt_slot=-1;alt=nullptr;}
     }
 };
 static int slot_of(const Node *buffer) {
@@ -815,13 +1093,58 @@ static Node *run_search(Obj ctx,unsigned start,unsigned goal,unsigned flags,Node
         return path_fast_core::materialize(buffer,result);
     }
 #endif
+#ifdef RUNTIME_COST_PROFILE
+    // local322 ledger split: searches with a unit (ctx+0 set) or a bare cost lookup, re-filed as no-route when nothing is found
+    // (a failed search spreads over everything reachable, local265 about 20 ms for a whole map).
+    static const costprofile::Key k_unit("path_fast:unit_found"),k_unit_none("path_fast:unit_none"),
+                                  k_cell("path_fast:cell_found"),k_cell_none("path_fast:cell_none");
+    const bool with_unit=pointer(ctx,0)!=nullptr;
+    costprofile::Scope search_scope(with_unit?k_unit:k_cell);
+#endif
+#ifndef NO_RUNTIME_LOG
+    // path_alt check (see alt_flush): the same search without the landmark bound first; the kept answer is the second one.
+    int alt_plain_g=-2;LONGLONG alt_plain_ticks=0,alt_t0=0;unsigned alt_plain_visits=0;
+    if(alt_enabled && diagnostic_logging && (flags&5) && (InterlockedIncrement(&alt_sample)&63)==0) {
+        Native plain(ctx);plain.focus=focus_now;plain.alt_allowed=false;
+        const LONGLONG t0=ticks();
+        Node *found=path_fast_core::search(*storage,start,goal,flags,plain);
+        if(!plain.bad && !plain.broken) {alt_plain_g=found?found->g:-1;alt_plain_ticks=ticks()-t0;alt_plain_visits=plain.visits;}
+        alt_t0=ticks();
+    }
+#endif
     Native native(ctx);native.focus=focus_now;
 #ifndef NO_RUNTIME_LOG
+    native.terms=diagnostic_logging && (InterlockedIncrement(&term_sample)&15)==3;
     if(shadowed)native.shadow=shadow_slot;
 #else
     (void)shadowed;
 #endif
     Node *result=path_fast_core::search(*storage,start,goal,flags,native);
+#ifndef NO_RUNTIME_LOG
+    if(alt_plain_g!=-2 && native.began && !native.bad && !native.broken && native.alt_k>0) {
+        const LONGLONG fast_ticks=ticks()-alt_t0;const int fast_g=result?result->g:-1;
+        AcquireSRWLockExclusive(&day_lock);
+        ++alt_samples;alt_plain_total+=alt_plain_ticks;alt_fast_total+=fast_ticks;
+        alt_plain_cells+=alt_plain_visits;alt_fast_cells+=native.visits;
+        if((fast_g<0)!=(alt_plain_g<0))++alt_found_diff;
+        else if(fast_g>alt_plain_g) {
+            ++alt_worse;
+            const unsigned excess=alt_plain_g>0?static_cast<unsigned>((static_cast<long long>(fast_g)-alt_plain_g)*1000/alt_plain_g):999;
+            if(excess>alt_excess)alt_excess=excess>0xFFFF?0xFFFF:excess;
+            if(alt_worse<=8)log_event("path_alt_worse",start|(goal<<16),static_cast<unsigned>(alt_plain_g),static_cast<unsigned>(fast_g)|((flags&0xFF)<<24));
+        } else if(fast_g<alt_plain_g)++alt_better;
+        ReleaseSRWLockExclusive(&day_lock);
+    }
+#endif
+#ifndef NO_RUNTIME_LOG
+    if(native.terms && native.began) {
+        AcquireSRWLockExclusive(&day_lock);
+        TermSum &t=term_sums[pointer(ctx,0)?0:1];
+        ++t.searches;t.cells+=native.visits;t.allow+=native.c_allow;t.b410+=native.c_b410;t.terrain+=native.c_terrain;
+        t.extra+=native.c_extra;t.adjust+=native.c_adjust;t.heur+=native.c_heur;
+        ReleaseSRWLockExclusive(&day_lock);
+    }
+#endif
     if(cells)cells->add(native);
     if(native.bad || native.broken) {
         // local71 bound broken, or local268 a uniform search met a step other than 10000: repeat the ordinary way
@@ -834,8 +1157,371 @@ static Node *run_search(Obj ctx,unsigned start,unsigned goal,unsigned flags,Node
 #ifndef NO_RUNTIME_LOG
     else if(!result)measure_region(cells,native,start,goal);
 #endif
+#ifdef RUNTIME_COST_PROFILE
+    if(!result)search_scope.retarget(with_unit?k_unit_none:k_cell_none);
+#endif
     return path_fast_core::materialize(buffer,result);
 }
+// cost ledger (2026-11-24): the original search the fast path hands back to (a helper: path_body uses __try).
+static Node *delegate_timed(Obj ctx,unsigned start,const int *goals,int count,Node *buffer,int clear_bytes,unsigned flags) {
+    COST_ORIG("path_fast:original");
+    Node *output=delegate(ctx,start,goals,count,buffer,clear_bytes,flags);
+    const DWORD error=GetLastError();SetLastError(error);return output;
+}
+// local327 turn reuse (user 2026-11-24 "CF840 재사용", "새 스위치 없이": follows [performance] path_fast). The per-turn base
+// evaluation CF840 (only caller B6CF0, CALL B6D08; frame update job at turn start) estimates each base's income several times
+// (231740 from CF92D/CF950/CF9CC/CF9DE) and each estimate asks 2B1F00 -> 185710 for the same unit route (flags 4, a unit).
+// local326 duplicate run: up to 81% of those searches had an earlier one with the same inputs that turn, never another
+// result. While CF840 runs, on its thread only, a flags-4 unit search keeps its chain under its full input key (start, goal,
+// flags and the context fields the search reads; dup_note's key, compared in full) and an equal later request gets the kept
+// chain written back as the search writes it (replay_chain == materialize). Everything is dropped when CF840 returns.
+// [diagnostics] path_fast_verify != 0 searches anyway on every reuse, returns the search and counts disagreements.
+// One CALL-site link (E8 -> relay) for both the cost-limit queries and turn_reuse: a single primitive call site (feature_deps D6).
+static bool prepare_call(CallLink &l,unsigned site,Obj relay) {return call_prepare(l,site,relay);}
+namespace turn_reuse {
+struct Key {unsigned start,goal,flags,c10,c28,c2c;Obj unit,c8,c20;
+    bool operator==(const Key &o) const {return start==o.start && goal==o.goal && flags==o.flags && c10==o.c10 && c28==o.c28 &&
+        c2c==o.c2c && unit==o.unit && c8==o.c8 && c20==o.c20;}};
+struct Entry {Key key;std::vector<path_fast_core::Saved> chain;};
+static std::unordered_map<std::uint64_t,Entry> kept;   // only touched by the owner thread while it runs CF840
+static volatile LONG owner;
+static bool enabled;
+static CallLink link;
+static unsigned hits,stores,compared,mismatch;
+static Key key_of(Obj ctx,unsigned start,unsigned goal,unsigned flags) {
+    return Key{start,goal,flags,dword(ctx,0x10),dword(ctx,0x28),dword(ctx,0x2C),pointer(ctx,0),pointer(ctx,8),pointer(ctx,0x20)};
+}
+static std::uint64_t hash_of(const Key &k) {
+    std::uint64_t h=0xcbf29ce484222325ull;
+    for(std::uint64_t v:{static_cast<std::uint64_t>(k.start),static_cast<std::uint64_t>(k.goal),static_cast<std::uint64_t>(k.flags),
+            reinterpret_cast<std::uint64_t>(k.unit),reinterpret_cast<std::uint64_t>(k.c8),static_cast<std::uint64_t>(k.c10),
+            reinterpret_cast<std::uint64_t>(k.c20),static_cast<std::uint64_t>(k.c28),static_cast<std::uint64_t>(k.c2c)})h=(h^v)*0x100000001b3ull;
+    return h;
+}
+static bool wanted(Obj ctx,unsigned flags) {
+    return enabled && flags==4 && pointer(ctx,0) && static_cast<DWORD>(owner)==GetCurrentThreadId();
+}
+static bool verifying() {
+#ifndef NO_RUNTIME_LOG
+    return verify!=0;
+#else
+    return false;
+#endif
+}
+static Entry *find(Obj ctx,unsigned start,unsigned goal,unsigned flags) {
+    const Key k=key_of(ctx,start,goal,flags);
+    auto it=kept.find(hash_of(k));
+    return it!=kept.end() && it->second.key==k?&it->second:nullptr;
+}
+static Node *replay(Entry &e,Node *buffer) {++hits;return path_fast_core::replay_chain(buffer,e.chain.data(),e.chain.size());}
+// After a real search: keep its chain, or (verify run, a kept chain existed) compare and count a disagreement.
+static void after(Obj ctx,unsigned start,unsigned goal,unsigned flags,Entry *had,const Node *output) {
+    const DWORD error=GetLastError();
+    try {
+        if(had) {
+            std::vector<path_fast_core::Saved> now;path_fast_core::save_chain(output,now);
+            ++compared;++hits;
+            bool same=now.size()==had->chain.size();
+            for(std::size_t i=0;same && i<now.size();++i)
+                same=now[i].cell==had->chain[i].cell && now[i].g==had->chain[i].g && now[i].f==had->chain[i].f && now[i].state==had->chain[i].state;
+            if(!same){++mismatch;had->chain.swap(now);}
+        } else if(kept.size()<4096) {
+            const Key k=key_of(ctx,start,goal,flags);
+            Entry &e=kept[hash_of(k)];e.key=k;path_fast_core::save_chain(output,e.chain);++stores;
+        }
+    } catch(...) {kept.clear();}
+    SetLastError(error);
+}
+using Eval=unsigned long long(__fastcall *)(Obj,Obj,Obj,Obj);
+static unsigned long long __fastcall evaluate(Obj a,Obj b,Obj c,Obj d) {
+    auto native_call=fn<Eval>(GA(GA_CF840));
+    const DWORD self=GetCurrentThreadId();
+    if(InterlockedCompareExchange(&owner,static_cast<LONG>(self),0)!=0)return native_call(a,b,c,d);   // never nested in practice
+    hits=stores=compared=mismatch=0;
+#ifndef NO_RUNTIME_LOG
+    const LONGLONG t0=ticks();
+#endif
+    const unsigned long long result=native_call(a,b,c,d);
+#ifndef NO_RUNTIME_LOG
+    if(diagnostic_logging)log_event("path_reuse_turn",hits,stores,(compared&0xFFFFF)|((mismatch<0xFFFu?mismatch:0xFFFu)<<20));
+    if(diagnostic_logging)log_event("turn_eval_us",microseconds(ticks()-t0),0,0);
+#endif
+    kept.clear();
+    InterlockedExchange(&owner,0);
+    return result;
+}
+static void install() {
+    const unsigned site=GA(GA_B6D08),target=GA(GA_CF840);
+    int delta=0;if(site)memcpy(&delta,image+site+1,4);
+    bool ok=site && target && image[site]==0xE8 && site+5+static_cast<unsigned>(delta)==target;
+    Obj relay=ok?allocate_near(image+site):nullptr;
+    if(!relay) {log_event("path_reuse_rejected",ok?1u:0u,0,0);return;}
+    absolute_jump(relay,reinterpret_cast<void *>(&evaluate));
+    DWORD old;
+    ok=VirtualProtect(relay,4096,PAGE_EXECUTE_READ,&old) && FlushInstructionCache(GetCurrentProcess(),relay,16);
+    enabled=ok;   // before the CALL is published: evaluate() only runs once it is
+    ok=ok && prepare_call(link,site,relay) && call_publish(link);
+    if(!ok) {call_restore(link);enabled=false;}
+    log_event(ok?"path_reuse_installed":"path_reuse_rejected",2,0,0);
+}
+}
+// 2026-12-08 sort_cache (slow1208 trace, [performance] sort_cache): the turn-start evaluation (CF840 -> 2DEE10) and the
+// xun city step (305390) reach 2FEE70, whose only sort call 2FF05A runs the list insertion sort 24D230 (only caller). Its
+// comparator 254FA0 (only caller 24D230) reads 231770(commander, 0, 0xFFF) for both units at 2551D3/2551E5 on every
+// comparison: O(n^2) stat calls, 1-2.5 million per 10 days on a large war save (each one walks the commander's treasures).
+// The sort only relinks list nodes, so a commander's value cannot change inside one 24D230 call: while it runs, on its
+// thread only, the first value per commander is kept and returned for every later comparison (same order, same result).
+// [diagnostics] path_fast_verify != 0 calls 231770 anyway on every kept value and counts disagreements (sort_cache_day).
+namespace sort_cache {
+static bool enabled;
+static CallLink sort_link,stat_links[2];
+static thread_local unsigned depth;
+struct Slot {Obj person;int value;};
+static thread_local Slot slots[1024];   // open addressing, cleared per sort; full -> plain calls
+static thread_local unsigned used;
+static volatile LONG hits,misses,mismatch,sorts;
+using Sort=void(__fastcall *)(Obj,unsigned long long,unsigned long long);
+using Stat=int(__fastcall *)(Obj,int,int);
+static void __fastcall sort(Obj list,unsigned long long index,unsigned long long flag) {
+    auto native_sort=fn<Sort>(GA(GA_24D230));
+    if(depth){native_sort(list,index,flag);return;}   // never nested in practice
+    used=0;for(Slot &s:slots)s.person=nullptr;
+    ++depth;native_sort(list,index,flag);--depth;
+    InterlockedIncrement(&sorts);
+}
+static int __fastcall stat(Obj person,int ability,int mask) {
+    auto native_stat=fn<Stat>(GA(GA_231770));
+    if(!depth || ability!=0 || mask!=0xFFF || !person)return native_stat(person,ability,mask);
+    unsigned i=static_cast<unsigned>((reinterpret_cast<uintptr_t>(person)>>4)*0x9E3779B1u)&1023u;
+    for(unsigned probe=0;probe<1024;++probe,i=(i+1)&1023u) {
+        Slot &s=slots[i];
+        if(s.person==person) {
+#ifndef NO_RUNTIME_LOG
+            if(verify && native_stat(person,ability,mask)!=s.value)InterlockedIncrement(&mismatch);
+#endif
+            InterlockedIncrement(&hits);return s.value;
+        }
+        if(!s.person) {
+            if(used>=768)break;   // keep probes short: past 3/4 full, plain calls
+            const int value=native_stat(person,ability,mask);
+            s.person=person;s.value=value;++used;InterlockedIncrement(&misses);return value;
+        }
+    }
+    return native_stat(person,ability,mask);
+}
+#ifndef NO_RUNTIME_LOG
+static void flush() {   // once per day with the path_fast day counters
+    const LONG s=InterlockedExchange(&sorts,0),h=InterlockedExchange(&hits,0),m=InterlockedExchange(&misses,0),x=InterlockedExchange(&mismatch,0);
+    if(enabled && (s || x))log_event("sort_cache_day",static_cast<unsigned>(s),static_cast<unsigned>(h),static_cast<unsigned>(m)|(static_cast<unsigned>(x<0xFFF?x:0xFFF)<<20));
+}
+#endif
+static Obj relay_to(unsigned site,void *target) {
+    Obj relay=allocate_near(image+site);if(!relay)return nullptr;
+    absolute_jump(relay,target);DWORD old;
+    if(!VirtualProtect(relay,4096,PAGE_EXECUTE_READ,&old) || !FlushInstructionCache(GetCurrentProcess(),relay,16)){VirtualFree(relay,0,MEM_RELEASE);return nullptr;}
+    return relay;
+}
+static bool call_to(unsigned site,unsigned target) {
+    int delta=0;if(site)memcpy(&delta,image+site+1,4);
+    return site && target && image[site]==0xE8 && site+5+static_cast<unsigned>(delta)==target;
+}
+static void install() {
+    if(!mod_features.sort_cache)return;
+    const unsigned sort_site=GA(GA_2FF05A),stat_sites[2]={GA(GA_2551D3),GA(GA_2551E5)};
+    bool ok=call_to(sort_site,GA(GA_24D230)) && call_to(stat_sites[0],GA(GA_231770)) && call_to(stat_sites[1],GA(GA_231770));
+    Obj sort_relay=ok?relay_to(sort_site,reinterpret_cast<void *>(&sort)):nullptr;
+    Obj stat_relay=sort_relay?relay_to(stat_sites[0],reinterpret_cast<void *>(&stat)):nullptr;
+    ok=stat_relay!=nullptr;
+    // The stat sites go live first: outside a sort (depth 0) stat() is a plain call, so the order is safe either way.
+    unsigned n=0;
+    for(;ok && n<2;++n)ok=prepare_call(stat_links[n],stat_sites[n],stat_relay) && call_publish(stat_links[n]);
+    ok=ok && prepare_call(sort_link,sort_site,sort_relay) && call_publish(sort_link);
+    if(!ok) {
+        call_restore(sort_link);for(unsigned i=n;i;)call_restore(stat_links[--i]);
+        log_event("sort_cache_rejected",sort_relay?1u:0u,stat_relay?1u:0u,n);return;
+    }
+    enabled=true;log_event("sort_cache_installed",0,0,0);
+}
+}
+// 2026-12-10 zoc_fast (user 「ZOC부터 진행」, local501: the daily move step 2DC550 spent 64 ms/day, of it ZOC 2B7BC0 35 ms at
+// 17.7 us per call from the movement points 26AB00 -> 26AB61). Same answer in one walk: path_core::ZocTally. Every leaf fact is
+// the original call the original makes (331780 alive, 231FD0 officer, 2C63D0, 22E690 force, 2CC630 hostility, 232F60 unit,
+// 234DE0, 2315A0 building, 233FF0, 234570, 234F30) and the ring cells come from 2A9A80 itself (radius 1, 2, 3 give the ring
+// boundaries, map edges included). Only the lists, the list lock and the repeated passes go. Nothing is kept between calls.
+// local502 is a shadow: the diagnostic build runs both at the daily-move call only, returns the ORIGINAL value and counts
+// disagreements (zoc_fast_day); 1 call in 8 also compares n1/n2/n3 with the original 26D240. A disagreement is re-run once
+// (same both times = logic, else a race with another thread). local506 makes the fast walk live in both builds (see site()).
+// The call site 26AB61 has one owner: face_timing then skips its site 50; the diagnostic wrapper times the fast walk under
+// move_zoc_fast and the sampled original under move_zoc_2B7BC0. Only the daily-move site: CDE60 (4 sites) and B7D0 stay original.
+namespace zoc_fast {
+static CallLink link;
+static bool enabled;
+static volatile LONG calls,logic,race,fallback,samples,sample_diff,sample_tick,logged;
+static volatile LONG64 orig_cycles,fast_cycles;
+using Zoc=int(__fastcall *)(Obj,Obj);
+using Count=int(__fastcall *)(Obj,int,unsigned);
+using Ring=int(__fastcall *)(int *,int,int);
+using Test=int(__fastcall *)(Obj);
+using Officer=int(__fastcall *)(Obj,unsigned);
+using Index=unsigned(__fastcall *)(Obj);
+using Hostile=int(__fastcall *)(int,int);
+using Building=Obj(__fastcall *)(Obj);
+static int data(unsigned id) {return *reinterpret_cast<const int *>(image+GA(id));}
+// false: the cell index is out of the table (the original then mixes the unit's cell and cell 0): the caller uses the original.
+// walked: false when an early rule (trait 0x33, 2C63D0) answered 0 without counting.
+static bool fast(Obj army,Obj target,int &value,path_core::ZocTally *out,bool *walked) {
+    if(walked)*walked=false;
+    const auto alive=fn<Test>(GA(GA_331780));
+    unsigned char *base=*reinterpret_cast<unsigned char **>(image+GA(GA_2780F60));
+    const auto officer=fn<Officer>(GA(GA_231FD0));
+    for(unsigned i=0;i<9;++i) {   // 2B7BC0: an officer with trait 0x33 cancels the whole ZOC
+        const int id=officer(army,i);
+        Obj o=*reinterpret_cast<Obj *>(base+0x7dd18+(id<0x164?static_cast<long long>(id)*8:0));
+        if(alive(o) && (o[0xb6]=='3' || o[0xba]=='3')) {value=0;return true;}
+    }
+    const unsigned cell=alive(target)?fn<Index>(GA(GA_22F830))(target):*reinterpret_cast<const unsigned short *>(army+0x2a);
+    if(fn<Test>(GA(GA_2C63D0))(army)) {value=0;return true;}
+    if(cell>=0xbd10)return false;
+    const int w1=data(GA_1A4BC78),w2=data(GA_1A4BC84),wh=data(GA_1A4BC98),w3=data(GA_27D55F8);   // read every call
+    const auto force_of=fn<Index>(GA(GA_22E690));
+    const auto hostile_raw=fn<Hostile>(GA(GA_2CC630));
+    const int force=static_cast<int>(force_of(army));
+    signed char known[256];memset(known,-1,sizeof(known));
+    auto hostile=[&](unsigned other)->bool {   // 2CC630(other, mover) is fixed inside one call
+        if(other>=256)return hostile_raw(static_cast<int>(other),force)!=0;
+        if(known[other]<0)known[other]=hostile_raw(static_cast<int>(other),force)!=0?1:0;
+        return known[other]!=0;
+    };
+    Obj centre=reinterpret_cast<Obj *>(base+0xe270)[cell];
+    const int id=static_cast<int>(fn<Index>(GA(GA_22F830))(centre));
+    const auto ring_cells=fn<Ring>(GA(GA_2A9A80));
+    int ring[36],scratch[36];
+    const int c1=ring_cells(scratch,id,1),c2=ring_cells(scratch,id,2),c3=ring_cells(ring,id,3);
+    const bool count_units=alive(army)!=0;   // 26D240 returns 0 for a dead unit; H is counted anyway
+    const auto unit_at=fn<Test>(GA(GA_232F60));
+    const auto listed=fn<Test>(GA(GA_234DE0));
+    const auto building_at=fn<Building>(GA(GA_2315A0));
+    const auto kind_a=fn<Test>(GA(GA_233FF0)),kind_b=fn<Test>(GA(GA_234570)),kind_c=fn<Test>(GA(GA_234F30));
+    path_core::ZocTally t;
+    for(int k=0;k<c3 && k<36;++k) {
+        const unsigned idx=static_cast<unsigned>(ring[k]);
+        if(idx>=0xbd10)continue;
+        Obj c=reinterpret_cast<Obj *>(base+0xe270)[idx];
+        if(!alive(c))continue;
+        const int r=k<c1?1:(k<c2?2:3);
+        t.cell(hostile(c[0x14]));
+        if(!count_units)continue;
+        const int uid=unit_at(c);
+        if(uid!=0) {
+            Obj a=*reinterpret_cast<Obj *>(base+0x7e838+(uid<0x1f5?static_cast<long long>(uid)*8:0));
+            if(alive(a) && !listed(a) && hostile(force_of(a)) && !a[0x23] && !a[0x24] && !a[0x25])t.unit(r);
+        }
+        Obj b=building_at(c);
+        if(alive(b) && (kind_a(b) || kind_b(b) || ((b[0x16]&1) && !kind_c(b))) && hostile(b[0x13]))
+            t.hostile_building(reinterpret_cast<std::uintptr_t>(b),r);
+    }
+    value=t.value(w1,w2,w3,wh);
+    if(out)*out=t;
+    if(walked)*walked=true;
+    return true;
+}
+#ifndef NO_RUNTIME_LOG
+static volatile LONG nonzero,with_building,early,orig_n;
+// local506 (hl1210-2, local503~505 runs: 336,232 calls, 0 disagreements, 0 races, 0 fallbacks; 41,735 n1/n2/n3 samples, 0 off):
+// the fast walk is now the answer. The diagnostic build still runs the original on 1 call in 8 (timed, components compared);
+// a disagreement there returns the original value and is re-run once (same twice = logic, else another thread moved units).
+static int __fastcall site(Obj army,Obj target) {
+    const auto native_zoc=fn<Zoc>(GA(GA_2B7BC0));
+    int f=0;bool ok=false,walked=false;path_core::ZocTally t;
+    const unsigned long long t0=__rdtsc();
+    {COST_PROBE("move_zoc_fast");ok=fast(army,target,f,&t,&walked);}
+    const unsigned long long t1=__rdtsc();
+    InterlockedIncrement(&calls);InterlockedAdd64(&fast_cycles,static_cast<LONG64>(t1-t0));
+    if(!ok) {InterlockedIncrement(&fallback);int o=0;{COST_PROBE("move_zoc_2B7BC0");o=native_zoc(army,target);}return o;}
+    if(f)InterlockedIncrement(&nonzero);
+    if(!walked)InterlockedIncrement(&early);
+    else if(t.buildings)InterlockedIncrement(&with_building);
+    if((InterlockedIncrement(&sample_tick)&7)!=0)return f;
+    int o=0;
+    const unsigned long long t2=__rdtsc();
+    {COST_PROBE("move_zoc_2B7BC0");o=native_zoc(army,target);}
+    InterlockedAdd64(&orig_cycles,static_cast<LONG64>(__rdtsc()-t2));InterlockedIncrement(&orig_n);
+    bool differ=f!=o;
+    int n[3]={0,0,0};
+    if(walked) {   // components: the original 26D240 for radius 1..3, the game's call shape
+        const auto count=fn<Count>(GA(GA_26D240));
+        const unsigned cell=fn<Test>(GA(GA_331780))(target)?fn<Index>(GA(GA_22F830))(target):*reinterpret_cast<const unsigned short *>(army+0x2a);
+        for(int r=1;r<=3;++r)n[r-1]=count(army,r,cell);
+        InterlockedIncrement(&samples);
+        if((n[0]!=t.within(1) || n[1]!=t.within(2) || n[2]!=t.within(3))) {InterlockedIncrement(&sample_diff);differ=true;}
+    }
+    if(!differ)return f;
+    const int o2=native_zoc(army,target);int f2=0;fast(army,target,f2,nullptr,nullptr);
+    if(o2==o && f2==f) {
+        InterlockedIncrement(&logic);
+        if(InterlockedIncrement(&logged)<=8) {
+            log_event("zoc_fast_diff",static_cast<unsigned>(o),static_cast<unsigned>(f),
+                      static_cast<unsigned>(*reinterpret_cast<const unsigned short *>(army+0x2a)));
+            log_event("zoc_fast_diff_counts",static_cast<unsigned>(t.within(1)|t.within(2)<<8|t.within(3)<<16|t.hostile_cells<<24),
+                      static_cast<unsigned>(n[0]|n[1]<<8|n[2]<<16),static_cast<unsigned>(t.buildings));
+        }
+    }
+    else InterlockedIncrement(&race);
+    return o2;   // a doubt answers with the original
+}
+static void flush() {   // once per day with the path_fast day counters
+    if(!enabled)return;
+    const LONG c=InterlockedExchange(&calls,0),l=InterlockedExchange(&logic,0),r=InterlockedExchange(&race,0),b=InterlockedExchange(&fallback,0);
+    const LONG s=InterlockedExchange(&samples,0),sd=InterlockedExchange(&sample_diff,0);
+    const LONG nz=InterlockedExchange(&nonzero,0),wb=InterlockedExchange(&with_building,0),e=InterlockedExchange(&early,0),on=InterlockedExchange(&orig_n,0);
+    const LONG64 oc=InterlockedExchange64(&orig_cycles,0),fc=InterlockedExchange64(&fast_cycles,0);
+    InterlockedExchange(&logged,0);
+    if(!c)return;
+    auto k=[](LONG64 v){const LONG64 m=v/1000;return m>0xFFFFFFFFll?0xFFFFFFFFu:static_cast<unsigned>(m);};
+    auto w=[](LONG v){return static_cast<unsigned>(v<0xFFFF?v:0xFFFF);};
+    log_event("zoc_fast_day",static_cast<unsigned>(c),w(l)|w(r)<<16,static_cast<unsigned>(b));
+    // local506: army = original kcycles over the SAMPLED calls only (orig_n of them, zoc_fast_cover hex), value = fast kcycles over all
+    log_event("zoc_fast_time_day",k(oc),k(fc),w(s)|w(sd)<<16);
+    log_event("zoc_fast_cover",static_cast<unsigned>(nz),w(wb)|w(e)<<16,static_cast<unsigned>(on));
+}
+#else
+static int __fastcall site(Obj army,Obj target) {   // release: the fast walk, the original where the cell is out of the table
+    int f=0;
+    if(fast(army,target,f,nullptr,nullptr))return f;
+    return fn<Zoc>(GA(GA_2B7BC0))(army,target);
+}
+[[maybe_unused]] static void flush() {}
+#endif
+// Follows [performance] path_fast (「게임 렉 제거」, no key of its own): installed from path_fast's install, both builds.
+static void install() {
+    const unsigned s=GA(GA_26AB61);
+    bool ok=GA(GA_1A4BC78) && GA(GA_1A4BC84) && GA(GA_1A4BC98) && GA(GA_27D55F8) && GA(GA_2780F60) &&
+            sort_cache::call_to(s,GA(GA_2B7BC0));
+    Obj relay=ok?sort_cache::relay_to(s,reinterpret_cast<void *>(&site)):nullptr;
+    enabled=relay!=nullptr;   // before the CALL is published: flush() only counts once it is
+    ok=enabled && prepare_call(link,s,relay) && call_publish(link);
+    if(!ok) {call_restore(link);enabled=false;log_event("zoc_fast_rejected",relay?1u:0u,s,0);return;}
+    log_event("zoc_fast_installed",static_cast<unsigned>(data(GA_1A4BC78)),
+              static_cast<unsigned>(data(GA_1A4BC84)&0xFFFF)|static_cast<unsigned>(data(GA_27D55F8)&0xFFFF)<<16,
+              static_cast<unsigned>(data(GA_1A4BC98)));
+}
+}
+#ifndef NO_RUNTIME_LOG
+// local346 shadow: the original's work for one segment, timed: the node clear the mod skips (as path_fast_verify>1 does
+// before every sampled segment, run in game by local266/local332), then 184D60 itself on the same buffer.
+static void shadow_original(ShadowSample &s,Obj ctx,unsigned start,const int *goals,int count,Node *buffer,int clear_bytes,
+                            unsigned flags,DWORD error) {
+    const LONGLONG t0=ticks();
+    memset(buffer,0,path_fast_core::node_bytes);
+    const LONGLONG t1=ticks();
+    SetLastError(error);
+    s.output=original(ctx,start,goals,count,buffer,clear_bytes,flags);
+    s.error=GetLastError();
+    s.clear=t1-t0;s.original=ticks()-t1;
+    s.found=s.output!=nullptr;s.g=s.output?s.output->g:0;
+    SetLastError(s.error);
+}
+#endif
 static Node *path_body(Obj ctx,unsigned start,const int *goals,int count,Node *buffer,int clear_bytes,unsigned flags) {
     const DWORD incoming_error=GetLastError();
 #ifndef NO_RUNTIME_LOG
@@ -844,7 +1530,7 @@ static Node *path_body(Obj ctx,unsigned start,const int *goals,int count,Node *b
     if(count!=1 || !buffer || clear_bytes!=0xBD10 || !ctx || !goals || !path_fast_core::eligible(count,buffer,clear_bytes,dword(image,debug_rva),
             start,goals?static_cast<unsigned>(*goals):path_fast_core::cells,busy) || !acquire_storage(buffer)) {
         SetLastError(incoming_error);
-        Node *output=delegate(ctx,start,goals,count,buffer,clear_bytes,flags);
+        Node *output=delegate_timed(ctx,start,goals,count,buffer,clear_bytes,flags);
         const DWORD error=GetLastError();
 #ifndef NO_RUNTIME_LOG
         record(false,false,false,false,call);
@@ -859,6 +1545,7 @@ static Node *path_body(Obj ctx,unsigned start,const int *goals,int count,Node *b
     Diagnostic detail;
     LONGLONG elapsed=0;
     SearchCells cells;
+    bool timed=false;ShadowSample shadow;
 #endif
     __try {
 #ifndef NO_RUNTIME_LOG
@@ -891,19 +1578,56 @@ static Node *path_body(Obj ctx,unsigned start,const int *goals,int count,Node *b
 #endif
         {
 #ifndef NO_RUNTIME_LOG
+            // local346 shadow sample: the original before the fast path on every other sample, after it on the rest (cache order)
+            timed=shadow_on && (call&63)==17;
+            const bool original_first=timed && (call&64)!=0;
+            if(original_first)shadow_original(shadow,ctx,start,goals,count,buffer,clear_bytes,flags,incoming_error);
             const LONGLONG begin=ticks();
 #endif
             SetLastError(incoming_error);
+            // local327 turn reuse (see turn_reuse): a kept chain for the same inputs during CF840
+            const bool reuse_wanted=turn_reuse::wanted(ctx,flags);
+            turn_reuse::Entry *reuse=reuse_wanted?turn_reuse::find(ctx,start,static_cast<unsigned>(*goals),flags):nullptr;
+            if(reuse && !turn_reuse::verifying())output=turn_reuse::replay(*reuse,buffer);
+            else {
 #ifndef NO_RUNTIME_LOG
-            // local268 shadow sample: one in eight unit flag-1 searches (the memo stays off for them)
-            const bool shadowed=shadow_slot && diagnostic_logging && (call&7)==5 && (flags&1) && pointer(ctx,0);
+            // local268 shadow sample: one in eight unit flag-1 searches (the known stays off for them)
+            const bool shadowed=!timed && shadow_slot && diagnostic_logging && (call&7)==5 && (flags&1) && pointer(ctx,0);
             output=run_search(ctx,start,static_cast<unsigned>(*goals),flags,buffer,&cells,shadowed);
 #else
             output=run_search(ctx,start,static_cast<unsigned>(*goals),flags,buffer);
 #endif
+            if(reuse_wanted)turn_reuse::after(ctx,start,static_cast<unsigned>(*goals),flags,reuse,output);
+            }
 #ifndef NO_RUNTIME_LOG
-            const DWORD result_error=GetLastError();
+            DWORD result_error=GetLastError();
             elapsed=ticks()-begin-cells.region_ticks;   // local266: the start-region count is not part of the search
+            if(timed) {
+                shadow.fast=elapsed;shadow.first=original_first;shadow.reused=reuse && !turn_reuse::verifying();
+                const bool fast_found=output!=nullptr;const int fast_g=output?output->g:0;
+                if(!original_first) {
+                    // the fast chain is already kept by turn reuse; the original overwrites the buffer and its answer is returned
+                    shadow_original(shadow,ctx,start,goals,count,buffer,clear_bytes,flags,incoming_error);
+                    output=shadow.output;result_error=shadow.error;
+                }
+                shadow.diff=fast_found!=shadow.found || (fast_found && fast_g!=shadow.g);
+            }
+            // 2026-12-08 diagnostic (user 「길찾기가 느려지는경우 … 원작 함수도 측정」; local434 run: 원작 C7E50 asked 12 unit searches of
+            // 0.7 s on average, 1 s at most): a search over 100 ms logs its blocked-cell list (ctx+0x20 key, the per-cell scan of
+            // allowed_raw), the cells it visited, and the original 184D60 timed on the same request (its answer is returned, as the
+            // shadow sample does). At most 200 per run.
+            static volatile LONG slow_logged;
+            if(!timed && elapsed>frequency/10 && InterlockedIncrement(&slow_logged)<=200) {
+                unsigned blocked=0;
+                {Obj key=pointer(ctx,0x20);const unsigned id_key=key?dword(key,0):0x14000;Obj lists=pointer(image,GA(GA_27D4140));
+                 if(lists && id_key<dword(image,GA(GA_27D4170)))for(Obj item=pointer(lists,id_key*8);item && blocked<1000000;item=pointer(item,8))++blocked;}
+                const bool fast_found=output!=nullptr;ShadowSample slow;
+                shadow_original(slow,ctx,start,goals,count,buffer,clear_bytes,flags,incoming_error);
+                output=slow.output;result_error=slow.error;
+                log_event("path_fast_slow",start,static_cast<unsigned>(*goals),microseconds(elapsed));   // army = start, value = goal, hex = mod us
+                log_event("path_fast_slow_original",blocked,microseconds(slow.original),flags|(fast_found?1u<<16:0u)|(slow.found?1u<<17:0u));
+                log_event("path_fast_slow_cells",cells.visits,cells.hits,pointer(ctx,0)!=nullptr?1u:0u);
+            }
             SetLastError(result_error);
 #endif
         }
@@ -911,7 +1635,7 @@ static Node *path_body(Obj ctx,unsigned start,const int *goals,int count,Node *b
         const DWORD result_error=GetLastError();
         const LONGLONG book0=ticks();
         const SearchInfo info{start,static_cast<unsigned>(*goals),flags,pointer(ctx,0)!=nullptr,output!=nullptr,focus_now,cells.visits,cells.hits,cells.region,&cells};
-        record(true,compared,mismatch,dirty,call,elapsed,&detail,buffer,&info);
+        record(true,compared,mismatch,dirty,call,elapsed,&detail,buffer,&info,timed?&shadow:nullptr);
         if(!compared && diagnostic_logging && dup_enabled) {AcquireSRWLockExclusive(&day_lock);dup_note(ctx,start,static_cast<unsigned>(*goals),flags,output);ReleaseSRWLockExclusive(&day_lock);}
         InterlockedExchangeAdd64(&book_record,ticks()-book0);
         SetLastError(result_error);
@@ -920,6 +1644,68 @@ static Node *path_body(Obj ctx,unsigned start,const int *goals,int count,Node *b
     const DWORD error=GetLastError();
     SetLastError(error);return output;
 }
+#if defined(RUNTIME_COST_PROFILE) && !defined(NO_RUNTIME_LOG)
+// local323 caller ledger (user 2026-11-24 "who asks for paths"): each search is also filed under its asker,
+// "pc:<u unit search | c cost lookup>:<x exe site | w exe site hooked by a mod DLL | m mod code>:<rva or dll<<24|offset>".
+// The asker is the first frame above 185710 (frame 0); a mod DLL frame directly under an exe frame is a CALL-site hook.
+// Names are made at run time (no fixed RVAs); 96 askers at most, the rest share pc:other.
+static constexpr unsigned kAskers=96;
+struct Asker {unsigned long long id;char name[40];alignas(costprofile::Key) unsigned char key[sizeof(costprofile::Key)];};
+static Asker askers[kAskers];static volatile LONG asker_count;static SRWLOCK asker_lock=SRWLOCK_INIT;
+__declspec(noinline) static const costprofile::Key &asker_key(bool unit) {
+    static const costprofile::Key other("pc:other");
+    void *frames[10]={};
+    const USHORT got=RtlCaptureStackBackTrace(2,10,frames,nullptr);   // skip this function and path(): [0] returns into 185710
+    unsigned site=0;char tag='?';
+    // local324: the first exe frame above 185710; 'w' when mod DLL frames sit between (sortie_search_next and its wrapper
+    // took two frames, local323 filed 25 ms/day under the wrapper). No exe frame in reach: 'm' with the first mod frame.
+    for(USHORT i=1;i<got;++i) {
+        const unsigned c=caller_code(frames[i]);
+        if(c==0xFFFFFFFFu)break;
+        if(!(c&0x80000000u)){site=c;tag=i==1?'x':'w';break;}
+    }
+    if(tag=='?' && got>=2){site=caller_code(frames[1])&0x7FFFFFFFu;tag='m';}
+    const unsigned long long id=(static_cast<unsigned long long>(unit)<<40)|(static_cast<unsigned long long>(tag)<<32)|site;
+    AcquireSRWLockShared(&asker_lock);
+    const LONG used=asker_count;
+    for(LONG i=0;i<used;++i)if(askers[i].id==id){ReleaseSRWLockShared(&asker_lock);return *reinterpret_cast<const costprofile::Key *>(askers[i].key);}
+    ReleaseSRWLockShared(&asker_lock);
+    AcquireSRWLockExclusive(&asker_lock);
+    const costprofile::Key *found=&other;
+    LONG i=0;for(;i<asker_count;++i)if(askers[i].id==id){found=reinterpret_cast<const costprofile::Key *>(askers[i].key);break;}
+    if(i==asker_count && asker_count<static_cast<LONG>(kAskers)) {
+        Asker &a=askers[asker_count];a.id=id;
+        _snprintf_s(a.name,sizeof(a.name),_TRUNCATE,"pc:%c:%c:%X",unit?'u':'c',tag,site);
+        found=new(a.key) costprofile::Key(a.name);
+        InterlockedIncrement(&asker_count);
+    }
+    ReleaseSRWLockExclusive(&asker_lock);
+    return *found;
+}
+#endif
+// 2026-12-10 hl1210-12 (user 「중계점 찍을때마다 저렇게 번호가 1 2 3 4 5 나오는데 그 번호 옆에 같은 방식으로 N일이라고」): the route
+// editor 7C5000 searches each segment with one 185710 call (count 1, flags (param_3 != 0) + 1, slot 0, a stack copy of the army in
+// ctx+0). That CALL hands the fresh segment to move_days::leg_sink (route_display sets it while [officer_ui] route_display is on)
+// while the copy lives; the search itself is the usual one, and with no sink the site only forwards. Installed with path_fast. (local510-512 sent these searches to the original 184D60 and
+// compared both: 190 searches, no difference, so the straight lines on hover never came from the search; removed.)
+namespace ui_route {
+using Search=std::uint64_t(__fastcall *)(Obj,Obj,unsigned,Obj,int,unsigned,unsigned);
+static Search next;
+static CallLink link;
+static std::uint64_t __fastcall site(Obj result,Obj ctx,unsigned start,Obj goals,int count,unsigned flags,unsigned slot) {
+    const std::uint64_t r=next(result,ctx,start,goals,count,flags,slot);
+    if(count==1 && ::move_days::leg_sink)::move_days::leg_sink(result,ctx,start,goals);
+    return r;
+}
+static void install() {
+    const unsigned at=GA(GA_7C5000)?GA(GA_7C5000)+0x1DE:0u;   // CALL 185710 inside 7C5000, checked before it is taken
+    if(!sort_cache::call_to(at,GA(GA_185710))) {log_event("path_ui_site_skip",at,0,0);return;}
+    next=reinterpret_cast<Search>(image+GA(GA_185710));
+    Obj relay=sort_cache::relay_to(at,reinterpret_cast<void *>(&site));
+    if(!relay || !prepare_call(link,at,relay) || !call_publish(link)) {call_restore(link);log_event("path_ui_site_skip",at,0,1);return;}
+    log_event("path_ui_installed",1,0,0);
+}
+}
 static Node *__fastcall path(Obj ctx,unsigned start,const int *goals,int count,Node *buffer,int clear_bytes,unsigned flags) { COST_SCOPE_HOT("path");
     const DWORD error=GetLastError();
 #ifndef NO_RUNTIME_LOG
@@ -927,6 +1713,9 @@ static Node *__fastcall path(Obj ctx,unsigned start,const int *goals,int count,N
     else caller_now[0]=0;
 #endif
     COST_SCOPE("path_fast");
+#if defined(RUNTIME_COST_PROFILE) && !defined(NO_RUNTIME_LOG)
+    costprofile::Scope asker_scope(asker_key(ctx && pointer(ctx,0)));
+#endif
     focus_now=focus_enabled && flags==1 && count==1 && ctx && !pointer(ctx,0) && focus_caller();
     SetLastError(error);return path_body(ctx,start,goals,count,buffer,clear_bytes,flags);
 }
@@ -975,7 +1764,9 @@ static int __fastcall bounded_cost(Obj result,Obj ctx,unsigned start,const int *
     SetLastError(error);
     if(!done)return native_call(result,ctx,start,goals,count,flags,slot,limit);
 #ifndef NO_RUNTIME_LOG
-    if(focus_check) {
+    // local346: with shadow_on 1 in 64 queries (per thread) also run the original and return its answer, as path_count=2 does
+    if(shadow_on)InterlockedIncrement(&bound_total);
+    if(focus_check || (shadow_on && (++bound_seq&63)==9)) {
         const LONGLONG t1=ticks();
         const int native_found=native_call(result,ctx,start,goals,count,flags,slot,limit);
         const LONGLONG t2=ticks();
@@ -1006,7 +1797,7 @@ static void bounded_install() {
     absolute_jump(relay,reinterpret_cast<void *>(&bounded_cost));
     DWORD old;unsigned n=0;
     ok=VirtualProtect(relay,4096,PAGE_EXECUTE_READ,&old) && FlushInstructionCache(GetCurrentProcess(),relay,16);
-    for(;ok && n<4;++n)ok=call_prepare(bounded_links[n],sites[n],relay);
+    for(;ok && n<4;++n)ok=prepare_call(bounded_links[n],sites[n],relay);
     for(unsigned i=0;ok && i<4;++i)ok=call_publish(bounded_links[i]);
     if(!ok) {for(unsigned i=0;i<4;++i)call_restore(bounded_links[i]);bounded_enabled=false;}
     log_event(ok?"path_bound_installed":"path_bound_rejected",2,n,0);
@@ -1038,6 +1829,8 @@ static bool install() {
     focus_check=dev_group() && mod_setting(L"diagnostics",L"path_count",0)==2?1u:0u;
     dup_enabled=dev_group() && mod_setting(L"diagnostics",L"path_count",0)!=0;
     trial_enabled=verify!=0;   // local268 trial: only with sampled comparison (see trial_enabled)
+    // local346: the same switch as the force-AI spans (native_progress.inl); never together with the sampled comparison
+    shadow_on=!verify && diagnostic_logging && dev_group() && mod_setting(L"progress_native",L"profile",0,L"progress_native.ini")!=0;
 #endif
     Obj relay=allocate_near(image+entry);if(!relay)return false;
     DWORD old;
@@ -1058,8 +1851,22 @@ static bool install() {
     }
     // local72: the three cost-only accelerations follow [performance] path_fast itself (no keys of their own).
     focus_enabled=GA(GA_9DAD7)!=0;memo_enabled=true;bounded_enabled=true;
-    active=true;bounded_install();
-    log_event("path_fast_installed",skip_clear?1:0,(focus_enabled?1u:0u)|(memo_enabled?2u:0u)|(bounded_enabled?4u:0u)|(trial_enabled?8u:0u));return true;
+    alt_enabled=mod_features.path_alt;   // 2026-12-08 path_alt (see AltSlot)
+    city_ring_enabled=mod_features.path_city_ring;   // 2026-12-09 path_city_ring (see path_core::city_ring_refused)
+#ifndef NO_RUNTIME_LOG
+    // path_fast_verify and path_count=2 compare whole chains with the original. local346 shadow timing (progress_native.profile)
+    // stays on with it: its path_fast_shadow_diff then also counts the routes path_alt changes.
+    if(verify || focus_check)alt_enabled=false;
+#endif
+    active=true;bounded_install();turn_reuse::install();   // local327: follows path_fast too
+    sort_cache::install();   // 2026-12-08 [performance] sort_cache (child of path_fast)
+    zoc_fast::install();   // 2026-12-10 ZOC in one walk at the daily-move call (local506: live, both builds)
+    ui_route::install();   // 2026-12-10 hl1210-12: route editor segments -> route_display (move_days::leg_sink)
+#ifndef NO_RUNTIME_LOG
+    log_event("path_fast_installed",skip_clear?1:0,(focus_enabled?1u:0u)|(memo_enabled?2u:0u)|(bounded_enabled?4u:0u)|(trial_enabled?8u:0u)|
+              (shadow_on?16u:0u)|(alt_enabled?32u:0u));
+#endif
+    return true;
 }
 #endif
 }

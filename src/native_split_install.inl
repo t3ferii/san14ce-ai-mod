@@ -196,7 +196,9 @@ static void split_layout_yield() {
 // AI-CONTRACT [compatibility]: New hook sites need feature-specific original-byte guards and a unique split_disable diagnostic ID. A mismatch disables that feature; do not replace these checks with a whole-image CRC requirement.
 static void split_feature_guards() {
     auto &f=mod_features;auto &s=split_install;
-    if(!f.convenience || f.trace_original)return;
+    // 2026-12-04 standalone scenario editor: the terrain engine (address gates, trees/foam/render guards below) runs for the editor without
+    // the convenience group; with the group off every other flag here is false, so its guards only switch things off.
+    if(!(f.convenience || f.scenario_editor) || f.trace_original)return;
 #ifdef LAYOUT_ROUTED
     split_layout_yield();
 #endif
@@ -245,8 +247,8 @@ static void split_feature_guards() {
     // split_disable code 21 reserved: strategy_batch removed (2026-10-25, screen corruption).
     if(f.area_index && !area_index_guards_match())split_disable(f.area_index,22); // area count entry, helpers and callers
     if(f.path_fast && !path_fast_guards_match())split_disable(f.path_fast,23); // 183A30, helpers, body clear site and buffer ownership
-    if((f.diplomacy_overinvest || f.diplomacy_counterturn) && !diplomacy_intel_guards_match()) {
-        split_disable(f.diplomacy_overinvest,24);split_disable(f.diplomacy_counterturn,25);
+    if(f.diplomacy_counterturn && !diplomacy_intel_guards_match()) {
+        split_disable(f.diplomacy_counterturn,25);
     }
     if(f.advisor_briefing && !advisor_briefing_guards_match())split_disable(f.advisor_briefing,26);
     if(f.terrain_edit && !terrain_edit_guards_match())split_disable(f.terrain_edit,27);
@@ -319,7 +321,7 @@ static void split_rollback() { COST_SCOPE("split_rollback");
     route_hook::restore();
     siege_guard_hook::restore();
     ambush_hook::restore();
-    camp_hook::restore();
+    camp_gate_hook::restore();
     retake_tree_hook::restore();
     ranged_facility_hook::restore();
     facility_hit_hook::restore();
@@ -373,9 +375,13 @@ static void split_bind_links() {
 #ifdef CORPS_DOMESTIC_HOOKS
     personnel_links::skip_second_search=&corps_domestic::skip_second_search;personnel_links::arm=&corps_domestic::arm;
     personnel_links::learn_instead=&corps_domestic::learn_instead;personnel_links::injury=&mod_features.injury;
+    personnel_links::governor_home=&corps_domestic::governor_home;
 #endif
 #if defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE) && !defined(SPLIT_COMBAT)
     auto_commands_links::brief_item=&advisor_briefing::add_item;auto_commands_links::briefing=&mod_features.advisor_briefing;
+    // multiplay (2026-11-24): the 2P button is a third control of the main-screen toggles; its meaning stays in multiplay.
+    auto_commands_links::extra_build=&multiplay::extra_build;auto_commands_links::extra_visible=&multiplay::extra_visible;
+    auto_commands_links::extra_dropped=&multiplay::extra_dropped;multiplay_links::label_control=&auto_commands::label_control;
 #endif
 }
 static bool split_prepare() {
@@ -420,20 +426,31 @@ static bool split_prepare() {
     if(ok) {unsigned why=siege_guard_hook::prepare();if(why) {mod_features.siege_guard=false;mod_features.wall_hold_chase=false;log_event("feature_off",40,why);}}
     // ambush (docs/AMBUSH.md): condition-29 CALL, its own relay page; a refused CALL switches only this feature off (id 91).
     if(ok) {unsigned why=ambush_hook::prepare();if(why) {mod_features.ambush=false;log_event("feature_off",91,why);}}
-    // local74 siege_fort_first: the four original camp-build CALLs, its own relay page (id 92).
-    if(ok) {unsigned why=camp_hook::prepare();if(why) {mod_features.siege_fort_first=false;log_event("feature_off",92,why);}}
+    // local340 / stage 1 ai_build_control: the two 61F10 CALLs of the camp reservation distance, its own relay page; refused = only
+    // the original camp refusal off (id 96), the 투석대·함정 bans and the corps build refusal stay.
+    if(ok) {unsigned why=camp_gate_hook::prepare();if(why) {camp_gate_hook::failed=true;log_event("feature_off",96,why);}}
     // local88 retake_adjacent: the two CALLs that run a group tree; refused = the retake units ride the original group tree as before (id 93).
-    if(ok) {unsigned why=retake_tree_hook::prepare();if(why)log_event("feature_off",93,why);}
+    // local351: the military layer needs these CALLs too, so a refusal switches it off (its members keep the older mod writers).
+    if(ok) {unsigned why=retake_tree_hook::prepare();if(why) {mod_features.military_layer=false;log_event("feature_off",93,why);}}
     // ranged_facility_kill (user 2026-11-13): the damage cap of 2A0750 for facilities hit from range (id 94).
     if(ok) {unsigned why=ranged_facility_hook::prepare();if(why) {mod_features.ranged_facility_kill=false;log_event("feature_off",94,why);}}
     // U39 route_hook: morale hold / neutral wall breach after the original route writes (id 41).
-    if(ok) {unsigned why=route_hook::prepare();if(why) {mod_features.morale=false;mod_features.path_wall=false;mod_features.supply_relay=false;mod_features.wall_age_pick=false;mod_features.wall_age_siege=false;log_event("feature_off",41,why);}}
+    if(ok) {unsigned why=route_hook::prepare();if(why) {mod_features.morale=false;mod_features.path_wall=false;mod_features.supply_relay=false;mod_features.wall_age_pick=false;mod_features.path_wall_siege=false;log_event("feature_off",41,why);}}
     // local108 facility_hit: the facility damage CALL 192FBB; refused = facility fire is not recorded for the hit response (id 95).
     if(ok) {unsigned why=facility_hit_hook::prepare();if(why)log_event("feature_off",95,why);}
 #else
     // [groups] convenience=0: coordinate the combat module only, publish no own hook.
     const bool trace_only=mod_features.trace_original; // [diagnostics] ai_trace_original: no feature hook
-    if(trace_only || !mod_features.convenience) {s.count=0;ok=true;} else {
+    if(trace_only || !mod_features.convenience) {s.count=0;ok=true;
+#ifdef SPLIT_MODPACK
+        // local400: the scenario editor alone (AI groups off) still brings the 능력치 상한 200 clamp and the 개성 9칸 (no growth, no tooltip).
+        if(!trace_only && mod_features.scenario_editor) {
+            auto &m=mod_features;
+            if(m.stats200 && prepare_modpack(true,false,false,false))split_feature_off(m.stats200,14,2);
+            if(m.traits9 && !prepare_traits9())split_feature_off(m.traits9,19,2);
+        }
+#endif
+    } else {
     absolute_jump(r,reinterpret_cast<void *>(&combat_pair_scores));
     absolute_jump(r+32,reinterpret_cast<void *>(&contextual_adjacency));
     memcpy(r+64,image+GA(GA_2B2A90),5);absolute_jump(r+69,image+GA(GA_2B2A95)); // the 5 displaced PUSHes of the running build (push r14); the guard above already matched them
@@ -461,12 +478,16 @@ static bool split_prepare() {
         auto &m=mod_features;
         if(s.save_ready && !prepare_merit(s.merit,r)) {
             s.save_ready=false;split_feature_off(m.merit,6,2);split_feature_off(m.awards,12,2);
+            if(!award_guards_match())split_feature_off(m.awards_ai,99,2);
         }
         if(m.recruit && !prepare_recruit_alert(s.alert,r))split_feature_off(m.recruit,8,2);
         if((m.injury || m.injury_herbal || m.ai_policy_cap) && !prepare_injury(s.injury,r)) {
             split_feature_off(m.injury,10,2);split_feature_off(m.injury_herbal,11,2);split_feature_off(m.ai_policy_cap,11,2);
         }
-        if(m.awards && !prepare_awards(s.awards,r)) {split_feature_off(m.awards,12,2);feature_off_closure(m);}
+        if(m.awards && !prepare_awards(s.awards,r)) {split_feature_off(m.awards,12,2);split_feature_off(m.awards_ai,99,2);feature_off_closure(m);}
+        // 2026-12-07 (awards_ai split from the warehouse): with only the computer distribution on, no warehouse hook is prepared;
+        // the natives it calls (1F16B0 transfer and the rest of award_entries) must still be the known bytes, else it stays off.
+        if(m.awards_ai && !m.awards && !award_guards_match())split_feature_off(m.awards_ai,99,2);
 #ifdef CORPS_DOMESTIC_HOOKS
         if(corps_domestic::prepare())split_feature_off(m.officer_first,43,2);   // local56: the condition-116 CALL moved or no relay
 #endif
@@ -519,10 +540,15 @@ static bool split_pointer_enabled(const SplitPointer &p) {
     // local167: the hire / trade nodes are wrapped only while their key is on; off = original slot.
     if(p.original==GA(GA_2DAB0))return mod_features.front_hire;
     if(p.original==GA(GA_54CE0))return mod_features.computer_trade;
+    // stage 1 ai_build_control: the corps build decider nodes (2AB90 / 37210 / 3A200) are wrapped only while the switch is on.
+    if(p.original==GA(GA_2AB90) || p.original==GA(GA_37210) || p.original==GA(GA_3A200))return mod_features.ai_build_control;
     return true;
 #else
-    if(!mod_features.convenience || mod_features.trace_original)return false;
-    if(p.slot==terrain_trees::Slot)return terrain_core_on() && terrain_trees::permitted;
+    if(mod_features.trace_original)return false;
+    // The trees slot belongs to the terrain engine, which may run for the scenario editor alone (2026-12-04): the engine's own gate
+    // (group = convenience or the editor). Every other slot needs the convenience group.
+    if(p.slot==terrain_trees::Slot)return terrain_core_group() && terrain_core_on() && terrain_trees::permitted;
+    if(!mod_features.convenience)return false;
     return split_pointer_owner_enabled(p.owner);
 #endif
 }
@@ -560,10 +586,10 @@ static bool split_publish() { COST_SCOPE("split_publish");
     bool ok=publish_sortie(s.sortie);
     if(ok && !siege_guard_hook::publish()) {mod_features.siege_guard=false;mod_features.wall_hold_chase=false;log_event("feature_off",40,3);}
     if(ok && !ambush_hook::publish()) {mod_features.ambush=false;log_event("feature_off",91,3);}
-    if(ok && !camp_hook::publish()) {mod_features.siege_fort_first=false;log_event("feature_off",92,3);}
-    if(ok && !retake_tree_hook::publish())log_event("feature_off",93,3);
+    if(ok && !camp_gate_hook::publish()) {camp_gate_hook::failed=true;log_event("feature_off",96,3);}
+    if(ok && !retake_tree_hook::publish()) {mod_features.military_layer=false;log_event("feature_off",93,3);}
     if(ok && !ranged_facility_hook::publish()) {mod_features.ranged_facility_kill=false;log_event("feature_off",94,3);}
-    if(ok && !route_hook::publish()) {mod_features.morale=false;mod_features.path_wall=false;mod_features.supply_relay=false;mod_features.wall_age_pick=false;mod_features.wall_age_siege=false;log_event("feature_off",41,3);}
+    if(ok && !route_hook::publish()) {mod_features.morale=false;mod_features.path_wall=false;mod_features.supply_relay=false;mod_features.wall_age_pick=false;mod_features.path_wall_siege=false;log_event("feature_off",41,3);}
     if(ok && !facility_hit_hook::publish())log_event("feature_off",95,3);
 #else
     // 2026-11-05 local3 (user: a refused optional feature switches only itself off). The shared core links and pointers above
@@ -578,7 +604,9 @@ static bool split_publish() { COST_SCOPE("split_publish");
             unsigned mark=layout_client::current_mark();
             if(!split_publish_step(3,publish_merit(s.merit),0)) {
                 restore_merit(s.merit);layout_client::rollback_to(mark);s.save_ready=false;
-                split_feature_off(f.merit,6,3);split_feature_off(f.awards,12,3);feature_off_closure(f);
+                split_feature_off(f.merit,6,3);split_feature_off(f.awards,12,3);
+                if(!award_guards_match())split_feature_off(f.awards_ai,99,3);
+                feature_off_closure(f);
             }
         }
         if(f.recruit) {
@@ -594,11 +622,15 @@ static bool split_publish() { COST_SCOPE("split_publish");
             restore_injury(s.injury);split_feature_off(f.injury,10,3);split_feature_off(f.injury_herbal,11,3);split_feature_off(f.ai_policy_cap,11,3);
         }
 #ifdef CORPS_DOMESTIC_HOOKS
-        // local56: after injury (its links already wrap both nodes when it is on); 42 ai_search2, 43 officer_first.
-        if(!split_publish_step(16,corps_domestic::publish(),0)) {split_feature_off(f.ai_search2,42,3);split_feature_off(f.officer_first,43,3);}
+        // local56: after injury (its links already wrap both nodes when it is on); 42 ai_search2, 43 officer_first, 97 ai_learn's
+        // learn node slot, 98 governor_lead (local362).
+        if(!split_publish_step(16,corps_domestic::publish(),0)) {
+            split_feature_off(f.ai_search2,42,3);split_feature_off(f.officer_first,43,3);
+            split_feature_off(f.ai_learn,97,3);split_feature_off(f.governor_lead,98,3);
+        }
 #endif
         if(f.awards && !split_publish_step(8,publish_awards(s.awards),0)) {
-            restore_awards(s.awards);split_feature_off(f.awards,12,3);feature_off_closure(f);
+            restore_awards(s.awards);split_feature_off(f.awards,12,3);split_feature_off(f.awards_ai,99,3);feature_off_closure(f);
         }
         if(f.loyalty && !split_publish_step(9,publish_link(s.loyalty[0]) && publish_link(s.loyalty[1]),0)) {
             for(auto &l:s.loyalty)restore_link(l);split_feature_off(f.loyalty,13,3);
@@ -626,6 +658,16 @@ static bool split_publish() { COST_SCOPE("split_publish");
             (f.scenery_skip?16u:0u)|(f.battle_deaths?32u:0u),(f.traits9?1u:0u),0);
 #endif
     }
+#ifdef SPLIT_MODPACK
+    else if(!mod_features.trace_original && mod_features.scenario_editor) {   // local400: the editor alone (see split_prepare)
+        auto &f=mod_features;
+        const unsigned bad=publish_modpack(f.stats200,false,false,false);
+        if(bad&1)split_feature_off(f.stats200,14,3);
+        const unsigned bad9=publish_traits9(f.traits9);
+        if(bad9&1)split_feature_off(f.traits9,19,3);
+        log_event("modpack_installed",(f.stats200?1u:0u)|(1u<<6),(f.traits9?1u:0u),0);   // bit 6: editor-only path
+    }
+#endif
     if(ok && s.intercept_ready && !split_publish_step(14,publish_link(s.intercept),0))s.intercept_ready=false;
     if(ok && s.safety_ready && !split_publish_step(15,publish_link(s.safety),0))s.safety_ready=false;
     district_intercept::diag_line(s.intercept_ready?"0,0,entry_hook_published\r\n":"0,0,entry_hook_not_published\r\n");
@@ -663,14 +705,6 @@ static void split_path_count_install() {
     else path_count::install(progress_native_active && progress_native_profile,[]() {return progress_sample!=nullptr;});
 }
 #endif
-// The game never raises the timer resolution (no winmm import), so its Sleep(n)
-// and timed waits run at the default ~15.6 ms tick. Synchronous layout loads
-// (86C570) wait on such stages: ~25-30 ms each. Process-wide 1 ms request.
-static void split_timer_1ms() {
-    if(HMODULE winmm=LoadLibraryW(L"winmm.dll"))
-        if(auto begin=reinterpret_cast<unsigned(__stdcall *)(unsigned)>(GetProcAddress(winmm,"timeBeginPeriod")))
-            log_event("timer_1ms",begin(1)==0?1:0);
-}
 // Last, so the trace chains over every published mod hook of both modules.
 static bool split_ai_trace_wanted() {
 #ifdef RUNTIME_COST_PROFILE
@@ -744,10 +778,11 @@ static void split_activate() { COST_SCOPE("split_activate");
     // Native interception/cancellation runs unchanged; no target-retreat patch.
     log_event("combat_module_hooks_installed");
     {   // local5 audit log: which combat switches are still on after the guards and address gates (bit order below), two words
+        // bit 11 was ai_catapult_block until the 2026-11-30 stage 1; it is ai_build_control since.
         const auto &c=mod_features;
-        const bool bits[]={c.sortie_formation,c.departures,c.group_advance,c.stationary_retreat,c.morale,c.support,c.mission_v2,c.builder_ruler_fill,
-            c.ai_max_aggression,c.attack_recheck_fix,c.ai_wall_block,c.ai_catapult_block,c.district_intercept_block,c.combat_cut,c.hit_response,
-            c.obstacle,c.recall_veto,c.delegated_exclude};
+        const bool bits[]={c.sortie_formation,c.departures,c.group_advance,c.stationary_retreat,c.morale,c.support,c.mission_v2,false /* bit 7: builder_ruler_fill, archived 2026-12-07 */,
+            c.ai_max_aggression,c.attack_recheck_fix,c.ai_wall_block,c.ai_build_control,c.district_intercept_block,c.combat_cut,c.hit_response,
+            c.obstacle,c.recall_veto,c.delegated_exclude,c.military_layer,c.saturated_departures};   // bits 18-19: local351
         unsigned mask=0;for(unsigned i=0;i<sizeof(bits)/sizeof(bits[0]);++i)if(bits[i])mask|=1u<<i;
         log_event("combat_features_enabled",mask,static_cast<unsigned>(sizeof(bits)/sizeof(bits[0])),0);
     }

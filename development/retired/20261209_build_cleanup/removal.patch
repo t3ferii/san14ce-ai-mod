@@ -1,0 +1,533 @@
+diff --git a/src/native_ai_build.inl b/src/native_ai_build.inl
+index be37704a..4c9bade1 100644
+--- a/src/native_ai_build.inl
++++ b/src/native_ai_build.inl
+@@ -46,7 +46,7 @@ static bool band_site_on_way(unsigned here,unsigned hex) {
+     }
+     return c==hex;
+ }
+-static bool try_build(Obj army, Progress &p, unsigned cohort_center=48400,unsigned preferred=0)
++static bool try_build(Obj army, Progress &p, unsigned /*cohort_center: retired 2026-12-09*/=48400,unsigned preferred=0)
+ {
+     COST_SCOPE("try_build");
+     if(campaign_castle_locked(army))return false;
+@@ -55,11 +55,13 @@ static bool try_build(Obj army, Progress &p, unsigned cohort_center=48400,unsign
+     // local-flagfix (user 2026-11-24 「수송부대는 군악대 건설하면 안돼」): a transport (army +0x10 == 2) builds nothing
+     if(army[0x10]==2)return false;
+     if (continue_build(army, p)) return true;
+-    // 10.9 stage 1 (user 「기존 건설성향은 … 반드시 퇴역」, 「사기회복 … 모드지휘 건설경로는 유지」): for a computer army this writer
+-    // only starts the morale band (preferred 7: campaign_band_daily, route_hook, the wall companions). The siege ring, capture
+-    // credit, operation and sortie-column builds are retired; the military layer orders the siege facilities itself.
+-    if (mod_build_ledger::retire_old_writers && preferred!=7 && computer_side_army(army)) return false;
+-    if (preferred==7 && !band_try_due(army,true)) return false;   // local213/215: one morale band try per 순
++    // 2026-12-09 (user 「망루나 투석대 짓는 경로는 모두 지워줘 … 퇴역」, 「건설분기를 깔끔하게 사기회복 군악대 + 성가장가까운 요새 + …
++    // 이렇게만 정리해줘」; COMBAT_REDESIGN 10.21): this writer only starts the morale band (preferred 7: campaign_band_daily, route_hook,
++    // the wall companions, the urgent band). The siege ring (3..6 / local53·263·264 slots: 투석대·망루·요새·진·군악대·함정), the plain
++    // order, capture credit, operation and sortie-column builds are retired (development/retired/20261209_build_cleanup); the military
++    // layer orders the one fort near the target and its band itself.
++    if (preferred!=7 || !band_try_due(army,true)) return false;   // local213/215: one morale band try per 순
++    if (build_kind_banned(7)) return false;
+     if (!p.credit && !p.build_chain) return false;
+     Obj area = army_area(army);
+     if (!valid(area) || distance(word(army, 0x2A), word(area, 0x3A)) >= 11) return false;
+@@ -67,14 +69,12 @@ static bool try_build(Obj army, Progress &p, unsigned cohort_center=48400,unsign
+     if(word(area,0x3A)!=p.build_center)return false;
+     if(area_full(area)) {
+         // Mixed hostile capacity is handled by the existing demolition path.
+-        // Do not abandon a captured base just because an enemy occupies a slot.
+         if(!area_hostile_facilities(army,area)) {
+             p.credit=false;p.build_chain=false;p.work_reviewed_center=p.build_center;
+             if(p.regional_worker)p.region_target=48400;
+         }
+         build_skip(army,p,0,"build_skip_area_cap");return false;
+     }
+-    if(game_day()<p.build_retry_day && !preferred)return false;
+     Obj person = table(0x158, word(army, 0x12), 6000);
+     Obj troops = table(0x7F8D8, word(army, 0x58), 500);
+     Obj origin = fn<Obj(__fastcall *)(Obj)>(GA(GA_22BFE0))(army);
+@@ -82,206 +82,59 @@ static bool try_build(Obj army, Progress &p, unsigned cohort_center=48400,unsign
+     Obj district = fn<Obj(__fastcall *)(Obj)>(GA(GA_22D4E0))(troops);
+     Obj goal = fn<Obj(__fastcall *)(Obj, unsigned)>(GA(GA_32E3B0))(world(), p.operation_city?p.operation_city:word(troops, 0x16));
+     Obj goal_force = valid(goal) ? fn<Obj(__fastcall *)(Obj)>(GA(GA_22E3E0))(goal) : nullptr;
+-    // Home capture groups name their own source city, not an enemy force.
+-    if(p.regional_worker)goal_force=nullptr;
++    if(p.regional_worker)goal_force=nullptr;   // home groups name their own source city, not an enemy force
+     Obj force = table(0xDF30, army_force(army), 51);
+     if (!valid(district) || !valid(force)) return false;
+     auto resource = *reinterpret_cast<int(__fastcall **)(Obj)>(pointer(origin, 0) + 0x90);
++    // local210 (user 2026-11-17 "사기 떨어졌을때 건설 가능하면 군악대 바로 건설") / 2026-12-07: a computer army's band stands within 6
++    // hexes of the army on its way (band_site_on_way), never on a siege ring.
++    const bool morale_band=computer_side_army(army);
++    const unsigned facility=7;
++    Obj definition = table(0x73958, facility, 30);
++    if (!valid(definition)) {build_skip(army,p,facility,"build_skip_definition");return false;}
++    const int cost = fn<int(__fastcall *)(Obj, Obj)>(GA(GA_2AD6C0))(force, definition);
++    if (cost < 0 || resource(origin) < cost) {build_skip(army,p,facility,"build_skip_money");p.build_retry_day=game_day()+10;return false;}
+     GameList people; list_init(people, GA(GA_13466B0)); list_add(people, person);
+-    static const unsigned order[] = {6, 4, 7, 3, 5, 11, 12, 14, 13};
+-    bool applied = false;
+-    unsigned seen=p.cycle_mask|local_facilities(army,area);
+-    // Each missing type once (user decision 2026-10-21: no filling capacity with repeated types).
+-    // Siege ground (user 2026-11-01): sites stand 3..6 hexes from the hostile goal castle, outside
+-    // its attack range. Without such a castle this army builds nothing; the mission/native AI go on.
+-    // siege_ring10 (user 2026-11-10, computer side only): the ring is 3..10 hexes, and a morale band (preferred 7)
+-    // is built within 6 hexes of the army instead of on the ring. Off, or a player army: the v15.7.1 3..6 ring.
+-    // 2026-12-07 (local416 log: 450 build_skip_siege_range, all bands): a morale band (preferred 7) of a computer army is placed
+-    // within 6 hexes of the army on its way, never on the siege ring. Until stage 1 this hung on [combat] siege_ring10 (on in the
+-    // user's settings); its retirement sent every band to the 3..6 siege ring of the hostile castle.
+-    const bool morale_band=preferred==7 && computer_side_army(army);
+-    const int ring_max=6;
+-    const bool siege_range=mod_features.mission_v2 && !p.regional_worker && !morale_band;
+-    unsigned siege_castle=48400;
+-    if(siege_range) {
+-        unsigned city=p.campaign && p.city ? p.city : (p.operation_city?p.operation_city:word(troops,0x16));
+-        Obj castle=hostile_city(army,city) ? campaign_goal(city) : nullptr;
+-        if(castle)siege_castle=fn<unsigned(__fastcall *)(Obj)>(GA(GA_22F190))(castle);
++    GameList candidates; list_init(candidates);
++    fn<void(__fastcall *)(Obj, Obj, Obj, GameList *, Obj, Obj, Obj)>(GA(GA_BA100))
++        (area, person, definition, &candidates, goal_force, district, nullptr);
++    {   // the own land of the region within 6 hexes of the army (10 around the region centre for a player-side caller), after the native sites
++        GameList local;list_init(local);
++        Obj center=table(0xE270,morale_band?word(army,0x2A):p.build_center,48399);
++        if(valid(center))fn<void(__fastcall *)(Obj,int,GameList *)>(GA(GA_2A9C90))(center,morale_band?6:10,&local);
++        for(Link *item=list_first(local);item;item=item->next)if(valid(item->value) &&
++            item->value[0x14]==army_force(army) && fn<Obj(__fastcall *)(Obj)>(GA(GA_22B8E0))(item->value)==area)
++            list_add(candidates,item->value);
++        list_free(local);
+     }
+-    bool missing=false;
+-    // optional (local263): a band or trap that cannot be placed does not hold the army for a retry; it goes on to the siege.
+-    struct Step {unsigned facility,pass;bool optional;};
+-    Step steps[40];unsigned step_count=0;
+-    // local53 siege slots (user 2026-11-11 "투석대 요새 군악대 1개씩 ... 요새를 못지으면 진 ... 투석대를 못지으면 망루 ...
+-    // 나머지 부대는 함정건설"): catapult 6 (else watchtower 5), fort 4 (else camp 3), band 7. A banned catapult (ai_build_control,
+-    // computer side) is skipped as if not unlocked and the watchtower fills that slot (the former siege_no_catapult rule).
+-    // local263 (user 2026-11-19 "종류별로 2개씩만 건설 가능하게 투석대 2개 요새 2개 ~ 이렇게. 투석대+망루랑 같이 카운트되고
+-    // 요새+진이랑 같이 카운트되고 군악대나 함정은 제한 없어 대신 함정은 확률로 안걸리면 건너띄고 공성 들어가고"): 투석대+망루 and
+-    // 요새+진 each stop at 2 of the force in the region (local_facility_pairs, sites under way included); band and traps have
+-    // no count; the trap is built only on its roll, a miss leaves no trap and the army goes on to the siege. Replaces
+-    // local53's one-per-slot and local69's unlimited repeat of every type once all slots were filled.
+-    const bool siege_slots=mod_features.mission_v2 && !p.regional_worker && !preferred;
+-    // local54 / stage 1 (computer side): a banned type (build_kind_banned: ai_build_control 투석대·함정, siege_no_watchtower) is
+-    // never tried; a slot whose types are all excluded counts as done.
+-    const bool computer=computer_side_army(army);
+-    const bool allow6=!(computer && build_kind_banned(6));
+-    // local264 (user 2026-11-19 "투석대 지을 수 있으면 망루 건설 금지고 요새 지을 수 있으면 진 건설 금지 ... 시설개발 lv 10인데
+-    // 망루를 짓길레"): the watchtower only while the catapult is closed to this army (not unlocked for the force: the original
+-    // unlock check 2C6D40, policy effect level against the definition's threshold, catapult 13/10; or excluded above), the
+-    // camp only while the fort (13/7) is not unlocked. local53 fell back on them whenever no catapult/fort site passed this
+-    // try (log 2026-11-19 19:43~19:45, armies 9/38/57/36: catapult native check failed on its sites, watchtower built).
+-    // local269 (user 2026-11-19 "장료는 요새 지을 수 있는데 진을 짓네"): the same rule in the plain order below (regional workers,
+-    // builder rulers): 71400 army 3 (장료, home capture worker) skipped 6/4/7 as present and built a camp, then a watchtower.
+-    const Obj force_obj=fn<Obj(__fastcall *)(Obj)>(GA(GA_22E450))(person);   // the force 27A8D0 hands to 27AAC0 / 2C6D40
+-    auto unlocked=[force_obj](unsigned f) {
+-        Obj d=table(0x73958,f,30);
+-        return valid(force_obj) && valid(d) && fn<int(__fastcall *)(Obj,Obj)>(GA(GA_2C6D40))(force_obj,d)!=0;
+-    };
+-    const bool catapult_open=allow6 && unlocked(6),fort_unlocked=unlocked(4);
+-    if(siege_slots) {
+-        const bool allow5=!(computer && build_kind_banned(5)) && !catapult_open;
+-        const bool allow3=!fort_unlocked;
+-        // local69's 10 % trap roll: off for a computer army under ai_build_control (stage 1 「함정도 제거」; the capture trap of
+-        // stage 4 replaces it), as before otherwise.
+-        const bool allow_trap=!(computer && build_kind_banned(11));
+-        const FacilityPairCounts pairs=local_facility_pairs(army,area,6,5,4,3);   // local263; one pass since local315 (O01)
+-        const unsigned siege_n=pairs.first,fort_n=pairs.second;
+-        const bool siege_open=(allow6 || allow5) && siege_n<2;
+-        const bool fort_open=fort_n<2;
+-        if(siege_open) {if(allow6)steps[step_count++]={6,0,false};if(allow5)steps[step_count++]={5,0,false};}
+-        if(fort_open) {steps[step_count++]={4,0,false};if(allow3)steps[step_count++]={3,0,false};}
+-        // band: no count (local263), one per army and region (bit 7 of the army's cycle mask once its band stands), since a
+-        // band keeps build_chain (local210) and the same army would otherwise chain bands.
+-        const bool band_open=!(p.cycle_mask&(1u<<7));
+-        if(band_open)steps[step_count++]={7,0,true};
+-        // local69 (user 2026-11-12 "함정은 확률로 (10프로) 분기하고 다시 투석대 우선순위로 돌아가게끔"): the trap is a 10 % branch per
+-        // army and day, tried first on a hit; a miss adds no trap (local263).
+-        const unsigned roll=(army_id(army)*2654435761u+static_cast<unsigned>(game_day())*40503u+word(area,0x3A)*97u)%100u;
+-        const bool trap_roll=allow_trap && roll<10u;
+-        if(trap_roll) {
+-            // 17 rockfall (user 2026-11-11 "시정으로 열리는 낙석같은것도"): opened by the 산천시설 policy, mountain sites only;
+-            // the original permission decides both (build_possible: 27A8D0 with the unlock check on, local214/216).
+-            Step first[5];unsigned n=0;for(unsigned f:{11u,12u,17u,14u,13u})first[n++]={f,0,true};
+-            for(unsigned i=step_count;i--;)steps[i+n]=steps[i];
+-            for(unsigned i=0;i<n;++i)steps[i]=first[i];
+-            step_count+=n;
++    bool applied=false,offered=list_first(candidates)!=nullptr,native_rejected=false,out_of_range=false,spaced=false,off_way=false;
++    for (Link *item = list_first(candidates); item && !applied; item = item->next) {
++        Obj tile = item->value;
++        if (!valid(tile) || tile[0x14] != army_force(army)) continue;
++        unsigned hex = fn<unsigned(__fastcall *)(Obj)>(GA(GA_22F830))(tile);
++        if (hex >= 48400 || reserved_hex(hex, army)) continue;
++        if (military_spacing_blocked(army, facility, hex) || military_order_near(army, facility, hex)) {spaced=true;continue;}
++        if(morale_band && distance(word(army,0x2A),hex)>6) {out_of_range=true;continue;}
++        if(morale_band && !band_site_on_way(word(army,0x2A),hex)) {off_way=true;continue;}   // local211
++        if(morale_band && band_near_hex<48400 && distance(band_near_hex,hex)>4) {out_of_range=true;continue;}   // 2026-12-07 overlap
++        if (!build_possible(&people, tile, definition)) {native_rejected=true;continue;}   // local216: one original check incl. unlock
++        if (set_build(army, facility, hex)) {
++            p.facility = static_cast<unsigned char>(facility);
++            p.construction_hex = static_cast<unsigned short>(hex); p.credit = false;
++            p.built_once = true; p.finished_build = false;
++            p.build_chain=true;
++            p.build_retry_day=game_day();p.build_rejections=0;
++            log_event("build_started", army_id(army), facility, hex);
++            applied = true;
+         }
+-#ifndef NO_RUNTIME_LOG
+-        // army, 투석대+망루 | 요새+진 << 8 | band allowed << 16 | trap hit << 17 | catapult open << 18 | fort unlocked << 19, roll
+-        log_event("build_siege_caps",army_id(army),siege_n|fort_n<<8|(band_open?1u:0u)<<16|(trap_roll?1u:0u)<<17|
+-                  (catapult_open?1u:0u)<<18|(fort_unlocked?1u:0u)<<19,roll);
+-#endif
+-    } else {
+-        // local270: only a computer-side army under mission_v2 (off = the order as before)
+-        const bool plain_ban=computer && mod_features.mission_v2;
+-        for(unsigned pass=0;pass<1u;++pass)for(unsigned f:order) {
+-            if(plain_ban && ((f==3 && fort_unlocked) || (f==5 && catapult_open)))continue;   // local269 (local264's rule in the plain order)
+-            // local340: a banned kind is no step at all (not tried, not "missing"): a rejected required step would keep the
+-            // army waiting for it (build_hold_wait without mission_v2) although the permission refuses it every time.
+-            if(computer && build_kind_banned(f))continue;
+-            steps[step_count++]={f,pass,false};
+-        }
+-#ifndef NO_RUNTIME_LOG
+-        if(plain_ban && ((fort_unlocked && !(seen&(1u<<3))) || (catapult_open && !(seen&(1u<<5)))))   // a camp / watchtower that would have been tried
+-            log_event("build_plain_unlocked",army_id(army),(fort_unlocked?1u:0u)|(catapult_open?2u:0u)|(p.regional_worker?4u:0u),preferred);
+-#endif
+-    }
+-    for (unsigned step=0;step<step_count && !applied;++step) {
+-        const unsigned facility=steps[step].facility,pass=steps[step].pass;
+-        if(preferred && facility!=preferred)continue;
+-        // siege ground: the counts above decide (local263), not the types already seen in the region
+-        if(pass==0 && !siege_slots && !morale_band && (seen & (1u<<facility))) {build_skip(army,p,facility,"build_skip_present");continue;}   // 2026-12-07: no region rule for a morale band
+-        if(pass==1 && (preferred || !(seen & (1u<<facility))))continue;
+-        if(!steps[step].optional)missing=true;
+-        Obj definition = table(0x73958, facility, 30);
+-        if (!valid(definition)) {build_skip(army,p,facility,"build_skip_definition");continue;}
+-        int cost = fn<int(__fastcall *)(Obj, Obj)>(GA(GA_2AD6C0))(force, definition);
+-        if (cost < 0 || resource(origin) < cost) {build_skip(army,p,facility,"build_skip_money");continue;}
+-        GameList candidates; list_init(candidates);
+-        fn<void(__fastcall *)(Obj, Obj, Obj, GameList *, Obj, Obj, Obj)>(GA(GA_BA100))
+-            (area, person, definition, &candidates, goal_force, district, nullptr);
+-        // Offensive placement can yield no sites in a peaceful home region.
+-        // Review local owned land instead; the same native permission, cost,
+-        // capacity, occupied-site and actual movement checks still apply.
+-        // local210 (user 2026-11-17 "사기 떨어졌을때 건설 가능하면 군악대 바로 건설"): a morale band also tries the own land of the
+-        // region within 6 hexes of the army, after the native sites.
+-        if(!list_first(candidates) || morale_band) {
+-            GameList local;list_init(local);
+-            Obj center=table(0xE270,morale_band?word(army,0x2A):p.build_center,48399);
+-            if(valid(center))fn<void(__fastcall *)(Obj,int,GameList *)>(GA(GA_2A9C90))(center,morale_band?6:10,&local);
+-            for(Link *item=list_first(local);item;item=item->next)if(valid(item->value) &&
+-                item->value[0x14]==army_force(army) && fn<Obj(__fastcall *)(Obj)>(GA(GA_22B8E0))(item->value)==area)
+-                list_add(candidates,item->value);
+-            list_free(local);
+-        }
+-        bool offered=list_first(candidates)!=nullptr,native_rejected=false,out_of_range=false,spaced=false,off_way=false;
+-        // local355: [combat] military_layer adds the building force's own spacing (5 hexes) and the site-centred cap of 4 to every
+-        // computer build of the mod (own_site_refused, native_ai_core.inl); the list is read once per facility, at the first site.
+-        OwnSites own_sites;bool own_loaded=false,own_spacing=false,own_cap=false;const bool own_rules=own_rules_on(army) && own_spaced_kind(facility);
+-        for (Link *item = list_first(candidates); item; item = item->next) {
+-            Obj tile = item->value;
+-            if (!valid(tile) || tile[0x14] != army_force(army)) continue;
+-            unsigned hex = fn<unsigned(__fastcall *)(Obj)>(GA(GA_22F830))(tile);
+-            if (hex >= 48400 || reserved_hex(hex, army)) continue;
+-            if (military_spacing_blocked(army, facility, hex) || military_order_near(army, facility, hex)) {spaced=true;continue;}
+-            if(own_rules) {
+-                if(!own_loaded) {own_military_sites(army_force(army),army,own_sites);own_loaded=true;}
+-                const unsigned refused=own_site_refused(own_sites,facility,hex);
+-                if(refused==1) {own_spacing=true;continue;}
+-                if(refused) {own_cap=true;continue;}
+-            }
+-            // local166: nothing within 3 hexes of the castle footprint (centre distance <= 4, fixdata base interval 3).
+-            if(siege_range && (siege_castle>=48400 || distance(siege_castle,hex)<=4 || distance(siege_castle,hex)>ring_max)) {out_of_range=true;continue;}
+-            if(morale_band && distance(word(army,0x2A),hex)>6) {out_of_range=true;continue;}
+-            if(morale_band && !band_site_on_way(word(army,0x2A),hex)) {off_way=true;continue;}   // local211
+-            if(morale_band && band_near_hex<48400 && distance(band_near_hex,hex)>4) {out_of_range=true;continue;}   // 2026-12-07 overlap
+-            if(cohort_center<48400 && distance(cohort_center,hex)>2)continue;
+-            if (!build_possible(&people, tile, definition)) {native_rejected=true;continue;}   // local216: one original check incl. unlock
+-            if (set_build(army, facility, hex)) {
+-                p.facility = static_cast<unsigned char>(facility);
+-                p.construction_hex = static_cast<unsigned short>(hex); p.credit = false;
+-                p.built_once = true; p.finished_build = false;
+-                p.build_chain=true;
+-                p.build_retry_day=game_day();p.build_rejections=0;
+-                // siege ground: one facility, then the mission. local210 (user 2026-11-17 "공성군세 건설 1개만 하는거에 군악대는 카운트
+-                // 안했으면"): a band (7) does not use up that one facility.
+-                if(mod_features.mission_v2 && !p.regional_worker && facility!=7)p.build_chain=false;
+-                if(siege_slots && ((facility>=11 && facility<=14) || facility==17))
+-                    p.work_reviewed_center=p.build_center;   // local53: one trap per army per region
+-                log_event("build_started", army_id(army), facility, hex);
+-                applied = true;
+-            }
+-            if (applied) break;
+-        }
+-        list_free(candidates);
+-        if(!applied)build_skip(army,p,facility,!offered?"build_skip_native_candidates":
+-                              (native_rejected?"build_skip_native_check":out_of_range?"build_skip_siege_range":spaced?"build_skip_spacing":
+-                               own_spacing?"build_skip_own_spacing":own_cap?"build_skip_site_cap":off_way?"build_skip_band_way":"build_skip_no_free_site"));
+-        if (applied) break;
+     }
++    list_free(candidates);
+     list_free(people);
+-    if(!applied && !missing && !preferred) {
+-        // Every type already stands here: the capture work is done; resume the mission.
+-        log_event("build_types_complete",army_id(army),seen,p.build_center);
+-        p.credit=false;p.build_chain=false;p.build_rejections=0;p.work_reviewed_center=p.build_center;
+-        if(p.regional_worker)p.region_target=48400;
+-        return false;
+-    }
+-    // Native cost/site rejection is often temporary: retry once ten days later. A second
+-    // rejection releases the capture obligation; otherwise the hold in apply_priority keeps the
+-    // army waiting (대기) over native orders until the 40-day stationary retreat (trace 2026-10-20:
+-    // 328 of 576 stationary retreats).
+     if(!applied) {
+-        int day=game_day();p.build_retry_day=day+10;
+-        if(!preferred && p.build_reject_day!=day) {
+-            p.build_reject_day=day;
+-            if(++p.build_rejections>=2) {
+-                log_event("build_released_after_rejections",army_id(army),p.build_rejections,p.build_center);
+-                p.credit=false;p.build_chain=false;p.build_rejections=0;
+-                p.work_reviewed_center=p.build_center;
+-                if(p.regional_worker)p.region_target=48400;
+-            }
+-        }
++        build_skip(army,p,facility,!offered?"build_skip_native_candidates":
++                   (native_rejected?"build_skip_native_check":out_of_range?"build_skip_band_range":spaced?"build_skip_spacing":
++                    off_way?"build_skip_band_way":"build_skip_no_free_site"));
++        p.build_retry_day=game_day()+10;
+     }
+     return applied;
+ }
+diff --git a/src/native_ai_core.inl b/src/native_ai_core.inl
+index e17cf634..68832bbd 100644
+--- a/src/native_ai_core.inl
++++ b/src/native_ai_core.inl
+@@ -592,11 +592,11 @@ static bool attack_mode(unsigned mode);
+ // option for the watchtower (5). Traps = facility class 4: 11 불함정, 12 맹화함정, 13 화선, 14 구덩이, 17 낙석 (KB structs.md, 시설 id).
+ static bool trap_kind(unsigned kind) { return (kind >= 11 && kind <= 14) || kind == 17; }
+ // 2026-12-07 (user 「그냥 컴퓨터 군세는 망루 투석대 짓지말고 지금처럼 요새/진, 군악대만 짓기로하자」): 망루 (5) and 투석대 (6) are banned for
+-// every computer build whatever the switches (siege_no_watchtower no longer matters); traps stay with ai_build_control.
+-static bool tower_ban_always = true;   // fixture switch only: the legacy build fixtures run with the older switch rule
++// every computer build whatever the switches; traps stay with ai_build_control. 2026-12-09 (user 「망루나 투석대 짓는 경로는 모두
++// 지워줘」): the mod has no 망루·투석대 writer left; this ban only keeps the original's own orders and permission refused. The retired
++// siege_no_watchtower flag is not read any more, nor the fixture switch tower_ban_always.
+ static bool build_kind_banned(unsigned kind) {
+-    if (tower_ban_always && (kind == 5 || kind == 6)) return true;
+-    return ((kind == 6 || trap_kind(kind)) && mod_features.ai_build_control) || (kind == 5 && mod_features.siege_no_watchtower);
++    return kind == 5 || kind == 6 || (trap_kind(kind) && mod_features.ai_build_control);
+ }
+ static bool military_class(unsigned facility);
+ // 2026-12-06 combat unification stage 1 (docs/COMBAT_REDESIGN.md 10.9; user 「건설루트는 모드가 무조건 지휘해야하고 기존 건설성향은
+diff --git a/src/native_facilities.inl b/src/native_facilities.inl
+index d7ba6e0a..60b7b652 100644
+--- a/src/native_facilities.inl
++++ b/src/native_facilities.inl
+@@ -44,44 +44,6 @@ static unsigned local_facilities(Obj army, Obj area) { COST_SCOPE("facilities:lo
+     if(mask & (15u<<11))mask|=15u<<11;
+     return mask;
+ }
+-// local263 (user 2026-11-19 "공성군세에서 ... 종류별로 2개씩만 건설 가능하게 투석대 2개 요새 2개 ... 투석대+망루랑 같이 카운트되고
+-// 요새+진이랑 같이 카운트되고"): how many facilities of kind k1 or k2 the army's force has in the region, finished or not
+-// (buildings +0x12 kind, +0x13 force), plus other computer armies' build orders there whose site holds no building yet
+-// (a site under construction is already a building; several armies on one site count once).
+-// local315 (docs/PERFORMANCE_EQUIVALENCE_REVIEW.md O01): both pairs are counted in one pass over the buildings and the build
+-// orders instead of one call per pair. Each pair keeps its own count and its own list of order sites, and a building or
+-// order is tested against each pair on its own, so the two answers equal two separate calls. With disjoint pairs the region
+-// read 22B8E0 runs as often as before (interleaved by id); the force and computer-army reads run once instead of twice.
+-struct FacilityPairCounts {unsigned first,second;};
+-static FacilityPairCounts local_facility_pairs(Obj army, Obj area, unsigned a1, unsigned a2, unsigned b1, unsigned b2) {
+-    COST_SCOPE("facilities:local_facility_pair");
+-    unsigned count[2]={0,0};const unsigned owner=army_force(army);
+-    auto in_pair=[&](unsigned kind,unsigned pair) {return pair==0?kind==a1 || kind==a2:kind==b1 || kind==b2;};
+-    for(unsigned i=1;i<=3000;++i) {
+-        Obj b=table(0x6DA98,i,3000);
+-        if(!valid(b) || b[0x13]!=owner)continue;
+-        const bool in0=in_pair(b[0x12],0),in1=in_pair(b[0x12],1);
+-        if((!in0 && !in1) || word(b,0x10)>=48400)continue;
+-        Obj tile=table(0xE270,word(b,0x10),48399);
+-        if(valid(tile) && fn<Obj(__fastcall *)(Obj)>(GA(GA_22B8E0))(tile)==area) {if(in0)++count[0];if(in1)++count[1];}
+-    }
+-    unsigned short hexes[2][16];unsigned n[2]={0,0};
+-    for(unsigned i=1;i<=500;++i) {
+-        Progress &other=progress[i];Obj member=table(0x7E838,i,500);
+-        if(member==army || !computer_army(member) || army_force(member)!=owner || other.army!=member ||
+-           other.commander!=word(member,0x12))continue;
+-        const bool in0=in_pair(other.facility,0),in1=in_pair(other.facility,1);
+-        if((!in0 && !in1) || other.construction_hex>=48400)continue;
+-        Obj tile=table(0xE270,other.construction_hex,48399);
+-        if(!valid(tile) || word(tile,0x1A) || fn<Obj(__fastcall *)(Obj)>(GA(GA_22B8E0))(tile)!=area)continue;
+-        for(unsigned pair=0;pair<2;++pair) {
+-            if(!(pair==0?in0:in1))continue;
+-            bool dup=false;for(unsigned j=0;j<n[pair];++j)dup=dup || hexes[pair][j]==other.construction_hex;
+-            if(!dup && n[pair]<16) {hexes[pair][n[pair]++]=other.construction_hex;++count[pair];}
+-        }
+-    }
+-    return {count[0],count[1]};
+-}
+ static void remember_cut(Obj army, Progress &p) { COST_SCOPE("facilities:remember_cut");
+     if(!player_force())return;
+     unsigned id=dword(army,0x1F4);Obj target=table(0x7E838,id,500);
+diff --git a/src/native_siege_guard.inl b/src/native_siege_guard.inl
+index 747875bb..866a3523 100644
+--- a/src/native_siege_guard.inl
++++ b/src/native_siege_guard.inl
+@@ -316,16 +316,16 @@ static bool publish() { COST_SCOPE("camp_gate:publish");
+ //            (kinds 8/9/10/22 only, as 61F10). No relay left: the original city attack shape (offensive_order / gate 2ECEA0(5) +
+ //            2ECF00(6, gate-51)). local367: a region base within kNearRange of the representative (not ours / allied, not the target
+ //            region, not port / castle, detour <= kNearDetour, reached within the 순) comes before the route list's region. A relay
+-//            region that turned ours gets one capture build (fort, camp before research) once, only within kFortMax + 3 of the target
+-//            and only while no own fort stands or is under way there (local367).
++//            region that turned ours gets no build (2026-12-09: the capture fort of local351/367 is retired, one fort near the
++//            target is enough).
+ //   judgment representative within kJudgeRange of the target: fall days = durability / the members' daily breach (2AC5A0 ...,
+ //            the damage preview arithmetic); fort_first -> build, else assault.
+ //   build    an own finished fort/camp within kFortMax is used as it is; else the nearest legal own tile 5..10 from the target
+-//            (27A8D0 incl. unlock, spacing), every free member builds it together (72D30's shape, our set_build) and one other free
+-//            member a watchtower; build_room keeps our own facilities near the target below kBuildCap in total (at most 3).
+-//            local367: an own fort under way within kFortMax gets every free member instead of a new fort; with kBandMembers free one
+-//            builds a 군악대 kBandMin..kBandMax from the fort; build_exit: kBuildWalkDays with nothing standing, no durability rise
+-//            since the last 순, or kBuildMaxDays -> assault.
++//            (27A8D0 incl. unlock, spacing), every free member builds it together (72D30's shape, our set_build); build_room
++//            keeps our own facilities near the target below kBuildCap in total (at most 3). No watchtower (2026-12-09 retired).
++//            local367: an own fort under way within kFortMax gets every free member instead of a new fort; 2026-12-09: with a fort
++//            order (new or joined) and kBandMembers free, one builds a 군악대 on the legal tile nearest the fort the same turn;
++//            build_exit: kBuildWalkDays with nothing standing, no durability rise since the last 순, or kBuildMaxDays -> assault.
+ //   spring   free members gather within 2 hexes of the fort and hold (738A0's 2ECEA0(13) + 2ECF00(9, own hex)); assault when every
+ //            gathered member's buff (+0x53 / 4) lasts the walk + 3 days or after kSpringDays.
+ //   assault  the original city attack shape for every free member, then 27D490.
+@@ -347,8 +347,8 @@ struct Mission {
+     unsigned short city = 0, leader = 0;
+     Stage stage = kMarch;
+     unsigned char fort_kind = 0;
+-    bool judged = false, capture_done = false;
+-    unsigned short fort_hex = 48400, tower_hex = 48400, relay = 48400, still_hex = 48400;
++    bool judged = false;
++    unsigned short fort_hex = 48400, still_hex = 48400;
+     int stage_day = 0, stamp = -1000000, step_day = -1000000, fallback_day = -1000000, still_day = 0;
+     // local359 response: the foe's commander (738A0 keeps its opponent as the commander, +0x28), the members it ordered to fight, the
+     // local367: local359's guard of the region taken last is gone (user 2026-12-02 「공성군세 적 감지하면 멈춰있는거 별로야 왜자꾸 멈추지
+@@ -372,7 +372,7 @@ static void note_gid(unsigned gid, const wchar_t *format, ...) {
+     }
+ }
+ static const wchar_t *stage_label(unsigned s) { static const wchar_t *const n[] = {L"진군", L"건설", L"대기", L"공격"}; return s < 4 ? n[s] : L"?"; }
+-static const wchar_t *facility_label(unsigned k) { return k == 3 ? L"진" : k == 4 ? L"요새" : k == 5 ? L"망루" : k == 7 ? L"군악대" : L"시설"; }
++static const wchar_t *facility_label(unsigned k) { return k == 3 ? L"진" : k == 4 ? L"요새" : k == 7 ? L"군악대" : L"시설"; }
+ static const wchar_t *stage_reason(unsigned r) {
+     switch (r) {
+     case 0: return L"성 앞 판단"; case 1: return L"기존 요새 사용"; case 2: return L"건물 상한"; case 3: return L"지을 칸 없음";
+@@ -384,8 +384,7 @@ static const wchar_t *stage_reason(unsigned r) {
+ static const wchar_t *site_why(unsigned w) {
+     switch (w) {
+     case 0: return L"명령"; case 1: return L"자료 없음"; case 2: return L"돈 부족"; case 3: return L"합법 칸 없음";
+-    case 4: return L"자기 시설 간격·상한"; case 5: return L"목표 10칸 상한"; case 6: return L"이번 출진 이미 지음";
+-    case 7: return L"목표에서 멂"; case 8: return L"이미 있음·합류";
++    case 4: return L"자기 시설 간격·상한"; case 8: return L"이미 있음·합류";
+     default: return L"거절";
+     }
+ }
+@@ -877,21 +876,14 @@ static void stage_to(Mission &m, unsigned gid, Stage next, unsigned reason, unsi
+     // 20-day still count starts again with each stage.
+     m.still_day = game_day();
+ }
+-// local355: the capture build of a sortie (the group object and its leader; a new target city keeps it spent).
+-struct CaptureSpent { Obj root = nullptr, group = nullptr; unsigned short leader = 0; };
+-static CaptureSpent capture_used[501];
+ struct DetachSpent { Obj root = nullptr, group = nullptr; unsigned short leader = 0, city = 0; };   // local367
+-static bool capture_spent(const Group &g) {
+-    const CaptureSpent &c = capture_used[g.gid];
+-    return c.root == world() && c.group == g.troops && c.leader == word(g.troops, 0x2C);
+-}
+-static void spend_capture(const Group &g) { capture_used[g.gid] = {world(), g.troops, word(g.troops, 0x2C)}; }
+ static void keep_still(Obj a) {   // build / spring: standing is intended, the 40-day stationary retreat does not count it
+     if (Progress *p = observe_capture(a)) p->motion_day = game_day();
+ }
+ // local357: local355's per-target order memory (three build orders per force and target in 90 days, reason 10) is removed.
+-// local367 band (military_layer_policy kBand*): one 군악대 3..4 hexes from the fort by `member`, unless the force already has one within
+-// kBandMax of the fort, standing or ordered; the build cap does not count it (capped_kind). layer_build kind 7 (why 8 = one is there).
++// local367 band (military_layer_policy kBand*), 2026-12-09: one 군악대 on the legal tile nearest the fort (pick_site sorts by distance,
++// kBandMin..kBandMax) by `member`, unless the force already has one within kBandMax of the fort, standing or ordered; the build cap
++// does not count it (capped_kind). layer_build kind 7 (why 8 = one is there).
+ static void order_band(const Group &g, Mission &m, Obj member, unsigned fort) { COST_SCOPE("military_layer:order_band");
+     if (m.band_done || !valid(member) || fort >= 48400 || build_kind_banned(7)) return;
+     m.band_done = true;
+@@ -912,15 +904,14 @@ static void order_band(const Group &g, Mission &m, Obj member, unsigned fort) {
+     note_gid(g.gid, L"군악대 %s (%u,%u)", site_why(ordered ? 0u : why ? why : 4u), site % 220, site / 220);
+ }
+ // Build stage entry: an existing fort (spring), an own fort under way (local367: every free member helps it), or a new one (every free
+-// member) plus one watchtower; local367: with kBandMembers or more free, one of them builds a band beside the fort. false = no fort,
+-// go assault.
++// member). 2026-12-09: with a fort order (new or joined) and kBandMembers or more free, one of them builds a band on the legal tile
++// nearest the fort the same turn; an existing finished fort gets no band order. false = no fort, go assault.
+ static bool start_build(const Group &g, Mission &m) { COST_SCOPE("military_layer:start_build");
+     Obj free_list[kMaxMembers]; unsigned free_n = 0;
+     for (unsigned i = 0; i < g.count; ++i) if (!busy(g.member[i])) free_list[free_n++] = g.member[i];
+     const unsigned existing = nearest_fort(g.own, g.hex);
+     if (existing < 48400) {
+         m.fort_hex = static_cast<unsigned short>(existing); stage_to(m, g.gid, kSpring, 1, existing);
+-        if (free_n >= kBandMembers) order_band(g, m, free_list[free_n - 1], existing);
+         return true;
+     }
+     unsigned under_kind = 0;
+@@ -948,20 +939,11 @@ static bool start_build(const Group &g, Mission &m) { COST_SCOPE("military_layer
+     note_gid(g.gid, L"%s 자리 %s (%u,%u) · 목표 %u~%u칸", facility_label(kind), site < 48400 ? L"고름" : site_why(why), site % 220, site / 220,
+              static_cast<unsigned>(kFortMin), static_cast<unsigned>(kFortMax));
+     if (site >= 48400) { stage_to(m, g.gid, kAssault, 3, why); return false; }
+-    unsigned spare = free_n;   // members from the back: the tower, then the band (local367); the rest build the fort
+-    const unsigned tower_member = free_n >= 2 && !build_kind_banned(5) && build_room(built, 2) ? --spare : kMaxMembers;
+-    const unsigned band_member = free_n >= kBandMembers && spare >= 2 ? --spare : kMaxMembers;
++    const unsigned band_member = free_n >= kBandMembers ? free_n - 1 : kMaxMembers;   // the last free member: the band (2026-12-09)
+     unsigned builders = 0;
+-    for (unsigned i = 0; i < free_n; ++i) if (i != tower_member && i != band_member && set_build(free_list[i], kind, site)) ++builders;
++    for (unsigned i = 0; i < free_n; ++i) if (i != band_member && set_build(free_list[i], kind, site)) ++builders;
+     if (!builders) { stage_to(m, g.gid, kAssault, 4, site); return false; }
+     m.fort_hex = static_cast<unsigned short>(site); m.fort_kind = static_cast<unsigned char>(kind); m.build_hp = 0;
+-    if (tower_member < kMaxMembers) {
+-        unsigned tower_why = 0;
+-        const unsigned tower = pick_site(free_list[tower_member], 5, g.hex, kFortMin, kFortMax, 0, site, tower_why);
+-        if (tower < 48400 && set_build(free_list[tower_member], 5, tower)) m.tower_hex = static_cast<unsigned short>(tower);
+-        log_event("layer_build", g.gid | (5u << 16) | (tower_why << 24), tower, g.city);
+-        note_gid(g.gid, L"망루 %s (%u,%u)", tower < 48400 ? L"명령" : site_why(tower_why), tower % 220, tower / 220);
+-    }
+     if (band_member < kMaxMembers) order_band(g, m, free_list[band_member], site);
+     return true;
+ }
+@@ -984,39 +966,8 @@ static void step(const Group &g, Mission &m, bool &fallback) { COST_SCOPE("milit
+         const unsigned front_base = near_relay(g);   // local367: a base right in front before the route list (near/far are windef macros)
+         if (front_base < 48400) note_gid(g.gid, L"코앞 거점 (%u,%u) 먼저 (대표 6칸 안 · 우회 3칸 이하 · 1순 안)", front_base % 220, front_base / 220);
+         const unsigned relay = front_base < 48400 ? front_base : relay_region(g);
+-        // A relay region that turned ours: one capture build there (local351 recommendation 1), by the nearest free member.
+-        if (!m.capture_done && m.relay < 48400 && relay != m.relay) {
+-            Obj t = table(0xE270, m.relay, 48399);
+-            if (valid(t) && t[0x14] == g.own && capture_spent(g)) {   // local355: one capture build per sortie (why 6)
+-                m.capture_done = true;
+-                log_event("layer_capture_build", g.gid | (6u << 24), 48400, m.relay);
+-            } else if (valid(t) && t[0x14] == g.own) {
+-                m.capture_done = true; spend_capture(g);
+-                Obj builder = nullptr;
+-                for (unsigned i = 0; i < g.count; ++i)
+-                    if (!busy(g.member[i]) && (!builder || distance(word(g.member[i], 0x2A), m.relay) < distance(word(builder, 0x2A), m.relay))) builder = g.member[i];
+-                if (builder) {
+-                    // local367 (recommendation A, user 「요새지었는데 … 또 요새를 짓네」): one fort per target. The capture fort is built only
+-                    // within kFortMax of the target (the build stage then waits at it or helps it) and never while an own fort stands
+-                    // or is under way there. why 7 = too far from the target, 8 = a fort is there.
+-                    unsigned kind = fort_unlocked(builder) ? 4u : 3u, why = 0, site = 48400, under_kind = 0;
+-                    const bool fort_there = nearest_fort(g.own, g.hex) < 48400 || building_fort(g.own, g.hex, under_kind) < 48400;
+-                    const bool distant = distance(m.relay, g.hex) > kFortMax + 3;
+-                    if (!fort_there && !distant) {
+-                        const unsigned area = campaign_area_id(m.relay);
+-                        site = pick_site(builder, kind, m.relay, 0, 3, area, 48400, why);
+-                        if (site >= 48400 && kind == 4) { kind = 3; site = pick_site(builder, kind, m.relay, 0, 3, area, 48400, why); }
+-                    }
+-                    const bool site_far = site < 48400 && distance(site, g.hex) > kFortMax;
+-                    const bool capped = site < 48400 && !site_far && !build_room(count_built(g.own, g.hex), 1);
+-                    const bool ordered = site < 48400 && !site_far && !capped && set_build(builder, kind, site);
+-                    const unsigned code = ordered ? 0u : fort_there ? 8u : (distant || site_far) ? 7u : capped ? 5u : why ? why : 4u;
+-                    log_event("layer_capture_build", g.gid | (kind << 16) | (code << 24), site, m.relay);
+-                    note_gid(g.gid, L"거점 점령 건설 %s: %s (%u,%u)", facility_label(kind), site_why(code), site % 220, site / 220);
+-                }
+-            }
+-        }
+-        m.relay = static_cast<unsigned short>(relay);
++        // 2026-12-09 (user 「거점점령 후 짓는 요새 분기도 삭제해줘 성 가장 가까운 곳에 짓는 요새 하나로 충분해」): a relay region that
++        // turned ours gets no capture build any more (local351/355/367 capture fort retired).
+         if (!m.judged && distance(rep_hex, g.hex) <= kJudgeRange) {
+             m.judged = true;
+             Obj building = table(0x6DA98, g.city, 3000);

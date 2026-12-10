@@ -27,7 +27,7 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 from pe_image import PEImage  # noqa: E402
 
-DLLS = ('dinput8.dll', 'SAN14_Layout.dll', 'SAN14_Convenience.dll', 'SAN14_CombatAI.dll', 'SAN14_CCZ.dll', 'SAN14_ModPack.dll')
+DLLS = ('dinput8.dll', 'SAN14_Layout.dll', 'SAN14_Convenience.dll', 'SAN14_CombatAI.dll', 'SAN14_CCZ.dll', 'SAN14_ModPack.dll', 'SAN14_Multiplay.dll', 'SAN14_ScenarioEditor.dll')
 VARIANTS = {'diag': 'build/development/loader_split_diagnostic', 'release': 'build/development/loader_split'}
 SITE_KEYS = ('kind', 'ga', 'add', 'key', 'rva', 'len', 'owner', 'feature', 'dll', 'via', 'original', 'flags', 'guard', 'method', 'snap', 'variant')
 TIMING = re.compile(r'(^|_)(ms|s|secs?|seconds|ratio|wall|elapsed|time|bench\w*|benchmarks?|us|per_sec|speedup)$|_ms$|_ratio$|benchmark', re.I)

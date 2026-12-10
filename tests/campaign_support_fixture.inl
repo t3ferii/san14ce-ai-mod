@@ -101,6 +101,13 @@ static void campaign_support_tests() {
     Obj remote=object(24272);put16(remote,0x12,2);remote[0x14]=3;slot(0xE270,24272,remote);
     all_c=campaign_transit_tiles(ally,2,22084);
     check(std::find(all_c.begin(),all_c.end(),24272u)!=all_c.end(),"all C tiles qualify, including one distant from the exact A-B road");
+    {   // local315 (O02): the callers try only the first 12; those equal a full sort (tiles kept: the two finds above)
+        std::vector<unsigned> full=all_c;const unsigned here=word(ally,0x2A);
+        std::sort(full.begin(),full.end(),[here](unsigned a,unsigned b){int da=distance(here,a),db=distance(here,b);return da!=db?da<db:a<b;});
+        const size_t k=full.size()<12?full.size():12;
+        check(!full.empty() && std::equal(full.begin(),full.begin()+static_cast<std::ptrdiff_t>(k),all_c.begin()),
+              "transit tiles: first 12 in full-sort order");
+    }
     progress[2].morale_recovering=true;
     check(!campaign_safe_route(a,22084,true).cells.empty(),"primary route is independent of protector recovery status");
     progress[2].morale_recovering=false;

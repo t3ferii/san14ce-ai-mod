@@ -16,7 +16,7 @@ import os
 import struct
 import sys
 
-ROLES = ((1, 'render'), (2, 'day-frame'), (4, 'window'), (8, 'busy'))
+ROLES = ((1, "render"), (2, "day-frame"), (4, "window"), (8, "busy"))
 
 
 def newest(pid):
@@ -86,6 +86,67 @@ def name(label):
     return '%s!%s+0x%X' % (module, best[1], value - best[0]) if best and value - best[0] < 0x10000 else label
 
 
+SYSTEM = ('ntdll+', 'kernelbase+', 'win32u+', 'kernel32+')
+WORKER_IDLE = 'exe+B39DF1'                 # pool worker waiting for a job (build 1a4a447d)
+WORKER_BOTTOM = 'exe+B39DFD'               # pool worker running a job: B39DFD < 103B1D8 at the stack bottom
+JOB_CALLERS = ('exe+B381EE', 'exe+B38089', 'exe+B38ED5')   # the job is the candidate just inside one of these
+
+
+def state(r):
+    """local325 reading state: idle-worker, job-wait, job-run, run, wait."""
+    waiting = r['rip'].startswith(SYSTEM)
+    frames = r['frames']
+    if WORKER_BOTTOM in frames:
+        return 'job-wait' if waiting else 'job-run'
+    if waiting and next((x for x in frames if x.startswith('exe+')), '') == WORKER_IDLE:
+        return 'idle-worker'
+    return 'wait' if waiting else 'run'
+
+
+def job_of(r):
+    f = r['frames']
+    for i, x in enumerate(f):
+        if x in JOB_CALLERS and i > 0:
+            return f[i - 1]
+    return '?'
+
+
+def snapshots(kept, top):
+    """Per reading (gap, sample): what the render thread does and how many other threads are in each state."""
+    snaps = collections.defaultdict(list)
+    for rows in kept.values():
+        for r in rows:
+            snaps[(r['gap'], r['sample'])].append(r)
+    if not snaps:
+        return
+    kinds = collections.Counter()
+    jobs_run, jobs_wait, runs = collections.Counter(), collections.Counter(), collections.Counter()
+    for rows in snaps.values():
+        render = [r for r in rows if r['roles'] & 1]
+        rs = ('render-wait' if render and render[0]['rip'].startswith(SYSTEM) else 'render-run') if render else 'no-render'
+        st = collections.Counter(state(r) for r in rows if not r['roles'] & 1)
+        kind = rs + (' job-run' if st['job-run'] else '') + (' job-wait' if st['job-wait'] else '') + (' other-run' if st['run'] else '')
+        kinds[kind] += 1
+        for r in rows:
+            if r['roles'] & 1:
+                continue
+            s = state(r)
+            if s == 'job-run':
+                jobs_run[job_of(r)] += 1
+            elif s == 'job-wait':
+                jobs_wait[job_of(r)] += 1
+            elif s == 'run':
+                runs[next((x for x in [r['rip']] + r['frames'] if x.startswith('exe+')), r['rip'])] += 1
+    print('\n== readings (%d): render state + what other threads do' % len(snaps))
+    for k, n in kinds.most_common():
+        print('    %4d  %s' % (n, k))
+    for title, c in (('job running: job frame', jobs_run), ('job waiting: job frame', jobs_wait), ('other running: first game frame', runs)):
+        if c:
+            print('  %s' % title)
+            for k, n in c.most_common(top):
+                print('    %4d  %s' % (n, name(k)))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('source', nargs='?')
@@ -130,6 +191,16 @@ def main():
         print('  frames present in the most gaps:')
         for k, n in per_gap.most_common(a.top):
             print('    %4d/%d  %s' % (n, in_gaps, name(k)))
+    snapshots(kept, a.top)
+    hist = collections.Counter()
+    for line in open(path, encoding='utf-8', errors='replace'):
+        if line.startswith('#gaps,'):
+            f = line.strip().split(',')
+            hist[int(f[2])] += int(f[3])
+    if hist:   # local325: every gap >= 50 ms, also the ones that ended before the first reading
+        print('\n== Present gap lengths (all gaps >= 50 ms, 10 ms buckets) total %d' % sum(hist.values()))
+        for b in sorted(hist):
+            print('    %4d ms  %5d  %s' % (b, hist[b], '#' * min(60, hist[b])))
     if kept:
         g = sorted(kept, key=lambda k: kept[k][0]['total'])[len(kept) // 2]
         print('\n== median gap %d (%d ms): every reading' % (g, kept[g][0]['total']))

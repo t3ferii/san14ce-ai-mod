@@ -1,0 +1,799 @@
+diff --git a/src/diplomacy_intel.h b/src/diplomacy_intel.h
+index 7a275c1..b371629 100644
+--- a/src/diplomacy_intel.h
++++ b/src/diplomacy_intel.h
+@@ -2,36 +2,9 @@
+ #include <cmath>
+ #include <cstdint>
+ 
+-// 2026-10-26 user: incoming computer diplomacy, over-investment and one last reply.
++// 2026-10-26 user: incoming computer diplomacy, one last reply (over-investment archived 2026-12-07).
+ namespace diplomacy_intel_core {
+ inline int probability(int score) {return score<0?0:score>100?100:score;}
+-inline int bounded(double score) {
+-    // Keep signed arithmetic (including 100-score) defined even with edited resources.
+-    constexpr int limit=100000000;
+-    return !std::isfinite(score)?0:score>limit?limit:score<-limit?-limit:static_cast<int>(score);
+-}
+-struct Coefficients {double amount_scale,divisor,multiplier,offset,rate_divisor,floor;};
+-inline bool usable(const Coefficients &c) {
+-    return c.amount_scale>0 && c.divisor>0 && c.multiplier>0 && c.offset>0 && c.rate_divisor>0 && c.floor>=0;
+-}
+-inline int score(int base,int amount,bool defending,const Coefficients &c,double reduce_percent=0) {
+-    if(amount<=0 || !usable(c))return base;
+-    const int native_base=probability(base);
+-    // 322B30 assembly: scale*amount/100 [*reduce/100] * multiplier/divisor /
+-    // (max(floor,base)/rate_divisor+offset). Native rounds at 4 decimals, then
+-    // truncates to integer. Use double through the division, avoiding its int32
+-    // intermediate overflow when the newly exposed investment is very large.
+-    double delta=c.amount_scale*static_cast<double>(amount)/100.0;
+-    // 1a4a447d 324BC0 8th argument (states 10/11): the amount term is scaled by [1A4B884]/100 (=70) right after weight*amount/100.
+-    if(reduce_percent>0)delta=delta*reduce_percent/100.0;
+-    delta=c.multiplier*delta/c.divisor;
+-    delta/=((c.floor>native_base?c.floor:native_base)/c.rate_divisor+c.offset);
+-    const double result=native_base+(defending?-delta:delta);
+-    return bounded(std::trunc(std::round(result*10000.0)/10000.0)+(base-native_base));
+-}
+-inline int preserve_reserve(int raw,int native_after) {
+-    return bounded(static_cast<double>(raw)-probability(raw)+native_after);
+-}
+ struct Round {
+     bool extra=false,done=false,deferred=false;
+     bool defer(bool feature_on,bool incoming,bool fixed) {
+diff --git a/src/diplomacy_intel_profile.h b/src/diplomacy_intel_profile.h
+index f7ec254..06052f4 100644
+--- a/src/diplomacy_intel_profile.h
++++ b/src/diplomacy_intel_profile.h
+@@ -12,30 +12,13 @@ static const Guard guards[]={
+     {GA(GA_8180C0),0x509,GH(0x1893A8E667F8319Dull)},
+     {GA(GA_818600),0xA00,GH(0xE3C884A87CC0638Eull)},
+     {GA(GA_82C240),0x674,GH(0x65A79D2564DDB752ull)},
+-    {GA(GA_82EB90),0x449,GH(0x8A62A706F13EEBB1ull)},
+-    {GA(GA_82F030),0x3FC,GH(0xDB253558E6228B9Cull)},
+-    {GA(GA_82F490),0x402,GH(0x009B99142026F40Aull)},
+-    {GA(GA_82F8F0),0x3FC,GH(0x886CEC5E709937F3ull)},
+-    {GA(GA_830410),0x307,GH(0x37F5557A7993EB9Cull)},
+-    {GA(GA_82FD50),0x305,GH(0x8D53E3ADA4EC3DF7ull)},
+-    {GA(GA_8300B0),0x305,GH(0xC5FB044EBC26AA4Cull)},
+-    {GA(GA_324BC0),0x21F,GH(0xED681F2C42523980ull)},
+     {GA(GA_326ED0),0xFE,GH(0x5296296C509DCECFull)},
+-    {GA(GA_806DA0),0x36E,GH(0xB73B0B8E87B01B74ull)},
+-    {GA(GA_231770),0x4B5,GH(0x6DAE62DCF48ACB3Bull)},
+     {GA(GA_235150),0x59,GH(0x92EE204438A18200ull)},
+     {GA(GA_826F70),0x89,GH(0x8DB4B8E861AD9B7Cull)},
+     {GA(GA_809060),0x52,GH(0xECC636E43F2B9CD3ull)},
+     {GA(GA_843680),0xDB,GH(0x3151C6539772611Bull)},
+     {GA(GA_858910),0x17E,GH(0x92BDE9D5CED9AC82ull)},
+     {GA(GA_83E4A0),0x134,GH(0x0268B9BBDA33271Aull)},
+-    {GA(GA_85D490),0x7,GH(0xE79A5C99C5896991ull)},
+-    {GA(GA_85D4D0),0x10,GH(0xB904A9AE37C96A76ull)},
+-    {GA(GA_85F2B0),0x10,GH(0x2497AFADFF8A0A9Eull)},
+-    {GA(GA_92F390),0xA0,GH(0xBFFB2AB655CAD528ull)},
+-    {GA(GA_9332B0),0xDC,GH(0xB9B034AAFC67EA57ull)},
+-    {GA(GA_931D40),0x60,GH(0xD756A57C9E6DDC07ull)},
+-    {GA(GA_931DA0),0x77,GH(0xF75449EC868C05BFull)},
+     {GA(GA_807710),0x28,GH(0x2FF5498767FD9756ull)},
+ #ifndef NO_RUNTIME_LOG
+     {GA(GA_3FDAF0),0x40,GH(0x0E4B260EF2CB0585ull)},
+@@ -47,22 +30,9 @@ static const Slot slots[]={
+     {GA(GA_1460C50),GA(GA_8133D0)},
+     {GA(GA_1460C58),GA(GA_812D70)},
+     {GA(GA_1462A50),GA(GA_807710)},
+-    {GA(GA_14622F0),GA(GA_82F030)},
+-    {GA(GA_14622F8),GA(GA_82FD50)},
+-    {GA(GA_14624D8),GA(GA_82EB90)},
+-    {GA(GA_14624E0),GA(GA_830410)},
+-    {GA(GA_14628A8),GA(GA_82F490)},
+-    {GA(GA_14628B0),GA(GA_8300B0)},
+-    {GA(GA_14626C0),GA(GA_82F8F0)},
+-    {GA(GA_14626C8),GA(GA_830410)},
+ };
+ struct Site {unsigned rva,original;};
+ static const Site sites[]={
+-    {GA(GA_830583),GA(GA_324BC0)},
+-    {GA(GA_82FEC3),GA(GA_324BC0)},
+-    {GA(GA_830223),GA(GA_324BC0)},
+-    {GA(GA_818A0E),GA(GA_324BC0)},
+-    {GA(GA_818A4D),GA(GA_806DA0)},
+     {GA(GA_818E96),GA(GA_326ED0)},
+     {GA(GA_813A6D),GA(GA_818600)},
+ #ifndef NO_RUNTIME_LOG
+diff --git a/src/game_addresses_gates.inl b/src/game_addresses_gates.inl
+index 4ad2558..fd59971 100644
+--- a/src/game_addresses_gates.inl
++++ b/src/game_addresses_gates.inl
+@@ -42,7 +42,6 @@ static void split_address_gates(ModFeatures &f) {
+     ga_gate(f.damage_preview,49,ga::files_ok({GF_damage_preview_profile_h,GF_native_damage_preview_inl}));
+     ga_gate(f.building_destruction_all,50,ga::files_ok({GF_building_destruction_profile_h,GF_native_building_destruction_inl}));
+     ga_gate(f.building_destruction_boost,50,ga::files_ok({GF_building_destruction_profile_h,GF_native_building_destruction_inl}));
+-    ga_gate(f.diplomacy_overinvest,51,ga::files_ok({GF_diplomacy_intel_profile_h,GF_native_diplomacy_intel_inl}));
+     ga_gate(f.diplomacy_counterturn,52,ga::files_ok({GF_diplomacy_intel_profile_h,GF_native_diplomacy_intel_inl}));
+     // The stat-cap byte patches (modpack_bytes rows) belong to stats200/stats200_growth only; tooltip_collab, scenery_skip and
+     // battle_deaths never touch them. 230098 (item-0x7b clamp): 1a4a447d uses the relay form (native_modpack.inl modpack_clamp_short, local10).
+diff --git a/src/module_closure.inl b/src/module_closure.inl
+index ff4e8df..00c2853 100644
+--- a/src/module_closure.inl
++++ b/src/module_closure.inl
+@@ -8,14 +8,14 @@ static const FeatureFlag kFeatureFlags[]={MODULE_FLAG_LIST(MODULE_FLAG_ROW)};
+ struct FeatureRequire {const char *child,*parent;bool ModFeatures::*c;bool ModFeatures::*p;unsigned child_index,parent_index;};
+ static const FeatureRequire kFeatureRequires[]={
+     {"domestic_free","domestic",&ModFeatures::domestic_free,&ModFeatures::domestic,13,10},
+-    {"stats200_growth","stats200",&ModFeatures::stats200_growth,&ModFeatures::stats200,30,27},
+-    {"awards_horse","awards_ai",&ModFeatures::awards_horse,&ModFeatures::awards_ai,89,8},
+-    {"awards_v16","awards_ai",&ModFeatures::awards_v16,&ModFeatures::awards_ai,90,8},
+-    {"merit_bond16","merit",&ModFeatures::merit_bond16,&ModFeatures::merit,91,2},
+-    {"briefing16","advisor_briefing",&ModFeatures::briefing16,&ModFeatures::advisor_briefing,92,36},
+-    {"expert_ingame","battle_rules",&ModFeatures::expert_ingame,&ModFeatures::battle_rules,93,17},
+-    {"drag_learn_multi","drag_learn",&ModFeatures::drag_learn_multi,&ModFeatures::drag_learn,94,45},
+-    {"sprite_fallback","ccz_sprites",&ModFeatures::sprite_fallback,&ModFeatures::ccz_sprites,95,66},
++    {"stats200_growth","stats200",&ModFeatures::stats200_growth,&ModFeatures::stats200,29,26},
++    {"awards_horse","awards_ai",&ModFeatures::awards_horse,&ModFeatures::awards_ai,88,8},
++    {"awards_v16","awards_ai",&ModFeatures::awards_v16,&ModFeatures::awards_ai,89,8},
++    {"merit_bond16","merit",&ModFeatures::merit_bond16,&ModFeatures::merit,90,2},
++    {"briefing16","advisor_briefing",&ModFeatures::briefing16,&ModFeatures::advisor_briefing,91,35},
++    {"expert_ingame","battle_rules",&ModFeatures::expert_ingame,&ModFeatures::battle_rules,92,17},
++    {"drag_learn_multi","drag_learn",&ModFeatures::drag_learn_multi,&ModFeatures::drag_learn,93,44},
++    {"sprite_fallback","ccz_sprites",&ModFeatures::sprite_fallback,&ModFeatures::ccz_sprites,94,65},
+ };
+ // Transitive; returns the number of flags switched off. feature_off(100+flag index, reason 6 = parent off, 100+parent index) is
+ // logged for each (reasons 1-5 are the install-time ones).
+diff --git a/src/module_flags.h b/src/module_flags.h
+index 439f349..3ba789a 100644
+--- a/src/module_flags.h
++++ b/src/module_flags.h
+@@ -24,7 +24,6 @@
+     X(terrain_edit) \
+     X(building_destruction_all) \
+     X(building_destruction_boost) \
+-    X(diplomacy_overinvest) \
+     X(diplomacy_counterturn) \
+     X(damage_preview) \
+     X(traits9) \
+diff --git a/src/module_table_convenience.inl b/src/module_table_convenience.inl
+index 0607cef..2fa6ef2 100644
+--- a/src/module_table_convenience.inl
++++ b/src/module_table_convenience.inl
+@@ -143,7 +143,7 @@ static const ModuleDesc kModules[]={
+     {"mediation_plus",0,[]{return mod_features.mediation_plus;},[]{return (mediation_plus::install(),true);},[]{}},
+ #endif
+ #if defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)
+-    {"diplomacy_intel",0,[]{return mod_features.diplomacy_overinvest || mod_features.diplomacy_counterturn;},[]{return (diplomacy_intel::install(),true);},[]{}},
++    {"diplomacy_intel",0,[]{return mod_features.diplomacy_counterturn;},[]{return (diplomacy_intel::install(),true);},[]{}},
+ #endif
+ #if defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)
+     {"advisor_briefing",26,[]{return mod_features.advisor_briefing;},[]{return advisor_briefing::install();},[]{split_disable(mod_features.advisor_briefing,26);}},
+diff --git a/src/native_core.inl b/src/native_core.inl
+index 0fb1ccb..e6c1284 100644
+--- a/src/native_core.inl
++++ b/src/native_core.inl
+@@ -169,7 +169,7 @@ unsigned merit_troops_level = 4;                                       // [perso
+     unsigned duel_relay_join = 5;                                           // [extensions] relay join chance 0..10 = 0..100 % per asked extra (local313; missing = 50 %)
+     bool building_destruction_all = false;                                 // [stratagem], gameplay tab
+     bool building_destruction_boost = false;                               // [stratagem] local92: a successful roll counts 1.5 times
+-    bool diplomacy_overinvest = false, diplomacy_counterturn = false;       // [diplomacy], incoming computer negotiations
++    bool diplomacy_counterturn = false;       // [diplomacy], incoming computer negotiations
+     bool damage_preview = true;                                            // [officer_ui], convenience only
+     bool traits9 = true, tooltip_collab = true, stats200 = true, battle_deaths = true, scenery_skip = true; // [extensions]
+     bool stats200_growth = true;                     // [extensions] v12.8 split
+@@ -343,7 +343,6 @@ inline void load_mod_features()
+     f.season_rain = false;   // local133: no rain layer (the rain picture is off; the rules still keep their weather)
+     f.building_destruction_all = on && feature_key(config, L"stratagem", L"building_destruction_all", false);
+     f.building_destruction_boost = on && feature_key(config, L"stratagem", L"building_destruction_boost", true);   // local92
+-    f.diplomacy_overinvest = false; // retired 2026-11-03: native cap/marker restored; key no longer read
+     f.diplomacy_counterturn = on && feature_key(config, L"diplomacy", L"diplomacy_counterturn", false);
+     f.damage_preview = on && feature_key(config, L"officer_ui", L"damage_preview", true);
+     // local400 (user 2026-12-06 「개성9칸은 퇴역시키고 아예 맵에디터랑 통합하자」, 「200스탯 상한도 퇴역하고 맵에디터에 통합해」): the 개성 9칸 and
+diff --git a/src/native_diplomacy_intel.inl b/src/native_diplomacy_intel.inl
+index 83ea620..eacfa1b 100644
+--- a/src/native_diplomacy_intel.inl
++++ b/src/native_diplomacy_intel.inl
+@@ -5,80 +5,27 @@
+ #include "diplomacy_intel_profile.h"
+ #include <cstddef>
+ namespace diplomacy_intel {
+-// Same-mod patches inside guarded ranges (user 2026-10-28, live PID9808: both
+-// failed the guard and disabled overinvest/counterturn). Each window must hold
+-// either the original bytes or that module's own known patch; it is hashed as
+-// the original. Any other change still disables this feature.
+-struct KnownPatch {unsigned rva,size;unsigned char original[8],patched[8];bool any_rel32_jump;};
+-static const KnownPatch known_patches[]={
+-    // advisor_briefing text relay: first MOV of 930D20 replaced by JMP rel32.
+-    {GA(GA_9332B0),5,{0x48,0x89,0x5C,0x24,0x08},{0xE9},true},
+-};
+-// The modpack ability 200 cap inside 22FCE0 (docs/HISTORY.md 5.2): JE rel8 + NOP3, the JE target MOV ESI,100 (5 bytes) is
+-// patched to an E9 by stats200. Found at run time exactly as native_modpack.inl modpack_clamp_short() does (never a raw RVA); 0 = not found.
+-static unsigned clamp_short_target() {
+-    unsigned r=GA(GA_231AFB);const unsigned char nop3[]={0x0F,0x1F,0x00},mov[]={0xBE,0x64,0x00,0x00,0x00};
+-    if(!r || image[r]!=0x74 || ga::mcmp_at(image,r+2,nop3,3))return 0;
+-    unsigned t=r+2+static_cast<unsigned>(static_cast<int>(static_cast<signed char>(image[r+1])));
+-    if(!(t>r+5 && t<r+0x80))return 0;
+-    return image[t]==0xE9 || !ga::mcmp_at(image,t,mov,5)?t:0;
+-}
+-static unsigned char guarded_byte(unsigned rva,bool &ok,unsigned t) {   // t = clamp_short_target(), computed once per guards_match
+-    if(t && rva>=t && rva<t+5) {
+-        static const unsigned char mov[]={0xBE,0x64,0x00,0x00,0x00};
+-        if(!ga::mcmp_at(image,t,mov,5) || image[t]==0xE9)return mov[rva-t];
+-        ok=false;return image[rva];
+-    }
+-    for(const auto &k:known_patches)if(rva>=k.rva && rva<k.rva+k.size) {
+-        const unsigned char *p=image+k.rva;
+-        if(!memcmp(p,k.original,k.size))return k.original[rva-k.rva];
+-        if(k.any_rel32_jump?p[0]==0xE9:!memcmp(p,k.patched,k.size))return k.original[rva-k.rva];
+-        return image[rva];   // neither the original nor this module's own patch: the guard hash decides (G1-d: the window moves with the build)
+-    }
+-    return image[rva];
+-}
++// 2026-12-07: diplomacy_overinvest archived (development/retired/20261207_diplomacy_overinvest). Its guarded natives (rate 324BC0,
++// AI response 806DA0, the amount screens and sliders, 231770 with the modpack window, 930D20 with the advisor window) are no longer
++// called or hashed; the counterturn natives below are.
+ static bool guards_match() {
+     if(ga::mcmp_at(image,final_tail,final_tail_bytes,sizeof(final_tail_bytes)))return false;
+-    const unsigned clamp_target=clamp_short_target();
+     for(const auto &g:guards) {
+-        unsigned long long h=0xcbf29ce484222325ull;bool ok=true;
+-        for(unsigned i=0;i<g.size;++i)h=(h^guarded_byte(g.rva+i,ok,clamp_target))*0x100000001b3ull;
+-        if(!ok || h!=g.hash)return false;
++        unsigned long long h=0xcbf29ce484222325ull;
++        for(unsigned i=0;i<g.size;++i)h=(h^image[g.rva+i])*0x100000001b3ull;
++        if(h!=g.hash)return false;
+     }
+     for(const auto &s:slots)if(pointer(image,s.rva)!=image+s.original)return false;
+     for(const auto &s:sites)if(image[s.rva]!=0xE8 || s.rva+5+*reinterpret_cast<int *>(image+s.rva+1)!=s.original)return false;
+     return true;
+ }
+-// local10 G4 5.2. 324BC0 has an 8th int argument [rsp+0x68] (cmp at +0xA9): non-zero scales the amount term by the global
+-// read at +0xC0 (movd xmm0,[rip+disp], 70) /100. Returns that global's rva, or 0 when the shape differs. Plain memcmp; the 324BC0 guard
+-// hash pins the whole function.
+-static unsigned rate_reduce_rva() {
+-    static const unsigned char cmp8[]={0x83,0x7C,0x24,0x68,0x00},movd[]={0x66,0x0F,0x6E,0x05};
+-    const unsigned r=GA(GA_324BC0);
+-    if(!r || memcmp(image+r+0xA9,cmp8,5) || memcmp(image+r+0xC0,movd,4))return 0;
+-    return r+0xC8+static_cast<unsigned>(*reinterpret_cast<const int *>(image+r+0xC4));
+-}
+-// The four coefficient blocks of 322B30/324BC0 (k=4/5/8/9): each field is its own global (1a4a447d: +8/+0x14/+0x28 from the first one, not +12/+24/+44).
+-struct CoefficientIds {unsigned divisor,multiplier,offset,rate_divisor,floor;};
+-static bool coefficient_ids(int k,CoefficientIds &o) {
+-    switch(k) {
+-    case 4:o={GA(GA_1A4B534),GA(GA_1A4B540),GA(GA_1A4B54C),GA(GA_1A4B560),GA(GA_27D55B8)};return true;
+-    case 5:o={GA(GA_1A4B79C),GA(GA_1A4B7A4),GA(GA_1A4B7B0),GA(GA_1A4B7C4),GA(GA_27D55D0)};return true;
+-    case 8:o={GA(GA_1A4B59C),GA(GA_1A4B5A8),GA(GA_1A4B5B4),GA(GA_1A4B5C8),GA(GA_27D55BC)};return true;
+-    case 9:o={GA(GA_1A4B700),GA(GA_1A4B708),GA(GA_1A4B714),GA(GA_1A4B728),GA(GA_27D55C4)};return true;
+-    default:return false;
+-    }
+-}
+ #if (defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)) || defined(DIPLOMACY_INTEL_FIXTURE)
+ using namespace diplomacy_intel_core;
+-using Rate=int(__fastcall *)(Obj,Obj,Obj,int,int,int,int,int);
+-static unsigned rate_reduce;   // rva of the 70 percent global
+ using Resolve=int(__fastcall *)(Obj,Obj,Obj,int,Obj,int,int);
+ struct FinalArgs {Obj force=nullptr,person=nullptr,target=nullptr,object=nullptr;int kind=0;};
+ struct Pending {Obj state=nullptr;Round round;FinalArgs args;DWORD thread=0;
+ #ifndef NO_RUNTIME_LOG
+     int last_phase=-1,last_amount=-1,last_start=-2147483647,last_display=-2147483647,last_score=-2147483647;
+-    int rate_base=-2147483647,rate_amount=-1,rate_kind=-1,rate_defending=-1;
+ #endif
+ };
+ static Pending pending;
+@@ -163,9 +110,6 @@ static bool incoming(Obj w) {
+     auto is_player=fn<int(__fastcall *)(Obj)>(GA(GA_235150));
+     return !is_player(pointer(w,0x180)) && is_player(pointer(w,0x190));
+ }
+-static bool over(Obj w) {
+-    return mod_features.diplomacy_overinvest && incoming(w) && number(w,0x220)==0;
+-}
+ static unsigned __fastcall enter(Obj state) { COST_SCOPE("enter");
+     pending={};
+     unsigned r=fn<unsigned(__fastcall *)(Obj)>(GA(GA_8133D0))(state);
+@@ -175,47 +119,6 @@ static void __fastcall leave(Obj state,Obj second,Obj third) { COST_SCOPE("leave
+     if(pending.state==state)pending={};
+     fn<void(__fastcall *)(Obj,Obj,Obj)>(GA(GA_812D70))(state,second,third);
+ }
+-// Reproduce the native amount coefficient selection from the ASSEMBLY, not the
+-// incomplete Ghidra SSE pseudocode. Numeric balance tables remain game-owned.
+-static Coefficients coefficients(Obj person,Obj target,int k,bool defending) {
+-    if(defending)person=table(0x158,word(target,0x52),6000);
+-    if(!person)return {};
+-    int stat=fn<int(__fastcall *)(Obj,int,int)>(GA(GA_231770))(person,3,0xFFF);
+-    unsigned weight=stat>=number(image,GA(GA_1A4B830))?GA(GA_1A4B83C):
+-        stat>=number(image,GA(GA_1A4B848))?GA(GA_1A4B854):stat>=number(image,GA(GA_1A4B860))?GA(GA_1A4B86C):GA(GA_1A4B878);
+-    CoefficientIds f;
+-    if(!coefficient_ids(k,f) || !f.divisor)return {};
+-    return {static_cast<double>(number(image,weight)),static_cast<double>(number(image,f.divisor)),
+-        static_cast<double>(number(image,f.multiplier)),static_cast<double>(number(image,f.offset)),
+-        static_cast<double>(number(image,f.rate_divisor)),static_cast<double>(number(image,f.floor))};
+-}
+-static int __fastcall rate(Obj force,Obj person,Obj target,int k,int base,int amount,int defending,int reduced) { COST_SCOPE("rate");
+-    Obj w=window();
+-    bool modified=over(w) && target==pointer(w,0x190) && force==pointer(w,0x180) && defending;
+-    Coefficients c=modified?coefficients(person,target,k,true):Coefficients{};
+-    const double reduce_percent=reduced?static_cast<double>(number(image,rate_reduce)):0.0;
+-    int result=modified && usable(c) && (!reduced || reduce_percent>0)?score(base,amount,true,c,reduce_percent)
+-        :fn<Rate>(GA(GA_324BC0))(force,person,target,k,base,amount,defending,reduced);
+-    if(reduced && modified)log_event("diplomacy_rate_reduced",base,amount,result);
+-#ifndef NO_RUNTIME_LOG
+-    if(trace_owner() && (pending.rate_base!=base || pending.rate_amount!=amount || pending.rate_kind!=k || pending.rate_defending!=defending)){
+-        pending.rate_base=base;pending.rate_amount=amount;pending.rate_kind=k;pending.rate_defending=defending;
+-        log_event("diplomacy_rate_input",base,amount,defending);log_event("diplomacy_rate_output",k,result,modified && usable(c));
+-    }
+-#endif
+-    return result;
+-}
+-static int __fastcall ai_response(int phase,Obj command,int spent,int *value) { COST_SCOPE("ai_response");
+-    int raw=*value;
+-    const bool keep=over(window()) && final_scope==pending.state && command==pointer(pending.state,0x4B0);
+-    if(keep)*value=probability(raw);
+-    int amount=fn<int(__fastcall *)(int,Obj,int,int *)>(GA(GA_806DA0))(phase,command,spent,value);
+-    if(keep)*value=preserve_reserve(raw,*value);
+-#ifndef NO_RUNTIME_LOG
+-    if(trace_owner())log_event("diplomacy_ai_response",raw,*value,amount);
+-#endif
+-    return amount;
+-}
+ static int __fastcall resolve(Obj force,Obj person,Obj target,int k,Obj object,int value,int special) { COST_SCOPE("resolve");
+     Obj w=window();
+     if(final_scope==pending.state && w && pending.round.defer(mod_features.diplomacy_counterturn,incoming(w),number(w,0x220)!=0)) {
+@@ -304,54 +207,12 @@ static void __fastcall final_phase(Obj state) { COST_SCOPE("final_phase");
+     if(pending.round.deferred)rearm(state);
+     final_scope=saved;
+ }
+-static void text(Obj w,int id,const wchar_t *value) {fn<void(__fastcall *)(Obj,int,const wchar_t *,int)>(GA(GA_9332B0))(w+0x130,id,value,1);}
+-// 1a4a447d: the four amount-screen refresh functions take a second int (state 9 passes 1, the others 0; 1 or states 10/11 make 324960 receive arg8=1).
+-// The native fall-through forwards it unchanged; the previous-build originals ignored EDX.
+-template<unsigned Original> static void __fastcall refresh(Obj w,int mode) {
+-    if(!over(w) || number(pending.state,0x4D8)!=8 || number(w,0x224)!=0 || number(w,0x208)>=number(w,0x20C)) {
+-        fn<void(__fastcall *)(Obj,int)>(GA(Original))(w,mode);return;
+-    }
+-    // Native 82C510/82C960/82CD60/82D170 amount-controls branch, using the
+-    // available resource as maximum instead of 3228F0's 100%-threshold amount.
+-    const int available=number(w,0x20C);
+-    const int amount_id=Original==GA_82F030?0x3C:Original==GA_82F490?0x7A:0x4A;
+-    const int total_id=Original==GA_82F030?0x42:Original==GA_82F490?0x80:0x50;
+-    const int slider_id=Original==GA_82F030?0x4D:Original==GA_82F490?0x8B:0x5B;
+-    const int marker_id=Original==GA_82F030?0x49:Original==GA_82F490?0x87:0x57;
+-    int selected=number(w,0x210);if(selected<0)selected=0;if(selected>available)selected=available;
+-    number(w,0x210)=selected;number(w,0x21C)=available;
+-    fn<void(__fastcall *)(Obj,int,int)>(GA(GA_931D40))(w+0x130,amount_id,1);
+-    wchar_t value[64];swprintf_s(value,L"%d",selected);text(w,amount_id,value);
+-    swprintf_s(value,L"/%d",available);text(w,total_id,value);
+-    Obj slider=fn<Obj(__fastcall *)(Obj,int)>(GA(GA_92F390))(w+0x130,slider_id);
+-    if(!slider)return;
+-    (*reinterpret_cast<void(__fastcall **)(Obj,int)>(pointer(slider,0)+0xD0))(slider,1);
+-    fn<void(__fastcall *)(Obj,int)>(GA(GA_85D490))(slider,available);
+-    fn<void(__fastcall *)(Obj,int)>(GA(GA_85D4D0))(slider,available);
+-    fn<void(__fastcall *)(Obj,int)>(GA(GA_85F2B0))(slider,selected);
+-    fn<void(__fastcall *)(Obj,int,int)>(GA(GA_931DA0))(w+0x130,marker_id,0);
+-}
+-template<unsigned Original> static void __fastcall redraw(Obj w,float value) {
+-    fn<void(__fastcall *)(Obj,float)>(GA(Original))(w,value);
+-    if(!over(w))return;
+-    int raw=number(w,0x218);if(raw>=0)return;
+-    const int defense_id=Original==GA_82FD50?0x75:Original==GA_8300B0?0x56:0x83;
+-    wchar_t label[64];swprintf_s(label,L"%d%%",100-raw);text(w,defense_id,label);
+-}
+-static void *replacements[]={reinterpret_cast<void *>(&frame),reinterpret_cast<void *>(&enter),reinterpret_cast<void *>(&leave),reinterpret_cast<void *>(&event),
+-    reinterpret_cast<void *>(&refresh<GA_82F030>),reinterpret_cast<void *>(&redraw<GA_82FD50>),
+-    reinterpret_cast<void *>(&refresh<GA_82EB90>),reinterpret_cast<void *>(&redraw<GA_830410>),
+-    reinterpret_cast<void *>(&refresh<GA_82F490>),reinterpret_cast<void *>(&redraw<GA_8300B0>),
+-    reinterpret_cast<void *>(&refresh<GA_82F8F0>),reinterpret_cast<void *>(&redraw<GA_830410>)};
++static void *replacements[]={reinterpret_cast<void *>(&frame),reinterpret_cast<void *>(&enter),reinterpret_cast<void *>(&leave),reinterpret_cast<void *>(&event)};
+ static CallLink links[sizeof(sites)/sizeof(sites[0])];
+ bool install() {
+     if(!guards_match())return false;
+-    rate_reduce=rate_reduce_rva();
+-    log_event("diplomacy_rate_form",rate_reduce!=0,rate_reduce?number(image,rate_reduce):-1);
+-    if(!rate_reduce)return false;
+     Obj relay=allocate_near(image+sites[0].rva);if(!relay)return false;
+-    void *targets[]={reinterpret_cast<void *>(&rate),reinterpret_cast<void *>(&rate),reinterpret_cast<void *>(&rate),
+-        reinterpret_cast<void *>(&rate),reinterpret_cast<void *>(&ai_response),reinterpret_cast<void *>(&resolve),reinterpret_cast<void *>(&final_phase)
++    void *targets[]={reinterpret_cast<void *>(&resolve),reinterpret_cast<void *>(&final_phase)
+ #ifndef NO_RUNTIME_LOG
+         ,reinterpret_cast<void *>(&native_roll)
+ #endif
+@@ -377,7 +238,7 @@ bool install() {
+         restore_link(final_tail_link);
+         log_event("diplomacy_intel_publish_rejected");return false;
+     }
+-    log_event("diplomacy_intel_installed",mod_features.diplomacy_overinvest,mod_features.diplomacy_counterturn);return true;
++    log_event("diplomacy_intel_installed",0,mod_features.diplomacy_counterturn);return true;
+ }
+ #endif
+ }
+diff --git a/src/native_split_install.inl b/src/native_split_install.inl
+index e6604fc..afc2857 100644
+--- a/src/native_split_install.inl
++++ b/src/native_split_install.inl
+@@ -246,8 +246,8 @@ static void split_feature_guards() {
+     // split_disable code 21 reserved: strategy_batch removed (2026-10-25, screen corruption).
+     if(f.area_index && !area_index_guards_match())split_disable(f.area_index,22); // area count entry, helpers and callers
+     if(f.path_fast && !path_fast_guards_match())split_disable(f.path_fast,23); // 183A30, helpers, body clear site and buffer ownership
+-    if((f.diplomacy_overinvest || f.diplomacy_counterturn) && !diplomacy_intel_guards_match()) {
+-        split_disable(f.diplomacy_overinvest,24);split_disable(f.diplomacy_counterturn,25);
++    if(f.diplomacy_counterturn && !diplomacy_intel_guards_match()) {
++        split_disable(f.diplomacy_counterturn,25);
+     }
+     if(f.advisor_briefing && !advisor_briefing_guards_match())split_disable(f.advisor_briefing,26);
+     if(f.terrain_edit && !terrain_edit_guards_match())split_disable(f.terrain_edit,27);
+diff --git a/tests/address_guard_fixture.cpp b/tests/address_guard_fixture.cpp
+index 66c3157..0e71b94 100644
+--- a/tests/address_guard_fixture.cpp
++++ b/tests/address_guard_fixture.cpp
+@@ -75,7 +75,7 @@ static unsigned char *map_exe(const char *path) {
+ }
+ #define FLAGS(X) X(merit) X(awards) X(recruit) X(injury) X(recruit_ai) X(awards_ai) X(injury_herbal) X(domestic) X(population) \
+     X(region_officers) X(domestic_free) X(region_officer_traits) X(battle_rules) X(loyalty) X(terrain_edit) \
+-    X(building_destruction_all) X(building_destruction_boost) X(diplomacy_overinvest) X(diplomacy_counterturn) X(damage_preview) X(traits9) X(tooltip_collab) \
++    X(building_destruction_all) X(building_destruction_boost) X(diplomacy_counterturn) X(damage_preview) X(traits9) X(tooltip_collab) \
+     X(stats200) X(battle_deaths) X(scenery_skip) X(stats200_growth) X(speed_buttons) X(occupy_fast) X(fast_save) \
+     X(caravan_stay) X(fast_menu) X(advisor_briefing) X(appear_batch) X(area_index) X(path_fast) X(face_keep) X(face_prefetch) \
+     X(stat_exp) X(dispatch_days) X(mediation_plus) X(drag_learn) X(lord_change) X(tactic_priority) X(distance) X(name_lookup) X(layout_keep) \
+diff --git a/tests/diplomacy_intel_fixture.cpp b/tests/diplomacy_intel_fixture.cpp
+index 6921d19..56ac89b 100644
+--- a/tests/diplomacy_intel_fixture.cpp
++++ b/tests/diplomacy_intel_fixture.cpp
+@@ -69,7 +69,7 @@ static void __fastcall mock_cleanup(Obj) {++cleanups;actors_live=false;footer_vi
+ static void __fastcall mock_phase(Obj s) {
+     ++phase_calls;hide_ui();
+     number(button_mem,0x40)&=~2;number(child_mem,0x40)&=~2;
+-    if(simulate_ai){int raw=number(s,0x594);simulated_spent+=ai_response(11,cmd_mem,0,&raw);number(s,0x594)=raw;}
++    if(simulate_ai){int raw=number(s,0x594);simulated_spent+=mock_ai(11,cmd_mem,0,&raw);number(s,0x594)=raw;}   // the native AI response (no mod hook since 2026-12-07)
+     const int result=resolve(force_mem,person_mem,target_mem,command_kind,cmd_mem,number(s,0x594),0);
+     number(s,0x4F8)=result;number(s,0x4D8)=result?12:13;
+     // Actual generated machine gate, followed by the native UI teardown model.
+@@ -106,7 +106,7 @@ static void *fixture_function(unsigned rva) {
+ }
+ static void setup() {
+     actors_live=true;cleanups=0;simulate_ai=false;simulated_spent=0;footer_visible=true;portrait_visible[0]=portrait_visible[1]=true;late_ui_exit=false;footer_reopens=portrait_reopens=0;hidden_mode=1;memset(cursor_mem,0,sizeof(cursor_mem));memset(actors_mem,0,sizeof(actors_mem));
+-    pending={};final_scope=nullptr;mod_features.diplomacy_overinvest=true;mod_features.diplomacy_counterturn=true;
++    pending={};final_scope=nullptr;mod_features.diplomacy_counterturn=true;
+     memset(state_mem,0,sizeof(state_mem));memset(window_mem,0,sizeof(window_mem));
+     pending.state=state_mem;pending.thread=GetCurrentThreadId();last_player=true;command_kind=8;point(state_mem,0x478,actors_mem);point(actors_mem,0x190,portrait3_mem);point(actors_mem,0x198,portrait4_mem);
+     point(state_mem,0x4C0,view_mem);point(state_mem,0x4B0,cmd_mem);point(view_mem,0x188,window_mem);
+@@ -139,51 +139,14 @@ int main(int argc,char **argv) {
+     setup();check(tail_gate(state_mem)==1,"normal gate restores displaced MOV EDX,1");
+     pending.round.deferred=true;check(tail_gate(state_mem)==2,"only the deferred current state skips UI teardown");
+     check(tail_gate(window_mem)==1,"another state cannot skip native teardown");pending.round.deferred=false;
+-    Coefficients c{100,100,100,1,100,0};
+-    check(score(50,150,true,c)==-50,"150 points produce a 50-point defense reserve");
+-    check(score(50,150,true,c,70.0)==-20 && score(50,150,true,c,0.0)==-50,"324BC0 8th argument scales the amount term by 70/100 before the coefficient ratio");
+-    check(score(-50,100,true,c)==-150,"second user investment accumulates reserve");
+-    check(preserve_reserve(-80,25)==-55,"AI 25-point response consumes only part of reserve");
+     check(probability(-55)==0 && probability(160)==100,"final probabilities bounded");
+-    check(score(50,INT32_MAX,true,c)<-1000000,"large available resource avoids native intermediate overflow");
+-    check(score(50,0,true,c)==50 && score(50,-1,true,c)==50,"zero and negative investment");
+-    check(score(50,100,true,{})==50,"invalid coefficients fail closed");
+-    for(int base=0;base<=100;++base)for(int amount=0;amount<1000;amount+=7) {
+-        const double native_value=(base-(static_cast<double>(amount)/(base/100.0+1)))*10000;
+-        const int expected=static_cast<int>(std::round(native_value))/10000;
+-        check(score(base,amount,true,c)==expected,"normal-range rounding matches assembly integer division");
+-    }
+     for(bool a:{false,true})for(bool incoming_flag:{false,true})for(bool fixed:{false,true}) {
+         Round r;check(r.defer(a,incoming_flag,fixed)==(a && incoming_flag && !fixed),"counterturn eligibility matrix");
+         if(r.deferred) {check(r.reopen(),"extra round opens");check(!r.defer(true,true,false),"extra cannot defer again");check(!r.reopen(),"duplicate reopen rejected");r.finish();check(!r.defer(true,true,false),"completed round cannot restart");}
+     }
+     setup();check(enter(state_mem)==17 && pending.state==state_mem && !pending.round.extra,"fresh negotiation resets lifetime state");
+-    setup();number(state_mem,0x594)=-80;number(window_mem,0x214)=-80;number(window_mem,0x210)=INT32_MAX;
+-    refresh<GA_82F490>(window_mem,0);
+-    check(slider_max==10000 && slider_total==10000 && slider_value==10000 && last_lookup==0x8B,"prisoner slider uses correct IDs and available balance");
+-    check(labels[0x7A]==L"10000" && labels[0x80]==L"/10000","prisoner selected and remaining labels");
+-    refresh<GA_82F030>(window_mem,0);check(last_lookup==0x4D,"goodwill slider IDs");
+-    refresh<GA_82EB90>(window_mem,0);check(last_lookup==0x5B,"alliance slider IDs");
+-    refresh<GA_82F8F0>(window_mem,0);check(last_lookup==0x5B,"attack request slider IDs");
+-    redraw<GA_8300B0>(window_mem,-1);check(labels[0x56]==L"180%","prisoner reserve is visible");
+-    redraw<GA_82FD50>(window_mem,-1);check(labels[0x75]==L"180%","goodwill reserve is visible");
+-    redraw<GA_830410>(window_mem,-1);check(labels[0x83]==L"180%","alliance/request reserve is visible");
+-    check(rate(force_mem,person_mem,target_mem,8,-50,100,1,0)==-150,"native rate wrapper preserves reserve");
+-    {   // local10 G4: the 8-argument form (synthetic global holding 70)
+-        number(image,0x3000)=70;rate_reduce=0x3000;rate_reduced_seen=-1;
+-        check(rate(force_mem,person_mem,target_mem,8,-50,100,1,1)==-120,"reduced investment term (70 percent) in the modified rate");
+-        check(rate(force_mem,person_mem,target_mem,8,-50,100,1,0)==-150,"unreduced call keeps the full term");
+-        mod_features.diplomacy_overinvest=false;rate_reduced_seen=-1;
+-        check(rate(force_mem,person_mem,target_mem,8,50,10,1,1)==40 && rate_reduced_seen==1,"unmodified rate forwards the 8th argument to the original");
+-        mod_features.diplomacy_overinvest=true;number(image,0x3000)=0;
+-        check(rate(force_mem,person_mem,target_mem,8,-50,100,1,1)==-150 && rate_reduced_seen==1,"non-positive reduction falls back to the native call");
+-    }
+-    const unsigned before_paint=paints;mod_features.diplomacy_overinvest=false;refresh<GA_82F490>(window_mem,0);check(paints==before_paint+1,"disabled investment feature uses native painter");
+-    check(rate(force_mem,person_mem,target_mem,8,50,10,1,0)==40,"disabled rate forwards to original");
+     setup();last_player=false;check(!incoming(window_mem),"player-initiated negotiation excluded");
+     setup();command_kind=7;check(!incoming(window_mem),"surrender excluded");
+-    setup();number(window_mem,0x220)=1;check(!over(window_mem),"fixed result excludes overinvestment");
+-    setup();final_scope=state_mem;int raw=-80;check(ai_response(11,cmd_mem,0,&raw)==100 && raw==-55,"actual AI wrapper preserves excess after native decision");final_scope=nullptr;
+     setup();phase_calls=resolves=events=0;number(state_mem,0x594)=60;
+     final_phase(state_mem);
+     check(phase_calls==1 && resolves==0 && events==0,"first final AI phase defers both RNG and close event");
+@@ -198,7 +161,7 @@ int main(int argc,char **argv) {
+     for(int k:{4,5,8,9}) for(int mode:{1,2}) {
+         setup();command_kind=k;hidden_mode=mode;hide_ui();mock_generic_footer(cursor_mem);
+         check(!footer_visible,"regression: generic footer open skips both native hidden modes");
+-        phase_calls=resolves=events=ai_calls=0;simulate_ai=true;number(state_mem,0x594)=-80;
++        phase_calls=resolves=events=ai_calls=0;simulate_ai=true;number(state_mem,0x594)=40;
+         final_phase(state_mem);
+         check(footer_visible && portrait_visible[0] && portrait_visible[1] && actors_live,"extra turn restores both round buttons and both negotiators for every incoming kind");
+         unsigned opens=portrait_reopens,footer_opens=footer_reopens;late_ui_exit=true;frame(state_mem,nullptr,nullptr,nullptr);
+@@ -210,13 +173,13 @@ int main(int argc,char **argv) {
+         check(!actors_live && !footer_visible && !portrait_visible[0] && !portrait_visible[1] && portrait_reopens==opens && footer_reopens==footer_opens && cleanups==1 && resolves==1,"final choice exits once and frame guard never resurrects completed UI");
+     }
+     for(int k:{4,5,8,9}) {
+-        setup();command_kind=k;simulate_ai=true;number(state_mem,0x594)=-80;
++        setup();command_kind=k;simulate_ai=true;number(state_mem,0x594)=40;
+         phase_calls=resolves=events=ai_calls=0;
+         final_phase(state_mem);
+-        check(ai_calls==1 && simulated_spent==100 && number(state_mem,0x594)==-55,"AI spends once and absorbs only part of the 180-percent defense reserve");
+-        check(pending.round.extra && actors_live && (number(button_mem,0x40)&2) && number(window_mem,0x214)==-55,"all four incoming negotiation kinds retain actors, decision button and excess on the extra turn");
+-        number(state_mem,0x594)=-155;number(state_mem,0x4D8)=11;final_phase(state_mem);
+-        check(phase_calls==1 && ai_calls==1 && simulated_spent==100 && resolves==1 && last_resolve==0,"extra overinvestment resolves once with bounded probability and no repeated AI spend");
++        check(ai_calls==1 && simulated_spent==100 && number(state_mem,0x594)==65,"AI spends once before the extra turn");
++        check(pending.round.extra && actors_live && (number(button_mem,0x40)&2) && number(window_mem,0x214)==65,"all four incoming negotiation kinds retain actors, decision button and the latest probability on the extra turn");
++        number(state_mem,0x594)=20;number(state_mem,0x4D8)=11;final_phase(state_mem);
++        check(phase_calls==1 && ai_calls==1 && simulated_spent==100 && resolves==1 && last_resolve==20,"extra reply resolves once with no repeated AI spend");
+         check(cleanups==1 && events==1 && !actors_live && pending.round.done,"each negotiation completes its UI exactly once after the player's decision");
+     }
+ #ifndef NO_RUNTIME_LOG
+@@ -237,12 +200,6 @@ int main(int argc,char **argv) {
+     auto size=input.tellg();check(size>0 && size<0x1342000,"retained text size");input.seekg(0);input.read(reinterpret_cast<char *>(image+0x1000),size);check(static_cast<bool>(input),"retained native text loaded");
+     for(const auto &slot:slots)point(image,slot.rva,image+slot.original);
+     check(guards_match(),"real native functions, callers, tail and slots match before installation");
+-    {   // 324BC0 is the 8-argument form: cmp dword [rsp+0x68],0 at +0xA9, movd xmm0,[rip+disp] at +0xC0
+-        const unsigned r=GA(GA_324BC0),g=rate_reduce_rva();
+-        check(g==0x1A4B884,"8-argument form decodes the percentage global (its value 70 is read from the data section by tests/verify_diplomacy_intel.py; the fixture image holds .text only)");
+-        image[r+0xC1]^=1;check(rate_reduce_rva()==0,"changed movd opcode rejects the 8-argument form");image[r+0xC1]^=1;
+-        check(rate_reduce_rva()==g && guards_match(),"form restored");
+-    }
+     image[final_tail]^=1;check(!diplomacy_intel::install() && !final_tail_link.published,"foreign tail prevents every hook publication");image[final_tail]^=1;
+     check(diplomacy_intel::install() && final_tail_link.published && image[final_tail]==0xE9,"actual native tail gate and existing hooks publish together");
+     Obj installed_relay=image+sites[0].rva+5+links[0].redirected;
+diff --git a/tests/verify_diplomacy_intel.py b/tests/verify_diplomacy_intel.py
+index e778d17..b0f1ee3 100644
+--- a/tests/verify_diplomacy_intel.py
++++ b/tests/verify_diplomacy_intel.py
+@@ -1,152 +1,85 @@
+-import sys as _s, os as _o; _s.path.insert(0, _o.path.dirname(_o.path.abspath(__file__))); import ga_expand  # user 2026-11-05 patch resilience: sources spell addresses as GA(GA_x)
+-"""Offline CE KO evidence. Never starts a game or opens a process."""
+-from pathlib import Path
+-import hashlib
+-import json
+-import re
+-import struct
+-
+-P=Path(__file__).resolve().parents[1]
+-b=(P/'build/ui_native_analysis/editor83_b25953386/game.exe.unpacked.exe').read_bytes()
+-capture=(P/'build/ui_native_analysis/fixture/1a4a447d_text.bin').read_bytes()
+-checks=0
+-def check(ok,label):
+-    global checks
+-    checks+=1
+-    assert ok,label
+-check(hashlib.sha256(b).hexdigest()=='1a4a447d14e68c40ad2a5107c29c7341c10eee8fc297a7b35032900c341dbcaa','decoded identity')
+-check(hashlib.sha256((P.parent/'SAN14CE_KO.exe').read_bytes()).hexdigest() in ('87ed4e46590e0939c9efcaef14fa0f892917604dfda86e0a4be319fccffa2d6a','782cf229a56cdde2b95399e0e7536740b3f5e96bea702679365e4dad061abdce'),'original Steam identity') # Steam EXE: 87ed4e46 = before the 2026-11-05 update (the decoded evidence below), 782cf229 = buildid 25953386 (its decoded copy is checked at the end; nothing weakened)
+-pe=struct.unpack_from('<I',b,60)[0]
+-st=pe+24+struct.unpack_from('<H',b,pe+20)[0]
+-sects=[struct.unpack_from('<IIII',b,st+i*40+8) for i in range(struct.unpack_from('<H',b,pe+6)[0])]
+-def read(a,n):
+-    for _,va,rs,ro in sects:
+-        if va<=a and a+n<=va+rs:return b[ro+a-va:ro+a-va+n]
+-    raise ValueError(hex(a))
+-def fnv(data):
+-    h=0xcbf29ce484222325
+-    for v in data:h=((h^v)*0x100000001b3)&0xffffffffffffffff
+-    return h
+-profile=(P/'src/diplomacy_intel_profile.h').read_text(encoding='utf-8')
+-code,slots,sites=profile.split('static const Slot slots[]={')[0],profile.split('static const Slot slots[]={')[1].split('};')[0],profile.split('static const Site sites[]={')[1].split('};')[0]
+-for aa,nn,hh in re.findall(r'\{0x([0-9A-F]+),0x([0-9A-F]+),0x([0-9A-F]+)ull\}',code):
+-    a,n,h=int(aa,16),int(nn,16),int(hh,16)
+-    check(fnv(read(a,n))==h,f'code hash {aa}')
+-    check(read(a,n)==capture[a-0x1000:a-0x1000+n],f'retained capture {aa}')
+-for aa,tt in re.findall(r'\{0x([0-9A-F]+),0x([0-9A-F]+)\}',slots):
+-    a,t=int(aa,16),int(tt,16)
+-    check(struct.unpack('<Q',read(a,8))[0]==0x140000000+t,f'original vtable slot {aa}')
+-for aa,tt in re.findall(r'\{0x([0-9A-F]+),0x([0-9A-F]+)\}',sites):
+-    a,t=int(aa,16),int(tt,16)
+-    check(read(a,1)==b'\xe8' and a+5+struct.unpack('<i',read(a+1,4))[0]==t,f'original call {aa}')
+-# User 2026-10-28 live PID9808: modpack 0x231AFB and advisor 930D20 relay made
+-# guards fail and disabled both settings. Known same-mod windows hash as original.
+-inl=(P/'src/native_diplomacy_intel.inl').read_text(encoding='utf-8-sig')
+-modpack_src=(P/'src/native_modpack.inl').read_text(encoding='utf-8-sig')
+-# 2026-11-06 G1-d: the modpack ability-cap window is no longer a fixed table row; both modules find it at run time (JE rel8, NOP3,
+-# target MOV ESI,100) and the diplomacy guard treats the 5-byte target as original when it holds the MOV or an E9 relay jump.
+-R=0x231AFB
+-check('unsigned r=0x231AFB;' in inl and 'unsigned r=0x231AFB;' in modpack_src,'both modules anchor the short-form window at the same address')
+-CLAMP=R+2+struct.unpack('<b',read(R+1,1))[0]
+-check(read(R,1)==b'\x74' and read(R+2,3)==bytes([0x0F,0x1F,0x00]) and R+5<CLAMP<R+0x80 and read(CLAMP,5)==bytes([0xBE,0x64,0,0,0]),'modpack short-form window found by pattern in the current image (JE rel8, NOP3, target MOV ESI,100)')
+-check('image[t]==0xE9 || !ga::mcmp_at(image,t,mov,5)?t:0' in inl and 'return mov[rva-t]' in inl,'modpack window accepted (original MOV or E9 relay)')
+-check(read(0x231770,0x4B5)[CLAMP-0x231770:CLAMP-0x231770+5]==bytes([0xBE,0x64,0,0,0]),'the window lies inside the 231770 guard range')
+-check('{0x9332B0,5,{0x48,0x89,0x5C,0x24,0x08},{0xE9},true}' in inl,'advisor relay window accepted')
+-check(read(0x9332B0,5)==bytes([0x48,0x89,0x5C,0x24,0x08]),'known advisor window original bytes')
+-advisor=(P/'src/native_advisor_briefing.inl').read_text(encoding='utf-8-sig')
+-check('prepare_link(text_link,0x9332B0,0xE9,relay)' in advisor,'advisor 930D20 uses JMP relay')
+-def masked(a,n,patches):
+-    data=bytearray(read(a,n))
+-    for pa,pb in patches:
+-        if a<=pa and pa+len(pb)<=a+n:data[pa-a:pa-a+len(pb)]=pb
+-    return bytes(data)
+-def emulate(a,n,patches):
+-    data=bytearray(masked(a,n,patches))
+-    for ka,orig,alt,anyjmp in [(CLAMP,bytes([0xBE,0x64,0,0,0]),b'\xe9',True),(0x9332B0,bytes([0x48,0x89,0x5C,0x24,0x08]),b'\xe9',True)]:
+-        if a<=ka<a+n:
+-            w=bytes(data[ka-a:ka-a+len(orig)])
+-            if w==orig or (w[0]==0xE9 if anyjmp else w==alt):data[ka-a:ka-a+len(orig)]=orig
+-            # local10 G4 (G1-d): the source no longer rejects a foreign change in a known window by itself (the window moves with the build);
+-            # the bytes stay as found and the guard hash must then differ from the original's.
+-    return fnv(data)
+-guards={int(x,16):(int(y,16),int(z,16)) for x,y,z in re.findall(r'\{0x([0-9A-F]+),0x([0-9A-F]+),0x([0-9A-F]+)ull\}',code)}
+-patched=[(CLAMP,b'\xe9\x11\x22\x33\x44'),(0x9332B0,b'\xe9\xdb\xf2\x58\xff')]
+-check(emulate(0x231770,*[guards[0x231770][0]],patched)==guards[0x231770][1],'22FCE0 guard passes with modpack ability cap')
+-check(emulate(0x9332B0,*[guards[0x9332B0][0]],patched)==guards[0x9332B0][1],'930D20 guard passes with advisor relay')
+-check(emulate(0x231770,guards[0x231770][0],[(CLAMP,b'\x90'*5)])!=guards[0x231770][1],'unknown change in known window still rejected (hash differs)')
+-check(emulate(0x9332B0,guards[0x9332B0][0],[(0x9332B0,b'\xcc\x90\x90\x90\x90')])!=guards[0x9332B0][1],'non-jump change at 930D20 still rejected (hash differs)')
+-check(fnv(masked(0x231770,guards[0x231770][0],[(0x231780,b'\xcc')]))!=guards[0x231770][1],'change outside known window still rejected')
+-# User 2026-11-03: verify the native calls and the hidden-mode exclusion independently.
+-for at in (0x816FB4,0x81711E):
+-    check(read(at,1)==b'\xe8' and at+5+struct.unpack('<i',read(at+1,4))[0]==0x858910,'original phase-seven resumes the footer with 858910 (former 856620)')
+-check(read(0x85881C,7)==bytes.fromhex('ffc883f8010f86'),'generic footer opener excludes modes one and two')
+-check(struct.unpack('<Q',read(0x1460C70,8))[0]==0x140813940,'frame hook retains native four-argument state handler')
+-
+-check(read(0x326F48,4)==bytes.fromhex('3bc77d70'),'native resolver uses strict draw < chance after the original draw')
+-check(read(0x818EC6,5)==bytes.fromhex('ba01000000'),'tail gate replaces one whole MOV EDX,1 after the resolver result is consumed')
+-check(read(0x818EC6,5)==capture[0x818EC6-0x1000:0x818ECB-0x1000],'independent retained tail instruction')
+-check(read(0x818ECB,3)==bytes.fromhex('488bce') and read(0x818F77,4)==bytes.fromhex('488b4590'),'normal resume restores RSI argument; skipped UI path resumes at native container cleanup')
+-source=(P/'src/native_diplomacy_intel.inl').read_text(encoding='utf-8')
+-check('number(button,0x40)|=2;' in source and 'number(child,0x40)|=2;' in source,'decision visibility matches native phase-seven OR, not an inverted clear')
+-check('absolute_jump(at+21,cleanup)' in source and 'absolute_jump(at+40,resume)' in source and 'restore_link(final_tail_link)' in source,'deferred-only tail gate retains both native continuations and publication rollback')
+-# 2026-11-07: former decomp_cache asm checks re-derived from the current build's ghidra export (calls.tsv/datarefs.tsv) and image bytes.
+-G=P/'research/ghidra_full/1a4a447d14e68c40'
+-gcalls=(G/'calls.tsv').read_text(encoding='utf-8');gdata=(G/'datarefs.tsv').read_text(encoding='utf-8')
+-for row in ('00818600\t00818A4D\t00806DA0\tdirect','00818600\t00818E96\t00326ED0\tdirect','00818600\t00818F1E\t\tindirect','00813940\t00813A6D\t00818600\tdirect','00324BC0\t00324C10\t00231770\tdirect'):
+-    check(row in gcalls,'assembly ABI/flow (ghidra calls) '+row.replace('\t',' '))
+-check(read(0x818F1E,6)==bytes.fromhex('ff9090010000'),'phase-seven virtual call [rax+0x190]')
+-for at in (0x324C76,0x324C90):
+-    check(read(at,4)==bytes.fromhex('f20f5e15') and ('%08X\t00324BC0\t01345C10\tREAD'%at) in gdata,'rate function divides by the amount divisor (ghidra datarefs) %X'%at)
+-check(read(0x324DE3,4)==bytes.fromhex('f20f2cc8'),'rate function converts with CVTTSD2SI ECX,XMM0')
+-check(struct.unpack('<d',read(0x1345c10,8))[0]==100,'native amount divisor')
+-check(struct.unpack('<d',read(0x13b5b48,8))[0]==10000,'native rounding scale')
+-def ghidra_c(rva):   # decompiled body of FUN_140<rva> from the current build's ghidra export
+-    pat=re.compile(r'\n[A-Za-z_][^\n(]*FUN_140%06x\('%rva)
+-    for f in sorted((G/'c').glob('*.c')):
+-        t=f.read_text(encoding='utf-8',errors='replace');m=pat.search(t)
+-        if m:return t[m.start():t.find('\n}\n',m.start())]
+-    raise KeyError(hex(rva))
+-# the four per-screen builders (former 82C960/82C510/82CD60/82D170) in the current build, found by their control-id sets
+-for original,ids in [('0082F030',[0x3c,0x42,0x4d,0x49]),('0082EB90',[0x4a,0x50,0x5b,0x57]),('0082F490',[0x7a,0x80,0x8b,0x87]),('0082F8F0',[0x4a,0x50,0x5b,0x57])]:
+-    c=ghidra_c(int(original,16))
+-    check('param_1 + 0x1d8' in c,'screen builder reads the owner state '+original)
+-    for i in ids:check(hex(i) in c,'screen-specific native control '+original+':'+hex(i))
+-for key in ['diplomacy_overinvest','diplomacy_counterturn']:
+-    for rel in ['installer/InstallerGui.cs','distribution/FeatureSelect.ps1','FeatureSelect.ps1']:
+-        check(key in (P/rel).read_text(encoding='utf-8-sig'),'catalog '+key+' '+rel)
+-from hub_text import hub_text   # 2026-11-16 multi-unit refactor: hub = native_core.inl + native_patch_core.inl + native_adapter.cpp
+-adapter=hub_text(P)
+-# 사용자 결정: 사용 중지 키 읽기 제거 2026-11-03.
+-check('f.diplomacy_overinvest = false; // retired 2026-11-03: native cap/marker restored; key no longer read' in adapter and
+-      not re.search(r'feature_key\(config, L"diplomacy", L"diplomacy_overinvest"',adapter),'retired key is not read')
+-check('f.diplomacy_counterturn = on && feature_key' in adapter,'parent gate')
+-# ---- local10 G4 5.2 (2026-11-06): the same feature on the decoded 1a4a447d copy (static evidence, not the live game) ----
+-nb=(P/'build/ui_native_analysis/editor83_b25953386/game.exe.unpacked.exe').read_bytes()
+-check(hashlib.sha256(nb).hexdigest()=='1a4a447d14e68c40ad2a5107c29c7341c10eee8fc297a7b35032900c341dbcaa','1a4a447d decoded identity')
+-npe=struct.unpack_from('<I',nb,60)[0]
+-nst=npe+24+struct.unpack_from('<H',nb,npe+20)[0]
+-nsects=[struct.unpack_from('<IIII',nb,nst+i*40+8) for i in range(struct.unpack_from('<H',nb,npe+6)[0])]
+-def nread(a,n):
+-    for _,va,rs,ro in nsects:
+-        if va<=a and a+n<=va+rs:return nb[ro+a-va:ro+a-va+n]
+-    raise ValueError(hex(a))
+-def nrip(at,ln):return at+ln+struct.unpack('<i',nread(at+ln-4,4))[0]
+-RATE=0x324BC0
+-check(nread(RATE+0xA9,5)==bytes.fromhex('837c246800') and nread(RATE+0xC0,4)==bytes.fromhex('660f6e05'),'324BC0 has the 8th-argument compare at +0xA9 and the movd at +0xC0')
+-check(nrip(RATE+0xC0,8)==0x1A4B884 and struct.unpack('<i',nread(0x1A4B884,4))[0]==70,'8th argument scales by the global 1A4B884 = 70')
+-# four coefficient blocks in code order k9,k8,k5,k4 (dispatch sub ebx,4/1/3, cmp ebx,1 as in the original)
+-check(nread(0x324CA5,3)==bytes.fromhex('83eb04') and nread(0x324CAA,3)==bytes.fromhex('83eb01') and nread(0x324CAF,3)==bytes.fromhex('83eb03') and nread(0x324CB4,3)==bytes.fromhex('83fb01'),'dispatch sub ebx,4/1/3, cmp ebx,1')
+-blk=[(0x324CBD,[0x1A4B700,0x1A4B708,0x1A4B714,0x27D55C4,0x1A4B728]),(0x324CE0,[0x1A4B59C,0x1A4B5A8,0x1A4B5B4,0x27D55BC,0x1A4B5C8]),
+-     (0x324D03,[0x1A4B79C,0x1A4B7A4,0x1A4B7B0,0x27D55D0,0x1A4B7C4]),(0x324D26,[0x1A4B534,0x1A4B540,0x1A4B54C,0x27D55B8,0x1A4B560])]
+-for start,want in blk:
+-    ops=[(b'\x8b\x0d',6),(b'\x44\x8b\x05',7),(b'\x44\x8b\x0d',7),(b'\x8b\x15',6),(b'\x44\x8b\x15',7)]
+-    got=[];at=start
+-    for op,ln in ops:
+-        check(nread(at,len(op))==op,'coefficient block opcode %X'%at);got.append(nrip(at,ln));at+=ln
+-    check(got==want,'coefficient block %X decodes to the table ids'%start)
+-for at,tgt in ((0x830583,RATE),(0x82FEC3,RATE),(0x830223,RATE),(0x818A0E,RATE),(0x818A4D,0x806DA0),(0x818E96,0x326ED0)):
+-    check(nread(at,1)==b'\xe8' and at+5+struct.unpack('<i',nread(at+1,4))[0]==tgt,'new call %X -> %X'%(at,tgt))
+-check(nread(0x818EC6,5)==bytes.fromhex('ba01000000') and nread(0x818ECB,3)==bytes.fromhex('488bce'),'new tail MOV EDX,1 / MOV RCX,RSI')
+-check(nread(0x818F76,5)==bytes.fromhex('90488b4590'),'new container cleanup: NOP then mov rax,[rbp-0x70]')
+-# the 12 vtable slots and 8 call sites of the profile were checked above directly against this image (source ids are the current build's addresses since the 2026-11-07 re-base).
+-print(json.dumps(dict(status='diplomacy_intel_native_verified',checks=checks,code_guards=32,slots=12,sites=8,inline_gates=1,live_game=False)))
++import sys as _s, os as _o; _s.path.insert(0, _o.path.dirname(_o.path.abspath(__file__))); import ga_expand  # user 2026-11-05 patch resilience: sources spell addresses as GA(GA_x)
++"""Offline CE KO evidence. Never starts a game or opens a process."""
++from pathlib import Path
++import hashlib
++import json
++import re
++import struct
++
++P=Path(__file__).resolve().parents[1]
++b=(P/'build/ui_native_analysis/editor83_b25953386/game.exe.unpacked.exe').read_bytes()
++capture=(P/'build/ui_native_analysis/fixture/1a4a447d_text.bin').read_bytes()
++checks=0
++def check(ok,label):
++    global checks
++    checks+=1
++    assert ok,label
++check(hashlib.sha256(b).hexdigest()=='1a4a447d14e68c40ad2a5107c29c7341c10eee8fc297a7b35032900c341dbcaa','decoded identity')
++check(hashlib.sha256((P.parent/'SAN14CE_KO.exe').read_bytes()).hexdigest() in ('87ed4e46590e0939c9efcaef14fa0f892917604dfda86e0a4be319fccffa2d6a','782cf229a56cdde2b95399e0e7536740b3f5e96bea702679365e4dad061abdce'),'original Steam identity') # Steam EXE: 87ed4e46 = before the 2026-11-05 update (the decoded evidence below), 782cf229 = buildid 25953386 (its decoded copy is checked at the end; nothing weakened)
++pe=struct.unpack_from('<I',b,60)[0]
++st=pe+24+struct.unpack_from('<H',b,pe+20)[0]
++sects=[struct.unpack_from('<IIII',b,st+i*40+8) for i in range(struct.unpack_from('<H',b,pe+6)[0])]
++def read(a,n):
++    for _,va,rs,ro in sects:
++        if va<=a and a+n<=va+rs:return b[ro+a-va:ro+a-va+n]
++    raise ValueError(hex(a))
++def fnv(data):
++    h=0xcbf29ce484222325
++    for v in data:h=((h^v)*0x100000001b3)&0xffffffffffffffff
++    return h
++profile=(P/'src/diplomacy_intel_profile.h').read_text(encoding='utf-8')
++code,slots,sites=profile.split('static const Slot slots[]={')[0],profile.split('static const Slot slots[]={')[1].split('};')[0],profile.split('static const Site sites[]={')[1].split('};')[0]
++for aa,nn,hh in re.findall(r'\{0x([0-9A-F]+),0x([0-9A-F]+),0x([0-9A-F]+)ull\}',code):
++    a,n,h=int(aa,16),int(nn,16),int(hh,16)
++    check(fnv(read(a,n))==h,f'code hash {aa}')
++    check(read(a,n)==capture[a-0x1000:a-0x1000+n],f'retained capture {aa}')
++for aa,tt in re.findall(r'\{0x([0-9A-F]+),0x([0-9A-F]+)\}',slots):
++    a,t=int(aa,16),int(tt,16)
++    check(struct.unpack('<Q',read(a,8))[0]==0x140000000+t,f'original vtable slot {aa}')
++for aa,tt in re.findall(r'\{0x([0-9A-F]+),0x([0-9A-F]+)\}',sites):
++    a,t=int(aa,16),int(tt,16)
++    check(read(a,1)==b'\xe8' and a+5+struct.unpack('<i',read(a+1,4))[0]==t,f'original call {aa}')
++# 2026-12-07: diplomacy_overinvest archived; the 231770 (modpack window) and 930D20 (advisor window) guards went with it.
++# User 2026-11-03: verify the native calls and the hidden-mode exclusion independently.
++for at in (0x816FB4,0x81711E):
++    check(read(at,1)==b'\xe8' and at+5+struct.unpack('<i',read(at+1,4))[0]==0x858910,'original phase-seven resumes the footer with 858910 (former 856620)')
++check(read(0x85881C,7)==bytes.fromhex('ffc883f8010f86'),'generic footer opener excludes modes one and two')
++check(struct.unpack('<Q',read(0x1460C70,8))[0]==0x140813940,'frame hook retains native four-argument state handler')
++
++check(read(0x326F48,4)==bytes.fromhex('3bc77d70'),'native resolver uses strict draw < chance after the original draw')
++check(read(0x818EC6,5)==bytes.fromhex('ba01000000'),'tail gate replaces one whole MOV EDX,1 after the resolver result is consumed')
++check(read(0x818EC6,5)==capture[0x818EC6-0x1000:0x818ECB-0x1000],'independent retained tail instruction')
++check(read(0x818ECB,3)==bytes.fromhex('488bce') and read(0x818F77,4)==bytes.fromhex('488b4590'),'normal resume restores RSI argument; skipped UI path resumes at native container cleanup')
++source=(P/'src/native_diplomacy_intel.inl').read_text(encoding='utf-8')
++check('number(button,0x40)|=2;' in source and 'number(child,0x40)|=2;' in source,'decision visibility matches native phase-seven OR, not an inverted clear')
++check('absolute_jump(at+21,cleanup)' in source and 'absolute_jump(at+40,resume)' in source and 'restore_link(final_tail_link)' in source,'deferred-only tail gate retains both native continuations and publication rollback')
++# 2026-11-07: former decomp_cache asm checks re-derived from the current build's ghidra export (calls.tsv/datarefs.tsv) and image bytes.
++G=P/'research/ghidra_full/1a4a447d14e68c40'
++gcalls=(G/'calls.tsv').read_text(encoding='utf-8');gdata=(G/'datarefs.tsv').read_text(encoding='utf-8')
++for row in ('00818600\t00818A4D\t00806DA0\tdirect','00818600\t00818E96\t00326ED0\tdirect','00818600\t00818F1E\t\tindirect','00813940\t00813A6D\t00818600\tdirect','00324BC0\t00324C10\t00231770\tdirect'):
++    check(row in gcalls,'assembly ABI/flow (ghidra calls) '+row.replace('\t',' '))
++check(read(0x818F1E,6)==bytes.fromhex('ff9090010000'),'phase-seven virtual call [rax+0x190]')
++for key in ['diplomacy_counterturn']:
++    for rel in ['installer/InstallerGui.cs','distribution/FeatureSelect.ps1','FeatureSelect.ps1']:
++        check(key in (P/rel).read_text(encoding='utf-8-sig'),'catalog '+key+' '+rel)
++from hub_text import hub_text   # 2026-11-16 multi-unit refactor: hub = native_core.inl + native_patch_core.inl + native_adapter.cpp
++adapter=hub_text(P)
++check(not re.search(r'diplomacy_overinvest',adapter),'archived key is not read (2026-12-07)')
++check('f.diplomacy_counterturn = on && feature_key' in adapter,'parent gate')
++# ---- local10 G4 5.2 (2026-11-06): the same feature on the decoded 1a4a447d copy (static evidence, not the live game) ----
++nb=(P/'build/ui_native_analysis/editor83_b25953386/game.exe.unpacked.exe').read_bytes()
++check(hashlib.sha256(nb).hexdigest()=='1a4a447d14e68c40ad2a5107c29c7341c10eee8fc297a7b35032900c341dbcaa','1a4a447d decoded identity')
++npe=struct.unpack_from('<I',nb,60)[0]
++nst=npe+24+struct.unpack_from('<H',nb,npe+20)[0]
++nsects=[struct.unpack_from('<IIII',nb,nst+i*40+8) for i in range(struct.unpack_from('<H',nb,npe+6)[0])]
++def nread(a,n):
++    for _,va,rs,ro in nsects:
++        if va<=a and a+n<=va+rs:return nb[ro+a-va:ro+a-va+n]
++    raise ValueError(hex(a))
++def nrip(at,ln):return at+ln+struct.unpack('<i',nread(at+ln-4,4))[0]
++for at,tgt in ((0x818E96,0x326ED0),(0x813A6D,0x818600)):
++    check(nread(at,1)==bytes([0xE8]) and at+5+struct.unpack('<i',nread(at+1,4))[0]==tgt,'new call %X -> %X'%(at,tgt))
++check(nread(0x818EC6,5)==bytes.fromhex('ba01000000') and nread(0x818ECB,3)==bytes.fromhex('488bce'),'new tail MOV EDX,1 / MOV RCX,RSI')
++check(nread(0x818F76,5)==bytes.fromhex('90488b4590'),'new container cleanup: NOP then mov rax,[rbp-0x70]')
++# the 4 vtable slots and 3 call sites of the profile were checked above directly against this image (source ids are the current build's addresses since the 2026-11-07 re-base).
++print(json.dumps(dict(status='diplomacy_intel_native_verified',checks=checks,code_guards=15,slots=4,sites=3,inline_gates=1,live_game=False)))
+diff --git a/tests/verify_installer_gui.py b/tests/verify_installer_gui.py
+index 68c0bcc..1b3be32 100644
+--- a/tests/verify_installer_gui.py
++++ b/tests/verify_installer_gui.py
+@@ -66,8 +66,7 @@ ok('f.departures = f.group_advance = f.support = false;' in adapter and
+ for key in ('departures','group_advance','support'):
+     ok(not re.search(r'feature_key\(config, L"combat", L"%s"'%key,adapter),'retired combat key is not read: '+key)
+ ok('retired 2026-10-28 (mission_v2 conflict); keys no longer read' in adapter,'DLL combat retirement decision recorded')
+-ok('f.diplomacy_overinvest = false; // retired 2026-11-03: native cap/marker restored; key no longer read' in adapter and
+-   not re.search(r'feature_key\(config, L"diplomacy", L"diplomacy_overinvest"',adapter),'retired diplomacy key is not read')
++ok('diplomacy_overinvest' not in adapter,'archived diplomacy key is not read (2026-12-07)')
+ ok('Catalog.Counted(f) && !Catalog.Retired.Contains(f.Id)' in gui and 'public static bool Counted(Feature f) { return !f.IsMaster || !Items.Any(c => !c.IsMaster && c.Group == f.Key); }' in gui,'tab denominator excludes retired rows and group masters, counts a standalone master (맵에디터)')
+ ok(menu.count("Retired=$true;")==74 and   # 2026-12-07 +1 domestic_direct;   # 2026-12-07 +3 (merit_friendship, merit_bond16, stats200_growth); 2026-12-07 +23 (combat switch consolidation); 2026-12-06 +2 (traits9, stats200 into the scenario editor); 10.9 stage 1 +5 (build keys)
+      # 2026-11-22 +1 extensions.duel_multi (multi-duel removed); v16.7 +2 relay dev keys moved; local316 +1 combat.wall_age_siege; 2026-11-30 stage 1 +5; 2026-12-04 +10 (멀티플레이·180 tabs)

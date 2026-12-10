@@ -4,6 +4,8 @@
 #include <cstdio>
 // User/Claude 2026-10-29: standalone declarations for adapter instrumentation.
 #define COST_SCOPE(name) do {} while(0)
+#define COST_ORIG(name) do {} while(0)
+#define COST_EXTRA(name) do {} while(0)
 #ifndef NO_RUNTIME_LOG
 namespace terrain_trees {alignas(8) static volatile LONG64 perf_frame_us,perf_total_us,perf_calls,perf_max_us;}
 namespace log_perf {alignas(8) static volatile LONG64 calls,total_us,max_us;}
@@ -13,6 +15,7 @@ static void log_event(const char *,unsigned,unsigned,unsigned) {}
 struct ID3D11Device;
 struct ID3D11DeviceContext;
 namespace terrain_render {static void on_device(ID3D11Device *){} static void on_present(ID3D11DeviceContext *){} static bool needs_present(){return false;}}
+namespace layout_client {static int input_block(const char *,int){return 0;} static bool input_blocked(){return false;}}   // local471 keyboard block (Layout)
 #include "../src/native_unified_overlay.inl"
 #include "../src/native_ccz_preview.inl"
 // User 2026-10-31: 조조전 병종 그림 draws from the same Present hook; no-op here.
@@ -20,7 +23,11 @@ namespace ccz_sprites {static bool needs_present(){return false;} static void on
 // W4-3: the draw loop is driven by the overlay service; the fixture joins the same rows production generates (module_overlay_subscriptions.inl).
 // local298: the relay duel round number (row duel_digits) is drawn by its own self-contained pass.
 #include "../src/native_duel_digits.inl"
-static struct {bool ccz_sprites=true,advisor_briefing=true,ccz_bands=false,duel_relay=true;} mod_features;   // ccz_bands: idle band flags share the 조조전 row (local248)
+static struct {bool ccz_sprites=true,advisor_briefing=true,ccz_bands=false,duel_relay=true,army_mod_label=false,auto_search=false,auto_reward=false,route_display=false;} mod_features;   // auto_*: the 위임 panel row (2026-12-08), off here
+// 2026-12-07 army_mod_label: the 부대 label row (native_army_label.inl) joins the overlay rows; off and a no-op here.
+namespace army_label {static bool gate(){return mod_features.army_mod_label;} static void draw(ID3D11Device *,ID3D11DeviceContext *,ID3D11Texture2D *,const D3D11_TEXTURE2D_DESC &,bool){}}   // ccz_bands: idle band flags share the 조조전 row (local248)
+// 2026-12-10 route_display: the route line row (native_route_display.inl) joins the overlay rows; off and a no-op here.
+namespace route_display {static bool gate(){return mod_features.route_display;} static bool needs(){return mod_features.route_display;} static void draw(ID3D11Device *,ID3D11DeviceContext *,ID3D11Texture2D *,const D3D11_TEXTURE2D_DESC &,bool){}}
 #include "../src/module_overlay_subscriptions.inl"
 static unsigned checks;
 static void check(bool ok,const char *label){++checks;if(!ok){fprintf(stderr,"%s\n",label);ExitProcess(1);}}

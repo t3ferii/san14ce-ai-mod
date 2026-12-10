@@ -35,12 +35,12 @@ static void tactic_memory_check_world() {
     if(tactic_memory_live[person].formation!=0xFF) {out=tactic_memory_live[person];found=true;}
     ReleaseSRWLockExclusive(&tactic_memory_lock);return found;
 }
-// Per-officer 「출진 기억」 switch (bit0 of the record flags).
+// Per-officer 「출진 기억」 switch: on unless the officer was turned off (record flags bit1, local492 default on).
 [[maybe_unused]] static bool tactic_memory_flag(unsigned person) {
     if(person>=tactic_memory::MaxPeople)return false;
     AcquireSRWLockExclusive(&tactic_memory_lock);
     tactic_memory_check_world();
-    const bool on=(tactic_memory_live[person].flags&tactic_memory::kFlagRemember)!=0;
+    const bool on=tactic_memory::remember_on(tactic_memory_live[person]);
     ReleaseSRWLockExclusive(&tactic_memory_lock);return on;
 }
 [[maybe_unused]] static void tactic_memory_set_flag(unsigned person,bool on) {
@@ -48,7 +48,7 @@ static void tactic_memory_check_world() {
     AcquireSRWLockExclusive(&tactic_memory_lock);
     tactic_memory_check_world();
     uint8_t &flags=tactic_memory_live[person].flags;
-    flags=on?static_cast<uint8_t>(flags|tactic_memory::kFlagRemember):static_cast<uint8_t>(flags&~tactic_memory::kFlagRemember);
+    flags=tactic_memory::with_remember(flags,on);
     ReleaseSRWLockExclusive(&tactic_memory_lock);
 }
 [[maybe_unused]] static void tactic_memory_snapshot() {

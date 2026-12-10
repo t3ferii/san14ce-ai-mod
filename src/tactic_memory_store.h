@@ -1,6 +1,8 @@
 #pragma once
 // Per-save memory of each officer's last sortie formation + tactics and the 「출진 기억」 flag (docs/TACTIC_PRIORITY_V2_PLAN.md 5). Pure.
-// v2: "TPRM\2\0\0\0" + binding(32) + MaxPeople * {formation, tactic0, tactic1, tactic2, flags} = 30040 bytes. 0xFF = unset, flags bit0 = remember.
+// v2: "TPRM\2\0\0\0" + binding(32) + MaxPeople * {formation, tactic0, tactic1, tactic2, flags} = 30040 bytes. 0xFF = unset, flags bit0 = remember
+// (kept in step with bit1; a DLL older than local492 rejects a file holding bit1), bit1 = turned off. local492 (user 2026-12-09 「출진기억은 기본값이 지금 off인데 기본값 on으로 해줘」): the switch is on
+// unless bit1 is set, so officers never touched (flags 0, every record of an older save included) start on.
 // v1 (read only): "TPRM\1\0\0\0" + binding(32) + MaxPeople * {formation, tactic0..2} = 24040 bytes, flags read as 0. Writing is always v2.
 #include <array>
 #include <vector>
@@ -13,6 +15,7 @@ constexpr unsigned EncodedSize=40+MaxPeople*5;
 constexpr unsigned MaxFormation=20;
 constexpr unsigned MaxTactic=200;
 constexpr uint8_t kFlagRemember=1;
+constexpr uint8_t kFlagOff=2;
 struct Record {
     uint8_t formation=0xFF;
     uint8_t tactics[3]={0xFF,0xFF,0xFF};
@@ -20,6 +23,10 @@ struct Record {
 };
 using Table=std::array<Record,MaxPeople>;
 using Binding=std::array<uint8_t,32>;
+inline bool remember_on(const Record &r) {return (r.flags&kFlagOff)==0;}
+inline uint8_t with_remember(uint8_t flags,bool on) {
+    return on?static_cast<uint8_t>((flags|kFlagRemember)&~kFlagOff):static_cast<uint8_t>((flags|kFlagOff)&~kFlagRemember);
+}
 inline bool empty(const Record &r) {return r.formation==0xFF && r.tactics[0]==0xFF && r.tactics[1]==0xFF && r.tactics[2]==0xFF && r.flags==0;}
 // A new sortie record replaces formation and tactics, never the flags.
 inline Record merge_record(const Record &old,uint8_t formation,const uint8_t *tactics) {
@@ -49,7 +56,7 @@ inline bool decode(const uint8_t *bytes,size_t size,const Binding &binding,Table
             if(at[1+k]!=0xFF && (at[1+k]<1 || at[1+k]>MaxTactic))return false;
             result[i].tactics[k]=at[1+k];
         }
-        if(ver==2) {if(at[4]&~kFlagRemember)return false;result[i].flags=at[4];}
+        if(ver==2) {if(at[4]&~(kFlagRemember|kFlagOff))return false;result[i].flags=at[4];}
     }
     out=result;if(version)*version=ver;return true;
 }

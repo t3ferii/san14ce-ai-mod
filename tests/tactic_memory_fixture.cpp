@@ -76,9 +76,14 @@ int main() {
     {auto b=bytes;b[40+5*5999+3]=254;ok(!decode(b.data(),b.size(),binding,out) && same(out,keep),"tactic 254 rejected");}
     {auto b=bytes;b[40+5*5999+3]=200;ok(decode(b.data(),b.size(),binding,out),"tactic 200 accepted");out=keep;}
     {auto b=bytes;b[40+5*100]=0xFE;ok(!decode(b.data(),b.size(),binding,out) && same(out,keep),"formation 0xFE rejected");}
-    {auto b=bytes;b[40+5*100+4]=2;ok(!decode(b.data(),b.size(),binding,out) && same(out,keep),"flags bit1 rejected");}
+    {auto b=bytes;b[40+5*100+4]=4;ok(!decode(b.data(),b.size(),binding,out) && same(out,keep),"flags bit2 rejected");}
+    {auto b=bytes;b[40+5*100+4]=kFlagOff;Table got;ok(decode(b.data(),b.size(),binding,got) && got[100].flags==kFlagOff && !remember_on(got[100]),"flags bit1 (turned off) accepted");}
+    // local492 default on: an untouched record is on, the switch writes bit1 for off and bit0 for on
+    ok(remember_on(Record()),"untouched officer remembers (default on)");
+    ok(with_remember(0,false)==kFlagOff && with_remember(kFlagOff,true)==kFlagRemember && with_remember(kFlagRemember,false)==kFlagOff,"switch flags");
+    {Record r;r.flags=with_remember(0,false);ok(!remember_on(r) && !empty(r),"turned off is kept as a record");}
     {auto b=bytes;b[40+5*100+4]=0x81;ok(!decode(b.data(),b.size(),binding,out) && same(out,keep),"flags bit7 rejected");}
-    {auto b=bytes;b[bytes.size()-1]=2;ok(!decode(b.data(),b.size(),binding,out) && same(out,keep),"last flags byte invalid leaves out unchanged");}
+    {auto b=bytes;b[bytes.size()-1]=4;ok(!decode(b.data(),b.size(),binding,out) && same(out,keep),"last flags byte invalid leaves out unchanged");}
     // merge_record keeps the flag, replaces formation and tactics
     {
         Record old;old.flags=kFlagRemember;old.formation=3;old.tactics[0]=1;

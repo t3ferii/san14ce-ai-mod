@@ -12,6 +12,7 @@ static Obj __fastcall sortie_mock_manual(Obj) {return district;}
 static int __fastcall sortie_mock_capacity(Obj p) {return static_cast<int>(dword(p,0x1D0));}
 static int __fastcall sortie_mock_ability(Obj p,unsigned,unsigned) {return p[0xEC];}
 static int __fastcall sortie_mock_owned(Obj p,unsigned f) {return (dword(p,0x12C)&(1u<<f))!=0;}
+static int __fastcall sortie_mock_policy_effect(Obj,unsigned) {return 0;}   // 10.9 stage 2: 진형강화 (41E570) level 0
 static void __fastcall sortie_mock_defaults(Obj,Obj target,Obj person,unsigned *cmd,unsigned troops) {
     bool gate=word(target,0x4E)>51;
     cmd[0]=word(person,0x10);cmd[2]=troops;cmd[3]=gate && (dword(person,0x12C)&(1u<<9))?9:1;
@@ -173,11 +174,49 @@ static void sortie_tests() {
     check(sum==12000 && allocation[3]==1000 && allocation[0]>allocation[6],"small budget conserves soldiers and protects a lighter rear");
     for(auto &p:facts)p.support=0;
     check(sortie::roster(facts,7,selected) && selected[3]==128,"missing female support still forms a field cohort");
+    {   // 10.9 stage 2 (proposal G): the power roster against the user's table on an ordinary officer list. Twelve officers: six 안행
+        // holders (one also 방원), six 어린/방원 holders, 통솔 72..90, one 응원 woman (support), 10,000 soldiers each.
+        sortie::Officer list[13];sortie::Facts power[13];
+        for(unsigned i=0;i<12;++i) {
+            const bool wedge=i%2==0;
+            list[i]={i+1,wedge?((1u<<3)|(i==0?(1u<<4):0u)):((1u<<1)|(1u<<4)),10000,0,static_cast<int>(90-i)};
+            power[i].lead=90-static_cast<int>(i);
+        }
+        list[12]={13,(1u<<1)|(1u<<3),1000,1,250};power[12].lead=50;
+        const sortie::Coefficients coef=sortie::default_coefficients();
+        struct Row {unsigned budget,fronts,wedges;bool support;const char *label;};
+        // 2026-12-07 (user: 응원·악주 go with the siege army): the support seat once the budget covers the seats + 1,000 (no six-unit budget)
+        const Row rows[]={{4500,1,1,false,"10.9: 2 units = 전열 1 + 안행 1 (4,500: no room for the support seat)"},{9000,2,1,true,"10.9: 3 units = 전열 2 + 안행 1 + 지원 1"},
+                          {16000,2,2,true,"10.9: 4 units = 전열 2 + 안행 2 + 지원 1"},{24000,2,3,true,"10.9: 5 units = 전열 2 + 안행 3 + 지원 1"},
+                          {40000,3,3,true,"10.9: 7 units = 전열 3 + 안행 3 + 지원 1"}};
+        for(const Row &r:rows) {
+            unsigned f=0,w=0;
+            const bool ok=sortie::power_roster(list,power,nullptr,13,13,coef,selected,r.budget,7,&f,&w);
+            check(ok && f==r.fronts && w==r.wedges && (selected[3]<13)==r.support,r.label);
+            for(unsigned s:{6u,2u,4u})if(selected[s]<13)check((list[selected[s]].mask&(1u<<3))!=0,"10.9: every wedge seat is an 안행 holder");
+            for(unsigned s:{0u,1u,5u})if(selected[s]<13)check((list[selected[s]].mask&(1u<<3))==0 || list[selected[s]].mask&((1u<<1)|(1u<<4)),
+                "10.9: a front seat holds 어린 or 방원");
+        }
+        {   // the 안행 holder with 통솔 90 sits in a wedge seat although he also holds 방원 (안행 first)
+            unsigned f=0,w=0;sortie::power_roster(list,power,nullptr,13,13,coef,selected,16000,7,&f,&w);
+            bool wedge_top=false;for(unsigned s:{6u,2u,4u})if(selected[s]==0)wedge_top=true;
+            check(wedge_top,"10.9: the strongest 안행 holder goes to a wedge seat first");
+        }
+        {   // 친애 and trait steps raise a unit: with equal 통솔 the bonded / stepped 방원 is the front pick
+            sortie::Officer two[4]={{1,1u<<3,10000,0,80},{2,1u<<4,10000,0,80},{3,1u<<4,10000,0,80},{4,1u<<3,10000,0,80}};
+            sortie::Facts pf[4];for(auto &x:pf)x.lead=80;pf[2].self_steps=4;
+            unsigned f=0,w=0;
+            check(sortie::power_roster(two,pf,nullptr,4,4,coef,selected,4500,7,&f,&w) && selected[0]==2,"10.9: a 방원 with defense trait steps takes the front");
+            pf[2].self_steps=0;unsigned char likes[16]={};likes[1*4+0]=likes[0*4+1]=1;
+            check(sortie::power_roster(two,pf,likes,4,4,coef,selected,9000,7,&f,&w),"10.9: a roster with a 친애 pair forms");
+        }
+        check(!sortie::power_roster(list,power,nullptr,13,13,coef,selected,4000,7),"10.9: under 4,500 soldiers no power roster (the original plan goes)");
+    }
     BIND(0x330B50,sortie_mock_manual);BIND(0x2D9530,sortie_mock_people);BIND(0x2A26B0,sortie_mock_filter);
     BIND(0xD4350,sortie_mock_filter2);BIND(0x232C00,sortie_mock_capacity);BIND(0x231770,sortie_mock_ability);
     BIND(0x233CF0,sortie_mock_owned);BIND(0x43A50,sortie_mock_defaults);BIND(0xD1120,sortie_mock_skills);
     BIND(0x2842E0,sortie_mock_delete);BIND(0x2DB610,sortie_mock_group);BIND(0x9F860,sortie_mock_cancel);
-    BIND(0xB6F50,sortie_mock_power);BIND(0x234880,sortie_mock_likes);
+    BIND(0xB6F50,sortie_mock_power);BIND(0x234880,sortie_mock_likes);BIND(0x41E570,sortie_mock_policy_effect);
     original_sortie_dispatch=sortie_mock_dispatch;original_sortie_movement=sortie_mock_speed;original_sortie_search=sortie_mock_search;
     {NativePhase dispatch_phase("sortie_dispatch");SortieNativePath path={};unsigned target=48400;
         unsigned calls=sortie_search_calls;
@@ -564,8 +603,8 @@ static void sortie_tests() {
     }
     check(engines>0 && sortie_valid_group(gate_group),"gate priority is preserved while native group remains valid");
     sortie_assault(gate_group.army[0],52,true);
-    check(gate_group.army[0][0x37]==5 && gate_group.army[0][0x38]==6 && word(gate_group.army[0],0x3A)==52,
-        "gate engagement uses its distinct native attack action and target kind");
+    check(gate_group.army[0][0x37]==5 && gate_group.army[0][0x38]==6 && word(gate_group.army[0],0x3A)==1,
+        "gate engagement uses its distinct native attack action, target kind and the gate number - 51 (local354)");
     sortie_groups[150]={};memset(sortie_escorts,0,sizeof(sortie_escorts));put16(goal,0x4E,1);
     BIND(0x22BFE0,mock_origin);BIND(0x22E3E0,mock_goal_force);BIND(0x22F190,mock_goal_hex);fixture_day=120;legal_facilities=~0u;
     for(unsigned i=60;i<85;++i)slot(0x7E838,i,nullptr);

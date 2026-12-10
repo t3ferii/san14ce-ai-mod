@@ -53,4 +53,42 @@ static void auto_commands_policy_tests() {
     check(search_take(0,5)==0 && search_take(5,0)==0,"auto_search: no candidates or no tokens takes nobody");
     check(search_take(-3,5)==0 && search_take(5,-1)==0,"auto_search: negative counts take nobody");
     check(search_take(3,9)==3 && search_take(9,3)==3 && search_take(4,4)==4,"auto_search: takes min(count,tokens)");
+    // 위임 설정 (2026-12-08): 의리 단계, 포상 기준(공통·의리별·태수), 탐색 제외(무장·소속 거점), 사이드카 v1/v2/v3.
+    check(loyalty_stars(-20)==1 && loyalty_stars(-11)==1 && loyalty_stars(-10)==2 && loyalty_stars(-1)==2,"delegate: 의리 -20..-1 -> 1..2");
+    check(loyalty_stars(0)==3 && loyalty_stars(9)==3 && loyalty_stars(10)==4 && loyalty_stars(19)==4 && loyalty_stars(20)==5,"delegate: 의리 0..20 -> 3..5");
+    check(loyalty_stars(-99)==1 && loyalty_stars(99)==5,"delegate: 의리 out of range clamps");
+    RewardRule rule;rule.common=70;rule.stars[0]=90;rule.stars[4]=50;rule.governor=85;
+    check(reward_limit(1,false,rule)==90 && reward_limit(3,false,rule)==70 && reward_limit(5,false,rule)==50,"delegate: 의리별 기준, 입력 없음은 공통");
+    check(reward_limit(5,true,rule)==85 && reward_limit(1,true,rule)==85,"delegate: 고른 성의 태수는 의리와 무관하게 태수 기준");
+    check(reward_eligible(70,3,false,rule) && !reward_eligible(71,3,false,rule),"delegate: 공통 기준 이하만");
+    check(reward_eligible(85,2,true,rule) && !reward_eligible(86,2,true,rule),"delegate: 태수 기준 이하만");
+    RewardRule all;all.common=100;all.governor=100;
+    check(!reward_eligible(100,1,false,all) && !reward_eligible(100,1,true,all) && reward_eligible(99,1,false,all),"delegate: 충성 100은 포상 안 함");
+    check(clamp_rule_value(kInputCommon)==kCommon && clamp_rule_value(kCommon)==kCommon && clamp_rule_value(120)==100 && clamp_rule_value(40)==40,
+          "delegate: 숫자 입력기 「공통」(101)은 입력 없음");
+    const std::vector<unsigned short> officers{5,9};const std::vector<unsigned char> bases{17};
+    check(search_excluded(9,3,officers,bases) && search_excluded(7,17,officers,bases) && !search_excluded(7,3,officers,bases),"delegate: 제외 무장·소속 거점");
+    check(!search_excluded(7,0,officers,bases) && !search_excluded(7,300,officers,bases),"delegate: 거점 없음·범위 밖은 제외 아님");
+    std::vector<unsigned short> list{3};
+    check(toggle_member(list,static_cast<unsigned short>(4)) && list.size()==2,"delegate: toggle adds");
+    check(!toggle_member(list,static_cast<unsigned short>(3)) && list.size()==1 && list[0]==4,"delegate: toggle removes");
+    unsigned char binding[32];for(int i=0;i<32;++i)binding[i]=static_cast<unsigned char>(i*7+1);
+    SideState s;s.search=true;s.reward=true;s.rule=rule;s.bases={3,17};s.governors={52};s.officers={1,600,5999};
+    const std::vector<unsigned char> bytes=side_encode(s,binding);
+    check(bytes.size()==kSideHead+2+1+6,"delegate: v3 size");
+    SideState back;
+    check(side_decode(bytes.data(),bytes.size(),binding,back),"delegate: v3 decodes");
+    check(back.search && back.reward && back.rule.common==70 && back.rule.stars[0]==90 && back.rule.stars[1]==kCommon && back.rule.stars[4]==50 &&
+          back.rule.governor==85 && back.bases==s.bases && back.governors==s.governors && back.officers==s.officers,"delegate: v3 round-trips");
+    std::vector<unsigned char> v1(kSideV1,0);v1[0]='A';v1[1]='C';v1[2]='M';v1[3]='D';v1[4]=1;for(int i=0;i<32;++i)v1[8+i]=binding[i];v1[40]=1;v1[42]=55;
+    SideState old;
+    check(side_decode(v1.data(),v1.size(),binding,old) && old.search && !old.reward && old.rule.common==55 && old.rule.stars[2]==kCommon &&
+          old.bases.empty() && old.governors.empty() && old.officers.empty(),"delegate: v1 reads as 공통 기준, 제외 없음");
+    std::vector<unsigned char> v2(kSideV2Head+1+2,0);v2[0]='A';v2[1]='C';v2[2]='M';v2[3]='D';v2[4]=2;for(int i=0;i<32;++i)v2[8+i]=binding[i];
+    v2[41]=1;v2[42]=80;v2[45]=1;v2[46]=1;v2[kSideV2Head]=17;v2[kSideV2Head+1]=0x2C;v2[kSideV2Head+2]=1;
+    check(side_decode(v2.data(),v2.size(),binding,old) && old.reward && old.rule.common==80 && old.bases==std::vector<unsigned char>{17} &&
+          old.officers==std::vector<unsigned short>{300},"delegate: v2 도시 → 제외 거점, 무장 유지");
+    std::vector<unsigned char> bad=bytes;bad[9]^=1;
+    check(!side_decode(bad.data(),bad.size(),binding,old),"delegate: other save binding rejected");
+    check(!side_decode(bytes.data(),bytes.size()-1,binding,old),"delegate: short v3 rejected");
 }

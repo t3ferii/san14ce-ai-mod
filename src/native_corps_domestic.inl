@@ -65,7 +65,9 @@ static void learn_instead(Obj officer) { COST_SCOPE("corps_domestic:learn_instea
     Obj orders=fn<Obj(__fastcall *)(Obj)>(GA(GA_230270))(source);
     const unsigned cost=(std::max)(1u,dword(image,GA(GA_1A4B5CC)));
     if(!valid(orders) || orders[0x14]<cost)return;
-    const bool martial=fn<int(__fastcall *)(Obj,unsigned,unsigned)>(GA(GA_231770))(officer,1,0xFFF)>=fn<int(__fastcall *)(Obj,unsigned,unsigned)>(GA(GA_231770))(officer,2,0xFFF);
+    const int war=fn<int(__fastcall *)(Obj,unsigned,unsigned)>(GA(GA_231770))(officer,1,0xFFF);
+    const int intelligence=fn<int(__fastcall *)(Obj,unsigned,unsigned)>(GA(GA_231770))(officer,2,0xFFF);
+    const bool martial=war>=intelligence;
     unsigned char before[10];memcpy(before,officer+0x130,10);
     unsigned used=0;bool known[201]={};
     for(unsigned i=0;i<10;++i) {const unsigned t=before[i];if(tactic_entry(t)) {++used;known[t]=true;}}
@@ -79,7 +81,7 @@ static void learn_instead(Obj officer) { COST_SCOPE("corps_domestic:learn_instea
         const unsigned index=fn<unsigned(__fastcall *)(Obj)>(GA(GA_22F800))(book);
         if(index<1 || index>30 || !word(source,0x120+index*2))continue;
         const unsigned t=book[0x52];Obj tactic=tactic_entry(t);
-        if(!tactic || known[t] || !learn_usable(officer,tactic))continue;
+        if(!tactic || known[t] || !learn_usable(officer,tactic) || !ctac::trade_fit(t,war,intelligence))continue;   // local362
         if(!best || ctac::rank(t,martial)<ctac::rank(best,martial)) {best=t;best_book=book;best_index=index;}
     }
     if(!best_book)return;
@@ -141,10 +143,150 @@ static uint64_t __fastcall progress_check(Obj a,Obj b,int *args,uint64_t d) { CO
 #endif
     return 1;
 }
+// local362 ai_learn: the original learn node as well (CCommandExecutionLearnNode 54330, slot 134C288; it reads [node+0x38] officer and
+// [node+0x3C] book through the blackboard like the search node, San14Library ai/node_kinds.md). A computer corps officer who fails
+// a trade condition (ctac::trade_fit) is refused before the node takes the book or an order: the same 2 the node returns itself
+// for too few orders. The player's direct and delegated corps keep the original.
+// ui1210-9 (local506, user 2026-12-10 「우리 전법 배우는 로직이 플레이어 + 플레이어위임군단에도 적용되는것처럼 보임 … 하후은이 전략턴을 한번
+// 돌더니 전법을 배워왔음」): no ai_learn line for him and learn_instead runs for computer corps only, so the original corps AI (a player's
+// delegated corps runs it) is the likely learner. Every learn node of a player's corps is logged with its result (player_corps_learn:
+// army = officer | tactic << 16, value = corps, hex = the node's result), outside NO_RUNTIME_LOG: rare, and it settles it.
+static uint64_t __fastcall learn_command(Obj node,Obj context,Obj subject) { COST_SCOPE("corps_domestic:learn_command");
+    if(node && context) {
+        Obj officer=personnel_context_object(node,context,0x38),book=personnel_context_object(node,context,0x3C);
+        Obj corps=valid(officer) && valid(book)?table(0xE0D0,officer[0xE0],51):nullptr;
+        if(valid(corps) && !computer(corps)) {   // a player's corps (the delegated corps AI): the original node, logged
+            const unsigned who=word(officer,0x10)|(static_cast<unsigned>(book[0x52])<<16);
+            const uint64_t r=fn<Execute>(GA(GA_54330))(node,context,subject);
+            static volatile LONG lines;
+            if(InterlockedIncrement(&lines)<=300)log_event("player_corps_learn",who,word(corps,0x10),static_cast<unsigned>(r));
+            return r;
+        }
+        if(mod_features.ai_learn && valid(corps)) {
+            const unsigned t=book[0x52];
+            const int war=fn<int(__fastcall *)(Obj,unsigned,unsigned)>(GA(GA_231770))(officer,1,0xFFF);
+            const int intelligence=fn<int(__fastcall *)(Obj,unsigned,unsigned)>(GA(GA_231770))(officer,2,0xFFF);
+            if(!ctac::trade_fit(t,war,intelligence)) {
+#ifndef NO_RUNTIME_LOG
+                static volatile LONG lines;   // army = officer | tactic << 16, value = 무력, hex = 지력
+                if(InterlockedIncrement(&lines)<=300)log_event("ai_learn_refused",word(officer,0x10)|(t<<16),static_cast<unsigned>(war),static_cast<unsigned>(intelligence));
+#endif
+                return 2;
+            }
+        }
+    }
+    return fn<Execute>(GA(GA_54330))(node,context,subject);
+}
+// local362 governor_lead (user 2026-12-02 "내정에서 성 태수 있잖아 출진등으로 태수가 바뀔때가 있는데 매일매일 도시에서 태수우선을 통솔 높은
+// 무장(도시안에 있는 무장)으로 설정했으면 좋겟어 태수는 탐색도 나가지말고" -> "태수 우선 옵션을 켜주면 알아서 처리 될텐데" -> "출진을 제외한
+// 무장중에 통솔이 높은 무장을 골라야해 태수때문에 출진을 못하면 안돼"), computer forces only. local363 (user 2026-12-02 "원작 규칙을
+// 어겨가면서까지 강제로 정하면 안돼.. 원작 규칙에서 자연스럽게 통솔이 높은 무장이 태수가 되도록 모드가 조정해야지" -> 수정안 A): the mod
+// no longer calls the re-pick and no longer keeps a single holder; it only keeps the original switch.
+// Original (San14Library cycle/data_1.md 284560, 255A10): a base's governor is the first of its officers at home (233BE0 == 0,
+// 234AB0(,0) == 0, +0x15E bit 14 clear) by 255A10: lord (+0xE6 1), 도독 (2, the corps leader), 【태수우선】 (+0x160 bit 0, the
+// 무장상세 switch: msggame_exce 41055 "【태수우선】을「유효」로 설정한 무장은 군주나 도독 다음으로 우선"), 관직, 임관 year, ...
+// It is picked again (284560 -> 26E530) when the governor leads a sortie (2D4C80), when a friendly army enters a base
+// (2A0CF0 -> 2727F0, both bases), on moves (2727F0), corps changes (2EB230) and employment (335780 -> 284520), not daily.
+// No original writer of the bit was found (the 무장상세 handler), so the bit is written here as that switch leaves it.
+// Here, once a game day on the map frame and never on an AI turn day (the force AI threads run then), per computer city (1..51):
+// 【태수우선】 is on for the kGovernorFlags officers of the city (home +0xE2, 태수 or 일반, original candidate terms 234AB0 and
+// bit 14 clear) with the highest 통솔 of at least kGovernorFloor, and off for the city's other force members. An officer away
+// (a sortie) keeps it: the original candidate test skips him while away (so the governor never holds a sortie back) and finds
+// him flagged when his army enters the city. Several holders are ordered by 관직 in the original, so the governor becomes the
+// highest 관직 of them at the next original moment; with none at home the original order (관직) applies as before.
+// The governor is refused the search command (personnel_search_command). The switch stays in the save (off leaves it as last set).
+static constexpr unsigned kGovernorCities=51,kGovernorFlags=3;
+static constexpr int kGovernorFloor=50;
+static int governor_day=-1;
+static Obj governor_world=nullptr;
+#ifndef NO_RUNTIME_LOG
+static uint16_t governor_seen[kGovernorCities+1];   // the governor the last tick saw (governor_change log only)
+#endif
+static Obj governor_city(unsigned id) {Obj c=id && id<=kGovernorCities?fn<Obj(__fastcall *)(Obj,unsigned)>(GA(GA_32E3B0))(world(),id):nullptr;return valid(c)?c:nullptr;}
+static Obj governor_corps(Obj city) {
+    Obj c=valid(city)?(*reinterpret_cast<Obj(__fastcall **)(Obj)>(pointer(city,0)+0x80))(city):nullptr;
+    return valid(c)?c:nullptr;
+}
+// A force member (status 1..4: lord, 도독, 태수, 일반) of the city.
+static bool governor_member(Obj p,unsigned city) {return word(p,0xE2)==city && p[0xE6]>=1 && p[0xE6]<=4;}
+// 태수 or 일반 whom the original candidate test can take when at home (lord and 도독 come first anyway).
+static bool governor_eligible(Obj p) {
+    return p[0xE6]>=3 && !(word(p,0x15E)&0x4000) && fn<int(__fastcall *)(Obj,int)>(GA(GA_234AB0))(p,0)==0;
+}
+static void governor_tick() { COST_SCOPE("corps_domestic:governor_tick");
+    if(!mod_features.governor_lead)return;
+    Obj root=world();Obj save=root?pointer(root,0x871E8):nullptr;if(!save)return;
+    if(*reinterpret_cast<short *>(save+0x34)<100)return;   // a world still being built (scenario load), as officer_rotation
+    const int day=game_day();
+    if(root==governor_world && day==governor_day)return;
+#ifndef NO_RUNTIME_LOG
+    if(root!=governor_world)memset(governor_seen,0,sizeof(governor_seen));
+#endif
+    governor_world=root;governor_day=day;
+    if(day%10==0)return;   // the AI turn day: the force AI threads read governors then
+    bool live[kGovernorCities+1]={};Obj pick[kGovernorCities+1][kGovernorFlags]={};int lead[kGovernorCities+1][kGovernorFlags]={};
+    for(unsigned c=1;c<=kGovernorCities;++c) {Obj city=governor_city(c);live[c]=city && computer(governor_corps(city));}
+    for(unsigned id=1;id<6000;++id) {
+        Obj p=table(0x158,id,6000);if(!valid(p) || word(p,0x10)!=id)continue;
+        const unsigned c=word(p,0xE2);if(!c || c>kGovernorCities || !live[c] || !governor_member(p,c) || !governor_eligible(p))continue;
+        const int v=fn<int(__fastcall *)(Obj,unsigned,unsigned)>(GA(GA_231770))(p,0,0xFFD);
+        if(v<kGovernorFloor)continue;
+        // rank: 통솔, then a current holder (no flip-flop on ties), then the lower id (ids ascend)
+        const bool held=(p[0x160]&1)!=0;
+        unsigned at=kGovernorFlags;
+        for(unsigned k=0;k<kGovernorFlags && at==kGovernorFlags;++k)
+            if(!pick[c][k] || v>lead[c][k] || (v==lead[c][k] && held && !(pick[c][k][0x160]&1)))at=k;
+        if(at==kGovernorFlags)continue;
+        for(unsigned k=kGovernorFlags-1;k>at;--k) {pick[c][k]=pick[c][k-1];lead[c][k]=lead[c][k-1];}
+        pick[c][at]=p;lead[c][at]=v;
+    }
+    bool changed[kGovernorCities+1]={};
+    for(unsigned id=1;id<6000;++id) {   // 재야·포로 untouched
+        Obj p=table(0x158,id,6000);if(!valid(p) || word(p,0x10)!=id)continue;
+        const unsigned c=word(p,0xE2);if(!c || c>kGovernorCities || !live[c] || !governor_member(p,c))continue;
+        bool want=false;for(unsigned k=0;k<kGovernorFlags;++k)want=want || pick[c][k]==p;
+        if(want==((p[0x160]&1)!=0))continue;
+        p[0x160]=static_cast<unsigned char>(want?(p[0x160]|1):(p[0x160]&~1u));changed[c]=true;
+    }
+#ifndef NO_RUNTIME_LOG
+    // governor_flags (holders changed): army = city | force << 8 | holders << 16, value = holder 1 | holder 2 << 16,
+    // hex = holder 3 | governor << 16. governor_change (the original re-picked since the last tick): army = city | force << 8,
+    // value = governor before, hex = governor now | (now a holder) << 16.
+    static volatile LONG lines;
+    for(unsigned c=1;c<=kGovernorCities;++c) {
+        if(!live[c])continue;
+        Obj city=governor_city(c);if(!city)continue;
+        Obj corps=governor_corps(city);
+        const unsigned force=corps?corps[0x10]:0u,governor=word(city,0x2E);
+        auto id_of=[](Obj p)->unsigned {return p?word(p,0x10):0u;};
+        if(changed[c] && InterlockedIncrement(&lines)<=3000) {
+            unsigned holders=0;for(unsigned k=0;k<kGovernorFlags;++k)holders+=pick[c][k]?1u:0u;
+            log_event("governor_flags",c|(force<<8)|(holders<<16),id_of(pick[c][0])|(id_of(pick[c][1])<<16),id_of(pick[c][2])|(governor<<16));
+        }
+        if(governor_seen[c] && governor_seen[c]!=governor && InterlockedIncrement(&lines)<=3000) {
+            Obj g=governor && governor<6000?table(0x158,governor,6000):nullptr;
+            log_event("governor_change",c|(force<<8),governor_seen[c],governor|((valid(g) && (g[0x160]&1))?1u<<16:0u));
+        }
+        governor_seen[c]=static_cast<uint16_t>(governor);
+    }
+#endif
+}
+// personnel_search_command: a computer city's governor stays home.
+static bool governor_home(Obj officer) {
+    if(!mod_features.governor_lead || !valid(officer))return false;
+    const unsigned c=word(officer,0xE2);
+    Obj city=governor_city(c);
+    if(!city || word(city,0x2E)!=word(officer,0x10) || !computer(governor_corps(city)))return false;
+#ifndef NO_RUNTIME_LOG
+    static volatile LONG lines;
+    if(InterlockedIncrement(&lines)<=300)log_event("governor_search_refused",word(officer,0x10),c,0);
+#endif
+    return true;
+}
 static CallLink call;
 static Obj relay;
-static bool ready,search_slot,candidate_slot;
-static bool wanted() {return mod_features.ai_search2 || mod_features.officer_first;}
+static bool ready,search_slot,candidate_slot,learn_slot;
+static bool wanted() {return mod_features.ai_search2 || mod_features.officer_first || mod_features.governor_lead;}
 // 0 = prepared (or off), 1 = the CALL no longer targets condition 116, 2 = prepare failed.
 static unsigned prepare() { COST_SCOPE("corps_domestic:prepare");
     call=CallLink{};ready=false;
@@ -169,7 +311,8 @@ static void restore() { COST_SCOPE("corps_domestic:restore");
     call_restore(call);ready=false;
     if(search_slot)restore_pointer(GA(GA_134C580),GA(GA_54AD0),reinterpret_cast<void *>(&personnel_search_command));
     if(candidate_slot)restore_pointer(GA(GA_1355B18),GA(GA_7F4F0),reinterpret_cast<void *>(&personnel_officer_candidates));
-    search_slot=candidate_slot=false;
+    if(learn_slot)restore_pointer(GA(GA_134C288),GA(GA_54330),reinterpret_cast<void *>(&learn_command));
+    search_slot=candidate_slot=learn_slot=false;
 }
 // With injury protection on, its links already wrap both nodes with the same functions; without it, only the needed slot.
 static bool publish() { COST_SCOPE("corps_domestic:publish");
@@ -181,13 +324,17 @@ static bool publish() { COST_SCOPE("corps_domestic:publish");
         ok=ready && image[call.site]==0xE8 && delta==call.original && call_publish(call);
     }
     const bool wrapped=personnel_links::injury_on();   // injury publishes both slots itself while on (native_injury_links.inl)
-    if(ok && mod_features.ai_search2 && !wrapped)
+    // local362: governor_lead refuses the governor's search through the same wrapper
+    if(ok && (mod_features.ai_search2 || mod_features.governor_lead) && !wrapped)
         ok=search_slot=patch_pointer(GA(GA_134C580),GA(GA_54AD0),reinterpret_cast<void *>(&personnel_search_command));
+    // local362: the original learn node slot (no other module writes it)
+    if(ok && mod_features.ai_learn)
+        ok=learn_slot=patch_pointer(GA(GA_134C288),GA(GA_54330),reinterpret_cast<void *>(&learn_command));
     if(ok && mod_features.officer_first && !wrapped)
         ok=candidate_slot=patch_pointer(GA(GA_1355B18),GA(GA_7F4F0),reinterpret_cast<void *>(&personnel_officer_candidates));
     if(!ok)restore();
 #ifndef NO_RUNTIME_LOG
-    log_event("corps_domestic_installed",ok?1u:0u,mod_features.ai_search2,mod_features.officer_first);
+    log_event("corps_domestic_installed",ok?1u:0u,(mod_features.ai_search2?1u:0u)|(mod_features.ai_learn?2u:0u)|(mod_features.governor_lead?4u:0u),mod_features.officer_first);
 #endif
     return ok;
 }

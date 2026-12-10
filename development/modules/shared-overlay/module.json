@@ -12,6 +12,10 @@
  ],
  "conflicts": [],
  "owns": [
+  "src/drawn_field.h",
+  "src/native_unified_dialogs.inl",
+  "src/native_ui_call_trace.inl",
+  "src/scenario_editor_search.h",
   "src/native_advisor_overlay.inl",
   "src/native_unified_overlay.inl",
   "src/unified_overlay_policy.h",
@@ -19,6 +23,10 @@
   "tools/build_shared_overlay_fixture.ps1"
  ],
  "sources": [
+  "src/drawn_field.h",
+  "src/native_unified_dialogs.inl",
+  "src/native_ui_call_trace.inl",
+  "src/scenario_editor_search.h",
   "src/native_unified_overlay.inl",
   "src/unified_overlay_policy.h",
   "src/native_advisor_overlay.inl",

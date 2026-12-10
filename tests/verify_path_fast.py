@@ -272,7 +272,9 @@ def implementation():
     patches += [(0x2ACB80,16,'progress distance')]
     # 2026-11-16 recount: local167 added two combat pointer slots published only when their feature is on - front_hire 134B390
     # (2DAB0 hire) and computer_trade 134CC78 (54CE0 trade). Both are vtable slots; the disjointness checks below cover them.
-    ok(len(patches)==85,'2026-10-30 reviewed graph (2026-11-16 recount, GA-id lists): dispatch block, 73 disjoint sortie callers, 10 combat pointer slots and progress distance block enumerated')
+    # 2026-12-02 recount (local362): combat redesign stage 1 (d8834f4, ai_build_control) added three vtable slots published only
+    # when that feature is on - 1349260 (2AB90 region-capture sortie), 1349F48 (37210 build candidates), 134A000 (3A200 build hexes).
+    ok(len(patches)==88,'2026-10-30 reviewed graph (2026-12-02 recount, GA-id lists): dispatch block, 73 disjoint sortie callers, 13 combat pointer slots and progress distance block enumerated')
     for address,size,_ in guards:
         a,n=int(address,16),int(size,16)
         ok(all(a+n<=b or b+size<=a for b,size,_ in patches),'fingerprint excludes all existing owner patches '+address)
@@ -361,8 +363,8 @@ def implementation():
        'progress valid-cell distance is equivalent kernel; fallback original gate')
     from hub_text import hub_text   # 2026-11-16 multi-unit refactor: hub = native_core.inl + native_patch_core.inl + native_adapter.cpp
     adapter=hub_text(P)
-    ok('f.path_fast = fast && feature_key(config, L"performance", L"path_fast", false);' in adapter,
-       'performance parent AND, code default0')
+    ok('f.path_fast = fast;' in adapter,
+       'follows the single 게임 렉 제거 switch (4d0e2746: performance child keys retired)')
     split=(P/'src/native_split_install.inl').read_text(encoding='utf-8')
     ok('if(f.path_fast && !path_fast_guards_match())split_disable(f.path_fast,23);' in split,
        'independent compatibility disable')
@@ -375,7 +377,7 @@ def implementation():
     # 2026-11-16: the catalogs are generated from development/installer_map.json (v15.9+); the fast note text comes from that row
     # (원작/변경/효과/필요 form). Label, default 1 and the verify row stay exact.
     fast_row=next(r for r in json.loads((P/'development/installer_map.json').read_text(encoding='utf-8-sig'))['items'] if r['key']=='path_fast')
-    ok(fast_row['group']=='performance' and fast_row['default']==1 and not fast_row['retired'],'catalog source row: performance, default1')
+    ok(fast_row['group']=='performance' and fast_row['default']==1 and fast_row['retired'],'catalog source row: performance, default1, retired child (4d0e2746)')
     fast_notes=fast_row['note'].replace('\\"','"').split('\n')
     for rel in ('installer/InstallerGui.cs','distribution/FeatureSelect.ps1','FeatureSelect.ps1'):
         text=(P/rel).read_text(encoding='utf-8-sig')

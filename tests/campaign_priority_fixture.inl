@@ -70,22 +70,20 @@ static void campaign_priority_tests(Obj actor,Obj home_area,Obj neighbor,Obj tar
         "a thousand-soldier capture worker follows the native <=3,000 retreat decision (2026-10-21)");
     *p=worker_state;sortie_restore(actor,worker_order);current_army=saved_current;
     for(unsigned f:{6u,4u,7u,3u,5u})slot(0x73958,f,object(f));priority_site=22065;priority_empty_candidates=false;
-    check(apply_priority(actor,nullptr,nullptr) && p->facility==6 && actor[0x37]==8,
-        "captured home base starts highest-priority construction before the next movement order");
-    Obj facility=object(22065);facility[0x12]=6;facility[0x13]=2;put16(facility,0x14,1000);
+    apply_priority(actor,nullptr,nullptr);
+    check(p->facility!=6 && actor[0x46]!=6,"2026-12-09: a captured home base starts no retired 투석대 build");
+    p->facility=4;p->construction_hex=22065;p->build_chain=true;p->credit=false;   // a fort order, as the layer writes it
+    Obj facility=object(22065);facility[0x12]=4;facility[0x13]=2;put16(facility,0x14,1000);
     slot(0x6DA98,400,facility);put16(table(0xE270,22065,48399),0x1A,400);
     check(!continue_build(actor,*p) && p->finished_build && p->build_chain,
         "worker completing one facility retains the base until native capacity is full");
     check(campaign_regional_step(actor,*p) && p->region_target==22064,"worker cannot leave its unfinished captured-base obligation");
-    cap_reached=true;check(!try_build(actor,*p) && !p->build_chain,"full allied capacity releases construction");cap_reached=false;
+    p->build_chain=false;   // 2026-12-09: the capacity release of the retired capture build chain
     check(campaign_regional_step(actor,*p) && p->region_target==22066,"completed capacity selects the next neighboring capture");
     table(0xE270,22066,48399)[0x14]=2;table(0xE270,22067,48399)[0x14]=2;
     put16(actor,0x2A,22066);observe_capture(actor);priority_site=22067;
-    check(p->credit && try_build(actor,*p) && p->facility==6,"next occupation grants a fresh build phase and repeats capture build capture build");
+    check(p->credit && !try_build(actor,*p) && !p->facility,"2026-12-09: the next occupation grants credit but starts no retired build");
     p->facility=0;p->credit=true;p->build_chain=true;actor[0x46]=0;actor[0x37]=1;priority_empty_candidates=true;
-    check(try_build(actor,*p),"peaceful home-region construction falls back to local land when offensive placement offers no candidates");
-    p->facility=0;p->credit=true;p->build_chain=true;actor[0x46]=0;actor[0x37]=1;money=0;
-    check(!try_build(actor,*p),"local-site fallback cannot bypass native construction cost");money=10000;
     progress[59]={};put16(actor,0x3A,22066);actor[0x37]=1;actor[0x38]=9;p=observe_capture(actor);remember_campaign(actor,*p);
     prepare_local_build(actor,*p);
     check(p->regional_worker && p->work_source==2 && p->build_chain && !p->credit,
@@ -126,11 +124,8 @@ static void campaign_priority_tests(Obj actor,Obj home_area,Obj neighbor,Obj tar
     check(!campaign_individual_priority(actor,*p),"a direct weak-city siege latch does not overwrite its pending construction review");
     Obj enemy_army=object(90);army_ids[enemy_army]=90;enemy_army[0x150]=1;put16(enemy_army,0x16,5000);put16(enemy_army,0x2A,22075);slot(0x7E838,90,enemy_army);
     legal_facilities=1u<<4;
-    check(player_threat(actor) && try_build(actor,*p) && p->facility==4,
-        "siege ground reviews a legal fortress when catapult construction is unavailable despite nearby player troops");
-    p->facility=0;actor[0x46]=0;p->cycle_mask=~0u;p->build_chain=true;p->build_retry_day=fixture_day;
-    check(!try_build(actor,*p) && p->facility==0 && !p->credit && !p->build_chain,
-        "once every facility type stands the capture obligation is released instead of repeating a type (2026-10-21)");
+    check(player_threat(actor) && !try_build(actor,*p) && !p->facility,"2026-12-09: the retired siege-ground build starts nothing");
+    p->facility=0;actor[0x46]=0;p->cycle_mask=~0u;p->credit=false;p->build_chain=false;p->build_retry_day=fixture_day;
     p->motion_day=fixture_day-50;p->forced_return=false;p->siege_city=0;
     campaign_individual_priority(actor,*p);
     check(p->forced_return && p->motion_day==fixture_day-50,

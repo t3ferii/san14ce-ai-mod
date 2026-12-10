@@ -4,6 +4,8 @@
 #include <cstdio>
 // User/Claude 2026-10-29: instrumentation is supplied by the adapter in production.
 #define COST_SCOPE(name) do {} while(0)
+#define COST_ORIG(name) do {} while(0)
+#define COST_EXTRA(name) do {} while(0)
 // User 2026-10-29 R2: production hidden-panel Present gate on a real fixture backbuffer.
 struct ID3D11Device;
 struct ID3D11DeviceContext;
@@ -22,13 +24,20 @@ namespace log_perf {alignas(8) static volatile LONG64 calls,total_us,max_us;}
 // v16.7: the relay duel rows (native_duel_digits.inl) compile in the release mode too; production keeps log_event there as a
 // discarding macro (native_core.inl), so the stub is in both modes
 static void log_event(const char *,unsigned,unsigned,unsigned) {}
+// local471 moved the advisor overlay key block to Layout (layout_client::input_block / input_blocked): idle stubs here
+namespace layout_client {static int input_block(const char *,int){return 0;} static bool input_blocked(){return false;}}
 #include "../src/native_unified_overlay.inl"
 #include "../src/native_ccz_preview.inl"
 // The overlay forward-declares the CCZ world-sprite pass (native_ccz_sprites.inl); this fixture exercises the overlay gate only.
 namespace ccz_sprites {static bool needs_present(){return false;} static void on_present(ID3D11Device *,ID3D11DeviceContext *,ID3D11Texture2D *,const D3D11_TEXTURE2D_DESC &){}}
 // W4-3: the draw loop is driven by the overlay service; the fixture joins the same rows production generates (module_overlay_subscriptions.inl).
 #include "../src/native_duel_digits.inl"   // local298: the relay duel round number row (idle here)
-static struct {bool ccz_sprites=true,ccz_bands=false,advisor_briefing=true,duel_relay=false;} mod_features;   // ccz_bands: the sprite pass also serves bands
+static struct {bool ccz_sprites=true,ccz_bands=false,advisor_briefing=true,duel_relay=false,auto_search=false,auto_reward=false,army_mod_label=false,route_display=false;} mod_features;   // 2026-12-09 auto_search/auto_reward: delegate panel row (3e24e080); army_mod_label: army label row (c14289b9)
+// (above) ccz_bands: the sprite pass also serves bands
+// 2026-12-09: the army label row (c14289b9) draws through army_label (native_army_label.inl, not in this fixture): idle stubs.
+namespace army_label {static bool gate(){return false;} static void draw(ID3D11Device *,ID3D11DeviceContext *,ID3D11Texture2D *,const D3D11_TEXTURE2D_DESC &,bool){}}
+// 2026-12-10: the route display row (native_route_display.inl, not in this fixture): idle stubs.
+namespace route_display {static bool gate(){return false;} static bool needs(){return false;} static void draw(ID3D11Device *,ID3D11DeviceContext *,ID3D11Texture2D *,const D3D11_TEXTURE2D_DESC &,bool){}}
 #include "../src/module_overlay_subscriptions.inl"
 static unsigned checks;
 static void check(bool ok,const char *label){++checks;if(!ok){fprintf(stderr,"%s\n",label);ExitProcess(1);}}

@@ -4,7 +4,71 @@
 // instruction (MOV [RSP+10],RBP, five bytes) becomes JMP rel32 -> FF25 relay.
 // The relay changes no stack, so the original .pdata still unwinds offset 0.
 #include "name_lookup.h"
+#include <intrin.h>
+#ifndef NO_RUNTIME_LOG
+// local346 one-run measurement (U51, user 2026-11-30, no A/B runs): with [progress_native] profile=1 (dev group) every 64th
+// call on a thread runs this kernel and the original E0BF80 (through a gate: its first instruction, then JMP entry+5) on the
+// same arguments, in alternating order, and returns the original's answer. Per game day: name_lookup_shadow_day (samples,
+// answers that differ, samples x 64 = calls), name_lookup_shadow_ns (original ns per call, kernel ns per call, original us in
+// all = shadow overhead). TSC deltas, converted with the TSC/QPC ratio measured since install.
+using NameFind=unsigned char *(__fastcall *)(unsigned char *,const char *);
+static NameFind name_lookup_original;
+static bool name_shadow_on;
+static thread_local unsigned name_shadow_seq;
+struct NameShadow {int day=-1;unsigned samples=0,differ=0;unsigned long long original=0,kernel=0;};
+static NameShadow name_shadow;
+static SRWLOCK name_shadow_lock=SRWLOCK_INIT;
+static LARGE_INTEGER name_shadow_qpc0,name_shadow_frequency;
+static unsigned long long name_shadow_tsc0;
+static double name_shadow_ns_per_tick() {
+    LARGE_INTEGER now;QueryPerformanceCounter(&now);const unsigned long long tsc=__rdtsc();
+    const double ns=static_cast<double>(now.QuadPart-name_shadow_qpc0.QuadPart)*1e9/static_cast<double>(name_shadow_frequency.QuadPart);
+    return tsc>name_shadow_tsc0?ns/static_cast<double>(tsc-name_shadow_tsc0):0.0;
+}
+static void name_shadow_log(const NameShadow &s) {
+    if(!s.samples)return;
+    const double scale=name_shadow_ns_per_tick();
+    log_event("name_lookup_shadow_day",s.samples,s.differ,s.samples*64u);
+    log_event("name_lookup_shadow_ns",static_cast<unsigned>(static_cast<double>(s.original)*scale/s.samples),
+              static_cast<unsigned>(static_cast<double>(s.kernel)*scale/s.samples),static_cast<unsigned>(static_cast<double>(s.original)*scale/1000.0));
+}
+__declspec(noinline) static unsigned char *name_lookup_shadow(unsigned char *table,const char *key,bool kernel_first) {
+    unsigned char *mine,*theirs;unsigned long long kernel,original;
+    if(kernel_first) {
+        const unsigned long long t0=__rdtsc();mine=name_lookup::find(table,key);
+        const unsigned long long t1=__rdtsc();theirs=name_lookup_original(table,key);
+        kernel=t1-t0;original=__rdtsc()-t1;
+    } else {
+        const unsigned long long t0=__rdtsc();theirs=name_lookup_original(table,key);
+        const unsigned long long t1=__rdtsc();mine=name_lookup::find(table,key);
+        original=t1-t0;kernel=__rdtsc()-t1;
+    }
+    const DWORD error=GetLastError();
+    NameShadow done;
+    AcquireSRWLockExclusive(&name_shadow_lock);
+    const int day=static_cast<int>(log_day);
+    if(day!=name_shadow.day) {done=name_shadow;name_shadow=NameShadow{};name_shadow.day=day;}
+    ++name_shadow.samples;name_shadow.original+=original;name_shadow.kernel+=kernel;if(mine!=theirs)++name_shadow.differ;
+    ReleaseSRWLockExclusive(&name_shadow_lock);
+    if(done.day>=0)name_shadow_log(done);   // outside the lock
+    SetLastError(error);
+    return theirs;
+}
+#endif
 static unsigned char *__fastcall name_lookup_entry(unsigned char *table,const char *key) { COST_SCOPE("perf_name_lookup_entry");
+#if !defined(NO_RUNTIME_LOG) && defined(APPEAR_PROBE)
+    if(appear_probe::current) {   // army appearance parts (native_cost_profile.h)
+        LARGE_INTEGER p0,p1;QueryPerformanceCounter(&p0);
+        unsigned char *found=name_lookup::find(table,key);
+        QueryPerformanceCounter(&p1);appear_probe::name(p1.QuadPart-p0.QuadPart);return found;
+    }
+#endif
+#ifndef NO_RUNTIME_LOG
+    if(name_shadow_on) {
+        const unsigned n=++name_shadow_seq;
+        if((n&63)==7)return name_lookup_shadow(table,key,(n&64)!=0);
+    }
+#endif
     return name_lookup::find(table,key);
 }
 static bool name_lookup_guards_match() {
@@ -37,11 +101,22 @@ static bool install_name_lookup() {
     }
     Obj relay=allocate_near(image+name_lookup::entry_rva);if(!relay)return false;
     absolute_jump(relay,reinterpret_cast<void *>(&name_lookup_entry));
+#ifndef NO_RUNTIME_LOG
+    // local346 gate to the original: MOV [RSP+10],RBP (no stack change, no relative operand), then JMP entry+5
+    memcpy(relay+32,name_lookup::entry_bytes,5);absolute_jump(relay+37,image+name_lookup::entry_rva+5);
+    name_lookup_original=reinterpret_cast<NameFind>(relay+32);
+    name_shadow_on=diagnostic_logging && dev_group() && mod_setting(L"progress_native",L"profile",0,L"progress_native.ini")!=0 &&
+                   QueryPerformanceFrequency(&name_shadow_frequency) && name_shadow_frequency.QuadPart>0;
+    QueryPerformanceCounter(&name_shadow_qpc0);name_shadow_tsc0=__rdtsc();
+#endif
     CodeLink link;DWORD old;
     if(!prepare_link(link,name_lookup::entry_rva,0xE9,relay) || !VirtualProtect(relay,4096,PAGE_EXECUTE_READ,&old) ||
-       !FlushInstructionCache(GetCurrentProcess(),relay,16)) {VirtualFree(relay,0,MEM_RELEASE);return false;}
+       !FlushInstructionCache(GetCurrentProcess(),relay,64)) {VirtualFree(relay,0,MEM_RELEASE);return false;}
     // A failed 16-byte swap leaves the original block; the relay is kept in
     // case another thread observed a published block during the attempt.
     if(!publish_link(link)) {log_event("name_lookup_publish_rejected");return false;}
-    log_event("name_lookup_hook_installed");return true;
+#ifndef NO_RUNTIME_LOG
+    log_event("name_lookup_hook_installed",name_shadow_on?1u:0u,0,0);
+#endif
+    return true;
 }

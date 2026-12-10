@@ -106,4 +106,117 @@ inline bool allocate(const unsigned *capacity,unsigned available,unsigned *out,u
     }
     return true;
 }
+// 2026-12-06 combat unification stage 2 (docs/COMBAT_REDESIGN.md 10.9; 11-30 proposal G, user heuristic 「통솔/100 × 진형 공격·방어
+// 계수 × 진형강화 × 친애 + 전열 시너지」, 「안행진은 무조건 우선순위」, 「개성의 공/방 증가 … 계산에 넣어줘」): the siege roster is chosen
+// by a simple power score instead of the fixed seat order.
+// - Unit power = 통솔/100 × formation value (front: defense, wedge: attack) × (100 + 진형강화)/100 × 1.1 with a 친애 partner in the
+//   roster (the original combo bonus +10 % per unit, 2B1B10) × (1 + 0.05 × trait steps) (steps: own unconditional trait effects 5/7/19
+//   plus the area traits of the other members, clamped to -10..+10 as the original attack / defense inputs do).
+// - Soldiers are the health: hold = Σ front defense power × soldiers, attack = Σ (front attack + wedge attack × kWedgeReach) × soldiers;
+//   a wedge (안행) strikes from two hexes behind the front line. Score = hold × attack, × (1 + kFrontSynergy) with two fronts or more.
+// - Seats: the number of units comes from the budget as before (4,500 -> 2, 9,000 -> 3, 16,000 -> 4, 24,000 -> 5, 32,000 -> 6, then the
+//   support seat). Wedges are filled first with 안행 holders by attack power, then the fronts by defense power. From four units on the
+//   wedges are never fewer than the fronts (proposal G); within that the score picks the split. The user's table (7 = 3+3+1, 6 = 3+3,
+//   5 = 2+3, 4 = 2+2, 3 = 2 + 안행, 2 = 1+1) is the fixture's expectation, not a rule here.
+constexpr double kWedgeReach=1.5,kFrontSynergy=0.1,kBond=1.1;
+struct Coefficients {int attack[21]={},defense[21]={},boost[21]={};};
+// Formation table defaults (KB rules_combat 4.1), used when the game value cannot be read.
+inline Coefficients default_coefficients() {
+    Coefficients c;
+    const int atk[8]={0,30,45,30,10,18,21,5},def[8]={0,30,18,12,40,30,21,5};
+    for(unsigned f=1;f<8;++f){c.attack[f]=atk[f];c.defense[f]=def[f];}
+    return c;
+}
+struct Facts {int lead=0;int self_steps=0;int area_steps=0;};
+inline int clamp_steps(int s) {return s<-10?-10:s>10?10:s;}
+inline double unit_power(int lead,int value,int boost,bool bond,int steps) {
+    return lead/100.0*value*(100.0+boost)/100.0*(bond?kBond:1.0)*(1.0+0.05*clamp_steps(steps));
+}
+inline unsigned unit_count(unsigned budget) {
+    return budget>=32000?6u:budget>=24000?5u:budget>=16000?4u:budget>=9000?3u:budget>=4500?2u:0u;
+}
+inline bool wedge_capable(const Officer &p) {return (p.mask&(1u<<3))!=0 && accepts(p,6);}
+// likes: stride x stride (row i, column j = i and j in 친애; stride >= count), may be null. Returns false when no split forms (the caller keeps the older roster).
+inline bool power_roster(const Officer *people,const Facts *facts,const unsigned char *likes,unsigned stride,unsigned count,const Coefficients &c,
+                         unsigned *selected,unsigned budget,unsigned limit=7,unsigned *out_fronts=nullptr,unsigned *out_wedges=nullptr,
+                         double *out_score=nullptr) {
+    for(unsigned i=0;i<7;++i)selected[i]=128;
+    if(count<2 || count>128 || limit<2)return false;
+    unsigned n=unit_count(budget);if(n>limit)n=limit;if(n>6)n=6;
+    if(n<2)return false;
+    const unsigned share=budget/(n+1);
+    auto soldiers=[&](unsigned k){return static_cast<double>(people[k].capacity<share?people[k].capacity:share);};
+    double best=-1;unsigned best_seats[7];unsigned best_f=0,best_w=0;
+    for(unsigned f=1;f<=3 && f<n;++f) {
+        const unsigned w=n-f;
+        if(w>3 || (n>=4 && w<f))continue;
+        bool used[128]={};unsigned wedge[3],front[3],wn=0,fn=0;
+        // wedges first: 안행 holders by attack power, then other rear-capable officers
+        for(unsigned pass=0;pass<2 && wn<w;++pass) {
+            while(wn<w) {
+                int pick=-1;double power=-1;
+                for(unsigned k=0;k<count;++k) {
+                    if(used[k] || people[k].support || !accepts(people[k],6) || (pass==0 && !wedge_capable(people[k])))continue;
+                    const unsigned fm=formation(people[k],6);
+                    const double v=unit_power(facts[k].lead,c.attack[fm<21?fm:0],c.boost[fm<21?fm:0],false,facts[k].self_steps);
+                    if(v>power){power=v;pick=static_cast<int>(k);}
+                }
+                if(pick<0)break;
+                used[pick]=true;wedge[wn++]=static_cast<unsigned>(pick);
+            }
+        }
+        while(fn<f) {
+            int pick=-1;double power=-1;
+            for(unsigned k=0;k<count;++k) {
+                if(used[k] || people[k].support || !accepts(people[k],0))continue;
+                const unsigned fm=formation(people[k],0);
+                const double v=unit_power(facts[k].lead,c.defense[fm<21?fm:0],c.boost[fm<21?fm:0],false,facts[k].self_steps)*soldiers(k);
+                if(v>power){power=v;pick=static_cast<int>(k);}
+            }
+            if(pick<0)break;
+            used[pick]=true;front[fn++]=static_cast<unsigned>(pick);
+        }
+        if(fn!=f || wn!=w)continue;
+        unsigned members[6];unsigned m=0;
+        for(unsigned i=0;i<f;++i)members[m++]=front[i];
+        for(unsigned i=0;i<w;++i)members[m++]=wedge[i];
+        auto bonded=[&](unsigned k){if(!likes)return false;for(unsigned i=0;i<m;++i)if(members[i]!=k && likes[k*stride+members[i]])return true;return false;};
+        auto steps=[&](unsigned k){int s=facts[k].self_steps;for(unsigned i=0;i<m;++i)if(members[i]!=k)s+=facts[members[i]].area_steps;return s;};
+        double hold=0,attack=0;
+        for(unsigned i=0;i<f;++i) {
+            const unsigned k=front[i],fm=formation(people[k],0),x=fm<21?fm:0;
+            hold+=unit_power(facts[k].lead,c.defense[x],c.boost[x],bonded(k),steps(k))*soldiers(k);
+            attack+=unit_power(facts[k].lead,c.attack[x],c.boost[x],bonded(k),steps(k))*soldiers(k);
+        }
+        for(unsigned i=0;i<w;++i) {
+            const unsigned k=wedge[i],fm=formation(people[k],6),x=fm<21?fm:0;
+            attack+=unit_power(facts[k].lead,c.attack[x],c.boost[x],bonded(k),steps(k))*soldiers(k)*kWedgeReach;
+        }
+        const double score=hold*attack*(f>=2?1.0+kFrontSynergy:1.0);
+        if(score>best) {
+            best=score;best_f=f;best_w=w;
+            static const unsigned front_seats[3]={0,1,5},wedge_seats[3]={6,2,4};
+            for(unsigned i=0;i<7;++i)best_seats[i]=128;
+            for(unsigned i=0;i<f;++i)best_seats[front_seats[i]]=front[i];
+            for(unsigned i=0;i<w;++i)best_seats[wedge_seats[i]]=wedge[i];
+        }
+    }
+    if(best<0)return false;
+    for(unsigned i=0;i<7;++i)selected[i]=best_seats[i];
+    // the support seat (응원·악주, 1,000) when the budget and the limit leave room. 2026-12-07 (user 「공성군세 편성할때 … (응원,악주) 같이
+    // 따라가긴 하나??」 → 「응 그렇게 해줘」): the six-unit budget (32,000) is no longer needed (148 rosters of a run: never seated, 139 below it).
+    unsigned minimum=0;for(unsigned i=0;i<7;++i)if(selected[i]<count)minimum+=role(i)==0?3000:1500;
+    if(best_f+best_w<limit && budget>=minimum+1000) {
+        int pick=-1;int lead=-1;
+        for(unsigned k=0;k<count;++k) {
+            bool taken=false;for(unsigned i=0;i<7;++i)if(selected[i]==k)taken=true;
+            if(!taken && accepts(people[k],3) && facts[k].lead>lead){lead=facts[k].lead;pick=static_cast<int>(k);}
+        }
+        if(pick>=0)selected[3]=static_cast<unsigned>(pick);
+    }
+    if(out_fronts)*out_fronts=best_f;
+    if(out_wedges)*out_wedges=best_w;
+    if(out_score)*out_score=best;
+    return true;
+}
 }

@@ -35,8 +35,6 @@ template<class T> static bool offer_row_face(T *,unsigned person){++row_face_off
 static unsigned row_face_pixel_offers,row_face_pixel_person;static size_t row_face_pixel_bytes;   // local224 face files
 static bool offer_row_face_pixels(const unsigned char *,size_t bytes,unsigned person){++row_face_pixel_offers;row_face_pixel_person=person;row_face_pixel_bytes=bytes;return true;}
 static void forget_row_faces(){++row_face_forgets;row_faces_ready_person=0;}
-static unsigned frame_offers,frame_offer_w,frame_offer_h;   // local228 the original list frame
-static void offer_frame(const unsigned char *rgba,unsigned w,unsigned h){if(rgba){++frame_offers;frame_offer_w=w;frame_offer_h=h;}}
 static unsigned glyph_warms,glyph_warm_kinds;static std::wstring glyph_warmed;   // local229 the worker's glyph warm-up
 static unsigned warm_glyphs(const std::wstring &chars,unsigned kinds){++glyph_warms;glyph_warm_kinds|=kinds;glyph_warmed+=chars;return static_cast<unsigned>(chars.size());}
 static void player_context(bool player){++context_calls;shown=player;if(!player){displayed.open=false;action=0;}}
@@ -741,7 +739,12 @@ static void native_scene_checks() {
     const bool saved16=mod_features.briefing16;mod_features.briefing16=true;
     // local243 (user 2026-11-19 "일기토/등용성공/포박 은 항상 보임이고 설정으로 on off 할 수 없어"): a stale off bit is ignored
     cycle();only_off(Topic::Employ);
-    check(collects(Topic::Employ) && collects(Topic::Duel) && collects(Topic::Captive) && collect_labels().size()==kTopicListed-3,"등용 성공·일기토·포로 cannot be set to 원작대로 and are not in the 수집 설정 list");
+    check(collects(Topic::Employ) && collects(Topic::Duel) && collects(Topic::Captive) && collect_labels().size()==kTopicListed-3+1,"등용 성공·일기토·포로 cannot be set to 원작대로 and are not in the 수집 설정 list (+1 native HUD row, 2026-12-07)");
+    {   // 2026-12-07: one native HUD row after the topics toggles the original bottom-left advice and log together
+        const unsigned n=static_cast<unsigned>(settable_topics().size());const LONG was_advice=show_native_advice;
+        collect_toggle(n);check(show_native_advice!=was_advice && show_native_log==show_native_advice,"[수집 설정] row after the topics shows/hides the original advice and log together");
+        collect_toggle(n);check(show_native_advice==was_advice && show_native_log==was_advice,"the row toggles back");
+    }
     mod_features.briefing16=false;
     cycle();only_off(Topic::EmployFail);scene_inner_native=true;number(employ.data(),0x10,0);relays=scene_relays[0];events=inbox.events.size();
     employ_scene(employ.data());check(scene_relays[0]==relays+1 && scene_inner_native && inbox.events.size()==events,"등용 실패 원작대로: a failed hiring scene plays natively");
@@ -1513,7 +1516,7 @@ int main(int argc,char **argv) {
         const std::wstring dir=L"..\\..\\..\\0002\\";
         if(GetFileAttributesW((dir+L"ScreenLayout.rdb").c_str())!=INVALID_FILE_ATTRIBUTES) {   // this machine has the game: the real archive
             face_file_state=0;face_file_dir=dir;face_file_index.clear();face_file_heads.clear();face_file_pending.clear();face_file_failed.clear();face_file_logged=false;
-            face_frame_ok=face_frame_offered=false;briefing_overlay::frame_offers=0;
+            face_frame_ok=face_frame_offered=false;
             face_file_start();
             check(face_file_state==2 && face_file_index.size()>1000 && face_file_index.count(1001) && face_file_index.count(2),"the original archive: the face index has the faces, the messenger (1001) among them");
             {   // local228: the original list window frame (000_cmn_base_dialog_00) from the common UI atlas, handed to the overlay once
@@ -1523,8 +1526,9 @@ int main(int argc,char **argv) {
                 check((px(11,12)&255)==255 && (px(11,12)>>24)>150 && (px(12,12)&255)==191 && (px(40,12)&255)==191,"the top-left knot's line work (11,12) is gold, its holes and the edge beyond it are fill");
                 check((px(5,32)&255)==191 && (px(58,32)&255)==191 && (px(32,55)>>24)>150 && (px(32,58)>>24)>150,"the sides have no line; the bottom has its own double line (rows 55 and 58)");
                 face_file_collect();
-                check(briefing_overlay::frame_offers==1 && briefing_overlay::frame_offer_w==64 && briefing_overlay::frame_offer_h==64,"the hud hands the frame to the overlay once");
-                face_file_collect();check(briefing_overlay::frame_offers==1,"and only once");
+                // local356: the overlay draws its own gold frame; the cell is still read and logged once (advisor_frame_file), never handed over
+                // (briefing_overlay has no offer_frame any more).
+                check(face_frame_offered,"local356: the hud reads the frame and logs it once");
                 face_bmp("advisor_frame_file.bmp",face_frame_rgba.data(),face_frame_w,face_frame_h);
                 {   // the raw cell for the renderer fixture's previews (it runs next, in the same folder)
                     HANDLE dump=CreateFileA("advisor_frame_file.rgba",GENERIC_WRITE,0,nullptr,CREATE_ALWAYS,FILE_ATTRIBUTE_NORMAL,nullptr);
@@ -1850,7 +1854,7 @@ int main(int argc,char **argv) {
                   !(collect_from_ini(old_off(Topic::Other))&(topic_bit(Topic::SearchFail)|topic_bit(Topic::Intel))) && collect_from_ini(old_off(Topic::Goods))==(kTopicAll&~(topic_bit(Topic::Goods)|topic_bit(Topic::Gold))),"a topic switched off before local220 keeps its split parts off, every other topic stays on");
             const LONG saved_mask=collect_mask;collect_mask=static_cast<LONG>(kTopicAll);
             const auto labels=collect_labels();
-            check(labels.size()==kTopicListed-3 && std::find(std::begin(topic_order),std::end(topic_order),Topic::Season)==std::end(topic_order) && starts_with(labels[0],L"명품 발견") && starts_with(labels[1],L"금 발견") && starts_with(labels[2],L"물품 발견") && ends_with(labels[1],L"알림함"),"the settings list follows topic_order");
+            check(labels.size()==kTopicListed-3+1 && starts_with(labels[kTopicListed-3],L"좌하단 숨김") && ends_with(labels[kTopicListed-3],L"켬") && std::find(std::begin(topic_order),std::end(topic_order),Topic::Season)==std::end(topic_order) && starts_with(labels[0],L"명품 발견") && starts_with(labels[1],L"금 발견") && starts_with(labels[2],L"물품 발견") && ends_with(labels[1],L"알림함"),"the settings list follows topic_order");
             collect_toggle(1);check(!collects(Topic::Gold) && collects(Topic::Goods) && ends_with(collect_labels()[1],L"원작대로"),"a row toggles its own topic, not the bit with the row's number");
             collect_toggle(1);check(collect_mask==static_cast<LONG>(kTopicAll),"toggling the row twice restores the value");
             collect_mask=saved_mask;

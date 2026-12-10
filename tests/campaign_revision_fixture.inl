@@ -136,8 +136,8 @@ static void campaign_revision_tests() {
     put16(goal,0x4E,53);put16(source,0,53);*reinterpret_cast<unsigned *>(source+4)=6;
     p->forced_siege_city=0;p->combat_city=0;p->siege_city=0;
     combat_apply_damage(nullptr,pair,nullptr);
-    check(campaign_individual_priority(a,*p) && a[0x37]==5 && a[0x38]==6 && word(a,0x3A)==53,
-        "actual gate damage uses native gate action five and gate kind six, never a city or army mismatch");
+    check(campaign_individual_priority(a,*p) && a[0x37]==5 && a[0x38]==6 && word(a,0x3A)==2,
+        "actual gate damage uses native gate action five, gate kind six and gate 53 - 51 (local354), never a city or army mismatch");
     put16(goal,0x4E,9);p->city=9;
     p->forced_siege_city=0;p->forced_siege_reason=0;p->siege_city=0;campaign_hits[1].source_city=0;
     p->combat_city=0;p->combat_target=4;p->combat_commander=word(closer,0x12);
@@ -174,7 +174,7 @@ static void campaign_revision_tests() {
         if(activity==3) {p->facility=4;p->credit=true;p->build_chain=true;}
         if(activity==4)campaign_hits[1]={root,a,enemy,word(a,0x12),word(enemy,0x12),2,fixture_day,true,0};
         if(activity==5) {a[0x37]=4;a[0x38]=5;put16(a,0x3A,9);}
-        if(activity==6) {put16(goal,0x4E,52);a[0x37]=5;a[0x38]=6;put16(a,0x3A,52);}
+        if(activity==6) {put16(goal,0x4E,52);a[0x37]=5;a[0x38]=6;put16(a,0x3A,1);}   // gate 52 is written as 52 - 51 (local354)
         check(campaign_individual_priority(a,*p) && p->forced_return && a[0x37]==11 && p->motion_day==fixture_day-40,
             "forty unchanged-tile days retreat regardless of attack, morale, work or fresh damage");
         check(!p->morale_recovering && !p->morale_building,"stationary retreat clears recovery ownership so it cannot block return");

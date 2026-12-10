@@ -26,12 +26,12 @@ static Obj books[16],officers[16],book_officer;
 static unsigned book_count,officer_count;
 static Obj tactic_of(Obj book) {unsigned i=book[0x52];return pointer(world(),0x774D0+(i<=200?i:0)*8);}
 static unsigned slot_tactic(Obj person,unsigned i) {return fn<unsigned(__fastcall *)(Obj,unsigned)>(GA(GA_22BD60))(person,i);}
-static unsigned slots_used(Obj person) {
+unsigned slots_used(Obj person) {   // also used by the sortie 「전법 추가」 (tu_ui_api.h)
     unsigned used=0;
     for(unsigned i=0;i<10;++i) {unsigned t=slot_tactic(person,i);if(valid(pointer(world(),0x774D0+(t<=200?t:0)*8)))++used;}
     return used;
 }
-static bool can_learn(Obj person,Obj book) {
+bool can_learn(Obj person,Obj book) {   // also used by the sortie 「전법 추가」 (tu_ui_api.h)
     if(!valid(person) || !book)return false;
     Obj tactic=tactic_of(book);if(!valid(tactic))return false;
     unsigned id=fn<unsigned(__fastcall *)(Obj)>(GA(GA_22FB30))(tactic);

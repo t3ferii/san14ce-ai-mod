@@ -42,6 +42,7 @@ static constexpr long long kPrefetchUs=6000;   // request time per frame (part o
 using Pump=unsigned long long(__fastcall *)(Obj,unsigned long long,Obj);
 static face_keep_core::Pending pending;      // UI thread only
 static face_keep_core::Memory memory;
+static face_keep_core::Temps temps;          // local336: UI thread only (face_keep.h Temps)
 static Obj pin_manager;
 static bool prefetching,pump_installed;
 static Obj requested;
@@ -68,19 +69,33 @@ static const int *count_of(Obj manager,int id,const void **table) {
 static void sync_table(Obj manager,const void *table) {
     if(manager!=pin_manager) {
         pin_manager=manager;pins.table=nullptr;pins.count=0;pins.sequence=0;
-        pending.table=nullptr;pending.count=0;
+        pending.table=nullptr;pending.count=0;temps.table=nullptr;temps.count=0;
     }
     // Old resources belong to the old table: drop bookkeeping only, never call its release.
-    pins.reset(table);pending.reset(table);
+    pins.reset(table);pending.reset(table);temps.reset(table);
+}
+static bool read_memory(unsigned &load,unsigned long long &available) {
+    MEMORYSTATUSEX m{};m.dwLength=sizeof(m);
+    if(!GlobalMemoryStatusEx(&m))return false;
+    load=m.dwMemoryLoad;available=m.ullAvailPhys;return true;
+}
+// local336: one line per memory state change (and the first sample): face_keep_memory (low, load %, available MB).
+static void note_memory() {
+    if(!memory.changed)return;
+    memory.changed=false;
+#ifndef NO_RUNTIME_LOG
+    log_event("face_keep_memory",memory.low?1u:0u,memory.last_load,static_cast<unsigned>(memory.last_available>>20));
+#endif
+}
+static void release_ref(Obj manager,int id) {
+    // 930840 -> 872110 -> 872120 CALL 8721A2 confirms RCX=manager, EDX=id,
+    // void return, same ABI as 8A6DE0. kReleaseHash guards the full function.
+    fn<void(__fastcall *)(Obj,int)>(kRelease)(manager,id);
 }
 static bool prepare_pin(Obj manager,const void *table,int id,int refs,bool prefetch) {
     sync_table(manager,table);
-    return face_keep_core::prepare_pin(pins,table,id,refs,prefetch,memory,GetTickCount64(),
-        [](unsigned &load,unsigned long long &available) {
-            MEMORYSTATUSEX m{};m.dwLength=sizeof(m);
-            if(!GlobalMemoryStatusEx(&m))return false;
-            load=m.dwMemoryLoad;available=m.ullAvailPhys;return true;
-        },
+    const bool r=face_keep_core::prepare_pin(pins,table,id,refs,prefetch,memory,GetTickCount64(),
+        [](unsigned &load,unsigned long long &available) {return read_memory(load,available);},
         [manager](int candidate) {
             Obj e=entry_of(manager,candidate);Obj job=e?pointer(e,8):nullptr;
             return pending.waiting(candidate,job)>=0;
@@ -89,11 +104,7 @@ static bool prepare_pin(Obj manager,const void *table,int id,int refs,bool prefe
             const void *current=nullptr;const int *n=count_of(manager,candidate,&current);
             return current==table && n?*n:0;
         },
-        [manager](int candidate) {
-            // 930840 -> 872110 -> 872120 CALL 8721A2 confirms RCX=manager, EDX=id,
-            // void return, same ABI as 8A6DE0. kReleaseHash guards the full function.
-            fn<void(__fastcall *)(Obj,int)>(kRelease)(manager,candidate);
-        },
+        [manager](int candidate) {release_ref(manager,candidate);},
         [](int candidate,unsigned reason,size_t count) {
             pending.forget(candidate);
 #ifndef NO_RUNTIME_LOG
@@ -102,6 +113,33 @@ static bool prepare_pin(Obj manager,const void *table,int id,int refs,bool prefe
             (void)reason;(void)count;
 #endif
         });
+    note_memory();return r;
+}
+// local336: the same decision for a prefetch candidate, which may also come back as a temporary request (face_keep.h).
+static face_keep_core::Ask prepare_prefetch(Obj manager,const void *table,int id,int refs) {
+    if(prepare_pin(manager,table,id,refs,true))return face_keep_core::Ask::Pin;
+    if(!table || id<=0 || refs!=0 || pins.has(id) || temps.find(id)>=0 || temps.count==face_keep_core::kTemps)
+        return face_keep_core::Ask::Skip;
+    return face_keep_core::Ask::Temp;
+}
+static void log_temp(int id,unsigned reason) {
+#ifndef NO_RUNTIME_LOG
+    log_event("face_keep_temp_release",static_cast<unsigned>(id),reason,static_cast<unsigned>(temps.count));
+#else
+    (void)id;(void)reason;
+#endif
+}
+// Unconsumed temporaries whose job finished and that are older than kTempAgeMs (armies that left the appear list).
+static void expire_temps(Obj manager) {
+    if(!temps.count || !manager)return;
+    face_keep_core::expire_temps(temps,GetTickCount64(),
+        [manager](int id,const void *job) {
+            Obj e=entry_of(manager,id);Obj current=e?pointer(e,8):nullptr;
+            return job && current==job && pending.waiting(id,current)>=0;   // still loading: never released
+        },
+        [manager](int id) {const void *t=nullptr;const int *n=count_of(manager,id,&t);return t==temps.table && n?*n:0;},
+        [manager](int id) {release_ref(manager,id);},
+        [](int id) {log_temp(id,2);});
 }
 #ifndef NO_RUNTIME_LOG
 static void log_memory() {
@@ -160,8 +198,9 @@ void prefetch(Obj state) { COST_SCOPE("face_prefetch");
     Obj manager=pointer(image,kManager),persons=pointer(image,kPersons);
     if(!manager || !persons)return;
     drain_pending(manager,false);
+    expire_temps(manager);
     if(!prefetch_hz) {LARGE_INTEGER hz;QueryPerformanceFrequency(&hz);prefetch_hz=hz.QuadPart;}
-    LARGE_INTEGER a,b;QueryPerformanceCounter(&a);unsigned n=0;
+    LARGE_INTEGER a,b;QueryPerformanceCounter(&a);unsigned n=0,temporary=0;
     for(Obj node=pointer(state,0x478);node;node=pointer(node,8)) {
         QueryPerformanceCounter(&b);if((b.QuadPart-a.QuadPart)*1000000/prefetch_hz>=kPrefetchUs)break;
         Obj army=pointer(node,0);if(!army)continue;
@@ -169,15 +208,20 @@ void prefetch(Obj state) { COST_SCOPE("face_prefetch");
         Obj person=who<0x1771?pointer(persons,0x158+who*8):pointer(persons,0x73A50);   // as 25C070
         const int id=face_id(manager,person);
         const void *table=nullptr;const int *refs=count_of(manager,id,&table);
-        if(!prepare_pin(manager,table,id,refs?*refs:-1,true))continue;
+        const face_keep_core::Ask ask=prepare_prefetch(manager,table,id,refs?*refs:-1);
+        if(ask==face_keep_core::Ask::Skip)continue;
         prefetching=true;requested=nullptr;
         fn<void(__fastcall *)(Obj,int)>(kAdd)(manager,id);   // 8AAD70 without its wait; count 0 -> 1
         prefetching=false;
-        face_keep_core::add_pin(pins,id);++n;
+        const unsigned long long now=GetTickCount64();
         Obj e=entry_of(manager,id);
-        if(requested && e && pointer(e,8)==requested)pending.add(id,requested,GetTickCount64());
+        const bool tracked=requested && e && pointer(e,8)==requested;
+        if(tracked)pending.add(id,requested,now);
+        if(ask==face_keep_core::Ask::Pin)face_keep_core::add_pin(pins,id);
+        else {temps.add(id,tracked?requested:nullptr,now);++temporary;}
+        ++n;
     }
-    if(n) {QueryPerformanceCounter(&b);log_event("face_prefetch",n,static_cast<unsigned>((b.QuadPart-a.QuadPart)*1000000/prefetch_hz));}
+    if(n) {QueryPerformanceCounter(&b);log_event("face_prefetch",n,static_cast<unsigned>((b.QuadPart-a.QuadPart)*1000000/prefetch_hz),temporary);}
 }
 // The original wait of a requested face, run once before the face is set (no empty image).
 static void finish_request(Obj manager,int id) {
@@ -236,6 +280,13 @@ static void __fastcall set_face(Obj node,Obj person) { COST_SCOPE("face_1B91E0_1
     LARGE_INTEGER a{},b{};if(diagnostic_logging)QueryPerformanceCounter(&a);
 #endif
     fn<Face>(kFace)(node,person);
+    if(valid && temps.count) {   // local336: the flag holds its own reference now; drop our temporary one
+        const void *t=nullptr;const int *refs=count_of(manager,id,&t);
+        if(t==temps.table) {
+            const unsigned how=face_keep_core::consume_temp(temps,id,refs?*refs:0,[manager](int which) {release_ref(manager,which);});
+            if(how)log_temp(id,how);
+        }
+    }
 #ifndef NO_RUNTIME_LOG
     if(diagnostic_logging && valid) {
         QueryPerformanceCounter(&b);

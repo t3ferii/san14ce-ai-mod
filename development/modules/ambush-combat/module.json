@@ -45,7 +45,8 @@
    },
    {
     "section": "game_flow",
-    "key": "destruction_ticket"
+    "key": "destruction_ticket",
+    "retired": true
    }
   ]
  },

@@ -67,11 +67,13 @@
    },
    {
     "section": "extensions",
-    "key": "stats200"
+    "key": "stats200",
+    "retired": true
    },
    {
     "section": "extensions",
-    "key": "stats200_growth"
+    "key": "stats200_growth",
+    "retired": true
    }
   ]
  },

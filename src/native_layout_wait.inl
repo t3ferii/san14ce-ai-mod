@@ -58,11 +58,22 @@ static void keep(const char *name,unsigned a,unsigned b,unsigned long long extra
     }
 }
 static Load next_load[4];   // Layout manager: next of each E8 site (original 86C570 unless another mod chained first); [3] = 87049C
+static void timed_inner(Load next,Obj self,unsigned a,unsigned b,Obj parent,const char *name,unsigned long long extra,int async,unsigned long long tail);
 static void timed_call(Load next,Obj self,unsigned a,unsigned b,Obj parent,const char *name,unsigned long long extra,int async,unsigned long long tail) { COST_SCOPE("layout_timed");
     layout_client::note_load(self,name,async);   // P4: layout->name for the Layout built event (the sync load builds inside the original)
-    if(!keep_enabled && file==INVALID_HANDLE_VALUE) {next(self,a,b,parent,name,extra,async,tail);return;}   // names only: no timing
+#if !defined(NO_RUNTIME_LOG) && defined(APPEAR_PROBE)
+    if(appear_probe::current) {   // army appearance parts (native_cost_profile.h): time this load, then the normal path
+        LARGE_INTEGER p0,p1;QueryPerformanceCounter(&p0);
+        struct Done {LARGE_INTEGER &p0,&p1;~Done() {QueryPerformanceCounter(&p1);appear_probe::layout(p1.QuadPart-p0.QuadPart);}} done{p0,p1};
+        timed_inner(next,self,a,b,parent,name,extra,async,tail);return;
+    }
+#endif
+    timed_inner(next,self,a,b,parent,name,extra,async,tail);
+}
+static void timed_inner(Load next,Obj self,unsigned a,unsigned b,Obj parent,const char *name,unsigned long long extra,int async,unsigned long long tail) {
+    if(!keep_enabled && file==INVALID_HANDLE_VALUE) {COST_ORIG("layout_timed:original");next(self,a,b,parent,name,extra,async,tail);return;}   // names only: no timing
     LARGE_INTEGER begin,end;QueryPerformanceCounter(&begin);
-    next(self,a,b,parent,name,extra,async,tail);
+    {COST_ORIG("layout_timed:original");next(self,a,b,parent,name,extra,async,tail);}   // the original layout load (86C570 or a chained mod)
     QueryPerformanceCounter(&end);
     const double ms=static_cast<double>(end.QuadPart-begin.QuadPart)*1000.0/static_cast<double>(frequency.QuadPart);
     if(layout_keep_core::wanted(keep_enabled,async,name,ms))keep(name,a,b,extra,tail);

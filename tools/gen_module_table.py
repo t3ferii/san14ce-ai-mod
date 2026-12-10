@@ -537,7 +537,7 @@ def emit_module_docs(features):
     out += ['\n`tools/check_feature.ps1 -Feature <모듈> -List`로 실행 계획을 확인한다. '
             '표는 `python -X utf8 tools/gen_module_table.py`로 재생성하며 `--check`가 불일치를 거부한다.\n\n',
             '규칙·근거: [SESSION_RULES](SESSION_RULES.md), [스위치](FEATURE_SWITCHES.md), '
-            '[원작 통합 조사본](../../San14Sim/docs/orig/README.md), [NATIVE_FUNCTIONS](NATIVE_FUNCTIONS.md), '
+            '[원작 통합 조사본](../../San14Library/docs/orig/README.md), [NATIVE_FUNCTIONS](NATIVE_FUNCTIONS.md), '
             '[문서 이력](HISTORY.md).\n']
     return ''.join(out)
 

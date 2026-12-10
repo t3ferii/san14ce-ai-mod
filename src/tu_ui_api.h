@@ -29,10 +29,17 @@ namespace briefing_overlay {
 bool available();
 void toast(const std::wstring &text);
 void toast_for(const std::wstring &text,unsigned ms);
+void hold_input(bool on);   // 위임 settings window: DirectInput wheel and left button held while it is open
+void hold_keys(bool on);    // officer search field: every DirectInput key dropped while it has the focus
+void hold_input_mode(int mode);   // 위임 window: 0 off, 1 wheel and left button, 2 wheel only (original-layout window)
 void publish_hidden();
 bool needs_draw();
 void draw(ID3D11Device *d,ID3D11DeviceContext *c,ID3D11Texture2D *back,const D3D11_TEXTURE2D_DESC &desc);
 bool input(HWND hwnd,UINT message,WPARAM wparam,LPARAM lparam);
+}
+namespace unified_dialogs {
+bool number_pad(int initial,int minimum,int maximum,std::function<void(bool,int)> done);   // the original number pad (위임 window)
+bool number_pad_at(int x,int y,int initial,int minimum,int maximum,std::function<void(bool,int)> done);   // local468: at a design position
 }
 namespace unified_overlay {
 void show(bool value);
@@ -85,11 +92,10 @@ bool install();
 void prefetch(Obj state);
 }
 namespace mediation_plus {bool install();}
-namespace drag_learn {bool install();}
+namespace drag_learn {bool install();unsigned slots_used(Obj person);bool can_learn(Obj person,Obj book);}   // the last two: sortie 「전법 추가」 (tactic_priority)
 namespace region_officers {bool install();}
 namespace layout_wait {bool install();}
 namespace damage_forecast {bool install();}
-namespace officer_rotation {void tick(Obj);}
 #ifdef RUNTIME_COST_PROFILE
 namespace face_timing {bool install();}
 #endif

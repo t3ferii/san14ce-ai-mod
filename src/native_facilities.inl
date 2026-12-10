@@ -44,30 +44,6 @@ static unsigned local_facilities(Obj army, Obj area) { COST_SCOPE("facilities:lo
     if(mask & (15u<<11))mask|=15u<<11;
     return mask;
 }
-// local263 (user 2026-11-19 "공성군세에서 ... 종류별로 2개씩만 건설 가능하게 투석대 2개 요새 2개 ... 투석대+망루랑 같이 카운트되고
-// 요새+진이랑 같이 카운트되고"): how many facilities of kind k1 or k2 the army's force has in the region, finished or not
-// (buildings +0x12 kind, +0x13 force), plus other computer armies' build orders there whose site holds no building yet
-// (a site under construction is already a building; several armies on one site count once).
-static unsigned local_facility_pair(Obj army, Obj area, unsigned k1, unsigned k2) { COST_SCOPE("facilities:local_facility_pair");
-    unsigned count=0,owner=army_force(army);
-    for(unsigned i=1;i<=3000;++i) {
-        Obj b=table(0x6DA98,i,3000);
-        if(!valid(b) || b[0x13]!=owner || (b[0x12]!=k1 && b[0x12]!=k2) || word(b,0x10)>=48400)continue;
-        Obj tile=table(0xE270,word(b,0x10),48399);
-        if(valid(tile) && fn<Obj(__fastcall *)(Obj)>(GA(GA_22B8E0))(tile)==area)++count;
-    }
-    unsigned short hexes[16];unsigned n=0;
-    for(unsigned i=1;i<=500;++i) {
-        Progress &other=progress[i];Obj member=table(0x7E838,i,500);
-        if(member==army || !computer_army(member) || army_force(member)!=owner || other.army!=member ||
-           other.commander!=word(member,0x12) || (other.facility!=k1 && other.facility!=k2) || other.construction_hex>=48400)continue;
-        Obj tile=table(0xE270,other.construction_hex,48399);
-        if(!valid(tile) || word(tile,0x1A) || fn<Obj(__fastcall *)(Obj)>(GA(GA_22B8E0))(tile)!=area)continue;
-        bool dup=false;for(unsigned j=0;j<n;++j)dup=dup || hexes[j]==other.construction_hex;
-        if(!dup && n<16) {hexes[n++]=other.construction_hex;++count;}
-    }
-    return count;
-}
 static void remember_cut(Obj army, Progress &p) { COST_SCOPE("facilities:remember_cut");
     if(!player_force())return;
     unsigned id=dword(army,0x1F4);Obj target=table(0x7E838,id,500);
@@ -89,12 +65,16 @@ static bool restore_cut(Obj army, Progress &p) { COST_SCOPE("facilities:restore_
         have=have || p.cut_route[j]<48400;same=same && word(army,0x2C+j*2)==p.cut_route[j];
     }
     if(!have)return false;
+    // local360 order layer: the original's own planned cut (local45: it wins over the group march and siege steps) rides on any
+    // family but a return, as a route correction does, and claims nothing
+    order_layer::Scope cut_scope(order_layer::kCorrection);
+    if(!same && !order_layer::allow(army,order_layer::kCorrection,18))return false;
     if(!same) {
         fn<void(__fastcall *)(Obj)>(GA(GA_A3370))(army);
         fn<void(__fastcall *)(Obj,int)>(GA(GA_2ECEA0))(army,p.cut_action);
         fn<void(__fastcall *)(Obj,int,int)>(GA(GA_2ECF00))(army,p.cut_kind,p.cut_goal);
         for(unsigned j=0;j<5;++j)fn<void(__fastcall *)(Obj,int,unsigned)>(GA(GA_2F05A0))(army,static_cast<int>(j),p.cut_route[j]);
-        fn<void(__fastcall *)(Obj)>(GA(GA_26E260))(army);
+        {COST_EXTRA("mod_repath:facilities");fn<void(__fastcall *)(Obj)>(GA(GA_26E260))(army);}
         log_event("cut_priority_restored",army_id(army),p.cut_target,word(army,0x2A));
     }
     *reinterpret_cast<unsigned *>(army+0x1F0)|=8;
@@ -118,11 +98,12 @@ static bool destructible(Obj army, Obj b) { COST_SCOPE("facilities:destructible"
 static bool destroy_order(Obj army, Progress &p, unsigned id, Obj b) { COST_SCOPE("facilities:destroy_order");
     if(path_wall_done(army,6))return false;   // PW22: a finished army takes no mod order
     bool changed=army[0x37]!=6 || army[0x38]!=11 || word(army,0x3A)!=id;
+    if(changed && !order_layer::allow(army,order_layer::kWork,19))return false;   // local360 order layer
     if(changed) {
         fn<void(__fastcall *)(Obj)>(GA(GA_A3370))(army);
         fn<void(__fastcall *)(Obj,int)>(GA(GA_2ECEA0))(army,6);
         fn<void(__fastcall *)(Obj,int,int)>(GA(GA_2ECF00))(army,11,static_cast<int>(id));
-        fn<void(__fastcall *)(Obj)>(GA(GA_26E260))(army);
+        {COST_EXTRA("mod_repath:facilities");fn<void(__fastcall *)(Obj)>(GA(GA_26E260))(army);}
     }
     if(p.destroy_id!=id || p.destroy_hex!=word(b,0x10)) {
         bool path_wall=path_wall_fresh(p,b);
@@ -193,11 +174,11 @@ static bool try_destroy(Obj army, Progress &p, bool emergency_only=false) { COST
             log_event("facility_destroyed_resume",army_id(army),p.destroy_id,p.destroy_hex);
         } else failed=p.destroy_id;
         if(!p.destroy_owner && army[0x37]==6 && army[0x38]==11 && word(army,0x3A)==p.destroy_id &&
-           !(route_hook_owns && route_hook_owns(army))) {   // local107: never cancel a route_hook order on the same wall
+           !(route_hook_owns && route_hook_owns(army)) && order_layer::allow_cancel(army,20)) {   // local107: never cancel a route_hook order on the same wall
             fn<void(__fastcall *)(Obj)>(GA(GA_A3370))(army);
             fn<void(__fastcall *)(Obj,int)>(GA(GA_2ECEA0))(army,13);
             fn<void(__fastcall *)(Obj,int,int)>(GA(GA_2ECF00))(army,255,0);
-            fn<void(__fastcall *)(Obj)>(GA(GA_26E260))(army);
+            {COST_EXTRA("mod_repath:facilities");fn<void(__fastcall *)(Obj)>(GA(GA_26E260))(army);}
         }
         p.destroy_id=0;p.destroy_hex=48400;p.destroy_reason=0;
     }
@@ -236,10 +217,11 @@ static bool cancel_unqualified_neutral_order(Obj army,Progress &p) { COST_SCOPE(
         !p.destroy_owner && game_day()>=p.destroy_day && game_day()-p.destroy_day<20 &&
         neutral_mission_valid(army,p,b);
     if(recorded || neutral_wall_reason(army,p,b))return false;
+    if(!order_layer::allow_cancel(army,21))return false;   // local361 order layer: a rule's cancel
     fn<void(__fastcall *)(Obj)>(GA(GA_A3370))(army);
     fn<void(__fastcall *)(Obj,int)>(GA(GA_2ECEA0))(army,13);
     fn<void(__fastcall *)(Obj,int,int)>(GA(GA_2ECF00))(army,255,0);
-    fn<void(__fastcall *)(Obj)>(GA(GA_26E260))(army);
+    {COST_EXTRA("mod_repath:facilities");fn<void(__fastcall *)(Obj)>(GA(GA_26E260))(army);}
     log_event("neutral_wall_unqualified_order_cancelled",army_id(army),id,word(b,0x10));
     return true;
 }

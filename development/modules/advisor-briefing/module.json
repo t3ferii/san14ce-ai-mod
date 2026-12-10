@@ -86,6 +86,10 @@
    "key": "collect2"
   },
   {
+   "section": "advisor_briefing",
+   "key": "native_hud"
+  },
+  {
    "section": "game_flow",
    "key": "advisor_briefing"
   },
@@ -102,7 +106,8 @@
    },
    {
     "section": "game_flow",
-    "key": "briefing16"
+    "key": "briefing16",
+    "retired": true
    }
   ]
  },

@@ -30,7 +30,36 @@ retired={'combat.departures','combat.group_advance','combat.support','diplomacy.
          'combat.siege_native','extensions.scenery_skip',
          'season.season_fire','season.season_rain','diagnostics.band_dev_spawn',
          'combat.ship_repair_strike','diagnostics.duel_multi_test','diagnostics.duel_multi_motion','extensions.duel_multi',
-         'diagnostics.duel_manual_test','diagnostics.duel_manual_gap'}   # local248: band_dev_spawn folded into the band idle rule; 2026-11-12: scenery skip became a briefing topic; v15.17: season fire/rain off since local133
+         'diagnostics.duel_manual_test','diagnostics.duel_manual_gap','combat.wall_age_siege',
+         'combat.stationary_retreat','combat.siege_no_catapult','combat.siege_no_trap','combat.siege_no_build',
+         'combat.ai_catapult_block',
+         # 2026-12-06 combat unification stage 1 (COMBAT_REDESIGN 10.9): build keys retired
+         'combat.ai_build_control','combat.siege_fort_first','combat.siege_ring10','combat.builder_ruler_fill','combat.retake_build',
+         'personnel.officer_rotation',   # 10.9 stage 3: moved to [combat] officer_rotation
+         'combat.military_layer','combat.mission_v2','combat.siege_stall_near',   # 10.9 stage 4: always on
+         # user 2026-12-04: the 멀티플레이 and 180 모드팩 tabs retired (code kept for a later upgrade, DLLs out of the package)
+         'multiplay.hotseat','groups.modpack','season.season_map','season.season_weather','season.season_disaster',
+         'season.season_damage','season.season_news','season.season_domestic','season.season_cloud','season.season_tiles',
+         # user 2026-12-06 (local400): 개성 9칸 and 능력치 상한 200 folded into the scenario editor
+         'extensions.traits9','extensions.stats200',
+         # user 2026-12-07 「하나로 묶어」: folded into 모드 전투 지휘 (always on) or into combat.aggression / combat.neutral_wall
+         'combat.sortie_formation','combat.supply_relay','combat.saturated_departures','combat.garrison_recall','combat.recall_veto',
+         'combat.front_hire','combat.ai_wall_block','combat.tribe_terrain_path','combat.district_intercept_block','combat.siege_no_watchtower',
+         'combat.ai_max_aggression','combat.attack_eval70','combat.retreat_eval60','combat.combat_cut','combat.hit_response',
+         'combat.ranged_facility_kill','combat.siege_guard','combat.siege_guard_range','combat.obstacle','combat.path_wall',
+         'combat.wall_age_pick','combat.path_wall_siege','combat.wall_hold_chase',
+         # user 2026-12-07: 논공 친애·군주 가족 retired; 능력치 100 이후 성장 folded into the scenario editor
+         'personnel.merit_friendship','personnel.merit_bond16','extensions.stats200_growth',
+         'domestic.domestic_direct',
+         # user 2026-12-07 「종속기능 본기능에 합치기」: folded children and the choice keys moved into their parent switch
+         'game_flow.briefing16','battle_rules.expert_ingame','domestic.region_officer_traits','officer_ui.drag_learn_multi','domestic.domestic_free',
+         'personnel.awards_horse','personnel.awards_v16','personnel.ai_learn','personnel.merit_troops_level','domestic.population_rate',
+         'extensions.duel_relay_gap','extensions.duel_relay_join','ccz.band_troops','ccz.band_morale',
+         'game_flow.destruction_ticket','personnel.injury_herbal',
+         # user 2026-12-09 「스위치 다 퇴역시키고 렉제거 하나로」: every acceleration follows groups.performance (게임 렉 제거)
+         'performance.distance','performance.name_lookup','performance.layout_keep','performance.fast_menu','performance.appear_batch',
+         'performance.area_index','performance.path_fast','performance.path_alt','performance.sort_cache','performance.path_city_ring',
+         'performance.face_keep','performance.face_prefetch','performance.rank_fast','progress_native.geometry','game_flow.fast_save'}   # user 2026-12-07 「군사제안도 … 1개로 합쳐」   # user 2026-12-07 「군주 직할대 자동내정은 퇴역시켜줘」   # 2026-11-30 combat redesign stage 1: replaced by combat.ai_build_control / always on; local248: band_dev_spawn folded into the band idle rule; 2026-11-12: scenery skip became a briefing topic; v15.17: season fire/rain off since local133
 retired_body=re.search(r'HashSet<string> Retired = new HashSet<string> \{(.*?)\};',gui,re.S)
 ok(retired_body is not None and set(re.findall(r'"([\w.]+)"',retired_body[1]))==retired,'GUI retired set')
 ps_retired={s+'.'+k for s,k in re.findall(r"Section='(\w+)'; Key='(\w+)';[^\r\n]*Retired=\$true",menu)}
@@ -46,10 +75,10 @@ ok('f.departures = f.group_advance = f.support = false;' in adapter and
 for key in ('departures','group_advance','support'):
     ok(not re.search(r'feature_key\(config, L"combat", L"%s"'%key,adapter),'retired combat key is not read: '+key)
 ok('retired 2026-10-28 (mission_v2 conflict); keys no longer read' in adapter,'DLL combat retirement decision recorded')
-ok('f.diplomacy_overinvest = false; // retired 2026-11-03: native cap/marker restored; key no longer read' in adapter and
-   not re.search(r'feature_key\(config, L"diplomacy", L"diplomacy_overinvest"',adapter),'retired diplomacy key is not read')
-ok('!f.IsMaster && !Catalog.Retired.Contains(f.Id)' in gui,'tab denominator excludes retired rows')
-ok(menu.count("Retired=$true;")==20 and   # 2026-11-22 +1 extensions.duel_multi (multi-duel removed); v16.7 +2 relay dev keys moved
+ok('diplomacy_overinvest' not in adapter,'archived diplomacy key is not read (2026-12-07)')
+ok('Catalog.Counted(f) && !Catalog.Retired.Contains(f.Id)' in gui and 'public static bool Counted(Feature f) { return !f.IsMaster || !Items.Any(c => !c.IsMaster && c.Group == f.Key && !Retired.Contains(c.Id)); }' in gui,'tab denominator excludes retired rows and group masters, counts a standalone master (맵에디터) and a master whose children are all retired (게임 렉 제거, 2026-12-09)')
+ok(menu.count("Retired=$true;")==105 and   # 2026-12-09 +15 게임 렉 제거 children;   # +1 injury_herbal;   # +1 destruction_ticket;   # 2026-12-07 +14 folded children / choice keys;   # 2026-12-07 +1 domestic_direct;   # 2026-12-07 +3 (merit_friendship, merit_bond16, stats200_growth); 2026-12-07 +23 (combat switch consolidation); 2026-12-06 +2 (traits9, stats200 into the scenario editor); 10.9 stage 1 +5 (build keys)
+     # 2026-11-22 +1 extensions.duel_multi (multi-duel removed); v16.7 +2 relay dev keys moved; local316 +1 combat.wall_age_siege; 2026-11-30 stage 1 +5; 2026-12-04 +10 (멀티플레이·180 tabs)
    menu.count("Note='\uc784\ubb34 \uc77c\uad00\uc131 v2\uc640 \ucda9\ub3cc\ud574 \uc0ac\uc6a9\uc774 \uc911\uc9c0\ub41c \uae30\ub2a5\uc785\ub2c8\ub2e4.'")==3 and
    menu.count("Note='\uac1c\ubc1c \uc911\uc9c0\ub85c \uc81c\uac70\ub41c \uae30\ub2a5\uc785\ub2c8\ub2e4.'")==1 and
    '\uac1c\ubc1c \uc911\uc9c0\ub85c \uc81c\uac70\ub41c \uae30\ub2a5' in gui,'user decision 2026-11-03: retirement explanations')
@@ -58,15 +87,22 @@ ok('Math.Max(0, Math.Min(3, n))' in gui and "[Math]::Max(0, [Math]::Min(3, $task
 ok('0 — 기준: foam ON / renderer ON' in gui and '[0 기준]' in menu and '번호=값' in menu,'GUI/PS expose four terrain diagnostic choices')
 ok('A/B/C는 진단 전용입니다.' in gui and '실제 지형 편집·저장에는 사용하지 마세요.' in menu,'terrain diagnostic warning')
 ok('AssemblyVersion("15.4.0.0")' in gui,'installer assembly version 15.4.0.0')
-tabs=('게임렉제거(성능)','전투','편의성','게임성','조조전','180(wprkfdid12-ux) 모드팩 호환','기타(개발용)')
+tabs=('게임렉제거(성능)','전투','편의성','게임성','조조전','맵에디터','기타(개발용)')
+# user 2026-12-04: the 멀티플레이 and 180 모드팩 tabs are retired; their rows stay in the catalog (Retired, hidden) with the old tab name.
+retired_tabs=('멀티플레이','180(wprkfdid12-ux) 모드팩 호환')
+ok('public static readonly string[] Tabs = { "%s" };'%'", "'.join(tabs) in gui,'GUI tab order')
 for (s,k),(g,d,r,i,t) in cs.items():
-    ok(t in tabs,'unknown tab %s'%t)
+    ok(t in tabs or (t in retired_tabs and s+'.'+k in retired),'unknown tab %s'%t)
     ok(g=='' or ('groups.'+g) in ids,'unknown group for %s.%s'%(s,k))
     ok(r=='' or r in ids,'unknown parent for %s.%s'%(s,k))
     ok(i=='' or i in ids,'unknown inherit for %s.%s'%(s,k))
     if (s,k)==('diagnostics','ai_trace_original'):
         ok('f.trace_original = f.ai_trace && GetPrivateProfileIntW(L"diagnostics", L"ai_trace_original"' in adapter,'DLL does not AND ai_trace_original with ai_trace')
-    elif r and (s,k) not in {('progress_native','geometry'),('ccz','ccz_hide_model'),('ccz','ccz_depth'),('ccz','ccz_far_keep'),('domestic','population_rate'),('personnel','merit_troops_level'),('combat','siege_guard_range'),('ccz','band_troops'),('ccz','band_morale'),('extensions','duel_relay_gap'),('extensions','duel_relay_join'),('season','season_fire'),('season','season_rain'),('diagnostics','band_dev_spawn')}:  # season_fire/rain: always false since local133; band_dev_spawn: ccz_bands && dev_group() + raw diagnostics read
+    elif (s,k)==('diagnostics','ai_trace_capture'):
+        ok('f.ai_trace_capture = f.trace_original && GetPrivateProfileIntW(L"diagnostics", L"ai_trace_capture"' in adapter,'DLL does not AND ai_trace_capture with ai_trace_original')
+    elif (s,k)==('diagnostics','ai_trace_seed'):   # a number (the seed), read only with ai_trace_original
+        ok('f.ai_trace_seed_value = f.trace_original ? static_cast<unsigned>(GetPrivateProfileIntW(L"diagnostics", L"ai_trace_seed"' in adapter,'DLL does not gate ai_trace_seed by ai_trace_original')
+    elif r and s+'.'+k not in retired and (s,k) not in {('progress_native','geometry'),('ccz','ccz_hide_model'),('ccz','ccz_depth'),('ccz','ccz_far_keep'),('domestic','population_rate'),('personnel','merit_troops_level'),('combat','siege_guard_range'),('ccz','band_troops'),('ccz','band_morale'),('ccz','band_setting'),('extensions','duel_relay_gap'),('extensions','duel_relay_join'),('season','season_fire'),('season','season_rain'),('season','season_weather'),('season','season_disaster'),('season','season_damage'),('season','season_news'),('season','season_domestic'),('season','season_cloud'),('season','season_tiles'),('diagnostics','band_dev_spawn')}:  # season_*: retired (fire/rain local133, rest 2026-12-04); band_dev_spawn: ccz_bands && dev_group() + raw diagnostics read
         # The DLL must AND the parent so a child can never run alone.
         parent=r.split('.')[1]
         ok(re.search(r'f\.%s = f\.%s && feature_key\(config, L"%s", L"%s"'%(k,parent,s,k),adapter) is not None,'DLL does not AND %s with %s'%(k,parent))
@@ -75,25 +111,30 @@ for (s,k),(g,d,r,i,t) in cs.items():
 masters={k for (s,k),(g,*_) in cs.items() if g==''}
 # W9 dependency audit: every feature-level AND / split inheritance in the DLL must be a child row in the installer.
 expected_requires={
- ('combat','builder_ruler_fill'):'combat.mission_v2',
  ('combat','wall_age_pick'):'combat.path_wall',
  ('combat','wall_hold_chase'):'combat.obstacle',
- ('combat','wall_age_siege'):'combat.obstacle',
+ ('combat','path_wall_siege'):'combat.path_wall',
  ('domestic','region_officer_traits'):'domestic.region_officers',
- ('personnel','awards_ai'):'personnel.awards',
+ # ('personnel','awards_ai'): independent since 2026-12-07 (user 「명품 자동배분은 코드를 나누자」)
+ 
  ('personnel','merit_friendship'):'personnel.merit',
  ('domestic','domestic_free'):'domestic.domestic',
- ('domestic','domestic_direct'):'domestic.domestic',
- ('extensions','stats200_growth'):'extensions.stats200',
+
  ('performance','face_prefetch'):'performance.face_keep',
+ ('performance','path_alt'):'performance.path_fast',
+ ('performance','sort_cache'):'performance.path_fast',
+ ('performance','path_city_ring'):'performance.path_fast',
  ('diagnostics','ai_trace_original'):'diagnostics.ai_trace',
+ ('diagnostics','ai_trace_capture'):'diagnostics.ai_trace_original',   # local343
+ ('diagnostics','ai_trace_seed'):'diagnostics.ai_trace_original',      # local371
  ('real_estate','terrain_edit'):'game_flow.advisor_briefing',
  ('extensions','duel_relay_gap'):'extensions.duel_relay',   # v16.7
  ('extensions','duel_relay_join'):'extensions.duel_relay',   # local313
+ ('extensions','duel_relay_cam'):'extensions.duel_relay',   # local447
 }
 for (s,k),parent in expected_requires.items():
     ok(cs.get((s,k),(None,None,None,None,None))[2]==parent,'installer Requires missing for %s.%s -> %s'%(s,k,parent))
-expected_inherit={('personnel','recruit_ai'):'personnel.recruit',('personnel','injury_herbal'):'personnel.injury'}
+expected_inherit={}   # 2026-12-07: recruit_ai / injury_herbal shown independent (they never needed the parent)
 for (s,k),parent in expected_inherit.items():
     ok(cs.get((s,k),(None,None,None,None,None))[3]==parent,'installer Inherit missing for %s.%s -> %s'%(s,k,parent))
 # Player-facing descriptions: every active non-development item explains itself and keeps internal evidence out.
@@ -104,12 +145,28 @@ for item in imap_data['items']:
     note=item.get('note','')
     ok(len(note)>=30 and not re.search(r'GA_|0x[0-9A-Fa-f]|RVA|훅|hook',note),
        'installer description is too short or technical: %s.%s'%(item['section'],item['key']))
+# 2026-12-09 (user 「이거 설치기에 0/0으로 뜨는문제 해결좀해줘 맵에디터떄도 그러더니」, 2026-12-04 맵에디터 same): the tab
+# counter (Catalog.Counted) must never show n/0 on a tab that has a live switch. Same rule as the C#: a groups master counts
+# unless at least one live (non-retired) child names it as group. Master = empty group (Feature.IsMaster), as in the C#.
+_live=[i for i in imap_data['items'] if not i.get('retired')]
+for _tab in sorted({i['tab'] for i in _live}):
+    _counted=[i for i in _live if i['tab']==_tab and (i.get('group','')!='' or
+              not any(c.get('group','')!='' and c['group']==i['key'] for c in _live))]
+    ok(len(_counted)>0,'installer tab %s would show 0/0 (no counted live switch)'%_tab)
+# local316: the Apply step writes every label/note as a comment line into 기능설정.ini, and install_local.py counts '[section]'
+# in the whole file (Duplicate [combat] section). No label or note, retired ones included, may spell a section header.
+ini_sections={it['section'] for it in imap_data['items']}
+for item in imap_data['items']:
+    text=item.get('label','')+' '+item.get('note','')
+    ok(not any('['+s+']' in text for s in ini_sections),'installer text spells an INI section header: %s.%s'%(item['section'],item['key']))
 ok(cs.get(('combat','district_intercept_block'))==('convenience',1,'','','게임성'),'district intercept policy must be an independent gameplay option owned by the convenience module (no combat AI needed)')
 ok(cs.get(('stratagem','building_destruction_all'))==('convenience',0,'','','게임성'),'area building destruction must be an opt-in convenience gameplay option')
 # Dependent rows: the checkbox starts after the measured width of the "└ 종속" tag (any DPI), and the tag toggles it too.
 ok('int tagWidth = nested ? TextRenderer.MeasureText(tag.Text, tag.Font).Width : 0;' in gui and 'nested ? 28 + tagWidth + 16' in gui,'dependent tag must not overlap its checkbox')
 ok('tag.Click += (s, e) => { if (Box.Enabled) Box.Checked = !Box.Checked; };' in gui,'dependent tag click toggles its checkbox')
-ok(masters=={'combat','convenience','performance','diagnostics','ccz','modpack'},'master switches %s'%sorted(masters))
+# user 2026-12-04: [scenario_editor] enabled is its own master on the 맵에디터 tab (not under the convenience group).
+ok(masters=={'combat','convenience','performance','diagnostics','ccz','modpack','enabled'},'master switches %s'%sorted(masters))
+ok(cs.get(('scenario_editor','enabled'),(None,)*5)[0]=='' and cs[('scenario_editor','enabled')][4]=='맵에디터','scenario editor row: own master on the 맵에디터 tab')
 for t in tabs:ok(any(v[4]==t for v in cs.values()),'empty tab %s'%t)
 # User classification (2026-10-19): combat tab = AI behaviour correction only.
 ok(all(g=='combat' or (s,k)==('groups','combat') for (s,k),(g,d,r,i,t) in cs.items() if t=='전투'),'non-combat item in 전투 tab')
@@ -125,7 +182,7 @@ exe=Path(sys.argv[1]) if len(sys.argv)>1 else None
 # 사용자 결정 2026-10-30: 기능 설명뿐 아니라 출처 탭 전체 목록과 배포 차단을 검증한다.
 credits=[line for line in (P/'docs/CREDITS.md').read_text(encoding='utf-8-sig').splitlines() if line.startswith('- ')]
 credits_body=re.search(r'static class Credits \{.*?string\[\] Lines = \{(.*?)\};',gui,re.S)
-ok(len(credits)==16 and credits_body is not None and re.findall(r'"([^"]+)"',credits_body[1])==credits,'credits tab matches all sixteen canonical lines in order')
+ok(len(credits)==17 and credits_body is not None and re.findall(r'"([^"]+)"',credits_body[1])==credits,'credits tab matches all seventeen canonical lines in order')   # v17: + scenario editor (SAN14CE Editor, Noto Sans KR)
 ok('pages["출처"] = creditsPage;' in gui and 'new[] { "출처", "업데이트", "작업 기록" }' in gui,'credits page registered as a peer tab')
 for key,source in re.findall(r'^\* `(\w+)` = (.+)$',(P/'docs/CREDITS.md').read_text(encoding='utf-8-sig'),re.M):
     ok(any('"'+key+'",' in row and '출처: '+source in row for row in gui.splitlines()),'GUI credit note: '+key)

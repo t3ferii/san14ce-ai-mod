@@ -6,12 +6,21 @@ static std::vector<unsigned> campaign_transit_tiles(Obj army,unsigned region,uns
     if(!valid(table(0x6CAF0,region,500)) || here>=48400)return result;
     // Every tile in C qualifies, irrespective of its distance to the castle,
     // beneficiary, or beneficiary's exact path. No two-hex exclusion.
+    // local315 (docs/PERFORMANCE_EQUIVALENCE_REVIEW.md O02): the army's force (22E690) is read once, at the first owned tile,
+    // instead of once per tile of the region.
+    unsigned own=0;bool own_read=false;
     for(unsigned h=0;h<48400;++h) {
         Obj tile=table(0xE270,h,48399);if(!valid(tile) || word(tile,0x12)!=region)continue;
-        unsigned owner=tile[0x14],own=army_force(army);
-        if(!owner || owner==own || fn<int(__fastcall *)(unsigned,unsigned)>(GA(GA_2CC630))(own,owner))result.push_back(h);
+        unsigned owner=tile[0x14];if(!owner) {result.push_back(h);continue;}
+        if(!own_read) {own=army_force(army);own_read=true;}
+        if(owner==own || fn<int(__fastcall *)(unsigned,unsigned)>(GA(GA_2CC630))(own,owner))result.push_back(h);
     }
-    std::sort(result.begin(),result.end(),[here](unsigned a,unsigned b){int da=distance(here,a),db=distance(here,b);return da!=db?da<db:a<b;});
+    // local315 (O02): both callers try at most the first 12 tiles in this order, so only those are put in order. The key
+    // (distance, then tile number) is a strict total order, so the first 12 equal those of a full sort; every tile stays in
+    // the list (the rest in no particular order).
+    const size_t ordered=result.size()<12?result.size():12;
+    std::partial_sort(result.begin(),result.begin()+static_cast<std::ptrdiff_t>(ordered),result.end(),
+        [here](unsigned a,unsigned b){int da=distance(here,a),db=distance(here,b);return da!=db?da<db:a<b;});
     return result;
 }
 [[maybe_unused]] static bool campaign_transit_relay(Obj army,Progress &p,unsigned region,unsigned goal,bool plan) { COST_SCOPE("campaign_logistics:campaign_transit_relay");
@@ -29,6 +38,7 @@ static bool campaign_request_guard(Obj army,Progress &p,unsigned region,unsigned
     if(!mod_features.support)return false;   // [combat] support
     Obj center=table(0xE270,goal,48399);if(!valid(center) || center[0x14]==army_force(army))return false;
     Obj winner=nullptr;unsigned target=48400;float best=1.0e9f;CampaignRoute chosen;
+    std::vector<float> costs;   // local315 (O04): one buffer for every candidate, refilled below instead of reallocated
     for(unsigned id=1;id<=500;++id) {
         Obj other=table(0x7E838,id,500);Progress &g=progress[id];
         if(g.guard_requested && g.guard_beneficiary==army_id(army) && g.guard_region==region && g.guard_goal==goal &&
@@ -47,7 +57,7 @@ static bool campaign_request_guard(Obj army,Progress &p,unsigned region,unsigned
         // still come exclusively from native 26C940/1843E0.
         using Entry=std::pair<float,unsigned>;
         std::priority_queue<Entry,std::vector<Entry>,std::greater<Entry>> queue;
-        std::vector<float> costs(48400,1.0e9f);unsigned start=word(other,0x2A);
+        costs.assign(48400,1.0e9f);unsigned start=word(other,0x2A);
         costs[start]=0;queue.push({0.0f,start});
         while(!queue.empty()) {
             float lower=queue.top().first;unsigned h=queue.top().second;queue.pop();

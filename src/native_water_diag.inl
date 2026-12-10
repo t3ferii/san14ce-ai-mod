@@ -18,7 +18,7 @@ bool permitted=true;
 static bool stopping=false,early_attempted=false;
 static volatile LONG observing=1,fail_reports=0;
 static HMODULE library; // Keep originals mapped through in-flight callbacks.
-static bool active() {return InterlockedCompareExchange(&observing,1,1) && enabled && mod_features.convenience && terrain_core_on();}
+static bool active() {return InterlockedCompareExchange(&observing,1,1) && enabled && terrain_core_group() && terrain_core_on();}
 // User 2026-10-29: the per-bind VSSetShader observer cost frames once its
 // answer (one ocean plane, level 450) was known. Install only on request.
 #ifndef WATER_DIAG_WANTED

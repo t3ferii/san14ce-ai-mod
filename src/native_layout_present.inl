@@ -112,11 +112,16 @@ static int api_overlay_subscribe(void (*draw)(void *,void *),void *ctx) {
 // ---- window procedure ----
 static HWND bound_window;
 static WNDPROC previous_proc;
+static bool input_eat(UINT message,WPARAM wparam);   // native_layout_input.inl
 static LRESULT CALLBACK layout_wndproc(HWND hwnd,UINT message,WPARAM wparam,LPARAM lparam) {
     COST_SCOPE("layout_wndproc");
     LONG n=InterlockedCompareExchange(&wnd_count,0,0);
     for(LONG i=0;i<n;++i)
-        if(reinterpret_cast<int (*)(void *,unsigned,uintptr_t,intptr_t,void *)>(wnd_subs[i].fn)(hwnd,message,wparam,static_cast<intptr_t>(lparam),wnd_subs[i].ctx))return 0;
+        if(reinterpret_cast<int (*)(void *,unsigned,uintptr_t,intptr_t,void *)>(wnd_subs[i].fn)(hwnd,message,wparam,static_cast<intptr_t>(lparam),wnd_subs[i].ctx)) {
+            input_eat(message,wparam);   // a consumed key still clears the thread key state while the block is on
+            return 0;
+        }
+    if(input_eat(message,wparam))return 0;   // native_layout_input.inl: no key reaches the game while a field has the focus
     WNDPROC previous=reinterpret_cast<WNDPROC>(InterlockedCompareExchangePointer(reinterpret_cast<void *volatile *>(&previous_proc),nullptr,nullptr));
     return previous?CallWindowProcW(previous,hwnd,message,wparam,lparam):DefWindowProcW(hwnd,message,wparam,lparam);
 }

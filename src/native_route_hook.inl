@@ -12,6 +12,7 @@
 // time slot 0) writes them back when morale reaches 100, the band is gone or the wall has fallen, and the next
 // original re-plan takes over. Memory only, nothing in the save. Switch off / DLL unload: the four CALLs are restored.
 #include "wall_age_shared.h"
+#include "siege_guard_policy.h"   // military_layer_policy::sight_radius: the supply relay search radius (local362)
 namespace route_hook {
 
 using Route = uint64_t(__fastcall *)(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t);
@@ -31,7 +32,8 @@ struct Entry {
     bool hit = false;                           // local108: breach for the hit response (no group goal)
     unsigned stand = 48400;                     // local226: the hex the army hits the wall / facility from (48400 = where it is)
     bool forced = false;                        // local226: no way around the wall, so it is broken even under tower fire
-    bool siege = false;                         // wall_age_siege: a siege-weapon unit's wall (no group goal, docs/NEUTRAL_WALL_AGE.md 5절)
+    bool siege = false;                         // path_wall_siege: a companion's wall (no group goal, docs/NEUTRAL_WALL_AGE.md 5절)
+    unsigned companion_home = 0;                // local316: the fifth army's home city whose companions are still to be sent
     Orders original, mine;
 };
 static Entry entries[501];
@@ -49,17 +51,19 @@ static bool same(const Orders &x, const Orders &y) {
     return true;
 }
 static void write(Obj a, const Orders &o) {
+    if (!order_layer::allow(a, order_layer::kCorrection, 26)) return;   // local360 order layer (a relay: supply_check's scope)
     fn<void(__fastcall *)(Obj)>(GA(GA_A3370))(a);
     fn<void(__fastcall *)(Obj, int)>(GA(GA_2ECEA0))(a, o.action);
     fn<void(__fastcall *)(Obj, int, int)>(GA(GA_2ECF00))(a, o.kind, o.id);
     for (unsigned i = 0; i < 5; ++i) fn<void(__fastcall *)(Obj, int, unsigned)>(GA(GA_2F05A0))(a, static_cast<int>(i), o.relay[i]);
-    fn<void(__fastcall *)(Obj)>(GA(GA_26E260))(a);
+    {COST_EXTRA("mod_repath:route_hook");fn<void(__fastcall *)(Obj)>(GA(GA_26E260))(a);}
 }
 static void order(Obj a, int action, int kind, int id) {
+    if (!order_layer::allow(a, order_layer::kCorrection, 27)) return;   // local360 order layer
     fn<void(__fastcall *)(Obj)>(GA(GA_A3370))(a);
     fn<void(__fastcall *)(Obj, int)>(GA(GA_2ECEA0))(a, action);
     fn<void(__fastcall *)(Obj, int, int)>(GA(GA_2ECF00))(a, kind, id);
-    fn<void(__fastcall *)(Obj)>(GA(GA_26E260))(a);
+    {COST_EXTRA("mod_repath:route_hook");fn<void(__fastcall *)(Obj)>(GA(GA_26E260))(a);}
 }
 static Entry *entry(Obj a) {
     unsigned id = army_id(a);
@@ -86,6 +90,7 @@ static void finish(Obj a, Entry &e, const char *why) {
 static bool morale_target(Obj a) {
     if (!mod_features.morale || !route_hook_morale || !computer_side_army(a) || a[0x140]) return false;
     if (campaign_castle_locked(a) || word(a, 0x16) < 1000 || a[0x37] == 11 || a[0x37] == 12) return false;
+    if (a[0x10] == 2) return false;   // a transport neither waits at nor builds a band (user 2026-11-24)
     return true;
 }
 static bool urgent(Obj a) {
@@ -94,9 +99,9 @@ static bool urgent(Obj a) {
     return false;
 }
 // Completed own band: within 5 hexes, or (urgent) within 15 and at most 5 hexes of detour toward the current goal.
-static unsigned find_band(Obj a, unsigned goal) {
+// hurry = the urgent reach; a companion asks with hurry false (5 hexes only, local316 siege_morale).
+static unsigned find_band(Obj a, unsigned goal, bool hurry) {
     const unsigned here = word(a, 0x2A);
-    const bool hurry = urgent(a);
     unsigned best = 0; int best_range = 1 << 20;
     for (unsigned id = 1; id <= 3000; ++id) {
         if (!campaign_band(a, id)) continue;
@@ -107,6 +112,7 @@ static unsigned find_band(Obj a, unsigned goal) {
     }
     return best;
 }
+static unsigned find_band(Obj a, unsigned goal) { return find_band(a, goal, urgent(a)); }
 // The band's effect reaches two hexes: stay where we are when already in range, else the nearest own, non-mountain
 // neighbour of the band.
 static unsigned wait_hex(Obj a, unsigned band_hex) {
@@ -124,6 +130,9 @@ static unsigned wait_hex(Obj a, unsigned band_hex) {
 }
 static void morale_member(Obj a, Entry &e) {
     if (!morale_target(a)) return;
+    // 2026-12-09 (local456 log armies 31, 84, 68: a builder of a placed, unfinished own band was sent by route_morale_hold to wait by
+    // another finished band and left its own): a band under way is finished first (campaign_band_daily holds it).
+    if (building_own_band(a)) { if (e.kind == hold) e = Entry{}; return; }
     const unsigned morale = a[0x1A];
     if (e.kind == hold || e.kind == build) {
         // Our previous correction was replaced by this re-plan: re-apply it unless finished.
@@ -150,11 +159,14 @@ static void morale_member(Obj a, Entry &e) {
     }
     // No band in reach: build one through the original build path (cost/site/permission checks in try_build).
     Obj area = army_area(a);
-    if (!p || p->facility || !valid(area) || (local_facilities(a, area) & (1u << 7))) return;
+    if (!p || p->facility || !valid(area)) return;   // 2026-12-07: a band elsewhere in the region does not stop it (find_band saw none in reach)
+    if (p->regional_worker && p->retake) return;   // local317 / 2026-12-07: a retake unit never takes a build path
+    if (p->helm || !band_needed(a)) return;          // 2026-12-07: no 조타 band; the band rule (70 / 80 % / cut, no mountain)
     const bool credit = p->credit, chain = p->build_chain; const unsigned short center = p->build_center;
     p->build_chain = true; p->build_center = word(area, 0x3A);
     band_way_goal = goal;   // local211: sites on the way to the goal, no mountain
-    const bool built = try_build(a, *p, 48400, 7);
+    bool built;
+    {order_layer::Scope family(order_layer::kUrgent); built = try_build(a, *p, 48400, 7);}   // 2026-12-07: above the mod families
     band_way_goal = 48400;
     p->credit = credit; p->build_chain = chain; p->build_center = center;
     if (!built) return;
@@ -171,6 +183,17 @@ static unsigned short grid_cost[wall_path::cells];   // local38b: terrain moveme
 static int grid_day = -1000000;
 static Obj grid_root;
 static unsigned grid_walls;
+#ifndef NO_RUNTIME_LOG
+// local315 (review R04): the grid is rebuilt without a lock. Each reader holds a GridUse while it reads, so a rebuild that
+// finds another reader inside records the overlap (route_grid_overlap); route_grid_stale_reuse counts the same-day re-judge
+// after a wall fell, which reads the grid built before the fall.
+static volatile LONG grid_users;
+struct GridUse { GridUse() { InterlockedIncrement(&grid_users); } ~GridUse() { InterlockedDecrement(&grid_users); }
+    GridUse(const GridUse &) = delete; GridUse &operator=(const GridUse &) = delete; };
+#define GRID_USE() GridUse grid_use_scope
+#else
+#define GRID_USE() ((void)0)
+#endif
 static bool neutral_wall(Obj b) {
     unsigned kind = b[0x12];
     return (kind == 9 || kind == 10 || kind == 16) && !b[0x13] && word(b, 0x14) && word(b, 0x10) < 48400;
@@ -181,6 +204,9 @@ static void build_grid() { COST_SCOPE("route_hook:build_grid");
     Obj root = world();
     const int day = game_day();
     if (root == grid_root && day == grid_day) return;
+#ifndef NO_RUNTIME_LOG
+    if (grid_users > 1) log_event("route_grid_overlap", static_cast<unsigned>(grid_users - 1), static_cast<unsigned>(day), grid_walls);
+#endif
     grid_root = root; grid_day = day; grid_walls = 0;
     for (unsigned h = 0; h < wall_path::cells; ++h) {
         grid_wall[h] = 0;
@@ -202,8 +228,8 @@ static void build_grid() { COST_SCOPE("route_hook:build_grid");
 // ---- wall age (user 2026-11-21, docs/NEUTRAL_WALL_AGE.md 2절): records and target counts, shared with the convenience
 // sidecar through SAN14CombatWallAge. Game reads happen outside the lock; only the pure record work runs under it.
 static WallAgeTable age_table = {sizeof(WallAgeTable), kWallAgeVersion, SRWLOCK_INIT, 0, -1, {}};
-static bool age_ready;   // route_hook published with wall_age_pick or wall_age_siege
-static bool age_wanted() { return mod_features.wall_age_pick || mod_features.wall_age_siege; }
+static bool age_ready;   // route_hook published with wall_age_pick (local316: the companions need no age records)
+static bool age_wanted() { return mod_features.wall_age_pick; }
 // Once a day (daily slot 0): finished neutral walls (+0x16 bit 0) against the records.
 static void age_reconcile() { COST_SCOPE("route_hook:age_reconcile");
     if (!age_ready) return;
@@ -359,6 +385,8 @@ static void hit_check(Obj a) { COST_SCOPE("route_hook:hit_check");
         between = valid(b) && neutral_wall(b) && ranged_wall(a, b);
     }
     if (!between) return;
+    if (!ai_turn_today()) { order_wait_turn(id, 3, 0); return; }   // local360: the correction waits for the turn (no plan within the 순)
+    GRID_USE();
     build_grid();
     const unsigned from = word(a, 0x2A), to = ranged_hit_source(a);
     const neutral_breach::Plan plan = neutral_breach::plan(grid, from, to, 0, grid_cost, 240);
@@ -438,6 +466,7 @@ static void breach_group(Obj troops, unsigned tid) { COST_SCOPE("route_hook:brea
         if (!lead || word(a, 0x16) > word(lead, 0x16)) lead = a;
     }
     if (!lead || goal >= 48400 || !wall_near(word(lead, 0x2A), goal)) return;
+    GRID_USE();
     build_grid();
     if (!grid_walls) return;
     // Penalty from the first neutral wall's durability and the lead's original daily facility damage (2AC5A0).
@@ -501,7 +530,9 @@ static void breach_group(Obj troops, unsigned tid) { COST_SCOPE("route_hook:brea
 // the wall and the castle way (old log 2026-11-09: destroy_path_wall, 10 days of the original way, destroy again).
 // It now takes a breach entry here, which is put back after every original route write and on the daily pass until
 // the wall falls, the group goal changes or the army retreats (local41/42 rules).
-static bool assign_fifth(Obj a, unsigned wall_hex) {
+// local316 (path_wall_siege): home = the fifth army's home city (refresh_path_wall); its companions are asked for on this entry
+// and sent by the force's daily tick (companion_tick, native_ai_nodes.inl).
+static bool assign_fifth(Obj a, unsigned wall_hex, unsigned home) {
     if (!mod_features.path_wall || !route_hook_breach || !valid(a) || a[0x140] || !computer_side_army(a) || word(a, 0x16) < 1000) return false;
     Obj troops = table(0x7F8D8, word(a, 0x58), 500);
     if (!valid(troops) || !attack_mode(word(troops, 0x14))) return false;
@@ -520,10 +551,12 @@ static bool assign_fifth(Obj a, unsigned wall_hex) {
     Entry next; next.root = world(); next.army = a; next.commander = word(a, 0x12); next.troops = word(a, 0x58);
     next.kind = breach; next.wall = wall; next.hex = wall_hex; next.goal = goal; next.original = read(a);
     next.stand = stand;
+    next.companion_home = mod_features.path_wall_siege && home && home <= 51 ? home : 0u;
     breach_write(a, next);
     *e = next;
     age_count(wall);
     log_event("route_breach_fifth", army_id(a), wall | (static_cast<unsigned>(table(0x6DA98, wall, 3000)[0x12]) << 16), wall_hex);
+    if (next.companion_home) log_event("path_wall_siege_request", army_id(a), wall, next.companion_home);   // value = wall, hex = home city
     log_event("route_breach_stand", army_id(a), stand, wall_hex);
     return true;
 }
@@ -536,6 +569,7 @@ static bool wall_standing(const Entry &e) {
 // original had no hostile army within 2 hexes (origin_clear), have none either. Returns the hex to assign.
 static unsigned age_pick_fifth(Obj a, unsigned origin_hex, bool origin_clear) { COST_SCOPE("route_hook:age_pick_fifth");
     if (!mod_features.wall_age_pick || !age_ready || !valid(a) || origin_hex >= wall_path::cells) return origin_hex;
+    GRID_USE();
     build_grid();
     const unsigned origin_id = grid_wall[origin_hex];
     if (!origin_id) return origin_hex;
@@ -569,9 +603,13 @@ static unsigned age_pick_fifth(Obj a, unsigned origin_hex, bool origin_clear) { 
     return f.hex;
 }
 
-// ---- wall_age_siege (user 2026-11-21, docs/NEUTRAL_WALL_AGE.md 5절): the siege-weapon units' targets and breach entries ----
-// A breach entry marked siege: no group goal; it is put back by daily/after like the other breach entries and ends when the
-// wall falls, the switch is off, the army retreats (action 11/12), drops under 1,000 or its stand falls under tower fire.
+// ---- path_wall_siege (local316, user 2026-11-23 「공성병기가 중립건물 파괴하는거 … 없애는게 맞는거같아. 위험이 큰거같아. 대신
+// 5번째부대가 중립건물 파괴명령을 받을때 추가출진 여유가 되면 충차, 투석대가 같이 출진해서 부수는 방향」, docs/NEUTRAL_WALL_AGE.md 5절) ----
+// assign_fifth marks the fifth army's entry with its home city (companion_home); that force's daily tick takes the request once
+// (take_companions) and sends up to one 충차 and one 투석 from that city. A companion is a siege unit of its own, not a member of
+// the fifth army's original group: its breach entry is marked siege (no group goal) on the same wall, is put back by daily/after
+// like every breach and ends when the wall falls, the switch is off, the army retreats (action 11/12) or drops under 1,000.
+// wall_siege_step then takes the next neutral wall within 1 hex of the fallen one (siege_chain) or sends it home.
 static Entry *siege_entry(Obj a) {
     if (!valid(a)) return nullptr;
     const unsigned id = army_id(a);
@@ -585,10 +623,9 @@ static unsigned siege_wall_hex(unsigned wall_id) {
     Obj b = wall_id >= wall_age::first_id && wall_id <= wall_age::last_id ? table(0x6DA98, wall_id, 3000) : nullptr;
     return valid(b) && neutral_wall(b) ? word(b, 0x10) : 48400u;
 }
-static void siege_count(unsigned wall_id) { age_count(wall_id); }   // the departure's new destroy order
-// fresh = a new destroy order (a retarget): the target count goes up; the departure counted already (siege_count).
+// fresh = a new destroy order (a chain target): the target count goes up. The fifth army's own wall counted in assign_fifth.
 static bool assign_siege(Obj a, unsigned wall_id, bool fresh) { COST_SCOPE("route_hook:assign_siege");
-    if (!mod_features.wall_age_siege || !age_ready || !valid(a) || a[0x140] || !computer_side_army(a) || word(a, 0x16) < 1000) return false;
+    if (!mod_features.path_wall_siege || !route_hook_breach || !valid(a) || a[0x140] || !computer_side_army(a) || word(a, 0x16) < 1000) return false;
     if (a[0x37] == 11 || a[0x37] == 12 || siege_wall_hex(wall_id) >= 48400) return false;
     Obj b = table(0x6DA98, wall_id, 3000);
     Entry *e = entry(a);
@@ -606,67 +643,178 @@ static bool assign_siege(Obj a, unsigned wall_id, bool fresh) { COST_SCOPE("rout
     log_event("route_breach_stand", army_id(a), stand, hex);
     return true;
 }
-// Targets of force `own`: finished neutral walls older than wall_age::siege_age (108 순 = 3 years) whose area, or one of its eight neighbours, is an area of one of
-// the force's castles (wall_path::serves), with a hex outside hostile tower range next to them (stand = that hex). `assigned`
-// counts the siege units already sent at each wall (on the way or breaking; not those going home).
-static std::vector<wall_age::SiegeTarget> siege_targets(unsigned own) { COST_SCOPE("route_hook:siege_targets");
-    std::vector<wall_age::SiegeTarget> out;
-    if (!mod_features.wall_age_siege || !age_ready || !own || own > 51) return out;
-    const int day = game_day();
-    std::vector<std::pair<unsigned, WallAgeRecord>> old;
-    AcquireSRWLockShared(&age_table.lock);
-    for (unsigned id = wall_age::first_id; id <= wall_age::last_id; ++id)
-        if (age_table.rec[id].kind && wall_age::siege_target(wall_age::age(age_table.rec[id], day))) old.push_back({id, age_table.rec[id]});
-    ReleaseSRWLockShared(&age_table.lock);
-    if (old.empty()) return out;
-    build_grid();
-    bool mine[wall_path::max_city] = {};
-    for (unsigned id = 1; id <= 51; ++id) { Obj c = campaign_goal(id); mine[id] = c && intercept_base_owner(c) == own; }
-    WallAreaTable areas;
-    const std::vector<tower_reach::Tower> towers = hostile_towers(own);
-    for (const auto &o : old) {
-        Obj b = table(0x6DA98, o.first, 3000);
-        if (!valid(b) || !neutral_wall(b) || !(b[0x16] & 1) || word(b, 0x10) != o.second.hex) continue;
-        const unsigned hex = o.second.hex, area = campaign_area_id(hex);
-        bool serves = false;
-        for (unsigned home = 1; home <= 51 && !serves; ++home) serves = mine[home] && wall_path::serves(area, home, areas);
-        if (!serves) continue;
-        const unsigned stand = tower_reach::stand(hex, wall_path::cells, 1, towers, [&](unsigned h) { return grid[h] == neutral_breach::open_cell; });
-        if (stand >= wall_path::cells) continue;
-        unsigned assigned = 0;
-        for (unsigned i = 1; i <= 500; ++i) {
-            const Progress &q = progress[i];
-            if (!q.siege_unit || q.siege_wall != o.first || q.returning || q.forced_return || q.root != world()) continue;
-            Obj x = table(0x7E838, i, 500);
-            if (valid(x) && q.army == x && q.commander == word(x, 0x12)) ++assigned;
-        }
-        out.push_back({o.first, hex, wall_age::score(o.second, day), assigned, stand});
+// The fifth armies of force `own` whose companions are still to be sent; each request is taken once (its mark is cleared here).
+static std::vector<Companion> take_companions(unsigned own) { COST_SCOPE("route_hook:take_companions");
+    std::vector<Companion> out;
+    if (!mod_features.path_wall_siege || !route_hook_breach || !own || own > 51) return out;
+    for (unsigned i = 1; i <= 500; ++i) {
+        Entry &e = entries[i];
+        if (e.kind != breach || e.siege || e.hit || !e.companion_home) continue;
+        Obj a = table(0x7E838, i, 500);
+        if (e.root != world() || !valid(a) || a != e.army || word(a, 0x12) != e.commander || army_force(a) != own) continue;
+        out.push_back({i, e.wall, e.hex, e.companion_home});
+        e.companion_home = 0;
     }
     return out;
 }
-// The wall fell (or the entry ended): the next target within `radius` hexes by the same round robin, assigned now. 0 = none.
-static unsigned siege_retarget(Obj a, int radius, unsigned skip) { COST_SCOPE("route_hook:siege_retarget");
-    if (!valid(a) || word(a, 0x2A) >= 48400) return 0;
-    std::vector<wall_age::SiegeTarget> close;
-    for (const wall_age::SiegeTarget &t : siege_targets(army_force(a)))
-        if (t.id != skip && distance(word(a, 0x2A), t.hex) <= radius) close.push_back(t);
-    while (!close.empty()) {
-        const int k = wall_age::siege_pick(close);
-        if (k < 0) break;
-        const unsigned id = close[static_cast<size_t>(k)].id;
-        if (assign_siege(a, id, true)) return id;
-        close.erase(close.begin() + k);
+// The hex a companion of force `own` marches to: next to the wall and outside every hostile tower range (the stand rule with no
+// army yet, reach 1), or 48400.
+static unsigned companion_stand(unsigned own, unsigned wall_id) { COST_SCOPE("route_hook:companion_stand");
+    const unsigned hex = siege_wall_hex(wall_id);
+    if (hex >= wall_path::cells || !own || own > 51) return 48400;
+    GRID_USE();
+    build_grid();
+    const std::vector<tower_reach::Tower> towers = hostile_towers(own);
+    const unsigned stand = tower_reach::stand(hex, wall_path::cells, 1, towers, [&](unsigned h) { return grid[h] == neutral_breach::open_cell; });
+    return stand < wall_path::cells ? stand : 48400u;
+}
+// Companions on wall_id now (on the way or breaking; not those going home).
+static unsigned companions_on(unsigned wall_id) {
+    unsigned n = 0;
+    for (unsigned i = 1; i <= 500; ++i) {
+        const Progress &q = progress[i];
+        if (!q.siege_unit || q.siege_wall != wall_id || q.returning || q.forced_return || q.root != world()) continue;
+        Obj x = table(0x7E838, i, 500);
+        if (valid(x) && q.army == x && q.commander == word(x, 0x12)) ++n;
     }
+    return n;
+}
+// The wall at anchor_hex fell or cannot be taken: the next finished neutral wall within 1 hex of that hex, nearest to the
+// companion first, then the lower id (wall_age::chain_order), assigned now as a new destroy order. 0 = none.
+static unsigned siege_chain(Obj a, unsigned anchor_hex, unsigned skip) { COST_SCOPE("route_hook:siege_chain");
+    if (!valid(a) || anchor_hex >= wall_path::cells) return 0;
+    const unsigned here = word(a, 0x2A);
+    std::vector<wall_age::ChainCandidate> beside;   // not `near`: windef.h defines it away
+    for (unsigned id = wall_age::first_id; id <= wall_age::last_id; ++id) {
+        if (id == skip) continue;
+        Obj b = table(0x6DA98, id, 3000);
+        if (!valid(b) || !neutral_wall(b) || !(b[0x16] & 1)) continue;
+        const unsigned hex = word(b, 0x10);
+        if (hex >= wall_path::cells) continue;
+        const int from_anchor = distance(anchor_hex, hex);
+        if (from_anchor > wall_age::chain_reach) continue;
+        beside.push_back({id, from_anchor, here < 48400 ? distance(here, hex) : 0});
+    }
+    for (const size_t k : wall_age::chain_order(beside))
+        if (assign_siege(a, beside[k].id, true)) return beside[k].id;
     return 0;
 }
+// Companion morale (user 2026-11-23 「사기 없으면 급한회복 모드가 끼어서 사기 회복하고 중립건물 계속 부술수있나? 퇴각 조건에 사기
+// 없애고」, then 「군악대를 우리가 지을 수 있으면 지어도되잖아 15헥스까지 갈일이야?」): morale is no reason to go home. At morale <= 70
+// (the urgent line) a companion leaves its wall for the morale recovery: a finished own band within 5 hexes, else a band it
+// builds itself through the original build path (try_build: a site within 6 hexes, one try per 순). Neither = it keeps
+// breaking. Once at a band (p.siege_band) it stays in the band's reach until morale 100, the band is gone or the morale switch
+// is off. Ordinary armies' hold entries vanished without an end line (logs 2026-11-23: 8 route_morale_hold, no
+// route_morale_done); the cause is a guess (local317 note): the original rewrote the arrived army's order, morale_member dropped
+// the entry at morale 100 without a line, or daily dropped it after the group route was written again (docs/NEUTRAL_WALL_AGE.md
+// 5절). Whichever it is, the band is remembered in Progress and the hold order is written again only when the army is out of
+// the band's reach (wall_siege_morale_wait logs those quiet branches). wall_siege_step calls this every step: a companion's group makes no original route writes (no
+// morale_member) and skips the campaign step that finishes builds (continue_build), so the build is driven here. A band site
+// that holds no building after kSiegeBandDays is given up; a build that ends without a band leaves the army on standby.
+static constexpr unsigned kSiegeMoraleLow = 70;
+static constexpr int kSiegeBandDays = 30;
+// local317 diagnostic (queued in local316): the quiet branches of the band wait. value = branch | morale << 8 (1 waiting in the
+// band's reach, 2 hold order written again, 3 band dropped: no wait hex), hex = band hex (2: the new wait hex). One line per
+// companion when the branch changes or 30 days after its last line; read only.
+static void siege_morale_wait(unsigned id, unsigned branch, unsigned morale, unsigned hex) {
+#ifndef NO_RUNTIME_LOG
+    static struct { Obj root; int day; unsigned branch; } last[501];
+    if (!id || id > 500) return;
+    const int day = game_day();
+    if (last[id].root == world() && last[id].branch == branch && day - last[id].day < 30) return;
+    last[id].root = world(); last[id].day = day; last[id].branch = branch;
+    log_event("wall_siege_morale_wait", id, branch | (morale << 8), hex);
+#else
+    (void)id; (void)branch; (void)morale; (void)hex;
+#endif
+}
+static void siege_hold(Obj a, Entry &e, unsigned band, unsigned hex) {
+    Entry next; next.root = world(); next.army = a; next.commander = word(a, 0x12); next.troops = word(a, 0x58);
+    next.kind = hold; next.band = band; next.hex = hex; next.original = read(a);
+    order(a, 1, 9, static_cast<int>(hex));
+    next.mine = read(a);
+    e = next;
+}
+// true = recovering (at or on the way to a band, or our band build is under way): the companion takes no wall order meanwhile.
+static bool siege_morale(Obj a, Progress &p) { COST_SCOPE("route_hook:siege_morale");
+    const unsigned id = valid(a) ? army_id(a) : 0;
+    if (!id || id > 500) return false;
+    Entry &e = entries[id];
+    const bool mine = e.kind != none && e.root == world() && e.army == a && e.commander == word(a, 0x12);
+    if (p.facility == 7) {
+        Obj site = p.construction_hex < 48400 ? table(0xE270, p.construction_hex, 48399) : nullptr;
+        const bool placed = valid(site) && word(site, 0x1A);
+        if (!placed && game_day() - p.build_retry_day > kSiegeBandDays) {
+            log_event("wall_siege_morale_build_timeout", id, a[0x1A], p.construction_hex);
+            p.facility = 0; p.finished_build = false;
+        } else continue_build(a, p);
+        if (p.facility == 7) return true;
+        p.build_chain = false;
+        if (mine && e.kind == build) e = Entry{};
+        if (p.finished_build && valid(site)) {   // the band stands: recover beside it
+            const unsigned b = word(site, 0x1A);
+            if (b && b <= 3000 && campaign_band(a, b)) p.siege_band = static_cast<unsigned short>(b);
+        }
+        if (!p.siege_band) order(a, 13, 255, 0);   // no band: the build order ends in standby (as path_wall_release)
+    }
+    if (p.siege_band) {
+        if (!mod_features.morale || !morale_target(a) || a[0x1A] >= 100 || !campaign_band(a, p.siege_band)) {
+            if (mine && e.kind == hold) finish(a, e, "route_morale_done");
+            log_event("wall_siege_morale_done", id, a[0x1A], p.siege_band);   // value = morale, hex = band
+            p.siege_band = 0;
+            return false;
+        }
+        if (mine && e.kind == hold && same(read(a), e.mine)) return true;   // on its way to the band
+        if (mine && e.kind == hold) e = Entry{};                             // the order changed (arrived, or rewritten)
+        const unsigned here = word(a, 0x2A), band_hex = word(table(0x6DA98, p.siege_band, 3000), 0x10);
+        if (here < 48400 && distance(here, band_hex) <= 2 && !campaign_mountain(here)) {   // in the band's reach
+            siege_morale_wait(id, 1, a[0x1A], band_hex);
+            return true;
+        }
+        const unsigned hex = wait_hex(a, band_hex);
+        if (hex >= 48400) { siege_morale_wait(id, 3, a[0x1A], band_hex); p.siege_band = 0; return false; }
+        siege_hold(a, e, p.siege_band, hex);
+        siege_morale_wait(id, 2, a[0x1A], hex);
+        return true;
+    }
+    if (!morale_target(a) || a[0x1A] > kSiegeMoraleLow) return false;
+    if (mine && e.kind == breach && !e.siege) return false;   // a hit-response breach keeps its own rules
+    if (const unsigned band = find_band(a, 48400, false)) {
+        const unsigned hex = wait_hex(a, word(table(0x6DA98, band, 3000), 0x10));
+        if (hex < 48400) {
+            if (mine && e.kind == breach) finish(a, e, "route_breach_morale");
+            siege_hold(a, e, band, hex);
+            p.siege_band = static_cast<unsigned short>(band);
+            log_event("wall_siege_morale_hold", id, a[0x1A] | (band << 8), hex);   // value = morale | band << 8, hex = wait hex
+            return true;
+        }
+    }
+    Obj area = army_area(a);
+    if (p.facility || !valid(area) || (local_facilities(a, area) & (1u << 7))) return false;
+    const bool credit = p.credit, chain = p.build_chain; const unsigned short center = p.build_center;
+    p.build_chain = true; p.build_center = word(area, 0x3A);
+    const bool built = try_build(a, p, 48400, 7);   // band_way_goal stays 48400: any site within 6 hexes, no mountain line
+    p.credit = credit; p.build_chain = chain; p.build_center = center;
+    if (!built) return false;
+    if (mine && e.kind == breach) finish(a, e, "route_breach_morale");   // read(a) is the build order now: nothing is written back
+    Entry next; next.root = world(); next.army = a; next.commander = word(a, 0x12); next.troops = word(a, 0x58);
+    next.kind = build; next.hex = p.construction_hex; next.original = read(a); next.mine = read(a);
+    e = next;
+    log_event("wall_siege_morale_build", id, a[0x1A], next.hex);   // value = morale, hex = band site
+    return true;
+}
 // wall_hold_chase (docs/NEUTRAL_WALL_AGE.md 4절): the wall a live breach entry of this army attacks while it stands (any path:
-// hit response, shortest way, every fifth army, siege weapons), else 0.
+// hit response, shortest way, every fifth army, companions), else 0.
+static bool entry_feature(const Entry &e);
 static unsigned holds_wall(Obj a) {
     if (!valid(a)) return 0;
     const unsigned id = army_id(a);
     if (!id || id > 500) return 0;
     const Entry &e = entries[id];
     if (e.kind != breach || e.root != world() || e.army != a || e.commander != word(a, 0x12) || !wall_standing(e)) return 0;
+    // local360: an entry that ends at the next turn's daily pass (switch off, the hit older than 20 days) does not hold the army in
+    // that turn's group tree, which runs before the daily pass (12-01 log: tree first on 196 of 204 turn days)
+    if (!entry_feature(e) || (e.hit && !ranged_hit_ready(a, 20))) return 0;
     return e.wall;
 }
 
@@ -687,7 +835,16 @@ struct Bridge {
 static Bridge bridges[501];
 static constexpr int kTurnReach = 10;     // hexes an army covers in one turn (dump P90, rules_movement.md 5)
 static constexpr int kRegionRadius = 4;   // a region reaches about 4 hexes from any of its tiles to its edge
-static constexpr int kBehind = 6;         // search radius for the own tile behind
+static constexpr int kBehind = 6;         // search radius for the own tile behind (local362: the lowest; relay_radius by 지력)
+// local362 (user 2026-12-02 "레이어의 적 감지나 병참회복을 지력에 따라 차등으로 하란 뜻이었어"): the search radius for the own tile behind
+// and for the region base goes by the commander's 지력 like the layer's enemy sight (military_layer_policy::sight_radius:
+// 2026-12-09: 3/6/9/12 hexes, the same table on purpose, user 「같은 범위로 바꿔」; 지력 64 or less now searches 3).
+static int relay_radius(Obj a) {
+    const unsigned commander = word(a, 0x12);
+    Obj c = commander ? table(0x158, commander, 6000) : nullptr;
+    const int intelligence = valid(c) && word(c, 0x10) == commander ? fn<int(__fastcall *)(Obj, unsigned, unsigned)>(GA(GA_231770))(c, 2, 0xFFF) : 0;
+    return military_layer_policy::sight_radius(intelligence);
+}
 static Obj tile_at(unsigned hex) { return hex < 48400 ? table(0xE270, hex, 48399) : nullptr; }
 static Obj region_at(unsigned hex) {
     Obj t = tile_at(hex);
@@ -726,28 +883,30 @@ static unsigned leaving_point(Obj a, Obj r) {
     }
     return 48400;
 }
-// wet (local269): a 조타 ship's tile behind is river water (helm_water terrain 13, 14, 24) only; a land tile took it ashore.
-static unsigned behind_tile(Obj a, Obj r, unsigned force, unsigned toward, bool wet = false) {
+// wet (local269): a 조타 ship's tile behind is river water (helm_water terrain 14, 24; local355 no 강 13) only; a land tile took it ashore.
+static unsigned behind_tile(Obj a, Obj r, unsigned force, unsigned toward, int radius, bool wet = false) {
     const unsigned here = word(a, 0x2A);
-    static unsigned queue[256]; unsigned head = 0, tail = 0;
-    queue[tail++] = here;
+    if (here >= 48400) return 48400;
+    // local362: radius 15 is 721 tiles (the former 256-entry queue cut a 9-hex search short); a stamp per hex replaces the scan
+    static unsigned queue[1024]; static unsigned short mark[48400]; static unsigned short stamp;
+    if (++stamp == 0) { memset(mark, 0, sizeof(mark)); stamp = 1; }
+    unsigned head = 0, tail = 0;
+    queue[tail++] = here; mark[here] = stamp;
     unsigned best = 48400; int best_score = 1 << 20;
     while (head < tail) {
         const unsigned hex = queue[head++];
         Obj t = tile_at(hex);
-        if (valid(t) && t[0x14] == force && (!wet || t[0x10] == 13 || t[0x10] == 14 || t[0x10] == 24)) {
+        if (valid(t) && t[0x14] == force && (!wet || t[0x10] == 14 || t[0x10] == 24)) {
             Obj tr = region_at(hex);
             if (valid(tr) && tr != r && region_owner(tr) == force && !campaign_mountain(hex)) {
                 const int score = distance(here, hex) + distance(hex, toward);
                 if (score < best_score) { best_score = score; best = hex; }
             }
         }
-        for (unsigned d = 0; d < 6 && tail < 256; ++d) {
+        for (unsigned d = 0; d < 6 && tail < 1024; ++d) {
             const unsigned next = sortie::neighbor(hex, d);
-            if (next >= 48400 || distance(here, next) > kBehind) continue;
-            bool seen = false;
-            for (unsigned k = 0; k < tail && !seen; ++k) seen = queue[k] == next;
-            if (!seen) queue[tail++] = next;
+            if (next >= 48400 || mark[next] == stamp || distance(here, next) > radius) continue;
+            mark[next] = stamp; queue[tail++] = next;
         }
     }
     return best;
@@ -760,6 +919,7 @@ static void put_relay(Obj a, unsigned hex) {
     write(a, o);
 }
 static void supply_check(Obj a) { COST_SCOPE("route_hook:supply_check");
+    order_layer::Scope family_scope(order_layer::kRelay);   // local360 order layer
     if (!mod_features.supply_relay || !valid(a) || a[0x140] || !computer_side_army(a)) return;
     const unsigned id = army_id(a);
     if (!id || id > 500) return;
@@ -781,12 +941,18 @@ static void supply_check(Obj a) { COST_SCOPE("route_hook:supply_check");
             log_event(done ? "supply_relay_done" : "supply_relay_expired", id, b.tile, now);
             b.tile = 48400;
         } else if (now == b.target) {
-            if (word(a, 0x2C) != b.tile) { put_relay(a, b.tile); log_event("supply_relay_reapply", id, b.tile, now); }
+            if (word(a, 0x2C) != b.tile) {
+                // local360: a relay the order lost within the 순 is put back only on the turn day
+                if (!ai_turn_today()) order_wait_turn(id, 1, b.tile);
+                else if (order_layer::allow(a, order_layer::kRelay, 33)) { put_relay(a, b.tile); log_event("supply_relay_reapply", id, b.tile, now); }
+            }
             b.last = now;
             return;
         } else b.tile = 48400;   // the target changed again: judge the new change below
     }
     if (now == b.last) return;
+    // local360: a target changed within the 순 is judged on the turn day (b.last stays, so that day sees the change)
+    if (!ai_turn_today()) { order_wait_turn(id, 2, now & 0xFFFFu); return; }
     b.last = now;
     if (a[0x37] == 11 || a[0x37] == 12 || campaign_castle_locked(a) || entries[id].kind != none) return;
     const unsigned here = word(a, 0x2A);
@@ -796,7 +962,8 @@ static void supply_check(Obj a) { COST_SCOPE("route_hook:supply_check");
     if (!hostile(force, owner) || !officer_takes(r, owner) || !last_in_region(a, r, owner)) return;
     const unsigned out = leaving_point(a, r);
     if (out >= 48400) return;
-    const unsigned hex = behind_tile(a, r, force, out, helm_ship);
+    const int radius = relay_radius(a);
+    const unsigned hex = behind_tile(a, r, force, out, radius, helm_ship);
     // local53 (user 2026-11-11 "자동점령이 발생하는 지역 거점을 지역 버프 잇는것보다 먼저 할 수 있다면. 동률이어도 점령이
     // 우선"): when the region's own base hex (no building on it, not a mountain, within the 6-hex search) is no farther than
     // the own tile behind, the relay goes over that base instead; the army takes the region before the officer's land take
@@ -804,27 +971,33 @@ static void supply_check(Obj a) { COST_SCOPE("route_hook:supply_check");
     const unsigned base = word(r, 0x3A);
     Obj base_tile = base < 48400 ? tile_at(base) : nullptr;
     if (!helm_ship && valid(base_tile) && !word(base_tile, 0x1A) && base_tile[0x14] == owner && !campaign_mountain(base) &&
-        distance(here, base) <= kBehind && (hex >= 48400 || distance(here, base) <= distance(here, hex))) {
+        distance(here, base) <= radius && (hex >= 48400 || distance(here, base) <= distance(here, hex))) {
+        // local360 order layer: a relay goes behind an original order, a 조타 ship or a military-layer member only
+        if (!order_layer::allow(a, order_layer::kRelay, 34)) return;
         put_relay(a, base);
         b.tile = base; b.target = now; b.day = today;
-        log_event("supply_relay_capture", id, base, (owner << 16) | (hex < 48400 ? distance(here, hex) : 255u));
+        log_event("supply_relay_capture", id, base | (static_cast<unsigned>(radius) << 16), (owner << 16) | (hex < 48400 ? distance(here, hex) : 255u));
         return;
     }
     if (hex >= 48400) { log_event("supply_relay_none", id, word(r, 0x3A), now); return; }
+    if (!order_layer::allow(a, order_layer::kRelay, 35)) return;   // local360 order layer, as above
     put_relay(a, hex);
     b.tile = hex; b.target = now; b.day = today;
-    log_event("supply_relay_start", id, hex, (owner << 16) | word(r, 0x3A));
+    log_event("supply_relay_start", id, hex | (static_cast<unsigned>(radius) << 16), (owner << 16) | word(r, 0x3A));
 }
 
 // ---- after each original route write ----
-// The switch an entry belongs to: hit response, siege weapons (wall_age_siege) or the shortest-way breach (path_wall).
-static bool entry_feature(const Entry &e) { return e.hit ? route_hook_hit : e.siege ? mod_features.wall_age_siege && age_ready : mod_features.path_wall; }
+// The switch an entry belongs to: hit response, companions (path_wall_siege) or the shortest-way breach (path_wall).
+static bool entry_feature(const Entry &e) { return e.hit ? route_hook_hit : e.siege ? mod_features.path_wall_siege && route_hook_breach : mod_features.path_wall; }
 static __declspec(thread) unsigned depth;
 static void after(Obj troops) { COST_SCOPE("route_hook:after");
+    order_layer::Scope family_scope(order_layer::kCorrection);   // local360 order layer
     if (!enabled || !valid(troops) || depth) return;
-    ++depth;
     unsigned tid = 0;
     for (unsigned i = 1; i <= 500; ++i) if (table(0x7F8D8, i, 500) == troops) { tid = i; break; }
+    // local360: the corrections after a group route write are written on the turn day only (the group tree runs then)
+    if (!ai_turn_today()) { order_wait_turn(tid, 8, 0); return; }
+    ++depth;
     if (tid) breach_group(troops, tid);
     bool fallen = false;
     for (unsigned i = 1; i <= 500 && tid; ++i) {
@@ -849,7 +1022,11 @@ static void after(Obj troops) { COST_SCOPE("route_hook:after");
         morale_member(a, *e);
         supply_check(a);
     }
-    if (fallen && mod_features.path_wall) { plans[tid].day = -1000000; breach_group(troops, tid); }   // local42: next wall at once
+    if (fallen && mod_features.path_wall) {
+#ifndef NO_RUNTIME_LOG
+        if (grid_root == world() && grid_day == game_day()) log_event("route_grid_stale_reuse", tid, grid_walls, 1);
+#endif
+        plans[tid].day = -1000000; breach_group(troops, tid); }   // local42: next wall at once
     --depth;
 }
 static uint64_t __fastcall route(uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64_t e) {
@@ -904,16 +1081,61 @@ static void watch_young() {
         y.order = order; y.group = group; y.hex = word(a, 0x2A); y.soldiers = word(a, 0x16);
     }
 }
+#ifndef NO_RUNTIME_LOG
+// local358 (user 2026-12-01 「조타가 여전히 짧게 움직이는게 조금 있어서」 -> 「진단 넣고」; local356 log: of 40 helm turns with 5 hexes or
+// less, 26 stood at a goal within 2 hexes and 14 kept a sailing order with 10..20 hexes left, none confused, halted, provoked or next
+// to a foe). Once a day, for every helm ship under a sailing order (action 1, target kind 9) whose goal is 3+ hexes away and that
+// moved at most one hex since yesterday (straight distance; the first day of a ship is not judged). At most 20,000 lines a run.
+// helm_day: army = id | commander << 16; value = hex | hexes moved since yesterday << 16 | water here << 24 | water next << 25 |
+// next hex taken by an army << 26 | 혼란/정지/도발 (+0x23..25) any << 27; hex = next hex (+0x48) | straight distance to the goal
+// (+0x3A, 255 = farther) << 16 | land formation +0x1B << 24.
+struct HelmDay { Obj root = nullptr, army = nullptr; unsigned commander = 0; unsigned short hex = 48400; };
+static HelmDay helm_days[501];
+static unsigned helm_day_lines;
+static void watch_helm() {
+    if (game_day() <= 0) return;
+    for (unsigned i = 1; i <= 500; ++i) {
+        HelmDay &h = helm_days[i];
+        Obj a = table(0x7E838, i, 500);
+        const Progress &p = progress[i];
+        if (!valid(a) || p.army != a || p.root != world() || p.commander != word(a, 0x12) || !p.helm) { h = HelmDay{}; continue; }
+        const unsigned here = word(a, 0x2A);
+        const bool seen = h.root == world() && h.army == a && h.commander == word(a, 0x12) && h.hex < 48400;
+        const unsigned moved = seen && here < 48400 ? static_cast<unsigned>((std::min)(distance(h.hex, here), 254)) : 255u;
+        h.root = world(); h.army = a; h.commander = word(a, 0x12); h.hex = static_cast<unsigned short>(here < 48400 ? here : 48400);
+        if (moved > 1 || a[0x37] != 1 || a[0x38] != 9 || here >= 48400 || helm_day_lines >= 20000) continue;
+        const unsigned goal = word(a, 0x3A), next = word(a, 0x48);
+        const unsigned gap = goal < 48400 ? static_cast<unsigned>((std::min)(distance(here, goal), 255)) : 255u;
+        if (gap < 3) continue;
+        unsigned taken = 0;
+        if (next < 48400) for (unsigned k = 1; k <= 500; ++k) {
+            Obj o = table(0x7E838, k, 500);
+            if (valid(o) && o != a && word(o, 0x2A) == next) { taken = 1; break; }
+        }
+        const bool stopped = a[0x23] || a[0x24] || a[0x25];
+        ++helm_day_lines;
+        log_event("helm_day", i | (static_cast<unsigned>(word(a, 0x12)) << 16),
+                  (here & 0xFFFFu) | (moved << 16) | (helm_water(here) ? 1u << 24 : 0u) | (next < 48400 && helm_water(next) ? 1u << 25 : 0u) |
+                  (taken << 26) | (stopped ? 1u << 27 : 0u),
+                  (next & 0xFFFFu) | (gap << 16) | (static_cast<unsigned>(a[0x1B]) << 24));
+    }
+}
+#endif
 
 // Daily (time slot 0 of the original army status pass): end finished corrections.
 static void __fastcall daily(int slot) {
     fn<Daily>(GA(GA_2E6E00))(slot);
     if (!enabled || slot != 0) return;
     COST_SCOPE("route_hook:daily");
+    order_layer::Scope family_scope(order_layer::kCorrection);   // local360 order layer
     if (diagnostic_logging) { watch_young(); AI_TRACE_DAILY(); }
+#ifndef NO_RUNTIME_LOG
+    if (diagnostic_logging) watch_helm();   // local358
+#endif
     age_reconcile();   // wall_age (docs/NEUTRAL_WALL_AGE.md 2절): before today's picks
     if (mod_features.supply_relay) for (unsigned i = 1; i <= 500; ++i) supply_check(table(0x7E838, i, 500));
     if (route_hook_hit) for (unsigned i = 1; i <= 500; ++i) hit_check(table(0x7E838, i, 500));   // local108
+    const bool turn = ai_turn_today();   // local360: within the 순 the entries are only watched (order_wait_turn), never written
     for (unsigned i = 1; i <= 500; ++i) {
         Entry &e = entries[i];
         if (e.kind == none) continue;
@@ -927,14 +1149,25 @@ static void __fastcall daily(int slot) {
             // member relays (B6B00) without always rebuilding them, so a relay difference alone is not a rival order.
             // While the wall stands and the group still attacks the same goal, a rewritten order is put back.
             const bool hit = e.hit, siege = e.siege;
+            if (!turn) {
+                const bool ends = !entry_feature(e) || !wall_standing(e) || (hit && !ranged_hit_ready(a, 20));
+                if (ends) order_wait_turn(i, 5, e.wall);
+                else if (mod_features.wall_hold_chase && a[0x3C] == 0x1B && !a[0x25]) order_wait_turn(i, 7, e.wall);
+                else if (!same(read(a), e.mine)) order_wait_turn(i, 4, e.wall);
+                continue;
+            }
             if (!entry_feature(e) || !wall_standing(e)) {
                 // local42 (user 2026-11-10 토성 left standing after the chain fell): the next wall on the way is judged
-                // at once instead of waiting for the group's next route write. A siege unit takes its next wall in
-                // wall_siege_step (native_campaign.inl).
+                // at once instead of waiting for the group's next route write (local360: on the turn day). A siege unit
+                // takes its next wall in wall_siege_step (native_campaign.inl).
                 const unsigned tid = e.troops;
                 finish(a, e, "route_breach_done");
                 Obj t = tid && tid <= 500 ? table(0x7F8D8, tid, 500) : nullptr;
-                if (!hit && !siege && mod_features.path_wall && valid(t)) { plans[tid].day = -1000000; breach_group(t, tid); }
+                if (!hit && !siege && mod_features.path_wall && valid(t)) {
+#ifndef NO_RUNTIME_LOG
+                    if (grid_root == world() && grid_day == game_day()) log_event("route_grid_stale_reuse", tid, grid_walls, 2);
+#endif
+                    plans[tid].day = -1000000; breach_group(t, tid); }
                 continue;
             }
             if (hit && !ranged_hit_ready(a, 20)) { finish(a, e, "route_breach_released"); continue; }
@@ -952,7 +1185,7 @@ static void __fastcall daily(int slot) {
             // start: siege_guard_hook::collect returns no candidate for this army while the wall stands.
             if (mod_features.wall_hold_chase && a[0x3C] == 0x1B && !a[0x25]) {
                 log_event("wall_chase_cleared", i, e.wall, word(a, 0x3E));
-                fn<void(__fastcall *)(Obj)>(GA(GA_26E260))(a);
+                {COST_EXTRA("mod_repath:route_hook");fn<void(__fastcall *)(Obj)>(GA(GA_26E260))(a);}
             }
             const Orders now = read(a);
             const bool relay_ok = e.stand >= 48400 || e.stand == word(a, 0x2A) || now.relay[0] == e.stand;
@@ -968,7 +1201,10 @@ static void __fastcall daily(int slot) {
         }
         if (!same(read(a), e.mine)) { e = Entry{}; continue; }   // someone else (original/player) wrote: let go
         if (e.kind == hold) {
-            if (!mod_features.morale || a[0x1A] >= 100 || !campaign_band(a, e.band)) finish(a, e, "route_morale_done");
+            if (!mod_features.morale || a[0x1A] >= 100 || !campaign_band(a, e.band)) {
+                if (turn) finish(a, e, "route_morale_done");
+                else order_wait_turn(i, 6, word(a, 0x2A));   // local360: the hold ends on the turn day
+            }
         }
     }
 }
@@ -1025,7 +1261,7 @@ static bool publish() { COST_SCOPE("route_hook:publish");
 #ifndef NO_RUNTIME_LOG
     log_event("route_hook_installed", ok ? 1u : 0u, route_hook_morale, (route_hook_breach ? 1u : 0u) | (route_hook_hit ? 2u : 0u) | (age_ready ? 4u : 0u));
 #endif
-    if (ok && mod_features.wall_age_siege) log_event("wall_siege_installed", 1, mod_features.wall_age_pick ? 1u : 0u, mod_features.wall_hold_chase ? 1u : 0u);
+    if (ok && mod_features.path_wall_siege) log_event("path_wall_siege_installed", 1, mod_features.wall_age_pick ? 1u : 0u, mod_features.wall_hold_chase ? 1u : 0u);
     return ok;
 }
 

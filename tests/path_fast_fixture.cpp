@@ -1,5 +1,6 @@
 // User/Claude 2026-10-25: clean single segments remain exact; all waypoints use fresh generations. No game execution.
 #include "../src/path_fast.h"
+#include "../src/path_core.h"
 #include <immintrin.h>
 #include <cstdio>
 #include <cstdlib>
@@ -291,12 +292,13 @@ static void queue_fixture() {
 // local268: uniform (FIFO) searches and the start-region probe return the original's answer and node fields; the callbacks
 // they skip (a reached cell's repeat evaluations) or add (the probe's own) are not compared.
 struct TrialFake:Fake {
-    bool uniform_on=false,failed=false;unsigned probe_at=0,probes=0,region=0;
+    bool uniform_on=false,failed=false;unsigned probe_at=0,probes=0,region=0,cap=0;
     explicit TrialFake(Terrain &t):Fake(t) {}
     bool uniform() const {return uniform_on;}
     void uniform_failed() {failed=true;}
     unsigned probe_after() const {return probe_at;}
     void probed(unsigned r) {++probes;region=r;}
+    unsigned probe_cap() const {return cap?cap:path_fast_core::probe_cap;}   // local332: small early probe of unit searches
 };
 static void same_nodes(const Terrain &map,const Storage &fast,const std::vector<Node> &slow,const char *what) {
     for(unsigned i=first;i<first+map.tiles.size();++i) {
@@ -308,7 +310,7 @@ static void same_nodes(const Terrain &map,const Storage &fast,const std::vector<
 }
 static void trial_fixture(std::mt19937 &random) {
     Storage fast;std::vector<Node> slow(cells);
-    unsigned uniform_runs=0,broken=0,closed=0,open_probes=0;
+    unsigned uniform_runs=0,broken=0,closed=0,open_probes=0,small_closed=0,small_open=0;
     for(unsigned test=0;test<20000;++test) {
         Terrain map;map.width=3+random()%12;map.height=3+random()%12;
         map.ctx2c=test%5==0;map.ctx28=test%7==0;map.native_grid=test%11==0;
@@ -323,6 +325,7 @@ static void trial_fixture(std::mt19937 &random) {
         Fake old_s(map);Node *old_node=reference(slow,start,goal,flags,old_s);
         TrialFake t(map);t.uniform_on=!(flags&5) && test%3!=0;
         t.probe_at=test%4==0?0:1+static_cast<unsigned>(random()%(test%2?4:size));
+        if(test%6==1) {t.cap=2;t.probe_at=1;}   // local332 shape: probe at the first pop, cap 2
         Node *node=search(fast,start,goal,flags,t);
         if(t.failed) {
             ++broken;check(!node,"a broken uniform search returns no result");
@@ -330,19 +333,120 @@ static void trial_fixture(std::mt19937 &random) {
         }
         else if(t.uniform_on)++uniform_runs;
         if(t.region) {
-            ++closed;check(!old_node && !node,"a closed start region means the original finds no route");
+            ++closed;if(t.cap)++small_closed;check(!old_node && !node,"a closed start region means the original finds no route");
+            if(t.cap)check(t.region<=2,"local332: a cap-2 probe only closes on a shut-in start");
             continue;
         }
         if(t.probes)++open_probes;
+        if(t.cap)++small_open;
         check((old_node!=nullptr)==(node!=nullptr) && (!old_node || (old_node->g==node->g && old_node->cell==node->cell)),
               "trial searches return the original's result");
         same_nodes(map,fast,slow,"trial searches leave the original's node fields (chain, g, f, state, parent)");
     }
-    std::printf("trial fixture: uniform %u broken %u closed %u open probes %u\n",uniform_runs,broken,closed,open_probes);
+    std::printf("trial fixture: uniform %u broken %u closed %u open probes %u small closed %u small open %u\n",uniform_runs,broken,closed,open_probes,small_closed,small_open);
+    check(small_closed>20 && small_open>1000,"local332: cap-2 first-pop probe covers shut-in and open starts");
     check(uniform_runs>1000 && broken>100 && closed>100 && open_probes>1000,"trial fixture covers uniform, broken, closed and open probes");
 }
+// 2026-12-10 zoc_fast: path_core::ZocTally (one walk) equals the original's shape (2B7BC0 -> 26D240 for radius 1, 2, 3, each
+// counting hostile units on cells within r with no dedupe plus distinct hostile buildings with a cell within r, and the hostile
+// cells within 3) on random rings: multi-cell buildings, the same unit id on two cells, missing (edge) cells, any weights.
+static void zoc_fixture() {
+    std::mt19937 random(0x2B7BC0);
+    unsigned with_buildings=0,shared=0;
+    for(unsigned test=0;test<20000;++test) {
+        struct Cell {int ring;int unit;bool unit_hostile;int building;bool building_hostile;bool owner_hostile;};
+        std::vector<Cell> ring;
+        for(int r=1;r<=3;++r)for(int k=0;k<6*r;++k) {
+            if(random()%9==0)continue;   // off the map edge: 2A9A80 leaves it out
+            Cell c{r,random()%4==0?1+static_cast<int>(random()%6):0,random()%2==0,
+                   random()%3==0?1+static_cast<int>(random()%4):0,false,random()%3==0};
+            ring.push_back(c);
+        }
+        bool building_hostile[5]={false,random()%2==0,random()%2==0,random()%2==0,random()%2==0};
+        for(Cell &c:ring)c.building_hostile=c.building && building_hostile[c.building];
+        path_core::ZocTally t;
+        for(const Cell &c:ring) {
+            t.cell(c.owner_hostile);
+            if(c.unit && c.unit_hostile)t.unit(c.ring);
+            if(c.building && c.building_hostile)t.hostile_building(static_cast<std::uintptr_t>(c.building),c.ring);
+        }
+        int n[4]={0,0,0,0};   // reference: one separate pass per radius, as 26D240 does
+        for(int r=1;r<=3;++r) {
+            bool seen[5]={};
+            for(const Cell &c:ring)if(c.ring<=r) {
+                if(c.unit && c.unit_hostile)++n[r];
+                if(c.building && c.building_hostile && !seen[c.building]) {seen[c.building]=true;++n[r];}
+            }
+        }
+        int h=0;for(const Cell &c:ring)if(c.owner_hostile)++h;
+        const int w1=static_cast<int>(random()%400),w2=static_cast<int>(random()%20),w3=static_cast<int>(random()%20),wh=static_cast<int>(random()%20)-5;
+        const int expect=(n[3]-n[2])*w3+(h-n[3])*wh+(n[2]-n[1])*w2+w1*n[1];
+        check(t.within(1)==n[1] && t.within(2)==n[2] && t.within(3)==n[3] && t.hostile_cells==h,"zoc tally: n1 n2 n3 H as three passes");
+        check(t.value(w1,w2,w3,wh)==expect,"zoc tally: original formula and term order");
+        if(t.buildings)++with_buildings;
+        for(int b=1;b<=4;++b) {int cover=0;for(const Cell &c:ring)if(c.building==b && c.building_hostile)++cover;if(cover>1)++shared;}
+    }
+    check(with_buildings>1000 && shared>1000,"zoc fixture covers buildings and buildings over several cells");
+    path_core::ZocTally t;t.unit(0);t.unit(4);t.hostile_building(7,0);t.hostile_building(7,4);
+    check(t.within(3)==0 && t.buildings==0,"zoc tally ignores rings outside 1..3");
+    t.hostile_building(9,3);t.hostile_building(9,1);t.hostile_building(9,2);
+    check(t.within(1)==1 && t.within(3)==1 && t.buildings==1,"a building counts once, at its nearest ring");
+    check(t.value(300,5,5,5)==300+5*(0-1),"300/5/5/5: n1=1 H=0");
+}
+// 2026-12-08 path_alt: path_core landmark bounds never exceed the true entering-cost distance d(v->s) (Floyd-Warshall
+// reference, independent of path_core::dijkstra), on random offset-hex maps with blocked (cost 0) cells.
+static void path_core_fixture() {
+    std::mt19937 random(0xA17);
+    unsigned pairs=0,useful=0;
+    for(unsigned test=0;test<300;++test) {
+        const unsigned w=2+random()%9,h=2+random()%9,n=w*h;
+        std::vector<std::uint32_t> cost(n);std::vector<unsigned> nb(n*6,n);
+        for(unsigned i=0;i<n;++i)cost[i]=random()%7==0?0u:1+random()%10;
+        for(unsigned i=0;i<n;++i) {
+            const int x=static_cast<int>(i%w),y=static_cast<int>(i/w);
+            static const int even[6][2]={{0,-1},{1,0},{1,1},{0,1},{-1,1},{-1,0}},odd[6][2]={{0,-1},{1,-1},{1,0},{0,1},{-1,0},{-1,-1}};
+            for(unsigned k=0;k<6;++k) {
+                const int *d=(x&1)?odd[k]:even[k];const int nx=x+d[0],ny=y+d[1];
+                if(nx>=0 && ny>=0 && nx<static_cast<int>(w) && ny<static_cast<int>(h))nb[i*6+k]=static_cast<unsigned>(ny)*w+static_cast<unsigned>(nx);
+            }
+        }
+        std::vector<std::uint64_t> d(static_cast<std::size_t>(n)*n,~0ull);
+        for(unsigned a=0;a<n;++a) {
+            d[static_cast<std::size_t>(a)*n+a]=0;
+            for(unsigned k=0;k<6;++k) {const unsigned b=nb[a*6+k];if(b<n && cost[b])d[static_cast<std::size_t>(a)*n+b]=cost[b];}
+        }
+        for(unsigned m=0;m<n;++m)for(unsigned a=0;a<n;++a) {
+            const std::uint64_t am=d[static_cast<std::size_t>(a)*n+m];if(am==~0ull)continue;
+            for(unsigned b=0;b<n;++b) {const std::uint64_t mb=d[static_cast<std::size_t>(m)*n+b];
+                if(mb!=~0ull && am+mb<d[static_cast<std::size_t>(a)*n+b])d[static_cast<std::size_t>(a)*n+b]=am+mb;}
+        }
+        path_core::Landmarks lm;
+        if(!lm.build(cost.data(),nb.data(),n,1+random()%8))continue;
+        for(unsigned l=0;l<lm.count;++l)for(unsigned v=0;v<n;++v) {
+            const std::uint64_t f=d[static_cast<std::size_t>(lm.id[l])*n+v],t=d[static_cast<std::size_t>(v)*n+lm.id[l]];
+            check(lm.from[static_cast<std::size_t>(l)*n+v]==(f==~0ull?path_core::kInf:f),"path_core forward landmark distance");
+            check(lm.to[static_cast<std::size_t>(l)*n+v]==(t==~0ull?path_core::kInf:t),"path_core reverse landmark distance");
+        }
+        for(unsigned v=0;v<n;++v)for(unsigned s=0;s<n;++s) {
+            if(!cost[s])continue;   // the mod uses no bound when the start cannot be entered
+            const std::uint64_t truth=d[static_cast<std::size_t>(v)*n+s];
+            if(truth==~0ull)continue;
+            const std::uint32_t b=lm.bound(v,s);
+            ++pairs;if(b)++useful;
+            check(b<=truth,"path_core bound is a lower bound of d(v->start)");
+        }
+    }
+    check(pairs>10000 && useful*2>pairs,"path_core fixture covers many pairs with useful bounds");
+    std::printf("{\"path_core_pairs\":%u,\"path_core_useful\":%u}\n",pairs,useful);
+    // 2026-12-09 path_city_ring, 2026-12-10 hl1210-21: every castle cell refused (own castles too) except the goal cell, the goal
+    // castle (centre as goal) and the castle the search starts on (cell, centre, goal, start)
+    check(path_core::city_ring_refused(10,11,500,900),"city ring refuses a castle cell on the way");
+    check(!path_core::city_ring_refused(10,11,10,900) && !path_core::city_ring_refused(10,11,11,900),"city ring keeps the goal cell and the centre as goal");
+    check(!path_core::city_ring_refused(10,11,500,11),"city ring lets a search leave the castle it starts on");
+    check(path_core::city_ring_refused(12,11,500,10),"city ring refuses the departure castle to a leg that starts on its ring");
+}
 int main() {
-    diagnostics_fixture();queue_fixture();
+    path_core_fixture();zoc_fixture();diagnostics_fixture();queue_fixture();
     {std::mt19937 trial_random(0x268);trial_fixture(trial_random);}
     Storage fast;std::vector<Node> slow(cells);
     std::mt19937 random(0x184D60);
@@ -432,6 +536,13 @@ int main() {
             }
             for(unsigned i=0;i<cells;++i)if(!changed[i])
                 check(!std::memcmp(&published[i],&untouched[i],sizeof(Node)),"outside-chain records remain byte-identical, including stale previous segments");
+            if(segment==0 && test%64==0) {   // local327 turn reuse: a saved chain replays the same slot bytes and head
+                std::vector<Saved> saved;save_chain(new_node,saved);
+                std::vector<Node> replayed=untouched;
+                Node *again=replay_chain(replayed.data(),saved.data(),saved.size());
+                check((again?again-replayed.data():-1)==(head?head-published.data():-1) &&
+                      std::equal(replayed.begin(),replayed.end(),published.begin(),[&](const Node &x,const Node &y){return x.left==y.left && x.right==y.right && x.cell==y.cell && x.state==y.state && x.g==y.g && x.f==y.f && (x.parent>=replayed.data() && x.parent<replayed.data()+cells?x.parent-replayed.data():reinterpret_cast<std::intptr_t>(x.parent))==(y.parent>=published.data() && y.parent<published.data()+cells?y.parent-published.data():reinterpret_cast<std::intptr_t>(y.parent));}),"replayed chain equals materialize in every field");
+            }
             // Exact 1844EF / 1844F3 / 184500 consumption, including its cost
             // from the skipped-to node rather than the original head on later segments.
             if(old_node) {

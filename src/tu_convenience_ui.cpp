@@ -11,7 +11,6 @@
 #include "tu_ui_api.h"   // declarations this unit exports (checked against the definitions below)
 // slot modules
 #if defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)
-#include "native_officer_rotation.inl"
 #include "native_speed_buttons.inl"
 #include "native_layout_wait.inl"
 #include "native_save_codec.inl"

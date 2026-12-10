@@ -109,7 +109,7 @@ static bool campaign_request_reinforcements(Obj army,Progress &p,uint64_t needed
                 }
                 if(!assigned)sortie_move(reinforcement,word(reinforcement,0x2A));
                 log_event(assigned?"campaign_guard_departed":"campaign_guard_departure_no_route",army_id(army),army_id(reinforcement),guard_region);
-            } else if(r && !campaign_individual_priority(reinforcement,*r))campaign_step(reinforcement,*r);
+            } else if(r && !campaign_individual_priority(reinforcement,*r) && layer_retired::legacy_writers)campaign_step(reinforcement,*r);   // 10.9 stage 4
             campaign_reinforcement_source[word(source,0x4E)]={world(),day};
             ++dispatched;total+=word(reinforcement,0x16);
             log_event("campaign_reinforcement_departed",army_id(reinforcement),goal,word(source,0x4E));

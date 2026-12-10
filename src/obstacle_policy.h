@@ -326,9 +326,10 @@ namespace wall_age {
 constexpr unsigned first_id=62,last_id=3000;
 constexpr int near_hexes=6;              // user decision 1: around the wall the original judgment chose
 constexpr unsigned max_candidates=8;
-constexpr int siege_age=108;             // 순 (10 game days); older = a siege-weapon target. 3 years = 108 순 (user 2026-11-22 「3년 유지」:
-                                         // the first build used 36 순 = 1 year from the spec's 「36순(3년)」)
-constexpr unsigned siege_cap=10;         // user decision 3: siege units out at once per force
+constexpr unsigned siege_cap=10;         // user decision 3 (kept by local316): siege units out at once per force
+constexpr unsigned companion_per_wall=2; // local316 path_wall_siege: one 충차 and one 투석 at a fifth army's wall
+constexpr unsigned companion_formations[2]={9,10};   // 충차, then 투석
+constexpr int chain_reach=1;             // local316: the next wall within 1 hex of the fallen one (user 「인접한 1헥스이내」)
 struct Live {unsigned id,hex,kind;};
 inline bool wall_kind(unsigned kind) {return kind==9 || kind==10 || kind==16;}
 template<class R> inline int age(const R &r,int today) {return r.kind && today>r.born?(today-r.born)/10:0;}
@@ -402,20 +403,17 @@ inline bool opens(unsigned closed,unsigned alt,unsigned unit) {
     const unsigned detour=alt/4>5*u?alt/4:5*u;
     return closed>=alt+detour;
 }
-// Siege targets: older than siege_age.
-inline bool siege_target(int age_in_periods) {return age_in_periods>siege_age;}
-inline bool siege_room(unsigned out) {return out<siege_cap;}
-struct SiegeTarget {unsigned id,hex;int score;unsigned assigned,stand;};   // stand = a hex to march to (outside tower range)
-// Round robin by score: the target with the fewest siege units on it, then the higher score, then the lower id. -1 = none.
-inline int siege_pick(const std::vector<SiegeTarget> &t) {
-    int best=-1;
-    for(size_t i=0;i<t.size();++i) {
-        if(best<0) {best=static_cast<int>(i);continue;}
-        const SiegeTarget &a=t[i],&b=t[static_cast<size_t>(best)];
-        const bool better=a.assigned!=b.assigned?a.assigned<b.assigned:a.score!=b.score?a.score>b.score:a.id<b.id;
-        if(better)best=static_cast<int>(i);
-    }
-    return best;
+// local316 path_wall_siege: room for one more companion = fewer than siege_cap out for the force and fewer than
+// companion_per_wall on this wall.
+inline bool companion_room(unsigned out,unsigned on_wall) {return out<siege_cap && on_wall<companion_per_wall;}
+// The next wall after one fell: the candidates within chain_reach hexes of the fallen wall, nearest to the unit first, then the
+// lower id. Returns the indexes to try, in order (empty = home).
+struct ChainCandidate {unsigned id;int from_fallen,from_unit;};
+inline std::vector<size_t> chain_order(const std::vector<ChainCandidate> &c) {
+    std::vector<size_t> out;
+    for(size_t i=0;i<c.size();++i)if(c[i].from_fallen<=chain_reach)out.push_back(i);
+    std::sort(out.begin(),out.end(),[&](size_t a,size_t b){return c[a].from_unit!=c[b].from_unit?c[a].from_unit<c[b].from_unit:c[a].id<c[b].id;});
+    return out;
 }
 // wall_hold_chase (user 2026-11-22 「저돌효과 적근접시 공격은 중립건물 칠때만 무효화 ... 다른때에는 저돌이 켜져야해」): only an
 // army the mod sent at a neutral wall that still stands, and not on its way home or between targets.

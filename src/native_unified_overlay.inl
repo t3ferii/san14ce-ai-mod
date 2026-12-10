@@ -94,6 +94,7 @@ void show(bool value) {
     if(!value)InterlockedExchange(&ready,0);
 }
 bool take_click(){return InterlockedExchange(&requested,0)!=0;}
+HWND bound_window(){return window;}   // officer_filter search field: the game window the overlay subclassed (swap chain OutputWindow)
 }
 #include "native_advisor_overlay.inl"
 namespace unified_overlay {
@@ -332,6 +333,7 @@ static HRESULT STDMETHODCALLTYPE present(IDXGISwapChain *chain,UINT sync,UINT fl
     TERRAIN_SCOPE(PresentNative);
 #endif
 // perf-end
+    COST_ORIG("present:original");
     return original_present(chain,sync,flags);
 }
 static HRESULT STDMETHODCALLTYPE present1(IDXGISwapChain1 *chain,UINT sync,UINT flags,const DXGI_PRESENT_PARAMETERS *parameters) { COST_SCOPE("present1");
@@ -348,6 +350,7 @@ static HRESULT STDMETHODCALLTYPE present1(IDXGISwapChain1 *chain,UINT sync,UINT 
     TERRAIN_SCOPE(PresentNative);
 #endif
 // perf-end
+    COST_ORIG("present1:original");
     return original_present1(chain,sync,flags,parameters);
 }
 #endif

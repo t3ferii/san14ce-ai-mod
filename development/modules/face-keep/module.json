@@ -62,11 +62,13 @@
   "items": [
    {
     "section": "performance",
-    "key": "face_keep"
+    "key": "face_keep",
+    "retired": true
    },
    {
     "section": "performance",
-    "key": "face_prefetch"
+    "key": "face_prefetch",
+    "retired": true
    }
   ]
  },

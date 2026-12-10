@@ -8,7 +8,7 @@
 
 | 로그 | 쓰는 쪽 |
 |---|---|
-| `SAN14_AITactics.log` (+ `.old.log`) | 로더·편의·Layout·CCZ·ModPack |
+| `SAN14_AITactics.log` (+ `.old.log`) | 로더·편의·Layout·CCZ(옛 ModPack 기능은 2026-12-04부터 편의 DLL 안) |
 | `SAN14_CombatAI.log` (+ `.old.log`) | 전투 AI |
 
 한 줄 형식: `날짜 시각 day=<게임 날짜> thread=<스레드> <사건> army=<값1> value=<값2>`. `day=-1`은 게임 날짜 전, 곧 설치·시작 단계다. 실행 한 번 = `day=-1` 묶음부터 다음 `day=-1` 묶음 전까지.

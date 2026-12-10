@@ -38,7 +38,7 @@ for name,source in (('관리.ps1','Manage.ps1'),('진단.ps1','Diagnose.ps1'),
                     ('SplitManage.ps1','SplitManage.ps1'),('FeatureSelect.ps1','FeatureSelect.ps1')):
     files['AI_TacticsMod/'+name]=windows_text(PROJECT/'distribution'/source,True)
 for name,digest in manifest['split_modules']['files'].items():
-    assert name in ('dinput8.dll','SAN14_CombatAI.dll','SAN14_Convenience.dll','SAN14_CCZ.dll','SAN14_Layout.dll','SAN14_ModPack.dll')
+    assert name in ('dinput8.dll','SAN14_CombatAI.dll','SAN14_Convenience.dll','SAN14_CCZ.dll','SAN14_Layout.dll','SAN14_ModPack.dll','SAN14_Multiplay.dll','SAN14_ScenarioEditor.dll')
     data=(PAYLOAD/name).read_bytes();assert hashlib.sha256(data).hexdigest()==digest
     files['AI_TacticsMod/build/input_package/'+name]=data
 files['AI_TacticsMod/build/input_package/manifest.json']=(PAYLOAD/'manifest.json').read_bytes()
@@ -68,6 +68,9 @@ files['AI_TacticsMod/README.md']=windows_text(PROJECT/'README.md',True)
 files['AI_TacticsMod/사용안내.md']=windows_text(PROJECT/'사용안내.md',True)
 files['AI_TacticsMod/docs/읽어주세요.txt']=windows_text(PROJECT/'distribution/읽어주세요.txt',True)
 files['AI_TacticsMod/docs/README.md']=windows_text(PROJECT/'docs/PACKAGE_INDEX.md',True)
+# User 2026-12-03: the scenario editor panel uses bundled Noto Sans KR (SIL OFL 1.1, loaded FR_PRIVATE).
+for font in ('NotoSansKR-Regular.ttf','NotoSansKR-Bold.ttf','OFL.txt'):
+    files['AI_TacticsMod/fonts/'+font]=(PROJECT/'distribution/fonts'/font).read_bytes()
 # User 2026-10-29: every release names the other mods it borrowed from (docs/CREDITS.md).
 credits=[l for l in (PROJECT/'docs/CREDITS.md').read_text(encoding='utf-8-sig').splitlines() if l.startswith('- ')]
 assert credits,'docs/CREDITS.md lists no credited features.'

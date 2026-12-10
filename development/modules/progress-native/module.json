@@ -18,9 +18,11 @@
   "src/progress_distance_kernel.asm",
   "src/progress_distance_kernel.h",
   "src/progress_geometry.h",
+  "src/strategy_chain.h",
   "tests/progress_geometry_fixture.cpp",
   "tests/progress_measure_fixture.ps1",
   "tests/progress_native_fixture.cpp",
+  "tests/strategy_chain_fixture.cpp",
   "tests/verify_progress_rollback.py",
   "tools/build_progress_fixture.ps1"
  ],
@@ -30,6 +32,8 @@
   "src/native_progress_profile.h",
   "src/progress_distance_kernel.asm",
   "src/progress_distance_kernel.h",
+  "src/strategy_chain.h",
+  "tests/strategy_chain_fixture.cpp",
   "src/native_adapter.cpp",
   "src/native_core.inl",
   "src/native_patch_core.inl"
@@ -73,11 +77,13 @@
   "items": [
    {
     "section": "performance",
-    "key": "distance"
+    "key": "distance",
+    "retired": true
    },
    {
     "section": "progress_native",
-    "key": "geometry"
+    "key": "geometry",
+    "retired": true
    },
    {
     "section": "progress_native",
@@ -89,6 +95,26 @@
  "provides": [],
  "uses": [],
  "hooks": [
+  {
+   "key": "GA_1400B90",
+   "kind": "vt",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "progress",
+   "len": 8,
+   "policy": "refuse_if_changed",
+   "src": "src/native_progress.inl"
+  },
+  {
+   "key": "GA_14C829",
+   "kind": "call",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "progress",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_progress.inl"
+  },
   {
    "key": "GA_2ACB80",
    "kind": "jump",
@@ -152,6 +178,17 @@
     "refused": "",
     "after": [],
     "seq": 60
+   },
+   {
+    "name": "strategy_chain",
+    "module": "progress-native",
+    "cond": "defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)",
+    "off_id": 0,
+    "wanted": "mod_features.strategy_chain",
+    "install": "(strategy_chain::install(),true)",
+    "refused": "",
+    "after": [],
+    "seq": 65
    }
   ],
   "subscriptions": [],

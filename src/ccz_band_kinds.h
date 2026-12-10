@@ -92,8 +92,7 @@ inline int shock_for(unsigned kind,int delta) {
 }
 // Idle growth: full troops (percent of the [ccz] band_troops full) and days to full (30, rabble x0.7 = 21). 2026-11-20 user
 // "매력으로 빨리 소집되는건 지워줘": the ruler 매력 (인덕) speed-up is gone.
-inline unsigned troop_cap_pct(unsigned kind) {return (traits(kind)&kRabble)?130u:trait_of(kind)==kElite?70u:100u;}
-inline unsigned growth_days(unsigned kind) {return (traits(kind)&kRabble)?21u:30u;}
+// 2026-12-09: replaced by the random start/full/days per record (ccz_bands.inl idle_roll, user "랜덤하게").
 // Terrain id = hex +0x10 (ccz_bands.inl dry_land): 1 평지 2 가도 3 모래 / 5 숲 6 밀림 8 저산 9 중산 10 고산 11 산길.
 inline float cavalry_terrain(unsigned terrain) {
     if(terrain==1 || terrain==2 || terrain==3)return 1.2f;

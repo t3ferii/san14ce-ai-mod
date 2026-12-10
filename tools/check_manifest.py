@@ -26,7 +26,7 @@ import subprocess
 import sys
 
 STATUS = {'active', 'candidate', 'legacy', 'alias', 'aggregate', 'tooling'}
-DLL = {'convenience', 'combat', 'ccz', 'layout', 'loader', 'tool'}
+DLL = {'convenience', 'combat', 'ccz', 'layout', 'loader', 'tool', 'editor'}   # editor: SAN14_ScenarioEditor.dll (user exception 2026-12-02)
 BUILD = {'split', 'none'}   # plan D-1: the integrated ('native') build kind is retired
 UNROUTED_STATUS = {'legacy', 'manual', 'orphan-failing', 'candidate'}
 EMPTY_TESTS_OK = {'legacy', 'tooling', 'alias'}

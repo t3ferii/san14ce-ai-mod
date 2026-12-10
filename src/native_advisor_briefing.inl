@@ -60,8 +60,12 @@ static bool guards_match() { COST_SCOPE("advisor_briefing:guards_match");
     int phase_call=*reinterpret_cast<int *>(image+GA(GA_813A6E));
     if(phase_call!=static_cast<int>(GA(GA_818600)-GA(GA_813A72))) {
 #if defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)
-        const auto &owned=diplomacy_intel::links[6];
-        if(!owned.published || owned.site!=GA(GA_813A6D) || owned.redirected!=phase_call)return guard_failed(5,0,GA(GA_813A6E));
+        // 2026-12-07 (local431 regression: the archived overinvest left 3 call sites, the final-phase CALL moved from slot 6 to 1 and
+        // this fixed index made the briefing guard fail): the diplomacy link is found by its call site, not by its slot.
+        bool owned_ok=false;
+        for(const auto &owned:diplomacy_intel::links)
+            if(owned.site==GA(GA_813A6D))owned_ok=owned.published && owned.redirected==phase_call;
+        if(!owned_ok)return guard_failed(5,0,GA(GA_813A6E));
 #else
         return guard_failed(5,0,GA(GA_813A6E));
 #endif
@@ -161,10 +165,16 @@ static void collect_apply() {
     InterlockedExchange(&scenery_collect_live,collects(Topic::Scenery)?1:0);
 #endif
 }
+// 2026-12-07 (user 「군사보고 수집함에서 좌하단 조언이랑 로그 켜고 끌 수 있게」 → 「두개 만들필요 없고 1개로 합쳐」): the original
+// bottom-left advice and log, hidden by the report since local232, are shown again together from one row at the end of [수집 설정]
+// ([advisor_briefing] native_hud, 0 hidden). Both flags follow it (the per-part code below stays able to split them).
+static volatile LONG show_native_advice=0,show_native_log=0;
 static void collect_load() {
 #if defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)
     wchar_t path[MAX_PATH];
     if(mod_ini_path(path,L"기능설정.ini")) {
+        const LONG hud=GetPrivateProfileIntW(L"advisor_briefing",L"native_hud",0,path)?1:0;
+        InterlockedExchange(&show_native_advice,hud);InterlockedExchange(&show_native_log,hud);
         InterlockedExchange(&collect_mask,static_cast<LONG>(collect_from_ini(static_cast<unsigned>(GetPrivateProfileIntW(L"advisor_briefing",L"collect",static_cast<INT>(collect_to_ini(kTopicAll)),path)))));
         // local273: no collect2 yet (0 = no format mark) = each new topic follows the topic its notices were filed under before
         InterlockedExchange(&collect_mask2,static_cast<LONG>(collect2_from_ini(static_cast<unsigned>(GetPrivateProfileIntW(L"advisor_briefing",L"collect2",0,path)),static_cast<unsigned>(collect_mask))));
@@ -177,6 +187,16 @@ static std::vector<Topic> settable_topics(){std::vector<Topic> out;for(Topic eac
 // index = the row of the [수집 설정] list (settable_topics), not the bit.
 static void collect_toggle(unsigned index) {
     const std::vector<Topic> listed=settable_topics();
+    if(index==listed.size()) {   // the native HUD row after the topics (advice and log together)
+        const LONG next=show_native_advice?0:1;
+        InterlockedExchange(&show_native_advice,next);InterlockedExchange(&show_native_log,next);++settings_revision;
+#if defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)
+        wchar_t path[MAX_PATH];
+        if(mod_ini_path(path,L"기능설정.ini"))WritePrivateProfileStringW(L"advisor_briefing",L"native_hud",next?L"1":L"0",path);
+        log_event("advisor_native_hud_choice",show_native_advice?1u:0u,show_native_log?1u:0u,0);
+#endif
+        return;
+    }
     if(index>=listed.size())return;
     const unsigned bit=static_cast<unsigned>(listed[index]);
     if(bit<kTopicFirst)InterlockedExchange(&collect_mask,static_cast<LONG>(static_cast<unsigned>(collect_mask)^(1u<<bit)));
@@ -195,6 +215,7 @@ static void collect_toggle(unsigned index) {
 static std::vector<std::wstring> collect_labels() {
     std::vector<std::wstring> out;
     for(Topic each:settable_topics())out.push_back(std::wstring(topic_name(each))+(collects(each)?L"  ·  알림함":L"  ·  원작대로"));
+    out.push_back(std::wstring(L"좌하단 숨김")+(show_native_advice?L"  ·  끔":L"  ·  켬"));   // 2026-12-08 (user 「좌하단 숨김 on/off 로 바꿔줘」): 켬 = hidden
     return out;
 }
 static bool offer=false,rendered_offer=false;   // ambush proposal shown in the panel instead of the report
@@ -723,19 +744,57 @@ static bool capture_message(unsigned path,int speaker,const wchar_t *text,const 
     if(!message_gate(path,message_store_failed,store({e})))return false;
     return !duel_running() && !capture_scene;   // stored; a duel or capture line is also shown natively
 }
+static const int kNoSpeaker=-2;
+static void native_log_lines(int speaker,const wchar_t *text);   // below: captured lines still reach the original log
 static void __fastcall message_call(const wchar_t *text,int mode) { COST_SCOPE("message_call");
     bool captured=capture_message(0,0,text,_ReturnAddress());
 #ifndef NO_RUNTIME_LOG
     InterlockedIncrement64(&message_entry_counts[0][captured?0:1]);
 #endif
-    if(!captured)original_message_call(text,mode);
+    if(!captured){COST_ORIG("message_call:original");original_message_call(text,mode);}   // the original window: waits for the player
+    else native_log_lines(kNoSpeaker,text);   // user 2026-12-08 「화자 없는 로그도 수집해서 기록해야지」
+}
+// 2026-12-08 (user 「로그줄은 원작대로 켜지게해야해 … 우리 로그기능도 원작 로그랑 똑같이 나와야해 수집했다고 달라지면 안되는데」): the original
+// writes its log lines while showing a narration / person line: 844860 (the event speech) copies the text (30FE00), splits it
+// into lines (8463D0 into a list made by 2037E0) and, while the log manager [27D6C78] exists, adds each line with
+// 834E00(manager, speaker id, line, 0), then frees the list nodes (3F9170). A captured line skips that scene, so the same calls
+// are made here: the original log - and the report's log tab, which drains it - get the same lines whether or not it is collected.
+static void native_log_lines(int speaker,const wchar_t *text) { COST_SCOPE("advisor_briefing:native_log_lines");
+#if defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)
+    Obj manager=pointer(image,GA(GA_27D6C78));Obj root=world();
+    if(!manager || !root || !text || !GA(GA_834E00) || !GA(GA_8463D0))return;
+    // kNoSpeaker: a line with no speaker (the message window 1F1E90 -> CCmnNarrationState); the original writes those with person 0
+    // (844390: 834E00(manager, 0, line, 0)).
+    Obj person=speaker==kNoSpeaker?nullptr:speaker>=0 && speaker<0x1771?pointer(root,0x158+static_cast<unsigned>(speaker)*8):pointer(root,0x73A50);
+    if(!person && speaker!=kNoSpeaker)return;
+    const unsigned short id=person?word(person,0x10):0;
+    static thread_local wchar_t buffer[2048];
+    fn<void(__fastcall *)(wchar_t *,const wchar_t *)>(GA(GA_30FE00))(buffer,text);
+    struct {Obj head;unsigned long long size;} lines{};
+    lines.head=fn<Obj(__fastcall *)(void *,int,int)>(GA(GA_2037E0))(&lines,0,0);
+    if(!lines.head)return;
+    fn<void(__fastcall *)(void *,wchar_t *)>(GA(GA_8463D0))(&lines,buffer);
+    unsigned added=0;
+    for(Obj node=pointer(lines.head,0);node && node!=lines.head && added<64;node=pointer(node,0),++added)
+        fn<void(__fastcall *)(Obj,unsigned,Obj,Obj)>(GA(GA_834E00))(manager,id,pointer(node,0x10),nullptr);
+    Obj head=lines.head,node=pointer(head,0);
+    *reinterpret_cast<Obj *>(head)=head;*reinterpret_cast<Obj *>(head+8)=head;
+    for(unsigned guard=0;node && node!=head && guard<256;++guard) {Obj next=pointer(node,0);fn<void(__fastcall *)(Obj)>(GA(GA_3F9170))(node);node=next;}
+    fn<void(__fastcall *)(Obj)>(GA(GA_3F9170))(head);
+#ifndef NO_RUNTIME_LOG
+    static unsigned logged;if(logged<20){++logged;log_event("advisor_native_log_lines",static_cast<unsigned>(speaker),added,id);}
+#endif
+#else
+    (void)speaker;(void)text;
+#endif
 }
 static void __fastcall narration_call(int speaker,const wchar_t *text) { COST_SCOPE("narration_call");
     bool captured=capture_message(1,speaker,text,_ReturnAddress());
 #ifndef NO_RUNTIME_LOG
     InterlockedIncrement64(&message_entry_counts[1][captured?0:1]);
 #endif
-    if(!captured)original_narration_call(speaker,text);
+    if(!captured){COST_ORIG("narration_call:original");original_narration_call(speaker,text);}
+    else native_log_lines(speaker,text);
 }
 static NarrationCall original_person_call;
 static void __fastcall person_call(int speaker,const wchar_t *text) { COST_SCOPE("person_call");
@@ -743,7 +802,8 @@ static void __fastcall person_call(int speaker,const wchar_t *text) { COST_SCOPE
 #ifndef NO_RUNTIME_LOG
     InterlockedIncrement64(&message_entry_counts[2][captured?0:1]);
 #endif
-    if(!captured)original_person_call(speaker,text);
+    if(!captured){COST_ORIG("person_call:original");original_person_call(speaker,text);}
+    else native_log_lines(speaker,text);
 }
 using SceneCall=void(__fastcall *)(Obj);
 using SceneryCall=void(__fastcall *)(unsigned,Obj,Obj,unsigned,unsigned);
@@ -1363,8 +1423,8 @@ void hud(Obj layout,bool eligible,bool modal) { COST_SCOPE("advisor_briefing:hud
     m.settings=settings && !offer && !m.advice;if(m.settings)m.city_list=true;   // the topic rows use the city grid
     if(offer && offer_kind_now==1) {   // destruction_ticket (user 2026-11-13)
         m.title=L"파괴공작 제안";
-        m.body=L"주공, 우리 성이 있는 지역과 바로 맞닿은 지역에 적의 시설이 서 있습니다. 금 1000을 주시면 파괴공작을 준비해 두겠습니다.\n\n"
-               L"파괴공작이 준비된 뒤 우리 성이 있는 지역과 바로 맞닿은 지역에 계략 [건물파괴]를 쓰면, 원래 판정이 실패하더라도 준비 하나를 써서 성공시킵니다. "
+        m.body=L"주공, 적의 시설을 확실히 무너뜨릴 방도가 있습니다. 금 1000을 주시면 파괴공작을 준비해 두겠습니다.\n\n"
+               L"파괴공작이 준비된 뒤 어느 지역에서든 계략 [건물파괴]를 쓰면, 원래 판정이 실패하더라도 준비 하나를 써서 성공시킵니다. "
                L"스스로 성공한 계략에는 준비를 쓰지 않습니다. 준비는 두 개까지 갖출 수 있습니다.\n\n"
                L"금은 군주께서 머무시는 거점에서 나갑니다.";
     } else if(offer) {
@@ -2154,6 +2214,8 @@ struct NativeHud {
 static NativeHud native_hud;
 static constexpr unsigned kNativeParts[4]={0x190,0x1E0,0x1D0,0x1D8};   // log, advice, advice toggle, log toggle
 static bool remove_native(){return active() && !inbox.fallback && briefing_overlay::available() && !tutorial();}
+static bool hide_native_advice(){return remove_native() && !show_native_advice;}
+static bool hide_native_log(){return remove_native() && !show_native_log;}
 // The log layout's parent, only when it is the main layout holding this log; else the original path (logged once per reason).
 static Obj native_main(Obj log) {
     Obj main=pointer(log,0x8);unsigned why=0;
@@ -2171,10 +2233,18 @@ static void hud_part_show(Obj p,int on){(*reinterpret_cast<void(__fastcall **)(O
 static void native_hide(Obj main) {
     NativeHud &h=native_hud;
     if(h.main!=main){h.main=main;for(unsigned i=0;i<4;++i){h.part[i]=nullptr;h.hid[i]=false;}}
+    // 2026-12-07: per part - log (0) and its toggle (3) unless the log is shown, advice (1) and its toggle (2) unless the advice is
+    // shown; with only one panel shown both toggles are hidden (the area holds one panel) and that panel is kept visible.
+    const bool hl=!show_native_log,ha=!show_native_advice,one=hl!=ha;
     for(unsigned i=0;i<4;++i) {
         Obj p=pointer(main,kNativeParts[i]);
         if(!p)continue;
         if(h.part[i]!=p){h.part[i]=p;h.hid[i]=false;}
+        const bool hide=i==0?hl:i==1?ha:(one || (i==2?ha:hl));
+        if(!hide) {
+            if((i==0 || i==1) && one && !hud_part_shown(p)) hud_part_show(p,1);
+            h.hid[i]=false;continue;
+        }
         if(i==1 && h.hold){if(!hud_part_shown(p))hud_part_show(p,1);continue;}   // the face hold: the panel draws its face once more
         if(!hud_part_shown(p))continue;
         if(h.hid[i]) {
@@ -2185,7 +2255,7 @@ static void native_hide(Obj main) {
         }
         hud_part_show(p,0);h.hid[i]=true;
     }
-    move(old_log,true);move(old_advice,!h.hold);   // off screen too, so a re-show by the game draws nothing until the next frame hides it
+    move(old_log,hl);move(old_advice,ha && !h.hold);   // off screen too, so a re-show by the game draws nothing until the next frame hides it
 }
 // Back to the original HUD (report off, fallback, tutorial): the toggles, then the panel of the mode the log toggle holds (+0x40 bit 0x100).
 static void native_restore(Obj main) {
@@ -2285,7 +2355,7 @@ static Obj pick_adviser() {   // 8894B0's pick: 2B6490(230270(330B90(options)),0
     return valid(picked)?picked:nullptr;
 }
 static void __fastcall refresh(Obj panel,Obj a2,Obj a3,Obj a4) { COST_SCOPE("advice_refresh:refresh");
-    if(panel && native_hud.main && native_hud.part[1]==panel && remove_native()) {
+    if(panel && native_hud.main && native_hud.part[1]==panel && hide_native_advice()) {
         stale=true;adviser=pick_adviser();++skipped;
 #ifndef NO_RUNTIME_LOG
         if(skipped<=3 || skipped%50==0)log_event("advisor_native_advice_rebuild_skip",skipped,adviser?word(adviser,0xA6):~0u,rebuilt);
@@ -2334,9 +2404,10 @@ static void __fastcall log_frame(Obj layout) { COST_SCOPE("advisor_briefing::log
 #endif
     bind(old_log,layout);
     Obj main=native_main(layout);
-    if(main && remove_native()) {
+    if(main && (hide_native_advice() || hide_native_log())) {
         // local232: 671E90 does not run; only its reset branch (+0x208 set, no +0x1D8: 66D990, +0x208=0) is left to it.
-        if(dword(layout,0x208) && !pointer(layout,0x1D8))slot_call<void(__fastcall *)(Obj)>(10)(layout);
+        // 2026-12-07: with the original log shown (native_log), 671E90 runs and keeps its lines (the report's log tab gets none).
+        if(!hide_native_log() || (dword(layout,0x208) && !pointer(layout,0x1D8)))slot_call<void(__fastcall *)(Obj)>(10)(layout);
         else drain_native_log(layout);
         if(Obj advice_layout=pointer(main,0x1E0)){bind(old_advice,advice_layout);native_adviser_tick(advice_layout);}
         native_hide(main);
@@ -2390,9 +2461,15 @@ static uintptr_t face_d3d_low,face_d3d_high;
 // 2 no texture interface, else format<<24 | width<<12 | height; 0xFFFFFFFF = slot object missing.
 static unsigned face_last_shape[2];
 static unsigned face_probe_shape;
+// local328 (user 2026-11-24 "진단 렉 정리"): some face entries hold a non-address at +0xD8 (e.g. 0x4451CD3B00000000). Reading it
+// raised a handled access violation whose first-chance record stalled diagnostic runs for seconds and used up the three
+// record slots. A value that cannot be a user-mode object address is now refused before it is read: same null result.
+static bool face_plausible(const void *p) {
+    const uintptr_t v=reinterpret_cast<uintptr_t>(p);return v>=0x10000 && v<0x00007FFFFFFF0000ull;
+}
 static ID3D11Texture2D *face_texture_from(Obj object) {
     face_probe_shape=0;
-    if(!object)return nullptr;
+    if(!object || !face_plausible(object) || (reinterpret_cast<uintptr_t>(object)&7))return nullptr;   // a COM object is 8-aligned
     __try {
         const uintptr_t vt=*reinterpret_cast<uintptr_t *>(object);
         face_probe_shape=1;
@@ -2413,6 +2490,7 @@ static ID3D11Texture2D *face_texture_from(Obj object) {
     return nullptr;
 }
 static Obj face_slot(Obj base,unsigned offset) {
+    if(!face_plausible(base))return nullptr;
     __try {Obj value=*reinterpret_cast<Obj *>(base+offset);return value;} __except(EXCEPTION_EXECUTE_HANDLER) {return nullptr;}
 }
 static ID3D11Texture2D *face_texture_for(unsigned art,unsigned &where) { COST_SCOPE("advisor_briefing:face_texture_for");
@@ -2753,7 +2831,7 @@ static void face_file_collect() {
     }
     if(!face_frame_offered && state>=2) {   // local228
         face_frame_offered=true;
-        if(face_frame_ok)briefing_overlay::offer_frame(face_frame_rgba.data(),face_frame_w,face_frame_h);
+        // local356: the overlay draws its own gold frame; the original cell is read (and logged) but no longer offered.
 #ifndef NO_RUNTIME_LOG
         log_event("advisor_frame_file",face_frame_ok?1u:0u,face_frame_w,face_frame_h);   // 1 the original frame / 0 our own, its size
 #endif
@@ -2984,7 +3062,7 @@ static void __fastcall advice_frame(Obj layout) { COST_SCOPE("advisor_briefing::
 #endif
     note_duel(6);
     bind(old_advice,layout);
-    if(native_hud.main && native_hud.part[1]==layout && !native_hud.hold && remove_native()) {
+    if(native_hud.main && native_hud.part[1]==layout && !native_hud.hold && hide_native_advice()) {
         // local232: 88E4B0 does not run while the report has the advice (the adviser and his face are read on the log frame).
         ++native_hud.advice_skipped;if(hud_part_shown(layout))++native_hud.advice_skipped_shown;
 #ifndef NO_RUNTIME_LOG

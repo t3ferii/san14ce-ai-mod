@@ -134,6 +134,32 @@ struct San14LayoutApiV1 {
     // integers (x / y = sum of +0x20 up the element chain, w / h = +0x28) and its parent field is -3 - its table kind (0xB / 0xD =
     // face); any other id from its table node (table+8[id]) as above; -2 = neither.
     int (*ui_node_rects)(void *pane,int *out,int max);
+    // Appended by the keyboard block (local471, user 2026-12-09 「게임 단축키 같은거 다 막아야지」; size-gated, any thread).
+    //  input_block(owner,on): while any owner holds it the game gets no key (window messages, GetKeyState, bound actions pressed 3F62D0
+    //  and held 3F6704); returns the owners holding, -1 bad owner. Ends with on=0, on the game window's focus loss and after 10 minutes
+    //  without a refresh. input_blocked(): 1 while held (the DirectInput filter owner drops keyboard data then).
+    int (*input_block)(const char *owner,int on);
+    int (*input_blocked)();
+    // Appended by the stale hover clear (local504, user 2026-12-10 「이미 선택이 끝난 부분인데 기존 선택했었던 것들이 노란색으로 표시됌
+    // 왜지?」; size-gated, needs an open ui scope). ui_hover_reset(controls,n): every scope-made button among `controls` whose hover bit
+    // (+0x40 0x80) is set, which is not pressed (0x100) and is not the input manager's hovered control (10F20() +0x170, set by 875FF0;
+    // ui1210-40: not 86D640 = +0x178, the clicked one) runs its own leave (vt+0x48 = 873230: clears 0x80, fires 0x7FFFFFFC), as the original does when the mouse leaves it. Input
+    // locked (manager +0x18C) = nothing cleared. Returns the controls cleared, -1 refused.
+    int (*ui_hover_reset)(void *const *controls,int n);
+    // Appended by the 명품 board rows (local504, user 2026-12-10 「칸을 이어붙인듯한 네모칸 직렬연결 극혐임. 하나로 인식되게끔」; size-gated,
+    // need an open ui scope). The original list row (6C5390) puts one text per column into its row layout at run time:
+    // 871CD0(layout, x, y, w, h, 0) (a scene text node under the layout's root +0xA0, positioned by 932590: top-left, y down), then
+    // node vt+0x80(0) -> +0x2C = 2, +0x5D = 2, 9337E0 font size, 933590 alignment (3 left, 4 centre, 5 right; vertically centred).
+    //  ui_cells(control,spec,n): the same into a scope-made button (the button is a CUILayout; the texts draw with it, above its skin).
+    //   spec = n records {x, y, w, h, size, align} relative to the button's top-left; n <= 12, once per button. Returns n, -1 refused.
+    //  ui_cell_text(control,index,text,colour): 9333C0 text (caret colour codes allowed); colour >= 0 = font colour preset 931710
+    //   (fc numbers of the layout records: 1 white, 4 dark text on light bars). Returns 0, -1 refused.
+    //  ui_node_image(pane,node,kind,art): 932D40(pane+0x130, node, kind, art, pane, 1, 0, 1) = the face control's call shape (85AE70:
+    //   kind 10 portrait art = person +0xA6; kind 0x11 item picture) on an image node of a pane the owner made. Returns 0, -1 refused.
+    // The texts belong to the button and go with it; the owner's ui_release forgets them.
+    int (*ui_cells)(void *control,const int *spec,int n);
+    int (*ui_cell_text)(void *control,int index,const wchar_t *text,int colour);
+    int (*ui_node_image)(void *pane,int node,int kind,int art);
 };
 // destroy() results: 0 destroyed now, 1 hidden and left to its owner layout (freed when the owner dies), -1 rejected (not created by us / outside an event).
 enum : int {LAYOUT_DESTROY_DONE=0,LAYOUT_DESTROY_DEFERRED=1,LAYOUT_DESTROY_REJECTED=-1};

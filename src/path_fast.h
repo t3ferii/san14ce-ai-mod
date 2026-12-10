@@ -50,6 +50,22 @@ inline Node *materialize(Node *buffer,const Node *node) {
     }
     return head;
 }
+// local327 turn reuse (user 2026-11-24): a result chain kept by value (head first) and written back exactly as materialize
+// writes it, so a replayed answer leaves the same records in the native slot as the search that produced it.
+struct Saved {unsigned cell;unsigned char state;std::int32_t g,f;};
+template<class Out> inline void save_chain(const Node *node,Out &out) {
+    out.clear();
+    for(unsigned guard=0;node && guard<cells;node=node->parent,++guard)out.push_back(Saved{node->cell,node->state,node->g,node->f});
+}
+inline Node *replay_chain(Node *buffer,const Saved *saved,std::size_t n) {
+    for(std::size_t i=0;i<n;++i) {
+        Node value{};
+        value.parent=i+1<n?buffer+saved[i+1].cell:nullptr;
+        value.cell=saved[i].cell;value.state=saved[i].state;value.g=saved[i].g;value.f=saved[i].f;
+        buffer[saved[i].cell]=value;
+    }
+    return n?buffer+saved[0].cell:nullptr;
+}
 // local25 (user 2026-11-10 lag analysis: heap work was 20% of each path search): each heap slot carries its own
 // key {f, insertion sequence} next to the node id, so a comparison no longer reads two 40-byte nodes. The order is
 // the same as before (f, then the earlier insertion), so every pop and every result is unchanged.
@@ -196,6 +212,10 @@ template<class S> unsigned probe_after_of(S &,long) {return 0;}
 template<class S> auto probed_of(S &s,unsigned region,int)->decltype(s.probed(region)) {return s.probed(region);}
 template<class S> void probed_of(S &,unsigned,long) {}
 constexpr unsigned probe_cap=256;
+//   probe_cap()      local332: the probe's region cap for this search (default probe_cap). A small cap keeps an early probe
+//                    cheap: it only proves "no route" when the start is shut in, and otherwise stops after a few cells.
+template<class S> auto probe_cap_of(S &s,int)->decltype(s.probe_cap()) {return s.probe_cap();}
+template<class S> unsigned probe_cap_of(S &,long) {return probe_cap;}
 // Cells reachable from the start through allowed cells, with the search's own per-cell answers (tile / terrain / allowed;
 // the goal is never tested and the start is exempt, as in search()). A route exists exactly when the goal is reached, so
 // a region that closes without it proves "no route". Returns the closed region's size, or 0 when the goal was reached or
@@ -235,7 +255,7 @@ template<class S> Node *search_uniform(Storage &storage,unsigned start,unsigned 
     const unsigned probe_at=probe_after_of(s,0);unsigned pops=0;
     for(std::size_t head=0;head<queue.size();++head) {
         if(probe_at && ++pops==probe_at) {
-            const unsigned region=closed_region(storage,start,goal,flags,s,probe_cap);
+            const unsigned region=closed_region(storage,start,goal,flags,s,probe_cap_of(s,0));
             probed_of(s,region,0);
             if(region)break;
         }
@@ -281,7 +301,7 @@ template<class S> Node *search(Storage &storage,unsigned start,unsigned goal,uns
     const unsigned probe_at=probe_after_of(s,0);unsigned pops=0;
     while(!storage.heap.empty()) {
         if(probe_at && ++pops==probe_at) {
-            const unsigned region=closed_region(storage,start,goal,flags,s,probe_cap);
+            const unsigned region=closed_region(storage,start,goal,flags,s,probe_cap_of(s,0));
             probed_of(s,region,0);
             if(region)break;   // closed: the full search would also end without a route
         }

@@ -1,6 +1,8 @@
 // User/Claude 2026-10-29: standalone fixture instrumentation declaration.
 #ifndef COST_SCOPE
 #define COST_SCOPE(name) do {} while(0)
+#define COST_ORIG(name) do {} while(0)
+#define COST_EXTRA(name) do {} while(0)
 #endif
 // User 2026-10-29 R2: production wrapper and uploads on synthetic COM objects.
 #define WIN32_LEAN_AND_MEAN
@@ -129,6 +131,7 @@ static unsigned event_count(const char *name) {
 }
 int main() {
     using namespace terrain_render;
+    natural_edges=false;   // 2026-12-05: the R2 tests below pin the strict hex pixels; natural edges are checked at the end
     auto dev=reinterpret_cast<ID3D11Device *>(&device);auto ctx=reinterpret_cast<ID3D11DeviceContext *>(&context);
     const unsigned source_pitch=8216;std::vector<unsigned char> bytes(static_cast<size_t>(source_pitch)*2049+1,0xa5);
     std::vector<unsigned> expected(static_cast<size_t>(2049)*2049);
@@ -229,5 +232,34 @@ int main() {
     invoke(d,&initial);require(creations.size()==3 && creations.back().address==&d,"failed session never attempts mutable creation again");
     reset();invoke(d,&initial);mark(0,3,1);restore();require(textures[0].refs==1 && !ctrl_texture && !needs_present(),"DLL restore releases retained texture and cancels pending upload");
     restore();require(textures[0].refs==1,"repeated DLL cleanup does not double release");
+    // 2026-12-05 natural edges (on in the game): warped material ownership, neighbours queued, a shore ring where a land edit meets water
+    natural_edges=true;reset();invoke(d,&initial);gpu=expected;
+    {
+        const unsigned hex=22101;const D3D11_BOX box=ctrl_box(hex),strict=hex_box(hex);unsigned own=0;
+        require(box.left+2==strict.left && box.right==strict.right+2 && box.top+2==strict.top && box.bottom==strict.bottom+2,"warp box widens the hex box by 2");
+        for(unsigned z=box.top;z<box.bottom;++z)for(unsigned x=box.left;x<box.right;++x) {
+            const bool o=ctrl_owns(hex,static_cast<int>(x),static_cast<int>(z));own+=o?1u:0u;
+            require(o==(ctrl_owner(static_cast<int>(x),static_cast<int>(z))==hex),"warped ownership is one partition (ctrl_owns = ctrl_owner)");
+        }
+        require(own>30,"a warped cell still owns its body");
+        const auto before=gpu;
+        mark(hex,1,3);require(dirty_count==9,"a goal change queues the cell and its 8 surrounding cells");
+        for(unsigned frame=0;dirty_count && frame<20;++frame)on_present(ctx);
+        require(!dirty_count,"the queued cells drain");
+        unsigned plain=0,shore=0,mixed=0;
+        for(unsigned z=box.top;z<box.bottom;++z)for(unsigned x=box.left;x<box.right;++x)if(ctrl_owns(hex,static_cast<int>(x),static_cast<int>(z))) {
+            const unsigned v=gpu[static_cast<size_t>(z)*2049+x];
+            if(v==0xff00ff00u)++plain;
+            else if(v==0xff0eff00u)++shore;
+            else if(((v>>8)&0xFFu)==14 && ((v>>16)&0xFFu)==0)++mixed;
+            else require(false,"an edited land pixel is plain, shore or plain mixed with shore");
+        }
+        require(plain>0 && shore>0 && mixed>0,"a land edit beside asset water (every 16th column) gets a shore ring");
+        const Center c=center(hex);const double cx=c.x/100,cz=c.z/100;
+        for(unsigned z=0;z<2049;++z)for(unsigned x=0;x<2049;++x)if(gpu[static_cast<size_t>(z)*2049+x]!=before[static_cast<size_t>(z)*2049+x])
+            require(std::abs(x-cx)<20 && std::abs(z-cz)<20,"only pixels near the edited cell change");
+        mark(hex,3,3);for(unsigned frame=0;dirty_count && frame<20;++frame)on_present(ctx);
+        require(gpu==before && shadow_ctrl==gpu,"restore gives back every pixel of the cell and its neighbours byte-for-byte");
+    }
     printf("{\"terrain_render_r2_checks\":%u,\"failed\":0,\"real_game\":false}\n",checks);
 }

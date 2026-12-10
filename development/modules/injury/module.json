@@ -54,7 +54,8 @@
    },
    {
     "section": "personnel",
-    "key": "injury_herbal"
+    "key": "injury_herbal",
+    "retired": true
    }
   ]
  },

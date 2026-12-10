@@ -40,6 +40,15 @@
       ],
       "parallel_safe": false
     },
+    "scenario-editor": {
+      "est_s": 30,
+      "cache": true,
+      "steps": [
+        {"ps1": "tests/scenario_editor_build.ps1", "args": []},
+        {"ps1": "tests/scenario_editor_panel_harness.ps1", "args": []}
+      ],
+      "parallel_safe": true
+    },
     "terrain-edit": {
       "est_s": 30,
       "cache": true,
@@ -88,6 +97,17 @@
       ],
       "parallel_safe": false
     },
+    "native-panels": {
+      "est_s": 5,
+      "cache": true,
+      "steps": [
+        {
+          "py": "tools/build_native_panels.py",
+          "args": []
+        }
+      ],
+      "parallel_safe": false
+    },
     "terrain-diag": {
       "est_s": 5,
       "cache": true,
@@ -119,6 +139,14 @@
         {"ps1": "tools/build_diplomacy_intel_fixture.ps1", "args": []}
       ],
       "parallel_safe": false
+    },
+    "auto-commands": {
+      "est_s": 10,
+      "cache": true,
+      "steps": [
+        {"ps1": "tools/build_auto_commands_fixture.ps1", "args": []}
+      ],
+      "parallel_safe": true
     },
     "path-fast": {
       "est_s": 15,
@@ -172,11 +200,13 @@
         {"id": "c_layout_fixture", "needs": [], "cwd": "build/development/loader_split", "cl": {"flags": ["/nologo", "/W4", "/WX", "/wd4505", "/utf-8", "/O2", "/MT", "/std:c++17", "/EHsc"], "src": ["tests/layout_fixture.cpp"], "out": "layout_fixture.exe", "link": ["kernel32.lib", "user32.lib"]}, "prio": 0},
         {"id": "c_layout_p3_fixture", "needs": [], "cwd": "build/development/loader_split", "cl": {"flags": ["/nologo", "/W4", "/WX", "/wd4505", "/utf-8", "/O2", "/MT", "/std:c++17", "/EHsc"], "src": ["tests/layout_p3_fixture.cpp"], "out": "layout_p3_fixture.exe", "link": ["kernel32.lib", "user32.lib"]}, "prio": 0},
         {"id": "c_layout_p4_fixture", "needs": [], "cwd": "build/development/loader_split", "cl": {"flags": ["/nologo", "/W4", "/WX", "/wd4505", "/utf-8", "/O2", "/MT", "/std:c++17", "/EHsc"], "src": ["tests/layout_p4_fixture.cpp"], "out": "layout_p4_fixture.exe", "link": ["kernel32.lib", "user32.lib"]}, "prio": 0},
+        {"id": "c_sworn_union", "needs": [], "cwd": "build/development/loader_split", "cl": {"flags": ["/nologo", "/W4", "/WX", "/wd4505", "/utf-8", "/O2", "/MT", "/std:c++17", "/EHsc"], "src": ["tests/sworn_union_fixture.cpp"], "out": "sworn_union_fixture.exe", "link": ["kernel32.lib"]}, "prio": 0},
         {"id": "r_units", "needs": ["c_base", "c_combat"], "py": "tools/unit_equivalence.py", "args": [], "prio": 5},
         {"id": "r_main", "needs": ["c_base", "c_combat", "c_fixture"], "cwd": "build/development/loader_split", "exe": "build/development/loader_split/split_module_fixture.exe", "args": ["@split_image"], "prio": 5, "save": "build/split_module_fixture.json"},
         {"id": "r_layout_fixture", "needs": ["c_layout_fixture"], "cwd": "build/development/loader_split", "exe": "build/development/loader_split/layout_fixture.exe", "save": "build/layout_fixture.json", "lock": "layout-runtime"},
         {"id": "r_layout_p3_fixture", "needs": ["c_layout_p3_fixture"], "cwd": "build/development/loader_split", "exe": "build/development/loader_split/layout_p3_fixture.exe", "save": "build/layout_p3_fixture.json", "lock": "layout-runtime"},
         {"id": "r_layout_p4_fixture", "needs": ["c_layout_p4_fixture"], "cwd": "build/development/loader_split", "exe": "build/development/loader_split/layout_p4_fixture.exe", "save": "build/layout_p4_fixture.json", "lock": "layout-runtime"},
+        {"id": "r_sworn_union", "needs": ["c_sworn_union"], "cwd": "build/development/loader_split", "exe": "build/development/loader_split/sworn_union_fixture.exe", "save": "build/sworn_union_fixture.json"},
         {"id": "v_registry", "needs": [], "py": "tests/verify_layout_registry.py"},
         {"id": "r_failure", "needs": ["c_base", "c_combat", "c_fixture"], "cwd": "build/development/loader_split", "exe": "build/development/loader_split/split_module_fixture.exe", "args": ["@split_image", "--failure"], "prio": 5, "save": "build/split_module_failure_fixture.json"},
         {"id": "r_compat", "needs": ["c_base", "c_combat", "c_fixture"], "cwd": "build/development/loader_split", "exe": "build/development/loader_split/split_module_fixture.exe", "args": ["@split_image", "--compat"], "prio": 5},
@@ -402,7 +432,8 @@
       "est_s": 15,
       "cache": true,
       "steps": [
-        {"ps1": "tools/build_duel_manual_fixture.ps1", "args": []}
+        {"ps1": "tools/build_duel_manual_fixture.ps1", "args": []},
+        {"py": "tools/duel_rec_export.py", "args": ["--selftest"]}
       ],
       "parallel_safe": true
     },
@@ -446,6 +477,14 @@
       ],
       "parallel_safe": false
     },
+    "rank-fast": {
+      "est_s": 15,
+      "cache": true,
+      "steps": [
+        {"ps1": "tools/build_rank_fast_fixture.ps1", "args": []}
+      ],
+      "parallel_safe": false
+    },
     "face-keep": {
       "est_s": 15,
       "cache": true,
@@ -470,7 +509,8 @@
         {"ps1": "tests/ccz_settings_build.ps1", "args": []},
         {"ps1": "tests/ccz_native_editor_build.ps1", "args": []},
         {"py": "tests/verify_ccz_sprites.py", "args": []},
-        {"py": "tests/verify_ccz_settings.py", "args": []}
+        {"py": "tests/verify_ccz_settings.py", "args": []},
+        {"py": "tests/verify_band_portraits.py", "args": []}
       ],
       "parallel_safe": false
     },
@@ -880,6 +920,7 @@
       "owns": [
         "src/native_path_fast.inl",
         "src/path_fast.h",
+        "src/path_core.h",
         "tests/path_fast_fixture.cpp",
         "tests/verify_path_fast.py",
         "tools/build_path_fast_fixture.ps1"
@@ -887,6 +928,7 @@
       "sources": [
         "src/native_path_fast.inl",
         "src/path_fast.h",
+        "src/path_core.h",
         "src/native_adapter.cpp",
         "src/native_core.inl",
         "src/native_patch_core.inl",
@@ -1077,20 +1119,34 @@
       "hook_owners": [],
       "owns": [
         "src/ai_trace_nodes.h",
+        "src/ai_trace_turn_hooks.h",
         "src/native_ai_trace.inl",
         "tests/ai_trace_fixture.cpp",
         "tests/verify_ai_trace_nodes.py",
         "tools/analyze_ai_trace.py",
         "tools/build_ai_trace.ps1",
-        "tools/gen_ai_trace_nodes.py"
+        "tools/check_bt.py",
+        "tools/check_replay.py",
+        "tools/gen_ai_trace_nodes.py",
+        "tools/gen_ai_trace_turn_hooks.py",
+        "src/ai_capture.h",
+        "tests/ai_capture_fixture.cpp",
+        "tools/capture_ledger.py"
       ],
       "sources": [
         "src/native_ai_trace.inl",
         "src/ai_trace_nodes.h",
+        "src/ai_trace_turn_hooks.h",
         "tools/gen_ai_trace_nodes.py",
         "tools/analyze_ai_trace.py",
         "tests/ai_trace_fixture.cpp",
-        "tools/build_ai_trace.ps1"
+        "tools/build_ai_trace.ps1",
+        "tools/check_replay.py",
+        "tools/check_bt.py",
+        "tools/gen_ai_trace_turn_hooks.py",
+        "src/ai_capture.h",
+        "tests/ai_capture_fixture.cpp",
+        "tools/capture_ledger.py"
       ],
       "tests": [
         "ai-trace",
@@ -1289,9 +1345,11 @@
         "src/progress_distance_kernel.asm",
         "src/progress_distance_kernel.h",
         "src/progress_geometry.h",
+        "src/strategy_chain.h",
         "tests/progress_geometry_fixture.cpp",
         "tests/progress_measure_fixture.ps1",
         "tests/progress_native_fixture.cpp",
+        "tests/strategy_chain_fixture.cpp",
         "tests/verify_progress_rollback.py",
         "tools/build_progress_fixture.ps1"
       ],
@@ -1301,6 +1359,8 @@
         "src/native_progress_profile.h",
         "src/progress_distance_kernel.asm",
         "src/progress_distance_kernel.h",
+        "src/strategy_chain.h",
+        "tests/strategy_chain_fixture.cpp",
         "src/native_adapter.cpp",
       "src/native_core.inl",
       "src/native_patch_core.inl"
@@ -1346,7 +1406,7 @@
         "domestic",
         "ui-common"
       ],
-      "hook_owners": [],
+      "hook_owners": ["award_board"],
       "owns": [
         "src/award_policy.h",
         "src/native_awards.inl",
@@ -1507,6 +1567,8 @@
       ],
       "owns": [
         "src/campaign_policy.h",
+        "src/native_army_journal.inl",
+        "src/native_officer_rotation.inl",
         "src/native_ai_build.inl",
         "src/native_ai_core.inl",
         "src/native_ai_nodes.inl",
@@ -1540,6 +1602,8 @@
         "tests/obstacle_fixture.inl"
       ],
       "sources": [
+        "src/native_army_journal.inl",
+        "src/native_officer_rotation.inl",
         "src/native_campaign.inl",
         "src/native_facilities.inl",
         "src/native_adjacency.inl",
@@ -1620,6 +1684,7 @@
         "src/native_core.inl",
         "src/native_patch_core.inl",
         "src/native_cost_profile.h",
+        "tools/cost_ledger_report.py",
         "src/native_crash_diagnostic.inl",
         "src/native_profile.h",
         "src/sidecar_cache.h",
@@ -1632,7 +1697,9 @@
         "src/computer_tactics.h",
         "src/season_mobility_shared.h",
         "src/ambush_shared.h",
-        "src/wall_age_shared.h"
+        "src/wall_age_shared.h",
+        "src/army_journal_shared.h",
+        "src/scenario_editor_link.h"
       ],
       "sources": [
         "src/native_adapter.cpp",
@@ -1645,26 +1712,6 @@
         "native",
         "merit",
         "recruitment"
-      ]
-    },
-    "officer-rotation": {
-      "status": "active",
-      "dll": "convenience",
-      "build": "split",
-      "depends": [
-        "personnel"
-      ],
-      "hook_owners": [],
-      "owns": [
-        "src/native_officer_rotation.inl"
-      ],
-      "sources": [
-        "src/native_officer_rotation.inl",
-        "src/native_domestic.inl"
-      ],
-      "tests": [
-        "personnel",
-        "native"
       ]
     },
     "corps-domestic": {
@@ -2243,6 +2290,35 @@
         "split-module"
       ]
     },
+    "rank-fast": {
+      "status": "active",
+      "dll": "convenience",
+      "build": "split",
+      "depends": [],
+      "hook_owners": [],
+      "owns": [
+        "src/rank_fast.h",
+        "src/native_rank_fast.inl",
+        "tests/rank_fast_fixture.cpp",
+        "tests/verify_rank_fast.py",
+        "tools/build_rank_fast_fixture.ps1"
+      ],
+      "sources": [
+        "src/rank_fast.h",
+        "src/native_rank_fast.inl",
+        "src/native_adapter.cpp",
+        "src/native_core.inl",
+        "src/native_patch_core.inl",
+        "src/native_split_install.inl",
+        "tests/rank_fast_fixture.cpp",
+        "tests/verify_rank_fast.py",
+        "tools/build_rank_fast_fixture.ps1"
+      ],
+      "tests": [
+        "rank-fast",
+        "split-module"
+      ]
+    },
     "face-keep": {
       "status": "active",
       "dll": "convenience",
@@ -2352,7 +2428,8 @@
       "build": "split",
       "depends": [
         "layout",
-        "trait-hover"
+        "trait-hover",
+        "drag_learn"
       ],
       "hook_owners": [
         "tactic_priority"
@@ -2429,8 +2506,6 @@
         "src/native_ccz_settings.inl",
         "src/native_ccz_sprites.inl",
         "src/native_ccz_title.inl",
-        "src/native_ui_call_trace.inl",
-        "src/native_unified_dialogs.inl",
         "tests/ccz_battle_build.ps1",
         "tests/ccz_battle_fixture.cpp",
         "tests/ccz_native_editor_build.ps1",
@@ -2442,6 +2517,8 @@
         "tests/verify_ccz_select.py",
         "tests/verify_ccz_settings.py",
         "tests/verify_ccz_sprites.py",
+        "tests/verify_band_portraits.py",
+        "tools/band_portraits_build.ps1",
         "tools/ccz_build_catalog.py",
         "tools/ccz_extract_units.py",
         "tools/prepare_ccz_title_layout.py"
@@ -2451,7 +2528,6 @@
         "src/ccz_appearance_io.h",
         "src/ccz_appearance_labels.h",
         "src/native_ccz_editor.inl",
-        "src/native_ui_call_trace.inl",
         "tests/ui_call_trace_fixture.cpp",
         "tools/inspect_ccz_ui_trace.py",
         "src/native_ccz_preview.inl",
@@ -2487,6 +2563,10 @@
         "tools/ccz_extract_units.py",
         "assets/ccz/ccz_units.bin",
         "tests/verify_ccz_sprites.py",
+        "tests/verify_band_portraits.py",
+        "tools/band_portraits_build.ps1",
+        "assets/ccz/band_portraits.bin",
+        "assets/ccz/band_portraits.json",
         "tests/shared_overlay_fixture.cpp",
         "tools/build_shared_overlay_fixture.ps1"
       ],
@@ -2506,6 +2586,10 @@
       ],
       "hook_owners": [],
       "owns": [
+        "src/drawn_field.h",
+        "src/native_unified_dialogs.inl",
+        "src/native_ui_call_trace.inl",
+        "src/scenario_editor_search.h",
         "src/native_advisor_overlay.inl",
         "src/native_unified_overlay.inl",
         "src/unified_overlay_policy.h",
@@ -2513,6 +2597,10 @@
         "tools/build_shared_overlay_fixture.ps1"
       ],
       "sources": [
+        "src/drawn_field.h",
+        "src/native_unified_dialogs.inl",
+        "src/native_ui_call_trace.inl",
+        "src/scenario_editor_search.h",
         "src/native_unified_overlay.inl",
         "src/unified_overlay_policy.h",
         "src/native_advisor_overlay.inl",
@@ -2539,6 +2627,7 @@
       ],
       "hook_owners": [
         "layout_events*",
+        "layout_input*",
         "layout_present*"
       ],
       "owns": [
@@ -2547,6 +2636,7 @@
         "src/native_layout_client.inl",
         "src/native_layout_core.inl",
         "src/native_layout_present.inl",
+        "src/native_layout_input.inl",
         "src/native_layout_ui.inl",
         "tests/layout_fixture.cpp",
         "tests/layout_loader_mock.cpp",
@@ -2561,6 +2651,7 @@
         "src/layout_main.cpp",
         "src/native_layout_core.inl",
         "src/native_layout_present.inl",
+        "src/native_layout_input.inl",
         "src/native_layout_ui.inl",
         "src/native_layout_wait.inl",
         "src/native_unified_overlay.inl",
@@ -2637,17 +2728,23 @@
         "layout"
       ],
       "hook_owners": [
-        "lord_change"
+        "lord_change",
+        "officer_filter"
       ],
       "owns": [
-        "src/native_lord_change.inl"
+        "src/native_lord_change.inl",
+        "src/native_officer_filter.inl",
+        "tools/build_native_panels.py"
       ],
       "sources": [
-        "src/native_lord_change.inl"
+        "src/drawn_field.h",
+        "src/native_lord_change.inl",
+        "src/native_officer_filter.inl"
       ],
       "tests": [
         "layout-registry",
-        "split-module"
+        "split-module",
+        "native-panels"
       ]
     },
     "layout-wait": {
@@ -2750,10 +2847,14 @@
         "mediation_fallback"
       ],
       "owns": [
-        "src/native_mediation_plus.inl"
+        "src/native_mediation_plus.inl",
+        "src/sworn_union.h",
+        "tests/sworn_union_fixture.cpp"
       ],
       "sources": [
-        "src/native_mediation_plus.inl"
+        "src/native_mediation_plus.inl",
+        "src/sworn_union.h",
+        "tests/sworn_union_fixture.cpp"
       ],
       "tests": [
         "layout-registry",
@@ -2825,22 +2926,98 @@
       "status": "active",
       "dll": "convenience",
       "build": "split",
-      "depends": [],
+      "depends": [
+        "shared-overlay"
+      ],
       "hook_owners": [
         "auto_buttons"
       ],
       "owns": [
         "src/native_auto_commands.inl",
         "src/auto_commands_policy.h",
-        "tests/auto_commands_fixture.inl"
+        "tests/auto_commands_fixture.inl",
+        "tests/auto_commands_policy_fixture.cpp",
+        "tools/build_auto_commands_fixture.ps1",
+        "src/delegate_model.h"
       ],
       "sources": [
+        "src/drawn_field.h",
         "src/native_auto_commands.inl",
         "src/auto_commands_policy.h",
-        "tests/auto_commands_fixture.inl"
+        "tests/auto_commands_fixture.inl",
+        "tests/auto_commands_policy_fixture.cpp",
+        "tools/build_auto_commands_fixture.ps1",
+        "src/delegate_model.h"
+      ],
+      "tests": [
+        "auto-commands",
+        "split-module"
+      ]
+    },
+    "multiplay": {
+      "status": "active",
+      "dll": "convenience",
+      "build": "split",
+      "depends": [
+        "auto-commands"
+      ],
+      "hook_owners": [
+        "multiplay"
+      ],
+      "owns": [
+        "src/native_multiplay.inl",
+        "src/multiplay_policy.h",
+        "src/multiplay_dll.cpp",
+        "src/multiplay_dll_api.h",
+        "tests/multiplay_fixture.inl",
+        "docs/MULTIPLAYER_DESIGN.md"
+      ],
+      "sources": [
+        "src/native_multiplay.inl",
+        "src/multiplay_policy.h",
+        "src/multiplay_dll.cpp",
+        "src/multiplay_dll_api.h",
+        "tests/multiplay_fixture.inl"
       ],
       "tests": [
         "split-module"
+      ]
+    },
+    "scenario-editor": {
+      "status": "active",
+      "dll": "editor",
+      "build": "split",
+      "depends": [
+        "layout",
+        "shared-overlay"
+      ],
+      "hook_owners": [],
+      "owns": [
+        "src/scenario_editor_dll.cpp",
+        "src/scenario_editor_ui.inl",
+        "src/scenario_editor_model.h",
+        "src/scenario_editor_names.h",
+        "tests/scenario_editor_fixture.cpp",
+        "tests/scenario_editor_build.ps1",
+        "tests/scenario_editor_panel_harness.cpp",
+        "tests/scenario_editor_panel_harness.ps1",
+        "distribution/fonts/NotoSansKR-Regular.ttf",
+        "distribution/fonts/NotoSansKR-Bold.ttf",
+        "distribution/fonts/OFL.txt",
+        "docs/SCENARIO_EDITOR.md"
+      ],
+      "sources": [
+        "src/scenario_editor_dll.cpp",
+        "src/scenario_editor_ui.inl",
+        "src/scenario_editor_model.h",
+        "src/scenario_editor_names.h",
+        "tests/scenario_editor_fixture.cpp",
+        "tests/scenario_editor_panel_harness.cpp",
+        "distribution/fonts/NotoSansKR-Regular.ttf",
+        "distribution/fonts/NotoSansKR-Bold.ttf"
+      ],
+      "tests": [
+        "scenario-editor"
       ]
     },
     "ambush": {
@@ -2858,6 +3035,51 @@
       ],
       "sources": [
         "src/native_ambush.inl"
+      ],
+      "tests": [
+        "split-module"
+      ]
+    },
+    "route-display": {
+      "status": "active",
+      "dll": "convenience",
+      "build": "split",
+      "depends": [
+        "ai"
+      ],
+      "hook_owners": [],
+      "owns": [
+        "src/native_route_display.inl",
+        "src/move_days_core.inl",
+        "src/route_display.hlsl",
+        "src/route_display_vs.h",
+        "src/route_display_ps.h"
+      ],
+      "sources": [
+        "src/native_route_display.inl",
+        "src/move_days_core.inl",
+        "src/route_display.hlsl",
+        "src/route_display_vs.h",
+        "src/route_display_ps.h"
+      ],
+      "tests": [
+        "split-module"
+      ]
+    },
+    "army-label": {
+      "status": "active",
+      "dll": "convenience",
+      "build": "split",
+      "depends": [
+        "ai"
+      ],
+      "hook_owners": [],
+      "owns": [
+        "src/native_army_label.inl"
+      ],
+      "sources": [
+        "src/native_army_label.inl",
+        "src/army_journal_shared.h"
       ],
       "tests": [
         "split-module"
@@ -2970,7 +3192,8 @@
         "tools/rollback_progress_native.py",
         "tools/pe_image.py",
         "tools/runtime_smoke.py",
-        "tools/log_summary.py"
+        "tools/log_summary.py",
+        "tools/duel_rec_export.py"
       ],
       "sources": [],
       "tests": ["cpu-trace"]
