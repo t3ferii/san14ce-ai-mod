@@ -701,7 +701,7 @@
     },
     {
       "path": "docs/CHANGES_ALL.md",
-      "sha256": "d5609dff98748bbf00c332e34b898df2f6370b34e5f82ea5003bf862ff603e1d"
+      "sha256": "203f7aef9bd84793db0b70a382c5b7f3d2eb4023c36405d6f5a9f2cbd28e8de5"
     },
     {
       "path": "docs/CHECKS.md",
@@ -877,7 +877,7 @@
     },
     {
       "path": "docs/RELEASE_NOTES.md",
-      "sha256": "e746c66cce6eef1c6f74d6d670ccdfd0520046c46632e230fbe46daa1d836c69"
+      "sha256": "73f3fa4ebbfd3942ee89e9a22aa017146bbda1fd2fd11a9bd11ea5786171d80a"
     },
     {
       "path": "docs/RUNTIME_SMOKE.md",
