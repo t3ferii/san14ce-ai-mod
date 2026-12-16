@@ -8,15 +8,15 @@
 
 ### 1단계: 설치 파일 내려받기
 
-받을 파일은 **`SAN14_AI_v18.3.5_integrated.zip` 하나**입니다. 판이 바뀌면 `v18.3.5` 숫자만 바뀌고, 이름은 늘 `_integrated.zip`으로 끝납니다.
+받을 파일은 **`SAN14_AI_v18.4_integrated.zip` 하나**입니다. 판이 바뀌면 `v18.4` 숫자만 바뀌고, 이름은 늘 `_integrated.zip`으로 끝납니다.
 
 1. 이 저장소 첫 화면 오른쪽 **Releases** 아래에서 초록색 **Latest** 표시가 붙은 최신판을 누르세요. 바로 가려면 [최신판 다운로드](https://github.com/t3ferii/san14ce-ai-mod/releases/latest)를 누르세요.
 
    ![저장소 첫 화면 오른쪽 Releases에서 Latest 표시가 붙은 최신판 누르기](https://raw.githubusercontent.com/t3ferii/san14ce-ai-mod/main/readme_screenshot/%EB%8B%A4%EC%9A%B4%EB%A1%9C%EB%93%9C1_%EC%B5%9C%EC%8B%A0%EB%A6%B4%EB%A6%AC%EC%8A%A4.png)
 
-2. 열린 화면을 아래로 내려 **Assets** 목록에서 **`SAN14_AI_v18.3.5_integrated.zip`** 파일을 누르세요.
+2. 열린 화면을 아래로 내려 **Assets** 목록에서 **`SAN14_AI_v18.4_integrated.zip`** 파일을 누르세요.
 
-   ![Assets 목록에서 SAN14_AI_v18.3.5_integrated.zip 하나만 받기](https://raw.githubusercontent.com/t3ferii/san14ce-ai-mod/main/readme_screenshot/%EB%8B%A4%EC%9A%B4%EB%A1%9C%EB%93%9C2_ZIP%EB%B0%9B%EA%B8%B0.png)
+   ![Assets 목록에서 SAN14_AI_v18.4_integrated.zip 하나만 받기](https://raw.githubusercontent.com/t3ferii/san14ce-ai-mod/main/readme_screenshot/%EB%8B%A4%EC%9A%B4%EB%A1%9C%EB%93%9C2_ZIP%EB%B0%9B%EA%B8%B0.png)
 
 3. **Source code (zip)**, **Source code (tar.gz)** 두 파일은 받지 마세요. 개발자용 소스라서 설치할 수 없습니다. `release_features.json`도 받지 않아도 됩니다.
 
@@ -64,6 +64,7 @@
 - 한 PC에 45개까지 올릴 수 있습니다. 편집 화면의 「삭제」를 누르면 파일이 `시나리오\삭제됨\` 폴더로 옮겨집니다.
 - 이름과 소개문은 메모장으로 `name`, `intro` 줄만 고쳐도 됩니다. UTF-8로 저장하세요.
 - 편집한 시나리오의 세이브는 「시나리오 편집기」가 켜져 있어야 지형·영역이 그대로 돌아옵니다.
+- 시나리오를 다시 고치면 그 시나리오로 하던 세이브도 불러올 때 따라갑니다(v18.4부터). 무장 능력치·개성·전법과 개성·명품·관직의 정의가 대상이고, 소속·병력·외교는 세이브의 것을 씁니다.
 
 ## 실제 게임 화면
 
