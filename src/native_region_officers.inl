@@ -262,18 +262,24 @@ static const Hook hooks[]={
     {GA(GA_139C9F8),GA(GA_19C620),reinterpret_cast<void *>(&city_destroy),reinterpret_cast<void **>(&next_city_destroy)}
 };
 #include "region_officer_profile.h"
-static bool guards_match() {
+// compat1210d: the first fingerprinted range that differs (index into guard_ranges), -1 = all match. local534 refused here with the
+// gallery mods installed although no integrated-patch source writes inside these ranges, so the refusal now names the range.
+static int guard_mismatch() {
     // Slot ownership is judged by the Layout hook manager; only the function bodies are fingerprinted here.
-    for(const auto &p:guard_ranges) {
+    for(unsigned k=0;k<sizeof(guard_ranges)/sizeof(guard_ranges[0]);++k) {
+        const auto &p=guard_ranges[k];
         unsigned long long hash=0xCBF29CE484222325ull;
         for(unsigned i=0;i<p.size;++i)hash=(hash^image[p.rva+i])*0x100000001B3ull;
-        if(hash!=p.hash)return false;
+        if(hash!=p.hash)return static_cast<int>(k);
     }
-    return true;
+    return -1;
 }
+[[maybe_unused]] static bool guards_match() {return guard_mismatch()<0;}   // fixtures; install logs the index
 bool install() {
     if(InterlockedCompareExchange(&installed,0,0))return false;
-    if(!guards_match()) {log_event("region_officers_guard_rejected");return false;}
+    if(const int bad=guard_mismatch();bad>=0) {
+        log_event("region_officers_guard_rejected",static_cast<unsigned>(bad),guard_ranges[bad].rva,guard_ranges[bad].size);return false;
+    }
     panels.reserve(512);
     layout_client::Transaction tx;
     // Six vtable slots, all inside this DLL (fog 109-slot table); yields only to R1 RegionOfficer with Face!=0.

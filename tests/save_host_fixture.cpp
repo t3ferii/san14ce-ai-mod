@@ -8,7 +8,10 @@
 #include <vector>
 #include <functional>
 #include <algorithm>
+#define HOST_SERVICES_TEST
 #include "../src/save_host.h"
+#include "../src/core_ext_save.h"   // s56c: the convenience side of core.save_plugin
+#include "../src/package_save.h"    // and the package side
 #define MODULE_TABLE_NAMES_ONLY
 #include "../src/module_table_convenience.inl"   // registry rows of the sidecars service (position order)
 using namespace save_host;
@@ -127,7 +130,13 @@ int main() {
     {
         std::vector<const ModuleSubscription *> rows;
         for(const auto &s:kSubscriptions)if(!strcmp(s.service,"sidecars"))rows.push_back(&s);
-        check(rows.size()==10,"ten sidecar plugins registered by the registry");
+        // s56d: auto_commands and multiplay join from SAN14F_quick.dll (core.save_plugin, src/package_quick.cpp saves[]) at their old positions
+        // s62c: ambush joins from SAN14F_tactics.dll (src/package_tactics.cpp saves[]). merit, awards and tactic_priority, moved too, keep a
+        // fixture row with the order their packages hand over.
+        static const ModuleSubscription moved[]={{"sidecars","auto_commands",50,0},{"sidecars","ambush",60,0},{"sidecars","multiplay",100,0}};
+        check(rows.size()==7,"seven sidecar plugins registered by the registry");
+        for(const auto &s:moved)rows.push_back(&s);
+        std::sort(rows.begin(),rows.end(),[](const ModuleSubscription *a,const ModuleSubscription *b) {return a->order<b->order;});
         static SidecarPlugin dummies[10];
         for(unsigned i=0;i<10;++i) {dummies[i]=plugin_a;dummies[i].name=rows[i]->owner;}
         std::vector<unsigned> permutation={0,1,2,3,4,5,6,7,8,9};unsigned cases=0;
@@ -218,6 +227,68 @@ int main() {
         remove_all(other);
     }
     remove_all(job);
+    // s56c core.save_plugin: plugin b comes through a package entry (package_save.h -> contract -> core_ext_save.h). Every case below must
+    // give the log lines, the call order, the sidecar bytes and the manifest bytes of the list with three built-in rows.
+    {
+        static const San14CoreSavePluginV1 entry_b=package_save::entry<&plugin_b>(20);
+        static std::vector<const void *> offered;
+        static San14HostApiV1 host={};
+        host.size=sizeof(host);host.version=san14_host_abi;
+        host.svc_get=[](const char *,uint32_t,uint32_t *) -> const void * {return nullptr;};
+        host.svc_generation=[]() -> uint32_t {return 1;};
+        host.ext_list=[](const char *point,uint32_t,const void **out,int max) -> int {
+            if(strcmp(point,SAN14_EXT_CORE_SAVE_PLUGIN))return 0;
+            int n=0;for(const void *p:offered)if(n<max)out[n++]=p;
+            return static_cast<int>(offered.size());
+        };
+        Plugins<4> built,mixed;
+        check(built.add(&plugin_c,30) && built.add(&plugin_a,10) && built.add(&plugin_b,20),"built-in list");
+        const auto retake=[&] {mixed.clear();check(mixed.add(&plugin_c,30) && mixed.add(&plugin_a,10),"list without b");return core_ext_save::take(&host,mixed);};
+        offered={&entry_b};
+        core_ext_save::Taken t=retake();
+        check(t.taken==1 && t.refused==0 && mixed.count==3 && !strcmp(mixed.rows[1]->name,"b") && mixed.order_hash()==built.order_hash(),"the entry takes b's place and the order hash is the same");
+        check(core_ext_save::take(nullptr,mixed).taken==0 && mixed.count==3,"no broker: nothing taken");
+        struct Result {std::vector<std::string> events,calls;std::vector<uint8_t> manifest,file;std::string restored;unsigned failed;};
+        const Job same{"cycle.s14",binding_of(9)};
+        const auto run=[&](const Plugins<4> &p,int what) {
+            reset_fakes();remove_all(same);events.clear();calls.clear();
+            fakes[0].live="OK:a";fakes[1].live=what==7?"":"OK:b";fakes[2].live="OK:c";
+            fakes[1].active=what!=1;fakes[1].throws=what==2;fakes[1].fail=what==3;fakes[1].snap_throws=what==4;
+            Result r;r.failed=snapshot_all(p);save_all(p,module(),same,&record);
+            wchar_t f[MAX_PATH];
+            path(module(),same,L"sidecars",f,MAX_PATH,false);r.manifest=read_file(f);
+            path(module(),same,L"bbb",f,MAX_PATH,false);r.file=read_file(f);
+            if(what==5)write_atomic(f,"garbage",7);
+            begin_load_all(p);restore_all(p,module(),what==6?nullptr:&same,&record);
+            r.restored=fakes[1].restored;r.events=events;r.calls=calls;snapshot_failed=0;return r;
+        };
+        static const char *const names[]={"plain","off","write throws","write fails","snapshot throws","file damaged","no matching save","empty file"};
+        for(int what=0;what<8;++what) {
+            const Result x=run(built,what),y=run(mixed,what);const std::string label=std::string("package entry = built-in row: ")+names[what];
+            check(x.events==y.events,label+" (log)");check(x.calls==y.calls,label+" (calls)");check(x.manifest==y.manifest && !x.manifest.empty(),label+" (manifest)");
+            check(x.file==y.file && x.restored==y.restored && x.failed==y.failed,label+" (file, restore, failed bits)");
+        }
+        // a package that is missing: no manifest entry, its file is not touched, and the package finds it again
+        run(mixed,0);offered.clear();t=retake();check(t.taken==0 && t.refused==0 && mixed.count==2,"no package: the list without b");
+        wchar_t f[MAX_PATH];path(module(),same,L"bbb",f,MAX_PATH,false);
+        events.clear();save_all(mixed,module(),same,&record);
+        check(has_event("sidecar_manifest:1,2,0") && read_file(f)==bytes_of("OK:b"),"no package: two manifest entries, b's file stays");
+        offered={&entry_b};retake();events.clear();restore_all(mixed,module(),&same,&record);
+        check(outcome(1)==kRestored && fakes[1].restored=="OK:b","the package is back: its file loads");
+        // refused entries: a bad table never reaches the list
+        San14CoreSavePluginV1 bad[5]={entry_b,entry_b,entry_b,entry_b,entry_b};
+        bad[0].ext=L"..\\x";bad[1].write=nullptr;bad[2].owner="";bad[3].ext=L"abcdefghijkl";bad[4].size=8;
+        offered={&bad[0],&bad[1],&bad[2],&bad[3],&bad[4]};t=retake();
+        check(t.taken==0 && t.refused==4 && mixed.count==2,"bad entries are refused (the short table is not even listed)");
+        offered={&entry_b,&entry_b,&entry_b};t=retake();
+        check(t.taken==2 && t.refused==1 && mixed.count==4,"a full list refuses the rest");
+        // not bound yet (no core.runtime): off, but the per-save state still resets
+        package_save::ready=[]() {return false;};
+        offered={&entry_b};retake();reset_fakes();fakes[1].live="OK:b";events.clear();save_all(mixed,module(),same,&record);
+        check(has_event("sidecar_write:1,2,0") && fakes[1].writes==0,"an unbound package writes nothing (OFF)");
+        package_save::ready=nullptr;
+        remove_all(same);reset_fakes();
+    }
     // classification table (pure)
     {
         Entry written={};written.state=kWritten;written.hash=binding_of(1);Entry off={};off.state=kOff;Entry failed={};failed.state=kFailed;

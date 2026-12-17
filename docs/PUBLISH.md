@@ -1,13 +1,17 @@
 # GitHub 공개 배포 절차
 
-사용자 지시(2026-11-01): 공개 배포 절차를 한곳에 둔다. 저장소 `t3ferii/san14ce-ai-mod`. 공개는 사용자 요청이 있을 때만 한다. 배포 지시가 공개 승인이므로 다시 묻지 않고, 사전 릴리스로 올리지 않는다. 2026-11-16 정리: 판별 보완 절을 아래 단계에 합쳤다(마지막 실제 배포 v16.3.1 기준).
+사용자 지시(2026-11-01): 공개 배포 절차를 한곳에 둔다. 저장소 `t3ferii/san14ce-ai-mod`. 공개는 사용자 요청이 있을 때만 한다. 배포 지시가 공개 승인이므로 다시 묻지 않고, 사전 릴리스로 올리지 않는다. 2026-11-16 정리: 판별 보완 절을 아래 단계에 합쳤다(마지막 실제 배포 v18.6, 2026-12-17).
 
 ## 원칙
 - 커밋 작성자·커미터는 `t3ferii <188655834+t3ferii@users.noreply.github.com>`만. 실명·gmail 금지. 새 복제본마다 저장소 로컬 `user.name`/`user.email`을 먼저 설정한다.
 - 토큰을 직접 다루지 않는다. push는 Git Credential Manager(`credential.helper=manager`)가, 릴리스 생성은 임시 브랜치의 GitHub Actions(`github.token`)가 한다. `gh` CLI는 이 PC에 없다.
 - 배포는 **미서명**이라고 적는다.
-- 이번 판에 원작 함수를 새로 부르거나 새 모양으로 부르는 변경이 있으면 FEATURE_CHANGE_CHECKLIST 3-1을 확인한다. 배포 노트·릴리스 본문·변경 이력에는 「장시간 실게임 확인 부족/미확인」 문구를 쓰지 않는다(사용자 2026-12-10 「앞으로 푸시할떄 장시간 실게임 확인 부족하다 이런거 없애좀」; 2026-11-23 규칙을 대체).
-- 배포 ZIP(`SAN14_AI_<버전>_integrated.zip`)에는 설치 관리자 EXE(`AI모드_설치관리자.exe`)와 DLL 6개(2026-12-04부터: `dinput8`, `SAN14_Layout`, `SAN14_CombatAI`, `SAN14_Convenience`, `SAN14_CCZ`, `SAN14_ScenarioEditor`. v17 배포는 8개로 `SAN14_ModPack`·`SAN14_Multiplay`도 넣었다. `build_share.py`는 아직 옛 이름도 허용하므로 manifest가 기준; 편집기 글꼴 `AI_TacticsMod/fonts/` Noto Sans KR·OFL.txt 포함)가 들어간다. `.cmd`·`.bat`는 넣지 않는다(2026-11-09). `_noexe.zip`은 만들지 않는다(2026-11-01). `build_share.py`가 이 구성을 검사한다.
+- 이번 판에 원작 함수를 새로 부르거나 새 모양으로 부르는 변경이 있으면 FEATURE_CHANGE_CHECKLIST 3-1을 확인한다.
+- **공개 글에는 플레이어가 얻는 것만 쓴다**(사용자 2026-12-17 「실게임 미확인 이런건 왜넣는거야.. 배포판에 제발 쓸데없는 말좀 적지마」, 「그런 이상한말좀 하지말라고 기운빠지게」; 2026-12-10 지시를 넓힘). 배포 노트·릴리스 본문·README·변경 이력·ZIP 안 문서가 대상이다.
+  - 쓰지 않는다: 실게임 확인·미확인, 검증이 남았다는 말, 모의 검사·빌드 통과, 진단판·진단 로그, 장기 안정성 걱정, 로컬 번호. 자신 없어 보이는 단서도 붙이지 않는다.
+  - 쓴다: 무엇이 새로 되는지, 무엇이 고쳐졌는지, 어떻게 쓰는지, 꼭 알아야 할 주의점(켜는 법, 되돌리는 법). 「미서명」은 한 번만 적는다.
+  - `build_share.py`가 README·배포 노트·변경 이력·읽어주세요에서 이런 문구를 찾으면 포장을 멈춘다. 확인 상태는 USER_REQUESTS와 대화 보고에만 적는다.
+- 배포 ZIP(`SAN14_AI_<버전>_integrated.zip`)에는 설치 관리자 EXE(`AI모드_설치관리자.exe`)와 DLL 19개(v18.5부터: 고정 DLL 7개 `dinput8`, `SAN14_Layout`, `SAN14_Host`, `SAN14_CombatAI`, `SAN14_Convenience`, `SAN14_CCZ`, `SAN14_ScenarioEditor`와 기능 패키지 `SAN14F_*.dll` 12개. 패키지를 더하면 그만큼 는다. `build_share.py`는 아직 옛 이름도 허용하므로 manifest가 기준; 편집기 글꼴 `AI_TacticsMod/fonts/` Noto Sans KR·OFL.txt 포함)가 들어간다. `.cmd`·`.bat`는 넣지 않는다(2026-11-09). `_noexe.zip`은 만들지 않는다(2026-11-01). `build_share.py`가 이 구성을 검사한다.
 - 릴리스마다 태그 `SAN14_AI_<버전>`과 자산 두 개를 둔다: ZIP(설치 관리자가 GitHub의 SHA-256 digest로 검사)과 `release_features.json`(변경 기능 색 표시). 새 판은 새 태그·새 릴리스로 낸다. 같은 판의 자산 교체만 태그 이동 + 자산 삭제·재업로드로 한다.
 - 공개하지 않은 판(예: v15.5.1)은 `PUBLISHED`에 넣지 않고, 다음 공개판 노트에 "변경 포함"으로 적는다.
 - 로컬 설치는 게임 종료 후 `install_local.py`로만 한다. 공개 패키지 준비는 실행 중인 게임을 건드리지 않는다. 공개 무로그판과 로컬 진단판의 검증 결과를 구분해 보고한다.
@@ -18,16 +22,22 @@ powershell -File tools/check_feature.ps1 -Feature dll-split -Build     # 필수 
 powershell -File tools/build_installer.ps1 -NoCache                     # 설치기 + 카탈로그·화면 검사(공개 배포는 캐시 없이)
 python -B -X utf8 tools/prepare_public_release.py <버전> --layout build/input_package
 python -B -X utf8 tools/build_share.py --payload build/public_<버전_밑줄>_package --report build/share_package_<버전>.json
+python -B -X utf8 tests/verify_share.py build/share_package_<버전>.json   # ZIP을 임시 게임 폴더에 설치·고치기·해제(2026-12-17에 v18.1 규칙으로 맞춤)
 ```
 - 작업 트리(`AI_TacticsMod_wt-rules`)에서는 `build/input_package`가 본 폴더로 가는 연결(junction)이라 `prepare_public_release.py`가 경로 검사에서 멈춘다. 작업 트리 안의 실제 폴더(예: `build/layout_v15_11`, 같은 bank 해시)를 `--layout`에 넘긴다.
+- 작업 트리에서 배포본을 만들면 두 가지가 주 폴더에만 있다: 옛 배포 ZIP(`dist/`, `release_features.py`가 읽음)과 v15 화면 자료 이력(`build/public_v15*_package/traits9_layout.json`, `updates/v15.3/…`, `enrich_layout`이 읽음). 이력이 없으면 오류 없이 `legacy_bank_sha256`·`legacy_records`가 빈 채로 나간다. 새 ZIP의 `traits9_layout.json`을 직전 공개 ZIP의 것과 견준다(화면 자료가 안 바뀌었으면 같아야 한다, v18.4).
+- 화면 자료(`traits9_layout`)가 바뀐 판을 작업 트리에서 만들 때(v18.5): `build/input_package` 연결을 실제 폴더 사본으로 바꾸고 그 안의 `traits9_layout.*`를 새 묶음으로 덮는다. 본 폴더 사본은 옛 화면 자료라서 `prepare_public_release.py`의 「옛 기록을 모두 포함」 검사가 멈춘다. 바꾸기 전에 새 묶음의 ktid가 옛 묶음을 모두 포함하는지 견준다. `dist`는 본 폴더 `dist`로 연결(junction)하고 v15 이력 json을 복사한다. 원본 색인으로 되돌린 `ScreenLayout.rdb`를 둔 임시 폴더에서 직전 공개판 → 새 판 → 해제도 확인한다.
+- 일기토 동작 묶기(v18.6부터): `prepare_public_release.py`가 `build/duel_motion`(`tools/motion/duelbind.py`가 만듦, `--motion`으로 다른 폴더)의 `duel_motion.json`과 뱅크 두 개를 ZIP에 넣는다. 없으면 멈춘다. 공개 전에 임시 게임 폴더에서 Apply → Restore 뒤 `0002`의 색인 두 개가 원본 바이트인지 확인한다.
 - 결과: `dist/SAN14_AI_<버전>_integrated.zip`, `build/public_<버전_밑줄>_package/release_features.json`.
 - 배포 전에 `tools/release_features.py`의 `PUBLISHED`에 직전 공개 버전을 추가한다(그 버전의 dist ZIP이 있어야 한다).
 - 문서: `docs/RELEASE_NOTES.md` 맨 위에 새 판(이전 판은 「이전 배포 기록」 아래로), `docs/CHANGES_ALL.md` 표 맨 위 행(사용자 2026-12-05: 공개판 단위로 직전 공개판 → 새 판의 변경만 쓴다. localNNN 행·로컬 번호는 쓰지 않는다. 로컬 설치판 기록은 `development/LOCAL_BUILDS.md`에 두고 배포 때 종합한다), 필요하면 `README.md`(배너·다운로드 링크·항목 수). 출처 줄은 `docs/CREDITS.md`·README·`distribution/읽어주세요.txt`가 같아야 `build_share.py`가 통과한다.
-- 선택: 임시 게임 폴더(EXE·`0002/ScreenLayout.rdb` 복사)에서 이전 판 → 새 판 업데이트와 해제 경로를 확인한다.
+- 선택: 임시 게임 폴더(EXE·`0002/ScreenLayout.rdb` 복사)에서 이전 판 → 새 판 업데이트와 해제 경로를 확인한다. 2026-12-16에 공개판 v18.3.5 → 패키지 판을 이렇게 확인했다(REFACTOR_HANDOFF 6.5절). 설정은 은퇴하지 않은 키를 모두 바꾼 뒤 견준다.
+- `build_split.ps1`을 캐시로 돌리면 바뀌지 않은 DLL이 옛 시각으로 남아 `prepare_public_release.py`가 「Stale release build」로 멈춘다. `-NoCache`로 다시 빌드한다.
 
 ### 1-1. 배포판에는 진단·측정 코드가 없어야 한다 (사용자 2026-11-07 재확인)
 - 공개 DLL은 반드시 `-RuntimeDiagnostics`/`-RuntimeCosts` **없이** 빌드한다(`check_feature.ps1 -Feature dll-split -Build`의 공개 빌드). 이때 `/DNO_RUNTIME_LOG`가 붙고 `RUNTIME_COST_PROFILE`이 없어서 `log_event` 진단, `COST_SCOPE`/`COST_CRUMB` 측정 래퍼, `#ifndef NO_RUNTIME_LOG` 블록(덤프·probe·perf)이 모두 빠진다.
 - 로컬 진단판(install_local `--diagnostics-on`)의 DLL을 dist·공유 ZIP에 섞지 않는다. `build_share.py`의 진단 문자열(`day=`) 검사가 실패하면 배포를 멈춘다.
+- 로컬 게임 확인은 진단판으로 한 것이다. 배포판에서만 나는 문제(MOD_DEV_LESSONS G47: 로그 인자 안의 동작이 사라짐)는 `tools/check_log_side_effects.py`가 막고, `prepare_public_release.py`가 시작할 때 다시 돌린다. 배포판 게임 확인 여부는 대화 보고에만 적는다.
 - 새 기능의 진단 코드는 `#ifndef NO_RUNTIME_LOG` 또는 `diagnostic_logging` 아래에만 둔다. 공개 빌드에 남는 로그 호출이 있으면 배포 전에 고친다.
 
 ### 1-2. UI 자료만 바뀌는 배포
@@ -64,12 +74,12 @@ python -B -X utf8 <스크래치>/src_<버전>/AI_TacticsMod/tools/audit_current_
 - 저장소 전용 파일은 유지한다: `tools/build_public_smoke.ps1`(로컬에 없음, `-Combat -Ccz`로 실행해 통과 확인), `docs/SOURCE_*.md`, `AI_EDITING.md`, `CONTRIBUTING.md`, `THIRD_PARTY.md`, `development/CURRENT.md`, `site/`.
 - **빌드에 없는 옛 파일 정리 (사용자 2026-11-20)**: 복사는 덮어쓰기만 하므로 지운 파일이 저장소에 남는다. 커밋 전에 저장소 `git ls-files` 중 manifest에도, 로컬 git에도, 위 저장소 전용 목록(`LICENSE`, `readme_screenshot/`, `.github/`, `.gitignore`, manifest 포함)에도 없는 파일을 `git rm` 한다. 남는 저장소 전용 문서가 지운 파일을 가리키면 같은 커밋에서 고치고, `build_public_smoke.ps1 -Combat -Ccz`를 다시 돌린다(v16.5 뒤 78개 정리, e50d9e5).
 - 저장소 `development/public_source_manifest.json`은 내보낸 파일마다 스테이징된 blob의 SHA-256으로 다시 만든다(v16.1: 687개).
-- **다른 모더용 호환 지침 (사용자 2026-11-16, 다음 소스 공개부터)**: `docs/MODDER_COMPAT.md`(다른 모더와 그 AI가 함께 쓰기·고치기 전에 읽는 문서)와 `docs/FEATURE_RULES.md`는 git 추적 파일이라 자동으로 내보내진다. 내보낸 결과에 두 파일이 있는지 확인하고, 저장소 전용 파일 세 곳을 같이 고친다.
+- **다른 모더용 호환 지침 (사용자 2026-11-16, 다음 소스 공개부터)**: `docs/MODDER_COMPAT.md`(다른 모더와 그 AI가 함께 쓰기·고치기 전에 읽는 문서)와 `docs/NEW_FEATURE_GUIDE.md`(기능을 어느 DLL에 넣고 어떻게 잇나, 2026-12-16), `docs/FEATURE_RULES.md`는 git 추적 파일이라 자동으로 내보내진다. 내보낸 결과에 세 파일이 있는지 확인하고, 저장소 전용 파일 세 곳을 같이 고친다.
   - README 「모더용 소스 공개」 절의 링크 줄 맨 앞에 「다른 모더용 호환 지침」 링크(대상 docs/MODDER_COMPAT.md)를 넣는다. 본문의 공개 버전·날짜도 이번 판으로 고친다.
   - 저장소 전용 `AI_EDITING.md` 첫 문단 앞에 「작업 전에 다른 모더용 호환 지침(MODDER_COMPAT.md)과 새 기능 규칙(FEATURE_RULES.md)을 읽는다.」를 두 문서 링크와 함께 넣는다.
   - `CONTRIBUTING.md`의 「AI에 맡길 때는 AGENTS.md와 docs/AI_EDITING.md를 읽도록 하고」를 「AI에 맡길 때는 docs/MODDER_COMPAT.md, AGENTS.md, docs/AI_EDITING.md를 읽도록 하고」로 바꾼다.
   - 내보낸 `AGENTS.md` 첫 항목이 외부 작업자를 MODDER_COMPAT으로 보내는지 확인한다(로컬 원본에 있음).
-- 커밋 전 `git diff --cached`에서 실명·gmail·`C:\Users\<계정>` 경로가 없는지 확인한다.
+- 커밋 전 `git diff --cached`에서 실명·gmail·`C:\Users\<user> 경로가 없는지 확인한다.
 
 ## 3. 임시 브랜치로 릴리스 생성
 main 커밋 해시를 `MAIN`으로 기억한 뒤:
@@ -150,8 +160,8 @@ jobs:
 - `https://api.github.com/repos/t3ferii/san14ce-ai-mod/releases/tags/SAN14_AI_<버전>`에서 자산 두 개, ZIP의 `digest`가 `sha256:<로컬 ZIP 해시>`인지 확인한다.
 - 설치 관리자 쪽 확인: 설치된 EXE를 PowerShell에서 `[Reflection.Assembly]::LoadFile`로 열어 `AiTacticsInstaller.Updates.Fetch()`가 새 버전과 `HistoryUrl`을 돌려주는지 본다.
 - 확인 후 임시 브랜치 삭제: `git push origin --delete release/<버전>` (태그·릴리스는 main 커밋을 가리키므로 남는다).
-- 로컬 기록: `docs/CHANGES_ALL.md` 상태 칸, 필요하면 `tools/generate_handoff.py`(본 폴더에서만. 작업 트리에서 돌리면 설치 기록을 못 읽어 CURRENT.md를 「미설치」로 덮는다. `local_install.ps1`은 설치 때 이미 갱신한다).
-- 다음 배포 전에 `tools/release_features.py`의 `PUBLISHED`에 방금 공개한 판을 넣는다(v16.4에서 빠뜨려 v16.5 때 채움).
-- 메뉴 항목 수 차이를 노트에 쓰기 전에 확인: `release_features.py`는 현재 판만 `Retired=$true` 행을 빼고, 이전 배포 ZIP은 은퇴 행까지 센다. 빠진 항목은 이전 ZIP의 `FeatureSelect.ps1`에서 보이던 행인지 본다(v16.5: 14개 중 13개가 이미 은퇴). 직전 공개 뒤 개발판에서 생겼다가 이번에 은퇴한 키는 공개 사용자가 본 적이 없으니 노트에 「빠졌다」고 쓰지 않는다(v16.6: 개발용 다중 일기토 두 항목, `git log -S <키> -- development/installer_map.json`으로 생긴 판 확인).
+- 로컬 기록: 공개 커밋과 ZIP 해시는 `development/USER_REQUESTS.md` 줄에, `docs/CHANGES_ALL.md` 공개일 칸(날짜만), 필요하면 `tools/generate_handoff.py`(본 폴더에서만. 작업 트리에서 돌리면 설치 기록을 못 읽어 CURRENT.md를 「미설치」로 덮는다. `local_install.ps1`은 설치 때 이미 갱신한다).
+- 다음 배포 전에 `tools/release_features.py`의 `PUBLISHED`에 방금 공개한 판을 넣고 ZIP을 주 폴더 `dist/`에 둔다(v16.4에서 빠뜨려 v16.5 때 채움; v18.4는 배포 직후에 넣음).
+- 메뉴 항목 수 차이를 노트에 쓰기 전에 확인: `release_features.py`는 v18.4부터 모든 판에서 `Retired=$true` 행을 뺀다(그 전에는 이전 ZIP만 은퇴 행까지 셌다). 빠진 항목은 이전 ZIP의 `FeatureSelect.ps1`에서 보이던 행인지 본다(v16.5: 14개 중 13개가 이미 은퇴). 직전 공개 뒤 개발판에서 생겼다가 이번에 은퇴한 키는 공개 사용자가 본 적이 없으니 노트에 「빠졌다」고 쓰지 않는다(v16.6: 개발용 다중 일기토 두 항목, `git log -S <키> -- development/installer_map.json`으로 생긴 판 확인).
 - 릴리스 본문만 고칠 때(이 PC에 gh 없음): 임시 브랜치 `release/<버전>-notes`에 `release_assets/notes.md`와, 태그로 릴리스를 찾아 `{"body": ...}`만 PATCH하는 워크플로를 올리고, 확인 뒤 브랜치를 지운다(v16.5).
 - 이미 공개한 자산의 라벨만 붙일 때: 같은 방식으로 임시 브랜치 `release/<버전>-label`에 워크플로를 올린다. 태그로 릴리스를 찾고 `PATCH /releases/assets/<id>`에 `{"name": 원래 이름, "label": ...}`를 보낸 뒤, 다시 읽어 이름·크기·digest가 그대로인지 대조한다. 확인 뒤 브랜치를 지운다(v17, 2026-12-03, run 47114303647).

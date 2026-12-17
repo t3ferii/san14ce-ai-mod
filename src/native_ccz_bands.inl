@@ -4,7 +4,9 @@
 // every other convenience row (battle_deaths hashes 25A880, path_fast/ccz_combat hash 22E690 at their own install). A missing
 // CCZ module, a changed prologue or a failed preparation publishes nothing: the game stays original and old saves keep their
 // bandits. With ai_trace_original=1 the two order setters stay with fn_trace (native_ai_trace.inl) and only seven links publish.
+#include <psapi.h>   // compat1210g-06: GetModuleInformation (K32, kernel32.lib)
 #include "game_addresses.h"
+#include "compat_gallery.h"   // compat1210c: FieldLeader3D owns CALL 16B86C
 #include "sidecar_cache.h"
 #include "save_host.h"
 namespace ccz_bands {
@@ -54,8 +56,19 @@ static bool tactic_guard() {
 using NormalDamage=void(__fastcall *)(Obj,float,float,Obj,float,float,int *);
 static CallLink exchange_link,fire_link;
 static bool exchange_ready,fire_ready;
+// compat1210g-06 (user 2026-12-11 「필드 3D 조형 ↔ 의용병 무리 교환 피해 이건 훅걸어서 호환코드 짜」): 통합패치 11번 FieldLeader3D puts its
+// FL_HookNormalDamage on the same CALL (R43.57 field_src_r43 poc_contract.h {0x16b86c, FL_NORMAL_DAMAGE}); that function calls 16B180
+// first and only records presentation data (combat_r20.h, 「gameplay_damage_unchanged」). With 3D on we wait until its DLL has written the
+// CALL, then take the CALL over with its target as our "original": ours -> FieldLeader3D -> 16B180, then the band trait scales *out.
+// exchange_next = that target while FieldLeader3D_PoC.dll stays the same loaded module, else 16B180.
+static NormalDamage exchange_next;
+static HMODULE exchange_next_module;
+static NormalDamage exchange_original() {
+    if(exchange_next && GetModuleHandleW(L"FieldLeader3D_PoC.dll")==exchange_next_module)return exchange_next;
+    return fn<NormalDamage>(GA(GA_16B180));
+}
 static void __fastcall exchange_damage(Obj from,float attack,float x,Obj to,float y,float defense,int *out) {
-    fn<NormalDamage>(GA(GA_16B180))(from,attack,x,to,y,defense,out);
+    exchange_original()(from,attack,x,to,y,defense,out);
     const CczBands *api=installed && ccz_module::api?ccz_module::api->bands:nullptr;
     if(api && api->exchange && out && *out>0 && from && to)api->exchange(from,to,out);
 }
@@ -75,6 +88,57 @@ static bool exchange_guard() {
     const unsigned site=GA(GA_16B86C),target=GA(GA_16B180);
     return site>sizeof(before) && target && image[site]==0xE8 && site+5+*reinterpret_cast<int *>(image+site+1)==target &&
            !ga::mcmp_at(image,site-sizeof(before),before,sizeof(before));
+}
+// compat1210g-06: the exchange CALL as FieldLeader3D left it - the same 38 bytes before it, an E8 whose target is no longer 16B180 and
+// lies in FieldLeader3D_PoC.dll or in a 14-byte FF 25 relay that jumps there. Returns that target (0 = not this shape).
+static uintptr_t exchange_field3d_target(HMODULE module) {
+    static const unsigned char before[]={0x49,0x8B,0xCA,0xF3,0x0F,0x10,0x55,0x08,0x48,0x89,0x44,0x24,0x30,0xF3,0x0F,0x11,0x44,0x24,0x28,
+        0xF3,0x0F,0x11,0x4C,0x24,0x20,0xF3,0x0F,0x10,0x4D,0x04,0xC7,0x44,0x24,0x50,0x00,0x00,0x00,0x00};
+    const unsigned site=GA(GA_16B86C),target=GA(GA_16B180);
+    if(!module || site<=sizeof(before) || !target || image[site]!=0xE8 || ga::mcmp_at(image,site-sizeof(before),before,sizeof(before)))return 0;
+    const uintptr_t to=reinterpret_cast<uintptr_t>(image+site+5)+*reinterpret_cast<int *>(image+site+1);
+    if(to==reinterpret_cast<uintptr_t>(image+target))return 0;
+    MODULEINFO info{};
+    if(!GetModuleInformation(GetCurrentProcess(),module,&info,sizeof(info)))return 0;
+    const uintptr_t base=reinterpret_cast<uintptr_t>(info.lpBaseOfDll),end=base+info.SizeOfImage;
+    if(to>=base && to<end)return to;
+    MEMORY_BASIC_INFORMATION m{};
+    if(!VirtualQuery(reinterpret_cast<void *>(to),&m,sizeof(m)) || m.State!=MEM_COMMIT || !(m.Protect&(PAGE_EXECUTE_READ|PAGE_EXECUTE_READWRITE)))return 0;
+    const unsigned char *r=reinterpret_cast<const unsigned char *>(to);
+    if(r[0]!=0xFF || r[1]!=0x25 || *reinterpret_cast<const int *>(r+2)!=0)return 0;
+    const uintptr_t far_to=*reinterpret_cast<const uintptr_t *>(r+6);
+    return far_to>=base && far_to<end?to:0;
+}
+// The one place that takes the exchange CALL 16B86C (install() without 3D, the worker below with 3D). call_prepare keeps the CALL's
+// current target as the restore value, so a FieldLeader3D CALL comes back on uninstall.
+static bool exchange_prepare() {return call_prepare(exchange_link,GA(GA_16B86C),relay+1056);}
+// compat1210g-06: worker started by install() when 3D is detected. Waits for FieldLeader3D_PoC.dll and its CALL (its one-time code check
+// is done when it writes), then chains. No DLL 10 min after the first map frame (60 min without any map) or the DLL there but the CALL still
+// original after 30 s (3D left this site alone): the plain install as without 3D. Event band_exchange_chain army = 1 chained after 3D,
+// 2 plain (3D absent/failed), 3 plain (3D kept 16B180), 0 refused; value = seconds waited.
+static DWORD WINAPI exchange_field3d_worker(LPVOID) {
+    const ULONGLONG start=GetTickCount64();
+    ULONGLONG seen=0;unsigned how=0;uintptr_t to=0;HMODULE module=nullptr;
+    for(;;Sleep(1000)) {
+        if(!installed)return 0;
+        const ULONGLONG now=GetTickCount64();
+        module=GetModuleHandleW(L"FieldLeader3D_PoC.dll");
+        if(module) {
+            if(!seen)seen=now;
+            if((to=exchange_field3d_target(module))!=0) {how=1;break;}
+            if(now-seen>=30000ull) {how=3;break;}
+            continue;
+        }
+        const LONG64 map=services::first_map_ms;
+        if(map?now-static_cast<ULONGLONG>(map)>=10ull*60ull*1000ull:now-start>=60ull*60ull*1000ull) {how=2;break;}
+    }
+    const unsigned seconds=static_cast<unsigned>((GetTickCount64()-start)/1000);
+    if(how==1) {exchange_next=reinterpret_cast<NormalDamage>(to);exchange_next_module=module;}
+    const bool ok=(how==1 || exchange_guard()) && exchange_prepare() && call_publish(exchange_link);
+    if(!ok) {exchange_next=nullptr;exchange_next_module=nullptr;}
+    exchange_ready=ok;
+    log_event("band_exchange_chain",ok?how:0u,seconds,GA(GA_16B86C));
+    return 0;
 }
 static bool fire_guard() {
     // mov dword [rsp+20h],-1; mov r9d,0FFh; mov r8d,esi; mov edx,[rsp+48h]; mov ecx,[rsp+60h]; call 179DE0 (43E660 army in fire)
@@ -139,11 +203,15 @@ bool install(bool dev) {
     }
     if(!tactic_ready)log_event("band_tactic_rejected",GA(GA_177E98),tactic_guard()?2u:1u);
     exchange_ready=fire_ready=false;
-    if(api->exchange && exchange_guard()) {
-        absolute_jump(relay+1056,reinterpret_cast<void *>(&exchange_damage));
-        exchange_ready=call_prepare(exchange_link,GA(GA_16B86C),relay+1056);
-    }
-    if(!exchange_ready)log_event("band_exchange_rejected",GA(GA_16B86C),exchange_guard()?2u:1u);
+    // compat1210c: 통합패치 11번 FieldLeader3D writes its own E8 at 16B86C (fl_patch_specs, FL_NORMAL_DAMAGE) after comparing
+    // 16B837+58 once; our CALL there before that would make it refuse to load. compat1210g-06: with 3D on, the relay is made now and
+    // exchange_field3d_worker chains after FieldLeader3D's CALL once it is there (both run).
+    const bool field3d=compat_gallery::field3d_on();
+    exchange_next=nullptr;exchange_next_module=nullptr;
+    if(api->exchange)absolute_jump(relay+1056,reinterpret_cast<void *>(&exchange_damage));
+    if(field3d)log_event("band_exchange_rejected",GA(GA_16B86C),4u);   // value 4 = waits for FieldLeader3D (band_exchange_chain later)
+    if(!field3d && api->exchange && exchange_guard())exchange_ready=exchange_prepare();
+    if(!exchange_ready && !field3d)log_event("band_exchange_rejected",GA(GA_16B86C),exchange_guard()?2u:1u);
     if(api->fire && fire_guard()) {
         absolute_jump(relay+1088,reinterpret_cast<void *>(&fire_damage));
         fire_ready=call_prepare(fire_link,GA(GA_43EB3E),relay+1088);
@@ -173,6 +241,10 @@ bool install(bool dev) {
     if(exchange_ready && !call_publish(exchange_link)) {exchange_ready=false;log_event("band_exchange_rejected",GA(GA_16B86C),3);}
     if(fire_ready && !call_publish(fire_link)) {fire_ready=false;log_event("band_fire_rejected",GA(GA_43EB3E),3);}
     log_event("band_traits_installed",exchange_ready?1u:0u,fire_ready?1u:0u);
+    if(field3d && api->exchange) {   // compat1210g-06
+        HANDLE t=CreateThread(nullptr,0,&exchange_field3d_worker,nullptr,0,nullptr);
+        if(t)CloseHandle(t);else log_event("band_exchange_chain",0,0,GA(GA_16B86C));
+    }
     // 2026-11-19 user "조조전 꺼져있으니까 ... 종군하기 전에 생성중일땐 안보인다고 부대깃발이": an idle record has no army, so only the
     // CCZ renderer can show it. With 조조전 병종 그림 off the renderer runs for the idle flags alone (army models stay native).
     if(!mod_features.ccz_sprites) {

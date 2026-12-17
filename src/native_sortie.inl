@@ -1,5 +1,6 @@
 #include "game_addresses.h"
 #include "sortie_policy.h"
+#include "tribe_sortie_policy.h"
 #include "season_mobility_shared.h"
 #include "computer_tactics.h"
 using SortiePlanner=uint64_t(__fastcall *)(Obj,Obj,Obj);
@@ -370,6 +371,21 @@ static void computer_tactic_order(unsigned *command) { COST_SCOPE("sortie:comput
 }
 static bool sortie_departure_from(Obj node,Obj target,const std::vector<Obj> &sources,unsigned cap,bool take_over);
 static unsigned sortie_big_takeover(Obj person,Obj source,Obj goal,const unsigned *copy);
+#ifndef NO_RUNTIME_LOG
+// refactor1214-47 (user 2026-12-16 「애들이 3천명만 출진하더라고?」): read-only record of every tribe departure (2C4D40 reaction = action 7 at an
+// army, 2607E0 = action 4 / 5 at a base). The command is the original's and stays untouched.
+//   tribe_departure  army = force | action << 8 | target id << 16, value = soldiers | the target army's soldiers << 16 (0 = not an army),
+//                    hex = soldiers in the home base before this army leaves
+static void tribe_departure_note(const unsigned *command,Obj person) {
+    static volatile LONG lines;
+    if(!tribe_person(person) || InterlockedIncrement(&lines)>400)return;
+    Obj base=campaign_goal(word(person,0xE2));
+    const unsigned id=command[15],force=person[0xE0];   // a tribe officer's corps slot = the tribe force number (2D5F90)
+    Obj target=command[13]==7 && id && id<=500?table(0x7E838,id,500):nullptr;
+    log_event("tribe_departure",force|(command[13]&0xFF)<<8|(id&0xFFFF)<<16,(command[2]&0xFFFF)|(valid(target)?static_cast<unsigned>(word(target,0x16))<<16:0u),
+        valid(base)?dword(base,0x3C):0u);
+}
+#endif
 static Obj __fastcall sortie_dispatch(unsigned *command,int spend) {
     order_layer::Scope family_scope(order_layer::kCampaign);   // local360 order layer
     COST_SCOPE("sortie_dispatch");
@@ -391,7 +407,24 @@ static Obj __fastcall sortie_dispatch(unsigned *command,int spend) {
     if(!enabled || !command ||
        !command[0])return original_sortie_dispatch(command,spend);
     Obj person=table(0x158,command[0],6000);
-    if(!sortie_auto_person(person))return original_sortie_dispatch(command,spend);
+#ifndef NO_RUNTIME_LOG
+    tribe_departure_note(command,person);
+#endif
+    if(!sortie_auto_person(person)) {
+        // [combat] tribe_full_sortie: the one change to a tribe's own orders - the soldiers of an army it sends against an intruder.
+        if(mod_features.tribe_full_sortie && tribe_sortie::order(tribe_person(person),command[13],command[14])) {
+            Obj home=campaign_goal(word(person,0xE2));
+            const int leads=fn<int(__fastcall *)(Obj)>(GA(GA_232C00))(person);
+            const unsigned full=valid(home) && leads>0?tribe_sortie::soldiers(command[2],static_cast<unsigned>(leads),dword(home,0x3C)):command[2];
+            if(full>command[2]) {
+                unsigned filled[26];memcpy(filled,command,sizeof(filled));filled[2]=full;
+                // army = officer, value = the original number | the new number << 16, hex = soldiers in the home base before it leaves
+                log_event("tribe_full_sortie",command[0],(command[2]&0xFFFF)|(full<<16),dword(home,0x3C));
+                return original_sortie_dispatch(filled,spend);
+            }
+        }
+        return original_sortie_dispatch(command,spend);
+    }
     unsigned copy[30]={};memcpy(copy,command,26*sizeof(unsigned));
     Obj source=campaign_goal(word(person,0xE2));
     // The 4,000 home reserve guards siege departures. mission_v2: the original AI's small occupation,
@@ -928,8 +961,8 @@ static float apply(float value,Obj army,Obj tile) {
 }
 #if defined(SPLIT_COMBAT) && !defined(SPLIT_MODULE_FIXTURE)
 // local135: the convenience module hands the season rules' mobility change over at its season install (season_mobility_shared.h).
-// Moved 2026-11-16 from native_ambush_combat.inl next to the getter it feeds (feature_deps D1/D10); same export, same body.
-extern "C" __declspec(dllexport) bool __cdecl SAN14CombatSeasonMobility(unsigned version,SeasonMobility source) {
+// Moved 2026-11-16 from native_ambush_combat.inl next to the getter it feeds (feature_deps D1/D10); handed over through combat.links (native_adapter.cpp).
+static bool __cdecl SAN14CombatSeasonMobility(unsigned version,SeasonMobility source) {
     if(version!=kSeasonMobilityVersion)return false;
     InterlockedExchangePointer(reinterpret_cast<PVOID volatile *>(&season_mobility::source),reinterpret_cast<PVOID>(source));
     log_event("season_mobility_source",source?1u:0u,0,0);return true;

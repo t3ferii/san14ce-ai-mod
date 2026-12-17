@@ -23,16 +23,16 @@ namespace ccz_sprites {static bool needs_present(){return false;} static void on
 // W4-3: the draw loop is driven by the overlay service; the fixture joins the same rows production generates (module_overlay_subscriptions.inl).
 // local298: the relay duel round number (row duel_digits) is drawn by its own self-contained pass.
 #include "../src/native_duel_digits.inl"
-static struct {bool ccz_sprites=true,advisor_briefing=true,ccz_bands=false,duel_relay=true,army_mod_label=false,auto_search=false,auto_reward=false,route_display=false;} mod_features;   // auto_*: the 위임 panel row (2026-12-08), off here
-// 2026-12-07 army_mod_label: the 부대 label row (native_army_label.inl) joins the overlay rows; off and a no-op here.
-namespace army_label {static bool gate(){return mod_features.army_mod_label;} static void draw(ID3D11Device *,ID3D11DeviceContext *,ID3D11Texture2D *,const D3D11_TEXTURE2D_DESC &,bool){}}   // ccz_bands: idle band flags share the 조조전 row (local248)
-// 2026-12-10 route_display: the route line row (native_route_display.inl) joins the overlay rows; off and a no-op here.
-namespace route_display {static bool gate(){return mod_features.route_display;} static bool needs(){return mod_features.route_display;} static void draw(ID3D11Device *,ID3D11DeviceContext *,ID3D11Texture2D *,const D3D11_TEXTURE2D_DESC &,bool){}}
+static struct {bool ccz_sprites=true,advisor_briefing=true,ccz_bands=false,duel_relay=true,auto_search=false,auto_reward=false;} mod_features;   // auto_*: the 위임 panel row (2026-12-08), off here
 #include "../src/module_overlay_subscriptions.inl"
 static unsigned checks;
 static void check(bool ok,const char *label){++checks;if(!ok){fprintf(stderr,"%s\n",label);ExitProcess(1);}}
 int main() {
     MODULE_SUBSCRIBE_OVERLAY();
+    // s64: SAN14F_duel.dll joins this row through core.overlay (package_duel.cpp) with the values the convenience row had.
+    services::overlay.add("duel_digits",services::OverlaySub{services::kOverlayContext,services::kGateDuel,&duel_digits::gate,&duel_digits::gate,
+        [](ID3D11Device *d,ID3D11DeviceContext *c,ID3D11Texture2D *back,const D3D11_TEXTURE2D_DESC &desc,bool){duel_digits::draw(d,c,back,desc);},nullptr},
+        []{return mod_features.duel_relay;},services::kOverlayDuel);
     using namespace unified_overlay;
     Bounds full=bounds(1920,1080);check(full.x==218 && full.y==156 && full.width==164 && full.height==42,"native UI anchor at full HD");
     Bounds letter=bounds(1280,800);check(letter.x==145 && letter.y==144 && letter.width==109 && letter.height==28,"windowed letterboxing preserves native UI position");
@@ -158,13 +158,13 @@ int main() {
         D3D11_TEXTURE2D_DESC rd=fd;rd.Usage=D3D11_USAGE_STAGING;rd.BindFlags=0;rd.CPUAccessFlags=D3D11_CPU_ACCESS_READ;
         check(SUCCEEDED(test_device->CreateTexture2D(&rd,nullptr,&frame_read)),"1920 x 1080 readback");
         namespace dd=duel_digits;
-        dd::WinView sv;sv.stance=1;sv.now=2;sv.spc=1;sv.swp=0;   // 방어중시 chosen, 투지중시 in play, 필살 on, no waiting member
+        dd::WinView sv;sv.stance=1;sv.now=1;sv.spc=1;sv.swp=0;sv.crit=7;   // rps: 강한 공격 chosen (and next), 필살 on, no waiting member
         {
             dd::WinView fv;fv.mode=4;fv.list=2;fv.next=17;fv.now=3;fv.stance=2;fv.spc=2;fv.swp=3;fv.autoplay=true;fv.ok=true;fv.item[0]=fv.item[4]=true;
             fv.pick=4;fv.member[0]=2;fv.member[1]=0;
             const LONG64 st=dd::window_state(fv);
-            check((st&1) && ((st>>dd::WMode)&7)==4 && ((st>>dd::WList)&3)==2 && ((st>>dd::WNext)&127)==17 && ((st>>dd::WNow)&3)==3 &&
-                  ((st>>dd::WStance)&3)==2 && ((st>>dd::WSpc)&3)==2 && ((st>>dd::WSwap)&3)==3 && ((st>>dd::WAuto)&1) && ((st>>dd::WOk)&1) &&
+            check((st&1) && ((st>>dd::WMode)&7)==4 && ((st>>dd::WList)&3)==2 && ((st>>dd::WNext)&127)==17 && ((st>>dd::WNow)&7)==3 &&
+                  ((st>>dd::WStance)&7)==2 && ((st>>dd::WSpc)&3)==2 && ((st>>dd::WSwap)&3)==3 && ((st>>dd::WAuto)&1) && ((st>>dd::WOk)&1) &&
                   ((st>>dd::WItem)&63)==17 && ((st>>dd::WPick)&7)==5 && ((st>>dd::WMember)&15)==(3u|(1u<<2)),"the window state packs every field");
             check(((st>>dd::WRet)&3)==0 && ((st>>dd::WStat)&1)==0 && ((st>>dd::WCrit)&0x7FF)==0,"local306 fields stay 0 when unset");
             // local306: 퇴각 on the 교대 place, the status line (critical charge 0-6, own / other guard 합, clamped)
@@ -175,8 +175,10 @@ int main() {
             rv.crit=9;rv.guard=20;rv.foe=-3;
             const LONG64 cs=dd::window_state(rv);
             check(((cs>>dd::WCrit)&7)==6 && ((cs>>dd::WGuard)&15)==15 && ((cs>>dd::WFoe)&15)==0,"the status numbers clamp to their bits");
+            {dd::WinView hv7=rv;hv7.crit=7;check(((dd::window_state(hv7)>>dd::WCrit)&7)==7,"rps: crit 7 (hidden) packs as 7");}
             rv.stat=false;
             check(((dd::window_state(rv)>>dd::WStat)&0x7FF)==0,"no status line: its numbers are not packed");
+            {dd::WinView pv=rv;pv.plan=4;check(((dd::window_state(pv)>>dd::WPlan)&7)==4 && (dd::window_state(pv)&((1LL<<dd::WPlan)-1))==dd::window_state(rv),"local625: the plan packs beside the rest");}
             rv.list=3;rv.mode=5;
             check(((dd::window_state(rv)>>dd::WList)&3)==3 && ((dd::window_state(rv)>>dd::WMode)&7)==5,"the 퇴각 hold: list 3, mode 5");
         }
@@ -199,9 +201,9 @@ int main() {
         };
         // a plate's colour: pixels of a kind inside its 214 x 52 place (red: the lit / 필살 plates, gold also matches red, blue)
         struct Hue {unsigned red,gold,blue;};
-        auto plate_hue=[&](int x0,int y0) {
+        auto plate_hue=[&](int x0,int y0,int pw=214,int ph=52) {
             Hue h{0,0,0};
-            for(int py=y0;py<y0+52;++py)for(int px=x0;px<x0+214;++px) {
+            for(int py=y0;py<y0+ph;++py)for(int px=x0;px<x0+pw;++px) {
                 const unsigned c=at(px,py),cr=c&255u,cg=(c>>8)&255u,cb=(c>>16)&255u;
                 if(cr>100 && cr>2*cg && cr>cb)++h.red;
                 if(cr>90 && cr>cg && cg>cb && cb<80)++h.gold;
@@ -209,16 +211,16 @@ int main() {
             }
             return h;
         };
-        auto gold_only=[](Hue h){return h.gold>5000 && h.red<500;};
+        auto gold_only=[](Hue h){return h.gold>4000 && h.gold>h.red && h.red>2000;};   // the local616 gold plate also reads red
         unsigned inside_changed=0,far_changed=0,r,g,b;
-        changed(0,760,520,1080,inside_changed,far_changed);
-        const Hue h_spc=plate_hue(276,818),h_chosen=plate_hue(36,876),h_other=plate_hue(36,818);
-        const bool gold=gold_only(h_spc),lit=h_chosen.red>5000,dark=h_other.red<500 && h_other.gold<1000;
-        if(!gold || !lit || !dark)printf("{\"duel_strip_hues\":[%u,%u,%u,%u,%u]}\n",h_spc.gold,h_spc.red,h_chosen.red,h_other.red,h_other.gold);
+        changed(0,702,520,1080,inside_changed,far_changed);   // rps: the strip panel from 702 (five rows)
+        const Hue h_spc=plate_hue(13,884,122,53),h_chosen=plate_hue(113,756,98,116),h_other=plate_hue(213,756,98,116);   // local616 cards 13 + 100 i, plates 13 + 126 j
+        const bool spc_on=!gold_only(h_spc) && h_spc.red>1000,lit=h_chosen.red>1000,dark=h_other.red<500 && h_other.gold<1000;
+        if(!spc_on || !lit || !dark)printf("{\"duel_strip_hues\":[%u,%u,%u,%u,%u]}\n",h_spc.gold,h_spc.red,h_chosen.red,h_other.red,h_other.gold),fflush(stdout);
         test_context->Unmap(frame_read,0);
         check(far_changed==0,"the strip draws nothing outside its panel");
         check(inside_changed>80000,"the strip panel is drawn");
-        check(gold && lit && dark,"the strip: 필살 gold, the chosen stance lit, the others dark");
+        check(spc_on && lit && dark,"the strip: 필살 ready red (local625: gold = on the next 합), the chosen action lit, the others dark");
         unsigned hold_inside=0;
         {   // the 필살 hold: list (필살기 picked, 급소 allowed, 무쌍 not), 「확정」
             test_context->UpdateSubresource(frame,0,nullptr,bg.data(),static_cast<UINT>(W*4),0);
@@ -228,12 +230,12 @@ int main() {
             test_context->CopyResource(frame_read,frame);
             check(SUCCEEDED(test_context->Map(frame_read,0,D3D11_MAP_READ,0,&map)),"read the hold's pixels");
             unsigned far2=0;
-            changed(0,520,520,1080,hold_inside,far2);
-            const Hue h_pick=plate_hue(36,548),h_crit=plate_hue(36,606),h_musou=plate_hue(36,664),h_kiai=plate_hue(276,548),h_ok=plate_hue(261,992);
-            const bool picked=gold_only(h_pick),red=h_crit.red>5000,off=h_musou.red<500 && h_musou.gold<1000 && h_musou.blue<500;
-            const bool blue_on=h_kiai.blue>5000,ok_gold=gold_only(h_ok);
-            if(!picked || !red || !off || !blue_on || !ok_gold)
-                printf("{\"duel_hold_hues\":[%u,%u,%u,%u,%u,%u,%u]}\n",h_pick.gold,h_pick.red,h_crit.red,h_musou.gold,h_kiai.blue,h_ok.gold,h_ok.red);
+            changed(0,462,520,1080,hold_inside,far2);   // rps: the big panel from 462, the list rows at 490 / 548 / 606
+            const Hue h_pick=plate_hue(36,490),h_crit=plate_hue(36,548),h_musou=plate_hue(36,606),h_empty=plate_hue(276,490),h_ok=plate_hue(391,884,122,53);
+            const bool picked=gold_only(h_pick),red=h_crit.red>3000,off=h_musou.red<500 && h_musou.gold<1000 && h_musou.blue<500;
+            const bool blank=h_empty.red<500 && h_empty.blue<500,ok_gold=gold_only(h_ok);
+            if(!picked || !red || !off || !blank || !ok_gold)
+                printf("{\"duel_hold_hues\":[%u,%u,%u,%u,%u,%u,%u]}\n",h_pick.gold,h_pick.red,h_crit.red,h_musou.gold,h_empty.blue,h_ok.gold,h_ok.red);
             char hold_out[MAX_PATH]={};
             if(GetEnvironmentVariableA("SAN14_DUEL_PREVIEW_HOLD",hold_out,MAX_PATH)>0) {
                 FILE *f=nullptr;
@@ -244,7 +246,7 @@ int main() {
             }
             test_context->Unmap(frame_read,0);
             check(far2==0 && hold_inside>inside_changed,"a full hold draws only inside the big panel, more than the strip");
-            check(picked && red && off && blue_on && ok_gold,"the hold: the picked 필살 gold, allowed ones in their colours (red, blue), 무쌍 off dim, 「확정」 gold");
+            check(picked && red && off && blank && ok_gold,"the hold: the picked 필살 gold, the allowed one red, 무쌍 off dim, the fourth place empty, 「확정」 gold");
         }
         {   // local301: the 교대 list (two members; their names drawn with GDI at run time), then the join sticker on the left half;
             // SAN14_DUEL_PREVIEW_PICK=<file> writes that frame as raw RGBA 1920 x 1080
@@ -263,7 +265,7 @@ int main() {
                   "the join sticker builds first, one kind a frame since the window's first frame (and says so to the UI thread)");
             test_context->CopyResource(frame_read,frame);
             check(SUCCEEDED(test_context->Map(frame_read,0,D3D11_MAP_READ,0,&map)),"read the 교대 list frame");
-            const bool blue=plate_hue(36,548).blue>5000;
+            const bool blue=plate_hue(36,490).blue>5000;
             const bool stuck=at(500,330)!=bg[static_cast<size_t>(330)*W+500],right_clear=at(1420,330)==bg[static_cast<size_t>(330)*W+1420];
             char pick_out[MAX_PATH]={};
             if(GetEnvironmentVariableA("SAN14_DUEL_PREVIEW_PICK",pick_out,MAX_PATH)>0) {
@@ -279,7 +281,7 @@ int main() {
             const LONG64 st=dd::sticker_state(dd::SJoin,-1,-1,5000);
             check(dd::sticker_on(st,5000) && dd::sticker_on(st,6599) && !dd::sticker_on(st,6600) && !dd::sticker_on(0,5000),"the sticker lasts kStickerMs");
             check(dd::sticker_scale(0)>1.6f && dd::sticker_scale(800)==1.0f && dd::sticker_scale(1600)==0.0f,"the sticker pops in and shrinks away");
-            check(dd::sticker_state(-1,-1,-1,5000)==0 && ((dd::sticker_state(dd::SSwap,dd::SDraw,dd::SWin,5000)>>1)&0xFFF)==(2u|(9u<<4)|(8u<<8)),
+            check(dd::sticker_state(-1,-1,-1,5000)==0 && ((dd::sticker_state(dd::SSwap,dd::SDraw,dd::SWin,5000)>>1)&0x7FFF)==(2u|(9u<<5)|(8u<<10)),
                   "the sticker state: a kind + 1 per place, nothing = 0");
             for(int i=0;i<dd::SKinds+2 && dd::sticker_made<dd::SKinds;++i)dd::draw(test_device,test_context,frame,fd);
             check(dd::sticker_made==dd::SKinds && dd::sticker_ready(dd::SDraw) && !dd::sticker_broken(),"every sticker kind builds, one a frame");
@@ -379,9 +381,9 @@ int main() {
                 for(int py=0;py<H;++py)memcpy(&out[static_cast<size_t>(py)*W],static_cast<const unsigned char *>(map.pData)+py*map.RowPitch,W*4);
                 test_context->Unmap(frame_read,0);
             };
-            auto vhue=[&](const std::vector<unsigned> &v,int x0,int y0) {
+            auto vhue=[&](const std::vector<unsigned> &v,int x0,int y0,int pw=214,int ph=52) {
                 Hue h{0,0,0};
-                for(int py=y0;py<y0+52;++py)for(int px=x0;px<x0+214;++px) {
+                for(int py=y0;py<y0+ph;++py)for(int px=x0;px<x0+pw;++px) {
                     const unsigned c=v[static_cast<size_t>(py)*W+px],cr=c&255u,cg=(c>>8)&255u,cb=(c>>16)&255u;
                     if(cr>100 && cr>2*cg && cr>cb)++h.red;
                     if(cr>90 && cr>cg && cg>cb && cb<80)++h.gold;
@@ -399,31 +401,33 @@ int main() {
             };
             dd::WinView tv=sv;tv.ret=1;
             take(tv,base);
-            const Hue h_on=vhue(base,271,876);
+            const Hue h_on=vhue(base,139,884,122,53);
             tv.stat=true;tv.crit=6;tv.guard=3;tv.foe=12;
             take(tv,shot);
             unsigned stat_in=0,stat_out=0;
-            diff(0,1046,520,1080,stat_in,stat_out);
+            diff(0,976,520,1080,stat_in,stat_out);
             const std::vector<unsigned> stat_shot=shot;
             tv.stat=false;tv.ret=2;take(tv,shot);
-            const Hue h_pend=vhue(shot,271,876);
-            tv.ret=3;take(tv,shot);
-            const Hue h_short=vhue(shot,271,876);
-            const bool on_red=h_on.red>5000,pend_blue=h_pend.blue>5000,short_dark=h_short.red<500 && h_short.gold<1000 && h_short.blue<500;
-            if(!on_red || !pend_blue || !short_dark)
+            const Hue h_pend=vhue(shot,139,884,122,53);
+            tv.plan=4;take(tv,shot);
+            check(vhue(shot,113,756,98,116).red<500,"local625: no action card is lit while 퇴각 plays next");
+            tv.plan=0;tv.ret=3;take(tv,shot);
+            const Hue h_short=vhue(shot,139,884,122,53);
+            const bool on_red=h_on.red>1000,pend_gold=gold_only(h_pend),short_dark=h_short.red<500 && h_short.gold<1000 && h_short.blue<500;
+            if(!on_red || !pend_gold || !short_dark)
                 printf("{\"duel_retreat_hues\":[%u,%u,%u,%u,%u]}\n",h_on.red,h_pend.blue,h_short.red,h_short.gold,h_short.blue);
-            check(on_red && pend_blue && short_dark,"the 교대 place as 퇴각: on red, pending blue, short of 투지 dark");
+            check(on_red && pend_gold && short_dark,"the 교대 place as 퇴각: on red, pending gold, short of 투지 dark");
             check(stat_in>300 && stat_out==0,"the status line draws under the strip only");
             dd::WinView qv=sv;qv.mode=5;qv.next=9;qv.ok=true;
             take(qv,base);   // the 퇴각 hold before its list
             qv.list=3;qv.pick=0;qv.item[0]=true;
             take(qv,shot);
-            const bool ret_gold=gold_only(vhue(shot,36,548));
+            const bool ret_gold=gold_only(vhue(shot,36,490));
             unsigned hint_in=0,rest=0,back_in=0,empty_in=0,empty2_in=0;
-            diff(36,600,520,662,hint_in,rest);
-            diff(266,664,480,716,back_in,rest);
-            diff(36,664,250,716,empty_in,rest);
-            diff(276,548,490,590,empty2_in,rest);   // the no-list hold's own hint (y 608) reaches row 0's bottom edge
+            diff(36,542,520,604,hint_in,rest);
+            diff(266,606,480,658,back_in,rest);
+            diff(36,606,250,658,empty_in,rest);
+            diff(276,490,490,532,empty2_in,rest);   // the no-list hold's own hint (y 550) reaches row 0's bottom edge
             if(!ret_gold || hint_in<300 || back_in<3000 || empty_in || empty2_in)
                 printf("{\"duel_retreat_hold\":[%u,%u,%u,%u]}\n",hint_in,back_in,empty_in,empty2_in);
             check(ret_gold,"the 퇴각 hold: 퇴각 picked gold");

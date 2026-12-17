@@ -11,15 +11,11 @@
 #include "tu_ui_api.h"   // declarations this unit exports (checked against the definitions below)
 // slot modules
 #if defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)
-#include "native_speed_buttons.inl"
 #include "native_layout_wait.inl"
 #include "native_save_codec.inl"
-#include "native_caravan_stay.inl"
 #include "native_face_keep.inl"
 #include "native_mediation_plus.inl"
-#include "native_drag_learn.inl"
 #include "native_region_officers.inl"
-#include "native_damage_preview.inl"
 #include "native_building_destruction.inl"
 #include "native_diplomacy_intel.inl"
 #endif
@@ -40,6 +36,6 @@
 #include "native_ccz_bands.inl"
 #include "native_ccz_editor.inl"
 #include "native_ccz_title.inl"
-#include "native_advisor_briefing.inl"
+#include "native_advisor_overlay_bridge.inl"
 #include "native_modpack_dll.inl"
 #endif

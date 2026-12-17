@@ -27,6 +27,8 @@
   "tests/test_cpu_scope_report.py",
   "tools/name_lookup_trace.ps1",
   "tools/reference_index.py",
+  "tools/San14Paths.ps1",
+  "tools/san14_paths.py",
   "tools/worktree.ps1",
   "tools/install_damage_preview.py",
   "tools/package_input.py",

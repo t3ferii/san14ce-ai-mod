@@ -26,6 +26,7 @@
 // registers the footer (570440) and starts its show; controls made later stay hidden (user screenshot).
 // The status fix runs on the map state's per-frame busy check (fast_menu slot), only for rulers made here.
 #include "game_addresses.h"
+#include "pick_window.h"
 namespace lord_change {
 static const unsigned kLastButtonCall=GA(GA_5064FC),kSetText=GA(GA_862220),kClickSlot=GA(GA_13E80A8)+0x70,kClick=GA(GA_535D90);
 static const unsigned kFooterVt=GA(GA_146E078),kFooterFunctorVt=GA(GA_1470930);
@@ -48,7 +49,7 @@ static void change(Obj old,Obj person) {   // choosing him in the list (결정) 
     log_event("lord_change_done",word(old,0x10),word(person,0x10));
 }
 // The list dialog writes into these until it closes: they live until the next pick (UI thread only).
-static struct Pick {bool open,lists;GameList targets,selected;Obj force,old,state;} pending;
+static struct Pick {bool open,lists;GameList targets,selected;Obj force,old,state,dialog;} pending;
 // 2026-10-23 user: after the change the screen still showed 조조. The panel (state+480) caches the
 // ruler: its face row (node 0xC, list +180 of ruler persons, 53F570 redraws the page, also used for
 // paging) and the portrait/info (522580 = state slot +78 "select force": 51FAC0 info + portrait,
@@ -106,7 +107,7 @@ static void pick(Obj state) {   // game UI thread (state click)
     {GameList t;list_init(t,GA(GA_13466B0));Link *first=list_first(t);Obj none=nullptr;
      fn<void(__fastcall *)(Obj,Link **,Obj *)>(GA(GA_2EF250))(pointer(dialog,0x180),&first,&none);list_free(t);}
     fn<void(__fastcall *)(Obj)>(GA(GA_253450))(config);
-    pending.force=force;pending.old=old;pending.state=state;pending.open=true;
+    pending.force=force;pending.old=old;pending.state=state;pending.dialog=dialog;pending.open=true;
     alignas(16) unsigned char local[0x40]={};
     *reinterpret_cast<void ***>(local)=ui_callable::vtable;*reinterpret_cast<void (**)(Obj)>(local+8)=&picked;
     *reinterpret_cast<void **>(local+0x38)=local;
@@ -144,6 +145,11 @@ static void __fastcall click(Obj state,Obj bar) { COST_SCOPE("lord_change::click
 }
 // Map per-frame (fast_menu's state slot): rulers made here get an active status after the start.
 static void map_tick() {
+    if(pending.dialog && !pending.open) {   // s65 (refactor1214-32): our closed list must not be shown again by the 등용 screen (pick_window.h)
+        Obj app=fn<Obj(__fastcall *)()>(GA(GA_14DAE0))();
+        const unsigned done=pick_window::release(reinterpret_cast<Obj *>(image+GA(GA_27D6CF0)),pending.dialog,&pending.selected,app?pointer(app,0x210):nullptr);
+        if(done!=pick_window::kWait)log_event("lord_change_window_released",done);
+    }
     LONG n=made_count;
     for(LONG i=0;i<n;++i) {
         Obj p=table(0x158,made[i],6000);if(!valid(p))continue;

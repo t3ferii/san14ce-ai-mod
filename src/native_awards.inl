@@ -3,6 +3,7 @@
  * vanilla save compatibility. Equipped-item iterators hide stored items.
  * Storage flags are bound to the exact native archive hash, on host threads. */
 #include "award_policy.h"
+#include "host_links.h"   // item.extra_trait v1 (scenario editor traits on the 명품 board)
 #include <algorithm>
 #include <map>
 static awards::Inventory award_storage,award_observed;
@@ -395,8 +396,7 @@ static unsigned __fastcall award_recipients(Obj district,GameList *out) { COST_S
 // transfer 1F16B0 through award_transfer (loyalty, owner, orders by the original). The window stays; lists are read again.
 // 「닫기」 presses the original footer back button (8592D0(+0x1B8, 4)), the same call the idle frame makes on a cancel (right click).
 // local504 dropped the 「원작 창」 button (mockup v1); a board that cannot be built still leaves the original window.
-#if defined(SPLIT_BASE) && !defined(TACTICS_FIXTURE)
-namespace briefing_overlay { void hold_input_mode(int mode); }   // native_advisor_overlay.inl (Convenience, same DLL): the DirectInput wheel hold
+#ifdef SPLIT_PACKAGE   // s62b: briefing_overlay::hold_input_mode of package_ui_links.h (the convenience module's overlay): the DirectInput wheel hold
 #define AWARD_BOARD_WHEEL_HOLD 1
 #endif
 namespace award_board {
@@ -472,17 +472,15 @@ std::wstring person_name(Obj p) {
 const wchar_t *ability_name(unsigned a) {static const wchar_t *const n[]={L"통솔",L"무력",L"지력",L"정치",L"매력"};return a>=1 && a<=5?n[a-1]:L"";}
 // ui1210-43 (local519, user 2026-12-10 「통무지정매 1개만 줄 수 있는 현방식을 유지하자 역제안대로 해줘」 = 1안): an item has one ability
 // (+0x45 which, +0x46 how much), one special effect (+0x47: 1 퇴각 확실, 2 수명 연장) and, through the scenario editor, one trait
-// (SAN14_ScenarioEditor.dll SAN14EditorExtraTrait(1, item id); no editor = none). The list's 효과 column shows the first effect with
+// (SAN14_ScenarioEditor.dll, item.extra_trait (1, item id); no editor = none). The list's 효과 column shows the first effect with
 // 「외 N」 for the rest (「무력 +5 외 2」), the middle effect bar the ability and the special effect together (「무력+5·퇴각」), a trait
 // its own bar (「개성 수전」) and the taker side the trait he gains (「+수전」).
+// 2026-12-12: the trait comes from the item.extra_trait extension point on SAN14_Host.dll's service broker (service_contracts.h; the
+// first nonzero answer; host_links.h).
 unsigned item_trait(Obj item) {
-    using Get=unsigned(__cdecl *)(unsigned,unsigned);static Get get;static bool looked;
-    if(!looked) {
-        looked=true;
-        if(HMODULE m=GetModuleHandleW(L"SAN14_ScenarioEditor.dll"))get=reinterpret_cast<Get>(GetProcAddress(m,"SAN14EditorExtraTrait"));
-    }
+    static host_links::ItemTrait link;
     const unsigned id=award_item_id(item);
-    return get && id<awards::MaxItems?get(1,id):0u;
+    return id<awards::MaxItems?link.trait(1,id):0u;
 }
 std::wstring item_trait_name(unsigned t) {   // trait table root+0x7DD18 (355 traits), name at +0x10
     Obj trait=t && t<=355?table(0x7DD18,t,355):nullptr;std::wstring out;if(!valid(trait))return out;

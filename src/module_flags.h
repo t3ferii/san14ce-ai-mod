@@ -133,4 +133,10 @@
     X(path_city_ring) \
     X(strategy_chain) \
     X(move_estimate) \
-    X(route_display)
+    X(route_display) \
+    X(region_officer_trait_text) \
+    X(ai_tactic_rate) \
+    X(area_direct) \
+    X(officer_quick) \
+    X(tribe_full_sortie) \
+    X(hire_editor)

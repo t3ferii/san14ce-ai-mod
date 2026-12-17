@@ -62,7 +62,7 @@
 - **계약 헤더** `src/wall_age_shared.h`
   - core 소유로 둔다. `ambush_shared.h`처럼 `features.json` core `owns`에 넣는다.
   - 내용: `struct WallAgeTable {unsigned size, version; SRWLOCK lock; volatile LONG epoch; LONG last_day; Record rec[3001];}`, `kWallAgeVersion = 1`, `using GetWallAgeTable = WallAgeTable *(__cdecl *)(unsigned)`.
-- **전투 DLL 내보내기**: `extern "C" __declspec(dllexport) WallAgeTable *__cdecl SAN14CombatWallAge(unsigned version)`. 버전이 다르거나 두 키가 다 꺼지면 nullptr을 돌려준다. 대조·횟수 변경은 `lock`을 잡고 한다.
+- **전투 DLL이 내주는 곳**: `combat.links` wall_age(`SAN14CombatWallAge(version)`; s70 전에는 DLL 내보내기). 버전이 다르거나 두 키가 다 꺼지면 nullptr을 돌려준다. 대조·횟수 변경은 `lock`을 잡고 한다.
 - **편의 DLL 플러그인**: 새 convenience 모듈(예: `wall-age-save`, `src/native_wall_age_save.inl`). `save_host::SidecarPlugin {"wallage", L"wallage", 1, ...}`, 순서 90.
   - `active`: 내보내기 표가 있을 때만.
   - `snapshot`: lock 아래에서 살아 있는 기록만 복사.
@@ -205,4 +205,4 @@
   - 대상 횟수: local316부터 동행 부대의 첫 벽은 5번째 부대가 assign_fifth에서 센 것으로 끝이다. 다음 벽(연쇄)으로 옮길 때 +1 한다. 같은 벽에 다시 쓸 때는 올리지 않는다.
   - 행군 중에 피격 대응 돌파(route_hook 항목)가 먼저 있거나 부대가 특수 상태(`+0x140`)이면, 다시 배정하거나 귀환하지 않고 기다린다. 사기 회복은 5절 local316 규칙을 따른다.
 - **세이브 뒤 한계**: `Progress`와 route_hook 항목은 메모리에만 있다. 불러온 뒤에는 출진해 있던 공성병기·요격 부대가 모드 소유를 잃고 원작 군세 판단을 따른다. 나이·횟수 기록(사이드카 `wallage`)만 돌아온다.
-- **추가 export**: `SAN14CombatWallAge`(전투 DLL)가 공유 표를 내준다. export 목록 검사 3곳(`verify_split_exports.py`, `prepare_public_release.py`, `install_local.py`)에 넣었다.
+- 전투 DLL의 `SAN14CombatWallAge`가 공유 표를 내준다(`combat.links` wall_age; s70 전에는 DLL 내보내기).

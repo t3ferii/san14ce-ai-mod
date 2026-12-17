@@ -128,7 +128,7 @@ static void arm(Obj context,bool selected) {
 using Progress=uint64_t(__fastcall *)(Obj,Obj,int *,uint64_t);
 static uint64_t __fastcall progress_check(Obj a,Obj b,int *args,uint64_t d) { COST_SCOPE("corps_domestic:progress_check");
     uint64_t result=fn<Progress>(GA(GA_A9960))(a,b,args,d);
-    if(!armed.left)return result;
+    if(!armed.left || !mod_features.officer_first)return result;   // compat1211-20: off in the mod window
     if(armed.world!=world() || !args || args[1]!=30) {armed=Armed{};return result;}
     Obj corps=corps_of(a,static_cast<unsigned>(args[0]));
     if(corps!=armed.corps) {armed=Armed{};return result;}
@@ -315,7 +315,8 @@ static void restore() { COST_SCOPE("corps_domestic:restore");
     search_slot=candidate_slot=learn_slot=false;
 }
 // With injury protection on, its links already wrap both nodes with the same functions; without it, only the needed slot.
-static bool publish() { COST_SCOPE("corps_domestic:publish");
+// compat1211-25: the two slots injury shares go into the journal rows the caller names (patch_journal::kRows = none).
+static bool publish(unsigned search_row=patch_journal::kRows,unsigned candidate_row=patch_journal::kRows) { COST_SCOPE("corps_domestic:publish");
     if(!wanted())return true;
     bool ok=true;
     if(mod_features.officer_first) {
@@ -325,13 +326,17 @@ static bool publish() { COST_SCOPE("corps_domestic:publish");
     }
     const bool wrapped=personnel_links::injury_on();   // injury publishes both slots itself while on (native_injury_links.inl)
     // local362: governor_lead refuses the governor's search through the same wrapper
-    if(ok && (mod_features.ai_search2 || mod_features.governor_lead) && !wrapped)
+    if(ok && (mod_features.ai_search2 || mod_features.governor_lead) && !wrapped) {
+        patch_journal::Scope scope(search_row);
         ok=search_slot=patch_pointer(GA(GA_134C580),GA(GA_54AD0),reinterpret_cast<void *>(&personnel_search_command));
+    }
     // local362: the original learn node slot (no other module writes it)
     if(ok && mod_features.ai_learn)
         ok=learn_slot=patch_pointer(GA(GA_134C288),GA(GA_54330),reinterpret_cast<void *>(&learn_command));
-    if(ok && mod_features.officer_first && !wrapped)
+    if(ok && mod_features.officer_first && !wrapped) {
+        patch_journal::Scope scope(candidate_row);
         ok=candidate_slot=patch_pointer(GA(GA_1355B18),GA(GA_7F4F0),reinterpret_cast<void *>(&personnel_officer_candidates));
+    }
     if(!ok)restore();
 #ifndef NO_RUNTIME_LOG
     log_event("corps_domestic_installed",ok?1u:0u,(mod_features.ai_search2?1u:0u)|(mod_features.ai_learn?2u:0u)|(mod_features.governor_lead?4u:0u),mod_features.officer_first);

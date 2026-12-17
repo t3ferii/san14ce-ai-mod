@@ -4,7 +4,7 @@
 
 ## 1. 반드시 읽는 순서 (모든 작업)
 
-1. 루트 `CLAUDE.md` (게임 폴더) — 큰 그림·명령·SAN 프로젝트 규칙.
+1. 루트 `CLAUDE.md` (개발 루트 `C:\SAN14Dev`, 2026-12-11부터 게임 폴더 밖) — 큰 그림·명령·SAN 프로젝트 규칙.
 2. `docs/SESSION_RULES.md` — **공통 규칙의 원본.** 실행 파일·설정·로그·빌드·검사·설치·동시 작업·§5-1 요청 기록과 보고·묻지 않기.
 3. `AGENTS.md`(이 저장소) — 역할·커밋·대도서관 규칙. 루트 `AGENTS.md`도 같은 내용의 상위 요약.
 4. 이 문서(`docs/START.md`).
@@ -17,12 +17,14 @@
 
 ## 2. 작업 종류에 따라 더 읽는 것
 
-- 기능 추가·수정·삭제: `docs/FEATURE_RULES.md` → `docs/FEATURE_CHANGE_CHECKLIST.md` → `docs/MODULES.md`의 관련 행 → 해당 소스·`docs/NATIVE_FUNCTIONS.md`. 설정 키는 스킬 `san14-add-setting`.
+- **기능을 새로 만들기·옮기기·다른 기능 코드 빌려 쓰기·스위치 나누기와 합치기: `docs/NEW_FEATURE_GUIDE.md`를 먼저, 전부 읽는다**(2026-12-16). 어느 DLL에 두나, 고칠 파일과 순서, DLL끼리 잇는 법, 낡은 방식 목록이 한 장에 있다. 다른 문서의 DLL 구조 설명과 다르면 이 안내서가 맞다.
+- 기능 추가·수정·삭제(안내서 다음): `docs/FEATURE_RULES.md` → `docs/FEATURE_CHANGE_CHECKLIST.md` → `docs/MODULES.md`의 관련 행 → 해당 소스·`docs/NATIVE_FUNCTIONS.md`. **새 설정 키는 [FEATURE_CHANGE_CHECKLIST](FEATURE_CHANGE_CHECKLIST.md) 2-1절 「한 장 순서」를 위에서 아래로**(스킬 `san14-add-setting`은 그중 2단계뿐: 바로 적용·값 목록 설치기·픽스처·로그는 직접, 2026-12-12).
 - 원작 동작·원인 진단: `San14Library/docs/orig/README.md`(대도서관) → 읽기 좋은 C++ 복원본(`San14Library/recon/rules/RULES_STATUS.tsv`에서 주소 grep, pass면 그 `.cpp` 먼저) → `tools/decomp_cache.py` → `tools/ghidra_full.py` → 원작 답 비교는 리프트(`San14Library/recon/lift/PLAN.md`) (SESSION_RULES §7, MOD_DEV_LESSONS D11). 추측하지 않는다.
 - UI: `docs/UI_FAILURES_AND_RECIPES.md`(증상표) → `docs/UI_ADD_GUIDE.md`(원작 목록 옆 패널·입력칸·고르기 창은 7절) → `docs/NATIVE_PANELS.md`(원작식 창) → `docs/UI_RESOURCE_LIFECYCLE.md`(끄기·해제). 이미 실패한 방식(버튼 생성 시점·선택 모드·전체 저장·내부 클리핑·외교 퇴장·옛 덧그림 위임 창·덧그린 칸의 시간 문턱 끄기)으로 되돌리지 않는다.
 - 전투 AI: `docs/COMBAT_REDESIGN.md`(지금 기준) → `docs/COMBAT_AI.md`. 일기토: `docs/MANUAL_DUEL.md`. 시나리오 편집기: `docs/SCENARIO_EDITOR.md`. 조조전: `docs/CCZ_*.md`.
 - 실게임 로그 확인: 스킬 `san14-log-review`. 설치: 스킬 `san14-handoff` (SESSION_RULES §5).
 - 검사·배포: `docs/WORKFLOW.md`·`docs/CHECKS.md`·`docs/PUBLISH.md`, 리팩토링 뒤 `docs/RUNTIME_SMOKE.md`, 다른 모더 호환 `docs/MODDER_COMPAT.md`·`docs/REFERENCE_MODS.md`(하나만 고른다).
+- 기능 패키지 리팩토링(`SAN14F_*`)은 2026-12-16에 끝났다. `docs/PACKAGE_RULES.md`(경계와 근거)와 `docs/REFACTOR_HANDOFF.md`(경과)는 왜 이렇게 됐는지 알아야 할 때만 해당 절을 본다.
 - 대도서관 공개 기여: `docs/GRAND_LIBRARY_CONTRIBUTING.md`.
 - 원작과 달라진 모드 규칙: `docs/MOD_CHANGES_VS_ORIGINAL.md`. 함수 조사 범위(옛 v12.19 색인): `development/FUNCTION_AUDIT.md`.
 - 서브에이전트는 사용자가 요청할 때만 쓴다(2026-11-28). 그때는 `docs/AGENT_WORKER.md`를 따른다.
@@ -35,7 +37,7 @@
 
 ## 4. 지금 유지할 결정
 
-- 숙련 설정과 계수·툴팁은 편의 DLL 전용.
+- 숙련 설정 화면(그 화면의 값·툴팁 포함)과 계수는 편의 DLL 전용. 개성·전법 툴팁은 `SAN14F_tactics.dll`이다.
 - 지원·내정 군단 출진 제한은 전투 DLL 없이도 쓴다. 두 DLL의 1EC890 소유권은 중복하지 않는다.
 - 구버전 dist 파일은 덮어쓰기·삭제 금지. 현재 패키지에는 전법 설명 TXT를 넣지 않는다.
 - 문서만 바뀌면 DLL 재빌드·설치 불필요.

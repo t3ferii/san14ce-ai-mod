@@ -3,7 +3,10 @@
 #include "game_addresses.h"
 #include "terrain_edit_policy.h"
 #include "terrain_call_profile.h"
+#include "terrain_edit_bridge.h"   // the editing screen's two resets and this engine's four calls for it
 #include "terrain_core.h"   // engine service gates terrain_core_on() / terrain_core_group() (engine_on below)
+#include "service_contracts.h"   // terrain.marks v2: the editor's mark record (one definition for both DLLs)
+#include "host_services.h"
 #if defined(SPLIT_BASE)
 namespace unified_overlay {void install();}
 #endif
@@ -17,25 +20,19 @@ static Obj changed_world;
 static uint8_t flood_from[HexCount],flood_to[HexCount];
 unsigned flood_count;
 static Obj flood_world;
-// v4 scenario editor (user 2026-12-02 「지형편집도 안돼」): cells SAN14_ScenarioEditor.dll wrote into the running world (export
-// SAN14TerrainEditorMark below, game UI thread). Drawn like edits (renderer + foam) and kept over the renderer's resyncs, but never written
+// v4 scenario editor (user 2026-12-02 「지형편집도 안돼」): cells SAN14_ScenarioEditor.dll wrote into the running world (the contract
+// terrain.marks below, game UI thread). Drawn like edits (renderer + foam) and kept over the renderer's resyncs, but never written
 // back, rolled back or saved here (the editor owns the values and its scenario files). An entry goes when its tile no longer holds the value
 // (reconcile), when the editor gives the original back, or before a world change (the drawing returns to the original first).
 // from = the drawn original: the first original seen for the cell (an own edit's original wins over the editor's); 0 = no entry.
 static uint8_t external_from[HexCount],external_to[HexCount];
-// local382 (user 2026-12-04 「높이를 따로 지정할 수 있게」): the editor's own height for the cell (export SAN14TerrainEditorMarks); an
+// local382 (user 2026-12-04 「높이를 따로 지정할 수 있게」): the editor's own height for the cell (terrain.marks marks()); an
 // entry with a height stays even when the cell holds its original terrain.
 static int16_t external_offset[HexCount];
 static std::vector<uint32_t> external_hexes;
-// Owned only on the original UI caller thread. World boundaries discard stale identities.
-static thread_local bool highlight_locked;
-static thread_local Obj highlight_obj;
-static thread_local unsigned highlight_hex=HexCount;
-static void reset_highlight_context() {highlight_locked=false;highlight_obj=nullptr;highlight_hex=HexCount;}
-// Native callbacks may arrive after the builder's TLS scope has ended.
-static thread_local Obj expanded_state,expanded_tile,expanded_menu,opening_tile;
-static void clear_menu_context() {expanded_state=expanded_tile=expanded_menu=nullptr;}
-void reset_ui_context() {opening_tile=nullptr;clear_menu_context();}
+// The editing screen's records (native_terrain_edit_ui.inl); no screen = nothing to forget.
+static void reset_highlight_context() {if(const auto *s=terrain_edit_bridge::screen)s->reset_highlight();}
+void reset_ui_context() {if(const auto *s=terrain_edit_bridge::screen)s->reset_menu();}
 static bool active() {
     bool on=enabled && mod_features.convenience && mod_features.terrain_edit;
     if(!on) {reset_ui_context();}
@@ -190,9 +187,9 @@ static void check_world() {
 #endif
     sync_render();
 }
-// The editor's marks (exports SAN14TerrainEditorMark / SAN14TerrainEditorMarks). Only while the terrain engine runs (engine_on: 부동산 개발 or,
+// The editor's marks (terrain.marks mark() / marks()). Only while the terrain engine runs (engine_on: 부동산 개발 or,
 // since 2026-12-04, the editor itself); otherwise only the cell data changed. local382: offset = the editor's own height for the cell (the
-// old single export sends 0).
+// single mark() sends 0).
 static unsigned external_base(unsigned hex,unsigned original) {   // the drawn original; taken before check_world drops an own edit
     unsigned base=external_to[hex]?external_from[hex]:original;
     if(!external_to[hex])for(unsigned i=0;i<changes.size();++i)if(changes[i].hex==hex) {base=changes[i].original;break;}
@@ -221,8 +218,7 @@ static int external_offset_clamp(int offset) {return offset<-3000?-3000:offset>3
 }
 // local385: the editor's marks of one flush (a whole scenario at a load, or a brush step): the originals first, one world check, then one
 // renderer batch - the local heights and the CPU pixels are worked out once at its end (terrain_render end_batch).
-struct ExternalMark {uint32_t hex;uint8_t next,original;int16_t offset;};
-static_assert(sizeof(ExternalMark)==8,"SAN14TerrainEditorMarks record = scenario editor marks::Pending");
+using ExternalMark=San14TerrainMark;   // 2026-12-12: the record lives in service_contracts.h (was written twice, unversioned)
 [[maybe_unused]] static void external_marks(const ExternalMark *marks,unsigned count) {   // used by the SPLIT_BASE exports only
     if(!marks || !count || !engine_on())return;
     std::vector<unsigned> bases(count,0);
@@ -234,12 +230,12 @@ static_assert(sizeof(ExternalMark)==8,"SAN14TerrainEditorMarks record = scenario
 #ifdef SAN14_TERRAIN_RENDER_INCLUDED
     terrain_render::begin_batch();
 #endif
-    for(unsigned i=0;i<count;++i)if(bases[i])external_put(marks[i].hex,marks[i].next,bases[i],external_offset_clamp(marks[i].offset));
+    for(unsigned i=0;i<count;++i)if(bases[i])external_put(marks[i].hex,marks[i].next,bases[i],external_offset_clamp(marks[i].height));
 #ifdef SAN14_TERRAIN_RENDER_INCLUDED
     terrain_render::end_batch();
 #endif
 }
-// 2026-12-04 standalone editor (export SAN14TerrainEditorSync, game UI thread, after the editor sent marks once in the process): without
+// 2026-12-04 standalone editor (terrain.marks sync(), game UI thread, after the editor sent marks once in the process): without
 // 부동산 개발 no hex menu hook and no load host call the world check, so the editor calls it (about twice a second) - the renderer's resync
 // after a new control texture then draws its cells again. new_world = the editor's new game / load hook ran since the last call: the
 // tiles are the new world's (the world root is reused, so check_world sees no change, and a cell with only a height of its own still holds
@@ -469,16 +465,55 @@ static void before_world_change() {
         flood_count=0;flood_world=nullptr;
     }
 }
+// The editing screen's calls (terrain_edit_bridge.h). No exception crosses: the marks allocate (std::vector).
+static void screen_call_failed([[maybe_unused]] unsigned which) {
+#ifndef NO_RUNTIME_LOG
+    log_event("terrain_edit_screen_call_failed",which,0,0);
+#endif
+}
+static void __cdecl screen_check_world() {try {check_world();} catch(...) {screen_call_failed(1);}}
+static void __cdecl screen_apply_tile(uint8_t *tile,unsigned terrain) {try {apply_tile(tile,terrain);} catch(...) {screen_call_failed(2);}}
+static unsigned __cdecl screen_tile_hex(uint8_t *tile) {return tile_hex(tile);}
+static bool __cdecl screen_occupied(unsigned hex) {return occupied(hex);}
+static const terrain_edit_bridge::Engine screen_engine={sizeof(terrain_edit_bridge::Engine),&screen_check_world,&screen_apply_tile,
+    &screen_tile_hex,&screen_occupied};
+[[maybe_unused]] static const bool screen_engine_bound=(terrain_edit_bridge::engine=&screen_engine,true);
 }
 #if defined(SPLIT_BASE)
-// v4 scenario editor (SAN14_ScenarioEditor.dll, game UI thread): redraw one cell it wrote (next) over the original terrain.
-extern "C" __declspec(dllexport) void __cdecl SAN14TerrainEditorMark(unsigned hex,unsigned next,unsigned original) {terrain_edit::external_mark(hex,next,original);}
-// local385: a flush of marks at once, each with the editor's own height for the cell (heightmap units, -3000..3000; 0 = the height the
-// edit gets by itself). Records of 8 bytes: u32 hex, u8 next, u8 original, i16 height.
-extern "C" __declspec(dllexport) void __cdecl SAN14TerrainEditorMarks(const void *marks,unsigned count) {terrain_edit::external_marks(static_cast<const terrain_edit::ExternalMark *>(marks),count);}
-// 2026-12-04 standalone editor: the world check without 부동산 개발's hooks; new_world != 0 after the editor's new game / load hook.
-extern "C" __declspec(dllexport) void __cdecl SAN14TerrainEditorSync(unsigned new_world) {terrain_edit::editor_sync(new_world!=0);}
-// v4 scenario editor: subscribe the unified overlay (terrain renderer, sprites, advisor) to Layout before the editor subscribes its panel, so
-// the panel draws last (Layout keeps subscription order). install() runs once; later calls do nothing.
-extern "C" __declspec(dllexport) void __cdecl SAN14ConvenienceOverlayInstall() {unified_overlay::install();}
+// The scenario editor's calls (SAN14_ScenarioEditor.dll, game UI thread), offered as the contract terrain.marks v2 (service_contracts.h) on
+// SAN14_Host.dll's service broker. mark: redraw one cell it wrote (next) over the original terrain. marks (local385): a flush at once, each
+// with the editor's own height for the cell (heightmap units, -3000..3000; 0 = the height the edit gets by itself). sync (2026-12-04
+// standalone editor): the world check without the real-estate feature's hooks; new_world != 0 after the editor's new game / load hook.
+// No C++ exception may cross into another DLL (each has its own CRT): every contract entry catches here (external_marks allocates,
+// std::vector) and logs which call failed (terrain_edit_marks_failed: a = count, b = 0 marks / 1 mark / 2 sync).
+namespace terrain_edit_service {
+static void failed([[maybe_unused]] unsigned count,[[maybe_unused]] unsigned which) {
+#ifndef NO_RUNTIME_LOG
+    log_event("terrain_edit_marks_failed",count,which,0);
+#endif
+}
+static void __cdecl mark(unsigned hex,unsigned next,unsigned original) {
+    try {terrain_edit::external_mark(hex,next,original);} catch(...) {failed(1,1);}
+}
+static void __cdecl marks(const San14TerrainMark *m,unsigned count) {
+    try {terrain_edit::external_marks(m,count);} catch(...) {failed(count,0);}
+}
+static void __cdecl sync(unsigned new_world) {
+    try {terrain_edit::editor_sync(new_world!=0);} catch(...) {failed(0,2);}
+}
+static const San14TerrainMarksV2 table={sizeof(San14TerrainMarksV2),&mark,&marks,&sync};
+// overlay.first v1 (refactor stage 4.7): subscribe the unified overlay (terrain renderer, sprites, advisor) to Layout before the editor
+// subscribes its panel, so the panel draws last (Layout keeps subscription order). install() runs once; later calls do nothing.
+static void __cdecl overlay_install() {
+    try {unified_overlay::install();} catch(...) {}
+}
+static const San14OverlayFirstV1 overlay_table={sizeof(San14OverlayFirstV1),&overlay_install};
+// split_publish (any order with the editor's own registration). Once per process.
+void provide(const San14HostApiV1 *api) {
+    static bool provided,overlay;
+    if(!host_services::available(api))return;
+    if(!provided)provided=api->svc_provide("terrain",SAN14_SVC_TERRAIN_MARKS,san14_terrain_marks_version,&table,sizeof(table))>0;
+    if(!overlay)overlay=api->svc_provide("overlay",SAN14_SVC_OVERLAY_FIRST,san14_overlay_first_version,&overlay_table,sizeof(overlay_table))>0;
+}
+}
 #endif

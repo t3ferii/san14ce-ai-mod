@@ -19,21 +19,24 @@
 #endif
 #endif
 #ifdef UNITY_SLOT_DOMESTIC
+#include "native_domestic_tick.inl"
+#if (!defined(SPLIT_BASE) || defined(SPLIT_MODULE_FIXTURE))
 #include "native_domestic.inl"
 #include "native_population.inl"
-#if defined(PERSONNEL_CANDIDATE) || defined(RECRUITMENT_UI_CANDIDATE)
+#endif
+#if (defined(PERSONNEL_CANDIDATE) || defined(RECRUITMENT_UI_CANDIDATE)) && (!defined(SPLIT_BASE) || defined(SPLIT_MODULE_FIXTURE))
 #include "native_personnel.inl"
 #include "native_personnel_batch.inl"
 #include "native_recruit_ai.inl"
 #endif
-#if defined(INJURY_PROTECTION)
+#if defined(INJURY_PROTECTION) && (!defined(SPLIT_BASE) || defined(SPLIT_MODULE_FIXTURE))
 #include "native_injury.inl"
 #endif
-#if defined(RECRUITMENT_UI_CANDIDATE)
+#if defined(RECRUITMENT_UI_CANDIDATE) && (!defined(SPLIT_BASE) || defined(SPLIT_MODULE_FIXTURE))
 #include "native_ui_common.inl"
 #include "native_recruit_ui.inl"
 #endif
-#if defined(AWARD_WAREHOUSE)
+#if defined(AWARD_WAREHOUSE) && (!defined(SPLIT_BASE) || defined(SPLIT_MODULE_FIXTURE))
 #include "native_awards.inl"
 #endif
 #ifdef SAN14_MULTI_TU
@@ -55,39 +58,57 @@
 #ifndef SAN14_MULTI_TU
 #include "native_terrain_edit.inl"
 #endif
+#endif
+#if defined(MERIT_CANDIDATE) && (!defined(SPLIT_BASE) || defined(SPLIT_MODULE_FIXTURE))
 #ifndef SAN14_MULTI_TU
 #include "native_terrain_edit_ui.inl"
 #endif
+#endif
+#if defined(MERIT_CANDIDATE)
 #ifndef SAN14_MULTI_TU
 #include "native_terrain_edit_save.inl"
 #endif
+#include "native_save_host.inl"
+#endif
+#if defined(MERIT_CANDIDATE) && (!defined(SPLIT_BASE) || defined(SPLIT_MODULE_FIXTURE))
 #include "native_merit.inl"
 #endif
-#if defined(MERIT_CANDIDATE) && defined(AWARD_WAREHOUSE)
+#if defined(MERIT_CANDIDATE) && defined(AWARD_WAREHOUSE) && (!defined(SPLIT_BASE) || defined(SPLIT_MODULE_FIXTURE))
 #include "native_awards_save.inl"
 #endif
-#if defined(MERIT_CANDIDATE)
+#if defined(MERIT_CANDIDATE) && (!defined(SPLIT_BASE) || defined(SPLIT_MODULE_FIXTURE))
 #include "native_tactic_memory_save.inl"
 #include "native_merit_save.inl"
 #endif
 #endif
 #ifdef UNITY_SLOT_LINKS
-#if defined(INJURY_PROTECTION)
+#if (!defined(SPLIT_BASE) || defined(SPLIT_MODULE_FIXTURE))
+#include "native_recruit_links.inl"
+#endif
+#if defined(INJURY_PROTECTION) && (!defined(SPLIT_BASE) || defined(SPLIT_MODULE_FIXTURE))
 #include "native_injury_links.inl"
 #endif
 #include "native_district_intercept_link.inl"
 #if defined(MERIT_CANDIDATE)
+#include "native_save_host_links.inl"
+#endif
+#if defined(MERIT_CANDIDATE) && (!defined(SPLIT_BASE) || defined(SPLIT_MODULE_FIXTURE))
 #include "native_merit_links.inl"
 #endif
-#if defined(AWARD_WAREHOUSE)
+#if defined(AWARD_WAREHOUSE) && (!defined(SPLIT_BASE) || defined(SPLIT_MODULE_FIXTURE))
 #include "native_awards_links.inl"
 #endif
 #endif
 #ifdef UNITY_SLOT_MODULES
-#if defined(CORPS_DOMESTIC_HOOKS)
+#if defined(CORPS_DOMESTIC_HOOKS) && (!defined(SPLIT_BASE) || defined(SPLIT_MODULE_FIXTURE))
 #include "native_corps_domestic.inl"
 #endif
-#include "native_path_count.inl"
+#if defined(SPLIT_BASE) && defined(SPLIT_MODULE_FIXTURE)
+#include "native_personnel_stage.inl"
+#ifndef SAN14_MULTI_TU
+#include "native_terrain_edit_stage.inl"
+#endif
+#endif
 #if defined(RECRUITMENT_UI_CANDIDATE) || defined(PROGRESS_NATIVE_FIXTURE)
 #include "native_progress.inl"
 #endif
@@ -95,10 +116,6 @@
 #include "tu_ui_api.h"   // compiled in tu_convenience_ui.cpp
 #endif
 #if defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)
-#include "native_name_lookup.inl"
-#ifndef SAN14_MULTI_TU
-#include "native_speed_buttons.inl"
-#endif
 #ifndef SAN14_MULTI_TU
 #include "native_layout_wait.inl"
 #endif
@@ -107,24 +124,9 @@
 #include "native_save_codec.inl"
 #endif
 #include "native_occupy_fast.inl"
-#endif
-#if defined(SPLIT_BASE)
-#include "native_duel_digits.inl"
-#include "native_army_label.inl"
-#include "native_route_display.inl"
-#endif
-#if defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)
-#include "native_duel_multi.inl"
-#include "native_duel_manual.inl"
-#ifndef SAN14_MULTI_TU
-#include "native_caravan_stay.inl"
-#endif
-#include "native_auto_commands.inl"
 #include "native_stat_exp.inl"
 #include "native_dispatch_days.inl"
 #include "native_fast_menu.inl"
-#include "native_appear_batch.inl"
-#include "native_rank_fast.inl"
 #include "native_area_index.inl"
 #include "native_path_fast.inl"
 #ifndef SAN14_MULTI_TU
@@ -133,17 +135,11 @@
 #ifndef SAN14_MULTI_TU
 #include "native_mediation_plus.inl"
 #endif
-#ifndef SAN14_MULTI_TU
-#include "native_drag_learn.inl"
-#endif
 #include "native_ui_callable.inl"
 #include "native_lord_change.inl"
 #include "native_officer_filter.inl"
 #ifndef SAN14_MULTI_TU
 #include "native_region_officers.inl"
-#endif
-#ifndef SAN14_MULTI_TU
-#include "native_damage_preview.inl"
 #endif
 #ifndef SAN14_MULTI_TU
 #include "native_building_destruction.inl"
@@ -161,7 +157,6 @@
 #ifndef SAN14_MULTI_TU
 #include "native_ai_trace.inl"
 #endif
-#include "native_multiplay.inl"
 #endif
 #endif
 #ifdef UNITY_SLOT_UI_HOSTS
@@ -190,11 +185,9 @@
 #ifndef SAN14_MULTI_TU
 #include "native_ccz_title.inl"
 #endif
-#include "native_tactic_priority.inl"
 #ifndef SAN14_MULTI_TU
-#include "native_advisor_briefing.inl"
+#include "native_advisor_overlay_bridge.inl"
 #endif
-#include "native_ambush.inl"
 #include "native_wall_age_save.inl"
 #ifndef SAN14_MULTI_TU
 #include "native_modpack_dll.inl"

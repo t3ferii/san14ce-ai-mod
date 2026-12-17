@@ -41,11 +41,11 @@
     {
       "rule": "R5",
       "sites": ["GA_304D70"],
-      "owners": ["adapter"],
+      "owners": ["personnel_stage"],
       "kind": "accepted",
       "reason": "The Convenience core E9 on 302980 (population link) predates Layout; the Layout blocklist keeps Layout rows off the entry, but IC keeps the original entry bytes as a fingerprint and may fail to find the function. Known, documented risk (hypothesis, not game-tested).",
       "decided": "2026-11-06",
-      "evidence": "docs/LAYOUT_DLL_COMPAT_DESIGN.md section 1.5 ('302980 | convenience core E9 | IC'); src/native_split_install.inl:400, src/native_adapter.cpp:2024 (prepare_link GA_304D70 E9)"
+      "evidence": "docs/LAYOUT_DLL_COMPAT_DESIGN.md section 1.5 ('302980 | convenience core E9 | IC'); src/native_personnel_stage.inl personnel_stage_prepare (prepare_link GA_304D70 E9; s62b, was native_split_install.inl)"
     },
     {
       "rule": "R1",
@@ -54,7 +54,7 @@
       "kind": "mutex",
       "reason": "Both slots get the same replacement functions (personnel_search_command, personnel_officer_candidates). corps_domestic writes them only when injury is off (injury links already wrap both nodes when it is on), so each slot has one writer at run time.",
       "decided": "2026-11-11",
-      "evidence": "src/native_corps_domestic.inl publish() (wrapped=mod_features.injury); src/native_injury_links.inl:7-8; src/native_split_install.inl corps_domestic::publish after publish_injury"
+      "evidence": "src/native_corps_domestic.inl publish() (wrapped=mod_features.injury); src/native_injury_links.inl:7-8; src/native_split_install.inl step 16 after step 7 (s62b: src/native_personnel_stage.inl publish_injury_parts, kCorps)"
     },
     {
       "rule": "R6",

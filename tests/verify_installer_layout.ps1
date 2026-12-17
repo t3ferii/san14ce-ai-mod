@@ -1,12 +1,12 @@
 ﻿param([string]$Manager, [string]$Report)
 $ErrorActionPreference='Stop'
-$taskProject=Split-Path -Parent $PSScriptRoot
+$taskProject=Split-Path -Parent $PSScriptRoot; . (Join-Path $PSScriptRoot '..\tools\San14Paths.ps1')   # layout-sep 2026-12-11
 if(-not $Manager){$Manager=Join-Path $taskProject 'distribution/SplitManage.ps1'}
 if(-not $Report){$Report=Join-Path $taskProject 'build/installer_layout_fixture.json'}
 . $Manager
 $taskPatch=Get-Content (Join-Path $taskProject 'build/input_package/traits9_layout.json') -Raw -Encoding UTF8 | ConvertFrom-Json
 $taskSnapshot=Join-Path $taskProject 'build/installer_speed/layout.snapshot.rdb'
-if(-not [IO.File]::Exists($taskSnapshot)){$taskSnapshot=Join-Path (Split-Path -Parent $taskProject) '0002/ScreenLayout.rdb'}
+if(-not [IO.File]::Exists($taskSnapshot)){$taskSnapshot=Join-Path (Get-San14Game $taskProject) '0002/ScreenLayout.rdb'}
 $taskRaw=[IO.File]::ReadAllBytes($taskSnapshot)
 function Digest-Bytes([byte[]]$Data) {
     $taskAlgorithm=[Security.Cryptography.SHA256]::Create()

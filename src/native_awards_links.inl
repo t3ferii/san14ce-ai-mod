@@ -19,7 +19,7 @@ struct AwardCode {CodeLink links[sizeof(award_entries)/sizeof(award_entries[0])]
 static bool award_guards_match() { COST_SCOPE("awards_links:award_guards_match");
     for(const auto &entry:award_entries)if(ga::mcmp_at(image,entry.rva,entry.bytes,16))return false;
     const unsigned char ai[]={0x48,0x89,0x5C,0x24,0x10,0x57,0x48,0x83,0xEC,0x30,0x33,0xC0,0x48,0x8B,0xF9,0x48};
-    return pointer(image,GA(GA_134C1D0))==image+GA(GA_54250) && !ga::mcmp(image,GA_54250,0,ai,16) &&
+    return slot_value(GA(GA_134C1D0))==image+GA(GA_54250) && !ga::mcmp(image,GA_54250,0,ai,16) &&
         pointer(image,GA(GA_134F708))==image+GA(GA_3355A0);
 }
 static bool prepare_awards(AwardCode &code,Obj relay) { COST_SCOPE("awards_links:prepare_awards");

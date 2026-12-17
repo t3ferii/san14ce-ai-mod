@@ -12,6 +12,7 @@
  "owns": [
   "src/name_lookup.h",
   "src/native_name_lookup.inl",
+  "src/package_name_lookup.cpp",
   "tests/name_lookup_fixture.cpp",
   "tools/build_name_lookup_fixture.ps1",
   "tools/compare_name_lookup_ab.py"
@@ -19,6 +20,10 @@
  "sources": [
   "src/name_lookup.h",
   "src/native_name_lookup.inl",
+  "src/package_name_lookup.cpp",
+  "src/package_core.h",
+  "src/patch_journal.h",
+  "src/native_cost_profile.h",
   "src/native_adapter.cpp",
   "src/native_core.inl",
   "src/native_patch_core.inl",
@@ -65,7 +70,7 @@
    "key": "GA_E0BF80",
    "kind": "jump",
    "via": "direct",
-   "dll": "convenience",
+   "dll": "SAN14F_name_lookup",
    "owner": "name_lookup",
    "len": 5,
    "policy": "refuse_if_changed",
@@ -80,7 +85,7 @@
     "cond": "defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)",
     "off_id": 0,
     "wanted": "mod_features.name_lookup",
-    "install": "(install_name_lookup(),true)",
+    "install": "(package_rows::install(\"name_lookup\"),true)",
     "refused": "",
     "after": [],
     "seq": 70

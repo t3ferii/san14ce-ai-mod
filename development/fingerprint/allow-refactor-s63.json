@@ -1,0 +1,12 @@
+{
+ "base": "s63-base.json (daa7c5a0)",
+ "new": "s63-new.json (c1c8efc0)",
+ "allow": [
+  "string:domestic_shortcut.city_rows",
+  "setting:real_estate.terrain_edit=1@terrain-edit"
+ ],
+ "reason": {
+  "string:domestic_shortcut.city_rows": "s55a의 이름 붙은 칸. 지형 편집 화면이 내정 단축과 같은 DLL로 옮겨져(s63b) DLL 안의 변수가 됐다.",
+  "setting:real_estate.terrain_edit=1@terrain-edit": "s63a에 모듈 이름만 terrain-edit-ui로 바뀌었다. 키와 기본값은 같다."
+ }
+}

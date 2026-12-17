@@ -12,7 +12,7 @@ static Obj personnel_context_object(Obj node,Obj context,unsigned field) {
 }
 static bool personnel_healthy_actor(Obj node,Obj context,unsigned field) {
     Obj actor=personnel_context_object(node,context,field);
-    return !valid(actor) || personnel::may_auto_work(actor[0x161]) || tribe_person(actor);   // tribe_hands_off
+    return !valid(actor) || personnel::may_auto_work(game_view::person::injury_grade(actor)) || tribe_person(actor);   // tribe_hands_off
 }
 static Obj personnel_district(Obj officer) {
     return valid(officer)?table(0xE0D0,officer[0xE0],51):nullptr;
@@ -73,15 +73,15 @@ static void personnel_filter_wounded(GameList &list) {
     Link *link=list_first(list);
     while(link) {
         Obj person=link->value;
-        if(valid(person) && !personnel::may_auto_work(person[0x161]) && !tribe_person(person)) {   // tribe_hands_off
+        if(valid(person) && !personnel::may_auto_work(game_view::person::injury_grade(person)) && !tribe_person(person)) {   // tribe_hands_off
             personnel_remove(list,person);link=list_first(list);
         } else link=link->next;
     }
 }
-#if defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)
+#ifdef SPLIT_PACKAGE   // s62b: was the split convenience build (its split fixture has no corps tree)
 #define CORPS_DOMESTIC_HOOKS 1   // local56: native_corps_domestic.inl (links slot) shares the two wrappers below
 // Module boundary (2026-11-16, feature_deps D1/D4/D5/D10): the computer-corps calls and the injury switch reach these wrappers
-// through this block. The split install hub fills it (native_split_install.inl split_bind_links, first thing in split_prepare, before
+// through this block. The stage fills it (native_personnel_stage.inl personnel_bind_links, first thing in each prepare, before
 // any slot is published) with the same three corps_domestic functions as before - each still returns at once while its own switch is
 // off - and the address of the injury switch, so a later split_feature_off is seen exactly as the direct read saw it.
 namespace personnel_links {
@@ -125,7 +125,7 @@ static uint64_t __fastcall personnel_officer_candidates(Obj node,Obj context,Obj
 static uint64_t personnel_healthy_command(Obj node,Obj context,Obj subject,unsigned original_rva,unsigned actor_field) {
     if(enabled && !personnel_healthy_actor(node,context,actor_field)) {
         Obj actor=personnel_context_object(node,context,actor_field);
-        log_event("wounded_auto_command_blocked",word(actor,0x10),actor[0x161],original_rva);
+        log_event("wounded_auto_command_blocked",game_view::person::game_id(actor),game_view::person::injury_grade(actor),original_rva);
         return 2;
     }
     return fn<Execute>(original_rva)(node,context,subject);
@@ -138,6 +138,13 @@ static uint64_t __fastcall personnel_departure(Obj node,Obj context,Obj subject)
     uint64_t result;
     __try {result=personnel_healthy_command(node,context,subject,GA(GA_35A70),0x38);}
     __finally {if(split_combat_api)split_combat_api->departure_scope(-1);}
+    return result;
+#elif defined(SPLIT_PACKAGE)
+    // s62b: the same call through the convenience module (core.runtime departure_scope).
+    services::departure_scope(1);
+    uint64_t result;
+    __try {result=personnel_healthy_command(node,context,subject,GA(GA_35A70),0x38);}
+    __finally {services::departure_scope(-1);}
     return result;
 #elif defined(SORTIE_FORMATION)
     ++sortie_auto_departure_scope;
@@ -194,7 +201,7 @@ static uint64_t __fastcall personnel_spy_officer(Obj node,Obj context,Obj subjec
         Obj target=personnel_context_object(node,context,0x3C);
         if(valid(actor) && valid(target)) {
             unsigned reason=personnel_recruitment_reason(target,personnel_district(actor),actor);
-            if(!personnel::may_auto_work(actor[0x161]) || personnel::recruitment_blocked(reason)) {
+            if(!personnel::may_auto_work(game_view::person::injury_grade(actor)) || personnel::recruitment_blocked(reason)) {
                 log_event("recruitment_command_blocked",word(target,0x10),reason,word(actor,0x10));
                 return 2; // fail this AI node before allocating/spending a native order
             }
@@ -215,7 +222,7 @@ static uint64_t __fastcall personnel_search_command(Obj node,Obj context,Obj sub
     if(enabled) {
 #endif
         Obj actor=personnel_context_object(node,context,0x3C);
-        if(valid(actor) && !personnel::may_auto_work(actor[0x161]))return 2;
+        if(valid(actor) && !personnel::may_auto_work(game_view::person::injury_grade(actor)))return 2;
     }
     return fn<Execute>(GA(GA_54AD0))(node,context,subject);
 }

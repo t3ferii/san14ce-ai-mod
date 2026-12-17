@@ -173,7 +173,17 @@ template<unsigned I> static void __fastcall refresh(Obj panel,Obj unit,Obj targe
     refresh_after(panel,unit,target);
 }
 bool install() {
-    if(InterlockedCompareExchange(&installed,0,0) || !guards_match()) {log_event("damage_preview_guard_rejected");return false;}
+    if(InterlockedCompareExchange(&installed,0,0))return false;
+    if(!guards_match()) {
+        // compat1210d: name the first range that differs (damage_preview_profile.h guards[]) so a refusal next to another mod is traceable.
+        unsigned bad=0;
+        for(;bad<sizeof(guards)/sizeof(guards[0]);++bad) {
+            unsigned long long h=0xCBF29CE484222325ull;
+            for(unsigned i=0;i<guards[bad].size;++i)h=(h^image[guards[bad].rva+i])*0x100000001B3ull;
+            if(h!=guards[bad].hash)break;
+        }
+        log_event("damage_preview_guard_rejected",bad,bad<sizeof(guards)/sizeof(guards[0])?guards[bad].rva:0u,0);return false;
+    }
     layout_client::Transaction tx;
     if(layout_client::call(GA(GA_7F7C51),reinterpret_cast<void *>(&refresh<0>),reinterpret_cast<void **>(&next_refresh[0]))<=0 ||
        layout_client::call(GA(GA_7FC6CD),reinterpret_cast<void *>(&refresh<1>),reinterpret_cast<void **>(&next_refresh[1]))<=0) {

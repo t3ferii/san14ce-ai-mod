@@ -153,7 +153,7 @@ static bool publish() { COST_SCOPE("ambush:publish");
 
 #if defined(SPLIT_COMBAT) && !defined(SPLIT_MODULE_FIXTURE)
 // The convenience module asks once at install; nullptr = wrong version or the switch is off.
-extern "C" __declspec(dllexport) AmbushTable *__cdecl SAN14CombatAmbush(unsigned version) { COST_SCOPE("SAN14CombatAmbush");
+static AmbushTable *__cdecl SAN14CombatAmbush(unsigned version) { COST_SCOPE("SAN14CombatAmbush");
     return version==kAmbushVersion && mod_features.ambush && ambush_hook::ready?&ambush_hook::shared:nullptr;
 }
 #endif

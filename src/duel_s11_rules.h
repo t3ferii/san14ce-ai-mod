@@ -32,13 +32,113 @@ inline constexpr int kSlotEnabled[8] = {1, 1, 1, 0, 1, 1, 0, 0};
 // Commands for step(). Specials map to San11 action ids 0, 1, 2, 4, 5; CmdRetreat to action 3 (legal only with Config::retreat).
 enum Command : int {
     CmdAi = -1, CmdStance0 = 0, CmdStance1 = 1, CmdStance2 = 2, CmdStance3 = 3,
-    CmdSpecial1 = 4, CmdAttackBuff = 5, CmdDefenseBuff = 6, CmdSpecial2 = 7, CmdSpecial3 = 8, CmdSwap = 9, CmdRetreat = 10
+    CmdSpecial1 = 4, CmdAttackBuff = 5, CmdDefenseBuff = 6, CmdSpecial2 = 7, CmdSpecial3 = 8, CmdSwap = 9, CmdRetreat = 10,
+    CmdAct0 = 11, CmdAct5 = 16     // deviation (Config::rps): the six actions (Act), CmdAct0 + act
 };
 constexpr int command_action(int cmd) {
     return cmd == 4 ? 0 : cmd == 5 ? 1 : cmd == 6 ? 2 : cmd == 7 ? 4 : cmd == 8 ? 5 : cmd == 10 ? 3 : -1;
 }
-// San14 round codes (3747A0 block): Counter is never produced, San11 has no counter-attack.
+// San14 round codes (3747A0 block): Counter is never produced by San11 (no counter-attack); the rps exchange uses it for 회피반격.
 enum Code : int { CodeNormal = 0, CodeCrit = 1, CodeBlock = 2, CodeCounter = 3 };
+
+// ---------------------------------------------------------------- rps exchange (deviation, Config::rps)
+// User 2026-12-11 「일기토는 가위 바위 보구조여야 한다고 생각해 … 공격 - 빠른공격, 느린공격 / 방어 - 수비, 회피 후 반격 / … 각 행동마다
+// 2가지씩 6가지 경우의수를 세워놓고 상성을 정해보자」 (「6개 한번에 가자」, 「추천안대로 진행해」): the regular exchange becomes both sides
+// picking one action at once. 2026-12-17: five actions of two cells each (허초 and 기 모으기 became 기세), see below. Specials, joins,
+// switches, retreat and the 합 cap stay San11's. rps_deal(a, b) / rps_gain(a, b) = HP dealt / 투지 gained by the side playing a at even
+// strength. Five actions (odd) allow an equilibrium that uses all of them; tests/duel_s11_fixture.cpp checks that no action is
+// worse than another against every action and that every action's value against the AI's base mix stays within 5 HP a 합.
+// ActIdle (local619, user 「교대는 기합처럼 투지가 안오르지만 아무행동도 안하는 행동슬롯을 쓰고」): the 합 of a switch, no action - both
+// cells open (빈틈), no 투지; never a command and never an AI pick.
+enum Act : int { ActQuick = 0, ActHeavy = 1, ActGuard = 2, ActEvade = 3, ActFocus = 4, ActCount = 5, ActIdle = 5 };
+constexpr bool act_command(int cmd) { return cmd >= CmdAct0 && cmd < CmdAct0 + ActCount; }
+// Two cells (user 2026-12-17 「행동에는 두칸이 있고 버튼은 그걸 시각화하는거지」): every action is two cells played in order against the
+// other side's two cells. 빠른 공격 = 공격 | 빈틈, 강한 공격 = 준비 | 강공, 수비 = 막기 | 막기, 반격 = 회피 | 반격, 기세 = 모으기 | 모으기.
+//   - a strike on a cell that neither blocks nor dodges lands in full (won): strength, trait power and criticals apply to it;
+//     a strike on 준비 lands x kRpsCutPct % and cuts the 강공 of the next cell
+//   - strike against strike (공격 vs 공격, 강공 vs 강공) clashes: both deal kRpsClashPct %, not won
+//   - 막기 stops 공격 and lets kRpsGuardHeavyPct % of 강공 through (not won); 회피 avoids only 공격
+//   - 반격 goes out only after a 회피 that avoided a 공격 (「회피 실패하면 공격도 안나가야 정상이야」); so 기세 always beats 수비 and
+//     반격 (「기세는 항상 수비,반격류를 이기는거야」): nothing reaches it and it gathers 투지 in both cells
+// Hits that are not won take a quarter of the strength spread and no trait power (「상성이 지면 그것들은 크게 영향을 못미치게」).
+enum Cell : int { CellAtk = 0, CellGap = 1, CellPrep = 2, CellHeavy = 3, CellBlock = 4, CellDodge = 5, CellCounter = 6, CellFocus = 7, CellNone = -1 };
+inline constexpr int kActCell[6][2] = {{CellAtk, CellGap}, {CellPrep, CellHeavy}, {CellBlock, CellBlock}, {CellDodge, CellCounter},
+                                       {CellFocus, CellFocus}, {CellGap, CellGap}};
+// local623 (user 「급습 … 상대 필살기 게이지를 1칸 소모시키고 지금모션처럼 필살기 일때 때려서 취소시키는거지. 상대 필살기 게이지가 1칸이
+// 안되면 남은 게이지를 모두 소모시키고」): 급소 (action 4) that lands takes kRpsDrain 투지 (one bar) from the other side, all of it when
+// it has less, and the hit gives that side no 투지.
+inline constexpr int kRpsDrain = 100;
+inline constexpr int kRpsQuick = 18, kRpsHeavy = 27, kRpsCounter = 25, kRpsPoke = 3, kRpsClashPct = 50, kRpsGuardHeavyPct = 40, kRpsCutPct = 125;
+inline constexpr int kGainHit = 10, kGainClash = 5, kGainBlock = 40, kGainBlockHeavy = 20, kGainDodge = 15, kGainFocus = 40;
+struct RpsCell {
+    int deal[2] = {0, 0};               // even-strength HP side s deals in this cell
+    bool won[2] = {false, false};       // the strike landed on an open cell
+    int gain[2] = {0, 0};               // 투지
+    int kind[2] = {CellNone, CellNone}; // the cell each side really played (a cut 강공 / a 반격 without a dodge = 빈틈)
+};
+struct RpsPlay { RpsCell c[2]; bool cut[2] = {false, false}; bool dodged[2] = {false, false}; };
+constexpr RpsPlay rps_play(int a, int b) {
+    RpsPlay r{};
+    const int act[2] = {a >= 0 && a <= ActIdle ? a : ActGuard, b >= 0 && b <= ActIdle ? b : ActGuard};
+    for (int k = 0; k < 2; ++k) {
+        RpsCell &c = r.c[k];
+        int pw[2] = {0, 0};
+        bool poked[2] = {false, false};
+        for (int s = 0; s < 2; ++s) {
+            int t = kActCell[act[s]][k];
+            // a 반격 without a dodge is 빈틈, but against 기세 it still pokes (user 2026-12-17 「회피후 반격이 기모으기를 마지막에 약간
+            // 막는걸로」): kRpsPoke flat, not a won cell, and the 기세 cell it lands on gathers half
+            const bool poke = t == CellCounter && !r.dodged[s] && kActCell[act[1 - s]][k] == CellFocus;
+            if ((t == CellHeavy && r.cut[s]) || (t == CellCounter && !r.dodged[s] && !poke)) t = CellGap;
+            c.kind[s] = t;
+            pw[s] = t == CellAtk ? kRpsQuick : t == CellHeavy ? kRpsHeavy : t == CellCounter ? (poke ? kRpsPoke : kRpsCounter) : 0;
+            if (poke) poked[s] = true;
+        }
+        if (pw[0] > 0 && pw[1] > 0) {
+            for (int s = 0; s < 2; ++s) { c.deal[s] = pw[s] * kRpsClashPct / 100; c.gain[s] += kGainClash; }
+        } else {
+            for (int s = 0; s < 2; ++s) {
+                if (pw[s] <= 0) continue;
+                const int o = 1 - s, to = c.kind[o];
+                const bool heavy = c.kind[s] == CellHeavy;
+                if (to == CellBlock) {
+                    c.deal[s] = heavy ? pw[s] * kRpsGuardHeavyPct / 100 : 0;
+                    c.gain[o] += heavy ? kGainBlockHeavy : kGainBlock;
+                } else if (to == CellDodge && c.kind[s] == CellAtk) {
+                    r.dodged[o] = true;
+                    c.gain[o] += kGainDodge;
+                } else {
+                    c.deal[s] = to == CellPrep ? pw[s] * kRpsCutPct / 100 : pw[s];
+                    c.won[s] = !poked[s];
+                    if (!poked[s]) c.gain[s] += kGainHit;
+                    if (to == CellPrep) r.cut[o] = true;
+                }
+            }
+        }
+        for (int s = 0; s < 2; ++s)
+            if (c.kind[s] == CellFocus && (c.deal[1 - s] == 0 || poked[1 - s])) c.gain[s] += poked[1 - s] ? kGainFocus / 2 : kGainFocus;
+    }
+    return r;
+}
+constexpr int rps_deal(int a, int b) { const RpsPlay r = rps_play(a, b); return r.c[0].deal[0] + r.c[1].deal[0]; }
+constexpr int rps_gain(int a, int b) { const RpsPlay r = rps_play(a, b); return r.c[0].gain[0] + r.c[1].gain[0]; }
+inline constexpr int kRpsMix[5] = {28, 22, 22, 16, 12};       // the AI's base mix (percent)
+// A side that lands on an opponent that dealt nothing may roll a critical (x3/2, code 1): 4 + (strength weighting - 50) / 4 + 투지 / 30
+// percent, 1..25. A mutual trade (빠른 vs 빠른) never crits.
+constexpr int rps_crit_chance(int p, int morale) {
+    const int c = 4 + (p - 50) / 4 + morale / 30;
+    return c < 1 ? 1 : c > 25 ? 25 : c;
+}
+// Even-strength damage scaled by the strength weighting p (1..99): x0.51 .. x1.49, at least 1 when the cell deals damage.
+constexpr int rps_scale(int base, int p) { return base <= 0 ? 0 : (base * (50 + p) / 100 < 1 ? 1 : base * (50 + p) / 100); }
+// The weighting a won hit is scaled by: the first kRpsEdgeFlat points off 50 count for a third (user 2026-12-17 「무력차이 +-7정도는
+// 비슷하게 승률을 맞춰줘 상성이 우세하도록」), the rest in full. A hit that is not won takes a quarter of that spread.
+inline constexpr int kRpsEdgeFlat = 3;
+constexpr int rps_edge(int p) {
+    const int d = p - 50, m = d < 0 ? -d : d, e = m <= kRpsEdgeFlat ? m / 3 : kRpsEdgeFlat / 3 + (m - kRpsEdgeFlat);
+    return 50 + (d < 0 ? -e : e);
+}
+constexpr int rps_soft(int p) { return 50 + (rps_edge(p) - 50) / 4; }
 enum EndReason : int { EndNone = 0, EndKo = 1, EndRoundCap = 2, EndHitLimit = 3, EndRetreat = 4 };
 
 struct StrategyRow { int chance, kind, x; };
@@ -260,6 +360,8 @@ struct Side {
     int buff[3] = {};                   // 0 attack, 1 defence, 2 never set by any action; -1 = until a swap
     int ai_opp = 0;                     // AI context +0x14: the opponent slot this side's AI last saw (0x4FB2A0)
     int swaps = 0;                      // deviation (scene, local305): switches this side made (commanded or AI; a join is not one)
+    int read[6] = {};                   // deviation (Config::rps): the opponent's past actions as this side's AI remembers them
+                                        // (x3/4 a 합, +4 for the action seen); never the current 합's command
 };
 struct Config {
     // deviation: scale of non-special HP damage. The request started from 1/3; the fixture's simulation (ENGINE.md) shows only
@@ -277,6 +379,8 @@ struct Config {
                                         // (Side::swaps); a join is not one, a dropped or impossible switch spends nothing; 0 = San11
     bool retreat = false;               // deviation (scene, local306, user 「퇴각 … 삼11 코드로 확인해서」, 「1B 2A 3A 4A」): action 3 has
                                         // its slot (CmdRetreat, the AI's kind 15), San11's 투지 100; the end HP goes through retreat_end
+    bool rps = false;                   // deviation (scene, user 2026-12-11): the regular exchange is the six-action rps exchange
+                                        // (rps_play); stances stay at 2 and only specials read them; false = San11
 };
 struct Duel {
     Side side[2];
@@ -297,12 +401,21 @@ struct SideResult {
     int special = -1;           // San11 action used (0, 1, 2, 4, 5), -1 none
     bool special_failed = false;    // commanded a special without enough 투지: no attack, nothing spent
     bool special_preempted = false; // commanded a legal special but the other side's ran this 합 (nothing spent)
+    bool special_guarded = false;   // deviation (cfg.rps): this side played 수비 against the other side's special (half damage)
+    int special_foe_act = -1;       // deviation (cfg.rps, local624): the action this side had picked when the other side's special ran
+    int special_drain = 0;          // deviation (cfg.rps, local623): 투지 the other side's 급소 took from this side
     int swap_out = -1, swap_in = -1;    // commanded / AI switch
     int join_in = -1;           // auto-join: the slot that came in
     int join_cut = 0;           // HP this side's fighting slot lost to a join's 무력 gap (cfg.join_cut_den), before any switch
     int retreat_cut = 0;        // HP this side's retreating fighter gave up for San14's end-HP verdict (retreat_end; shown as the
                                 // other side's damage)
-    int move = -1;              // regular exchange move of the attacking side (0..7), -1 if it did not attack
+    int move = -1;              // regular exchange move of the attacking side (0..7), -1 if it did not attack (rps: always -1)
+    int act = -1;               // deviation (Config::rps): the action this side played in the regular exchange (Act), -1 none
+    bool crit = false;          // deviation (Config::rps): this side's hit was a critical (x3/2, code 1)
+    int cell[2] = {CellNone, CellNone};     // deviation (two cells): the cell this side played in cell 1 / 2 (Cell), CellNone = not played
+    int cell_damage[2] = {0, 0};            // HP this side took off the other in each cell
+    bool cell_won[2] = {false, false};      // that hit landed on an open cell (strength, trait power, criticals applied)
+    bool cut = false, dodged = false;       // this side's 강공 was cut / its 회피 avoided a 공격
     int hits = 0, landed = 0;   // hits thrown / not dodged
     bool injured = false;       // this side's fighter took an injury level
     int hp = 0, morale = 0, stance = 0, active = 0;     // after the 합
@@ -336,6 +449,8 @@ inline bool any_buff(const Duel &d, int s) { return buff_on(d, s, 0) || buff_on(
 // 0x5083E0: action slot, 투지 cost, and the 합-count gate of action 7.
 inline bool legal(const Duel &d, int s, int action) {
     if (action < 0 || action > 7 || !(kSlotEnabled[action] || (action == 3 && d.cfg.retreat))) return false;
+    // deviation (cfg.rps, user 2026-12-17 「필살은 필살기 , 급소 두개 남기고」): only 필살기 (0), 급소 (4) and 퇴각 (3) for both sides
+    if (d.cfg.rps && action != 0 && action != 4 && action != 3) return false;
     if (d.side[s].morale < kCost[action]) return false;
     return action != 7 || d.hap > 14;
 }
@@ -529,7 +644,9 @@ inline int auto_join(Duel &d, int s) {
         const JoinRule rule = join_rule(r.sworn_or_spouse[a] != 0, r.hates_enemy[e] != 0, r.hates_ally[a] != 0,
                                         r.hated_ally_gate[a] != 0, r.loyalty_ac, r.likes_or_kin[a] != 0, r.same_e4[a] != 0,
                                         r.affinity_dist[a]);
-        if (!rule.possible || d.hap < rule.min_hap) continue;
+        // deviation (cfg.rps, local623, user 「난입을 20합넘게 안해버리네」): 0x508F80 counts landed hits (d.hap); an rps 합 of 수비 /
+        // 반격 lands none, so a run of them held every join back. The 합 count opens the gate as well.
+        if (!rule.possible || (d.cfg.rps ? imax(d.hap, d.round) : d.hap) < rule.min_hap) continue;
         if (d.rng.pct(rule.chance)) return i;
     }
     return -1;
@@ -603,15 +720,120 @@ inline void run_exchange(Duel &d, int a, RoundResult &res) {
         add_morale(d, o, ev[i].defender_gain);
     }
 }
+// ---- rps exchange (deviation, Config::rps; rps_play) ----
+// The AI's pick for side s (five actions), from what it remembers (Side::read) and never from this 합's other command: with 40 % (55 % for 냉정)
+// the best answer to the opponent's remembered mix blended with the base mix, else the base mix bent by personality (San11 +0xFC:
+// 0 소심 more 수비 / 회피반격, 2 대담 and 3 저돌 more attacks) and by HP (at 30 or less more 수비). One or two rng rolls.
+inline int rps_ai_pick(Duel &d, int s) {
+    const Side &sd = d.side[s];
+    const Fighter &f = current(d, s);
+    int read_total = 0;
+    for (int v : sd.read) read_total += v;
+    const int smart = f.personality == 1 ? 55 : 40;
+    if (read_total >= 8 && d.rng.pct(smart)) {
+        long long best = -1000000000LL;
+        int pick = ActGuard;
+        for (int a = 0; a < ActCount; ++a) {
+            long long ev = 0;
+            for (int b = 0; b < ActCount; ++b) {
+                const long long w = static_cast<long long>(kRpsMix[b]) * read_total + static_cast<long long>(sd.read[b]) * 100;
+                ev += w * ((rps_deal(a, b) - rps_deal(b, a)) * 100 + (rps_gain(a, b) - rps_gain(b, a)) * 22);
+            }
+            if (ev > best) { best = ev; pick = a; }
+        }
+        return pick;
+    }
+    int w[ActCount];
+    for (int a = 0; a < ActCount; ++a) w[a] = kRpsMix[a];
+    if (f.personality == 0) { w[ActGuard] += 8; w[ActEvade] += 4; w[ActHeavy] -= 4; }
+    else if (f.personality == 2) { w[ActQuick] += 5; w[ActHeavy] += 4; w[ActFocus] += 3; }
+    else if (f.personality == 3) { w[ActQuick] += 6; w[ActHeavy] += 8; w[ActGuard] -= 8; }
+    if (f.hp <= 30) { w[ActGuard] += 10; w[ActFocus] -= 6; }
+    int total = 0;
+    for (int &v : w) { v = imax(1, v); total += v; }
+    int r = d.rng.rand(total);
+    for (int a = 0; a < ActCount; ++a) { if (r < w[a]) return a; r -= w[a]; }
+    return ActGuard;
+}
+// Both sides' actions are known (act[s]); damage, 투지, crits and the codes of the 합. A side without an action of its own this 합
+// (a commanded switch, a failed special) plays 수비. A mutual trade that would leave a fighter at 0 lands only one hit (side s with
+// the strength weighting's chance), so a KO never comes from both rows in the same round of the block.
+inline void run_rps(Duel &d, const int act[2], RoundResult &res) {
+    const RpsPlay play = rps_play(act[0], act[1]);
+    int gain[2] = {0, 0};
+    bool crit[2] = {false, false};
+    for (int s = 0; s < 2; ++s) { res.side[s].act = act[s]; res.side[s].cut = play.cut[s]; res.side[s].dodged = play.dodged[s]; }
+    for (int k = 0; k < 2; ++k) {
+        const RpsCell &c = play.c[k];
+        int dmg[2] = {0, 0};
+        bool cr[2] = {false, false};
+        for (int s = 0; s < 2; ++s) {
+            const int o = 1 - s;
+            res.side[s].cell[k] = c.kind[s];
+            gain[s] += c.gain[s];
+            if (c.deal[s] <= 0) continue;
+            int v = rps_scale(c.deal[s], c.won[s] ? rps_edge(adv(d, s)) : rps_soft(adv(d, s)));
+            if (buff_on(d, s, 0)) v = v * 5 / 4;
+            if (buff_on(d, o, 1)) v = v * 3 / 4;
+            if (c.won[s]) {
+                v = boosted(d, s, v);
+                if (d.rng.pct(rps_crit_chance(adv(d, s), d.side[s].morale))) { v = v * 3 / 2; cr[s] = true; }
+            }
+            if (d.side[o].guard > 0) v = imax(1, v / 2);             // a 견수 timer halves what lands
+            dmg[s] = imax(1, v);
+        }
+        if (dmg[0] > 0 && dmg[1] > 0 && (dmg[0] >= current(d, 1).hp || dmg[1] >= current(d, 0).hp)) {
+            const int lander = d.rng.pct(adv(d, 0)) ? 0 : 1;
+            dmg[1 - lander] = 0; cr[1 - lander] = false;
+        }
+        for (int s = 0; s < 2; ++s) {
+            if (dmg[s] <= 0) continue;
+            const int lost = hurt(d, 1 - s, dmg[s]);
+            res.side[s].damage += lost;
+            res.side[s].cell_damage[k] = lost;
+            res.side[s].cell_won[k] = c.won[s];
+            res.side[s].hits = res.side[s].landed = 1;
+            ++d.hap;
+            if (cr[s] && lost > 0) crit[s] = true;
+        }
+        if (current(d, 0).hp <= 0 || current(d, 1).hp <= 0) break;   // the 합 ends where a fighter falls
+    }
+    for (int s = 0; s < 2; ++s) {
+        res.side[s].crit = crit[s];
+        add_morale(d, s, gain[s] + (crit[s] ? 20 : 0));
+    }
+    // codes: only the original's pairs (a 2 or 3 on one side = the other dealt 0)
+    SideResult &r0 = res.side[0], &r1 = res.side[1];
+    r0.code = r1.code = CodeNormal;
+    if (r0.damage > 0 && r1.damage > 0) return;                  // a trade: both swing
+    if (r0.damage == 0 && r1.damage == 0) {
+        // nobody landed: the side playing 수비 / 회피반격 shows the stop, else the side that did not attack, else side 1
+        auto defensive = [](int a) { return a == ActGuard || a == ActEvade; };
+        auto attacking = [](int a) { return a == ActQuick || a == ActHeavy; };
+        const int stop = defensive(act[1]) ? 1 : defensive(act[0]) ? 0 : attacking(act[0]) ? 1 : attacking(act[1]) ? 0 : 1;
+        res.side[stop].code = CodeBlock;
+        return;
+    }
+    SideResult &w = r0.damage > 0 ? r0 : r1;
+    const int wa = r0.damage > 0 ? act[0] : act[1];
+    // a critical keeps the trade scene too (user 2026-12-17 「필살기가 아닌데 필살기 모션(붕붕 돌리기) 이나왔던거같아」): the 회심 scene
+    // (code 1) is the specials' alone, the critical shows as its sticker and the won cell
+    if (wa == ActGuard) w.code = CodeCounter;   // 수비 pushing 강한 back: the 반격 scene
+    // a 반격 whose 회피 worked stays CodeNormal (local614 game run: the 반격 scene's requests are not the ids act_pose swaps, so
+    // neither fighter showed the action's motion); the trade scene carries 회피반격 26 on the winner's attack request
+}
 // 0x50AFA0: a special. Damage (0x508B90, not scaled) and the defender's 투지 are fixed first, then the cost, then the effect:
 // 1 / 2 set the user's attack / defence buff to -1 (until a swap), 4 rolls an injury, 5 rolls an injury and clears the
 // opponent's buffs. Action 0 only deals damage. Counts as one landed hit.
-inline void run_special(Duel &d, int s, int action, RoundResult &res) {
+inline void run_special(Duel &d, int s, int action, RoundResult &res, bool guarded = false) {
     const int o = 1 - s;
     Side &sd = d.side[s];
     res.side[s].special = action;
     const bool hit = special_events(action) != 0;
-    const int dmg = hit ? special_damage(adv(d, s), action, buff_on(d, s, 0), buff_on(d, o, 1), d.side[o].stance) : 0;
+    // deviation (cfg.rps, 2026-12-17): the other side played 수비 this 합 -> half of the special's damage (never cut, never dodged)
+    const int full = hit ? special_damage(adv(d, s), action, buff_on(d, s, 0), buff_on(d, o, 1), d.side[o].stance) : 0;
+    const int dmg = guarded && full > 0 ? imax(1, full / 2) : full;
+    res.side[o].special_guarded = guarded && full > 0;
     const int gain = hit ? morale_gain(d.side[o].stance, true, dmg, current(d, o).hp) : 0;
     add_morale(d, s, -kCost[action]);
     int injured = 0;
@@ -631,7 +853,11 @@ inline void run_special(Duel &d, int s, int action, RoundResult &res) {
         f.injury = imin(3, f.injury + 1);
         res.side[o].injured = true;
     }
-    add_morale(d, o, gain);
+    if (d.cfg.rps && action == 4) {                             // deviation: 급소 takes one bar (kRpsDrain) and gives none
+        res.side[o].special_drain = imin(d.side[o].morale, kRpsDrain);
+        add_morale(d, o, -kRpsDrain);
+    }
+    else add_morale(d, o, gain);
 }
 // San11 outcome -> San14 round code (docs/MANUAL_DUEL.md section 6). The contract: a side with code 2 or 3 implies the OTHER
 // side dealt 0 this 합.
@@ -686,6 +912,7 @@ inline void start(Duel &d, std::uint32_t seed) {
     for (Side &sd : d.side) {
         sd.count = imax(1, imin(3, sd.count));                  // at most 3 per side
         sd.stance = 2; sd.guard = 0; sd.charge = 0; sd.swaps = 0;
+        for (int &v : sd.read) v = 0;
         sd.buff[0] = sd.buff[1] = sd.buff[2] = 0;
         sd.morale = imax(0, imin(300, sd.morale));
         int fighting = 0, slot = 0;
@@ -750,7 +977,14 @@ inline RoundResult step(Duel &d, const int cmd[2]) {
         const int s = special_side;
         if (request[1 - s] >= 0) res.side[1 - s].special_preempted = true;
         const int action = request[s] >= 0 ? request[s] : ai_special(d, s);       // 0x507D00
-        if (action >= 0 && action < 8) run_special(d, s, action, res);             // 0x4FC790
+        bool guarded = false;
+        if (d.cfg.rps && action >= 0 && action < 8 && special_events(action) != 0) {
+            const int o = 1 - s, c = cmd[o];
+            const int foe = act_command(c) ? c - CmdAct0 : c == CmdAi ? rps_ai_pick(d, o) : -1;
+            guarded = foe == ActGuard;
+            res.side[o].special_foe_act = foe;
+        }
+        if (action >= 0 && action < 8) run_special(d, s, action, res, guarded);    // 0x4FC790
         // else: the AI wanted a special but 0x4FBFF0 found none; the cycle ends with only the timer tick (0x50BDC0 -> 0xB).
     } else {
         // 0x50BF70 works out both join candidates first; 0x50ADD0 brings them in, side 0 then side 1.
@@ -758,10 +992,10 @@ inline RoundResult step(Duel &d, const int cmd[2]) {
         for (int s = 0; s < 2; ++s)
             if (cand[s] >= 0 && cand[s] != d.side[s].active) { swap_in(d, s, cand[s]); res.side[s].join_in = cand[s]; }
         join_cut(d, res);   // deviation, off unless cfg.join_cut_den
-        // 0x507C00: manual stances first, then the AI sides'.
-        for (int s = 0; s < 2; ++s) if (cmd[s] >= CmdStance0 && cmd[s] <= CmdStance3) set_stance(d, s, cmd[s]);
+        // 0x507C00: manual stances first, then the AI sides'. deviation (cfg.rps): no stances, they stay at the start's 2.
+        for (int s = 0; s < 2; ++s) if (!d.cfg.rps && cmd[s] >= CmdStance0 && cmd[s] <= CmdStance3) set_stance(d, s, cmd[s]);
         for (int s = 0; s < 2; ++s) {
-            if (cmd[s] != CmdAi) continue;
+            if (cmd[s] != CmdAi || d.cfg.rps) continue;
             if (d.cfg.force_stance[s] >= 0) set_stance(d, s, d.cfg.force_stance[s]);
             else {
                 const int st = ai_stance(d, s);
@@ -789,10 +1023,26 @@ inline RoundResult step(Duel &d, const int cmd[2]) {
         if (failed[0] && failed[1]) attacker = -1;
         else if (failed[0]) attacker = 1;                       // deviation: no 0x509240 roll, a failed side cannot attack
         else if (failed[1]) attacker = 0;
-        else attacker = attacker_side(kStance[d.side[0].stance][0], kStance[d.side[1].stance][0], adv(d, 0), d.rng);
-        if (attacker >= 0) run_exchange(d, attacker, res);
+        else if (!d.cfg.rps) attacker = attacker_side(kStance[d.side[0].stance][0], kStance[d.side[1].stance][0], adv(d, 0), d.rng);
+        if (d.cfg.rps) {
+            // deviation (cfg.rps): both sides act at once. The AI picks after joins and switches (the look-ahead of local305 still
+            // matches: nothing before them reads the player's command) and never reads the other side's command of this 합.
+            int act[2] = {ActGuard, ActGuard};
+            for (int s = 0; s < 2; ++s) {
+                if (act_command(cmd[s])) act[s] = cmd[s] - CmdAct0;
+                else if (cmd[s] == CmdAi && !failed[s]) act[s] = rps_ai_pick(d, s);
+                if (res.side[s].swap_in >= 0) act[s] = ActIdle;   // a switch is the side's 합: no action, no 투지
+            }
+            run_rps(d, act, res);
+            for (int s = 0; s < 2; ++s) {
+                int *r = d.side[s].read;
+                for (int k = 0; k < ActCount; ++k) r[k] = r[k] * 3 / 4;
+                if (act[1 - s] < ActCount) r[act[1 - s]] += 4;
+            }
+        }
+        else if (attacker >= 0) run_exchange(d, attacker, res);
     }
-    set_codes(res);
+    if (res.side[0].act < 0 && res.side[1].act < 0) set_codes(res);
     // 0x508980: the fighting slot at HP 0 loses for its side; both at 0 = draw.
     // deviation: (San11's own rule, kept on purpose and listed in the contract) no automatic next fighter when the fighting slot falls.
     const bool dead0 = current(d, 0).hp <= 0, dead1 = current(d, 1).hp <= 0;

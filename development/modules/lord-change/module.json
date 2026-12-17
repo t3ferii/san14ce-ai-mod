@@ -18,8 +18,10 @@
  ],
  "sources": [
   "src/drawn_field.h",
+  "src/pick_window.h",
   "src/native_lord_change.inl",
-  "src/native_officer_filter.inl"
+  "src/native_officer_filter.inl",
+  "src/game_view.h"
  ],
  "tests": [
   "layout-registry",
@@ -76,6 +78,16 @@
    "dll": "layout",
    "owner": "lord_change",
    "len": 8,
+   "policy": "chain",
+   "src": "src/layout_registry.h"
+  },
+  {
+   "key": "GA_2C2CA2",
+   "kind": "call",
+   "via": "layout",
+   "dll": "layout",
+   "owner": "officer_filter",
+   "len": 5,
    "policy": "chain",
    "src": "src/layout_registry.h"
   },

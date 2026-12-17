@@ -48,7 +48,7 @@ v11.18 설정 저장 형식과 호환됩니다. 새 형식의 저장은 이 모�
 
 현재 소스: `src/expert_combat_settings.h`, `src/native_expert_settings.inl`, `src/native_expert_links.inl`, `src/native_adjacency.inl`. 검사 경로는 `expert-combat`, 소유권 변경 시 `dll-split`이다. 위 과거 2185개 수치는 당시 검사이며 이번 문서 정리에서 다시 실행하지 않았다.
 
-## 설정3: 연계 거리·안행 사거리 (local101, 2026-11-13, 실게임 미확인)
+## 설정3: 연계 거리·안행 사거리 (local101, 2026-11-13)
 
 숙련 모드 설정3에 모드 전투 규칙 두 줄이 붙는다. 「연계 효과」 아래에 「연계 거리 (3~5헥스)」, 맨 아래에 「안행 사거리 (2~3)」.
 

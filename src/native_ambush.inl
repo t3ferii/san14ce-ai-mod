@@ -1,6 +1,6 @@
-// [game_flow] ambush (매복기동, user 2026-11-11, docs/AMBUSH.md). Convenience DLL: state, tickets, sidecar and UI.
+// [game_flow] ambush (매복기동, user 2026-11-11, docs/AMBUSH.md). SAN14F_tactics.dll (s62c): state, tickets, sidecar and UI.
 // Effects (AI blindness through condition 29, half mobility) live in SAN14_CombatAI.dll (native_ambush_combat.inl);
-// this module writes the shared table that DLL exports (SAN14CombatAmbush). Without that export the feature is off.
+// this module writes the shared table that DLL hands over (combat.links ambush). Without it the feature is off.
 // Flow:
 //  1. Once per month, at the first 10-day turn (상순), a chance of 5 % + 10 % per player region lost since the last
 //     monthly roll (lost = drops of the player region count between consecutive turns). A hit = one pending offer.
@@ -12,6 +12,7 @@
 //     departs (CALL 7EE1C4 -> 1EDC30, tactic_priority's hook via sortie_screen_bridge.h) spends one ticket: his army
 //     is hidden for 60 days.
 // Player only: tickets, offers and marks belong to the player force; computer forces never get any.
+#include "host_links.h"   // combat.links (refactor stage 4.7)
 #include "ambush_shared.h"
 #include "advisor_ambush_bridge.h"
 #include "sortie_screen_bridge.h"
@@ -402,14 +403,17 @@ static void status(std::wstring &out) { COST_SCOPE("ambush:status");
         out+=L"\x1E파괴공작  ·  준비 "+std::to_wstring(destroy_tickets)+L"개\n어느 지역에서든 계략 [건물파괴]가 원래 판정에서 실패하면 준비 하나를 써서 성공으로 바꿉니다. "
              L"스스로 성공한 계략에는 쓰지 않습니다.\n";
 }
-static const advisor_bridge::AmbushHooks bridge_hooks={&tick,&badge,&offer_pending,&offer_shown,&answer,&offer_count,&ticket_count,&status,&current_offer_kind};
+static void status_page(void (*put)(void *ctx,const wchar_t *text),void *ctx) {   // advisor_ambush_bridge.h: plain C across the DLLs
+    std::wstring text;status(text);
+    if(!text.empty())put(ctx,text.c_str());
+}
+static const advisor_bridge::AmbushHooks bridge_hooks={sizeof(advisor_bridge::AmbushHooks),&tick,&badge,&offer_pending,&offer_shown,&answer,&offer_count,&ticket_count,&status_page,&current_offer_kind};
 static const sortie_bridge::Hooks sortie_hooks={&on_update,&on_leave,&on_depart};
 // Called after tactic_priority::install (registry order); the screen hooks are tactic_priority's.
 static bool install() {
-    HMODULE combat=GetModuleHandleW(L"SAN14_CombatAI.dll");
-    auto get=combat?reinterpret_cast<GetAmbushTable>(GetProcAddress(combat,"SAN14CombatAmbush")):nullptr;
-    AmbushTable *table=get?get(kAmbushVersion):nullptr;
-    if(!table || table->size!=sizeof(AmbushTable) || table->version!=kAmbushVersion) {log_event("ambush_combat_missing",combat?1u:0u,get?1u:0u,0);return false;}
+    const auto combat_link=host_links::combat_fn(&San14CombatLinksV1::ambush);   // combat.links (stage 4.7)
+    AmbushTable *table=combat_link.fn?combat_link.fn(kAmbushVersion):nullptr;
+    if(!table || table->size!=sizeof(AmbushTable) || table->version!=kAmbushVersion) {log_event("ambush_combat_missing",combat_link.loaded?1u:0u,combat_link.fn?1u:0u,0);return false;}
     if(!tactic_priority::screen_hooks_ready()) {log_event("ambush_screen_missing");return false;}
     shared=table;advisor_bridge::ambush=&bridge_hooks;sortie_bridge::extra=&sortie_hooks;
     building_destruction::ticket_use=&destroy_use;building_destruction::ticket_ready=&destroy_check;   // the CALL link is building_destruction's (destruction_ticket)

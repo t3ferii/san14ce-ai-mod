@@ -48,10 +48,18 @@
   {
    "section": "combat",
    "key": "district_intercept_block"
+  },
+  {
+   "section": "game_flow",
+   "key": "district_policy"
   }
  ],
  "installer": {
   "items": [
+   {
+    "section": "game_flow",
+    "key": "district_policy"
+   },
    {
     "section": "combat",
     "key": "district_intercept_block",

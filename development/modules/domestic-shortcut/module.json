@@ -1,0 +1,169 @@
+{
+ "schema": 2,
+ "id": "domestic-shortcut",
+ "title": "domestic-shortcut",
+ "host": "convenience",
+ "build": "split",
+ "status": "active",
+ "hub": false,
+ "alias_of": "",
+ "depends": [
+  "layout"
+ ],
+ "conflicts": [],
+ "owns": [
+  "src/native_domestic_shortcut.inl",
+  "src/domestic_shortcut_bridge.h",
+  "src/package_advisor.cpp"
+ ],
+ "sources": [
+  "src/domestic_shortcut_bridge.h",
+  "src/pick_window.h",
+  "src/native_domestic_shortcut.inl",
+  "src/package_advisor.cpp",
+  "src/package_core.h",
+  "src/native_layout_client.inl",
+  "src/native_ui_callable.inl",
+  "src/service_contracts.h",
+  "src/native_split_install.inl"
+ ],
+ "tests": [
+  "layout-registry",
+  "split-module",
+  "native-panels"
+ ],
+ "hook_owners": [
+  "domestic_shortcut"
+ ],
+ "checks": [
+  "layout-registry",
+  "split-module",
+  "native-panels"
+ ],
+ "ini": [
+  {
+   "section": "domestic",
+   "key": "area_direct"
+  },
+  {
+   "section": "domestic",
+   "key": "officer_quick"
+  }
+ ],
+ "installer": {
+  "items": [
+   {
+    "section": "domestic",
+    "key": "area_direct"
+   },
+   {
+    "section": "domestic",
+    "key": "officer_quick"
+   }
+  ]
+ },
+ "ui": [],
+ "provides": [],
+ "uses": [],
+ "hooks": [
+  {
+   "key": "GA_143F530",
+   "kind": "vt",
+   "via": "layout",
+   "dll": "layout",
+   "owner": "domestic_shortcut",
+   "len": 8,
+   "policy": "chain",
+   "src": "src/layout_registry.h"
+  },
+  {
+   "key": "GA_143F548",
+   "kind": "vt",
+   "via": "layout",
+   "dll": "layout",
+   "owner": "domestic_shortcut",
+   "len": 8,
+   "policy": "chain",
+   "src": "src/layout_registry.h"
+  },
+  {
+   "key": "GA_1441620",
+   "kind": "vt",
+   "via": "layout",
+   "dll": "layout",
+   "owner": "domestic_shortcut",
+   "len": 8,
+   "policy": "chain",
+   "src": "src/layout_registry.h"
+  },
+  {
+   "key": "GA_1441688",
+   "kind": "vt",
+   "via": "layout",
+   "dll": "layout",
+   "owner": "domestic_shortcut",
+   "len": 8,
+   "policy": "chain",
+   "src": "src/layout_registry.h"
+  },
+  {
+   "key": "GA_1441898",
+   "kind": "vt",
+   "via": "layout",
+   "dll": "layout",
+   "owner": "domestic_shortcut",
+   "len": 8,
+   "policy": "chain",
+   "src": "src/layout_registry.h"
+  },
+  {
+   "key": "GA_14418B8",
+   "kind": "vt",
+   "via": "layout",
+   "dll": "layout",
+   "owner": "domestic_shortcut",
+   "len": 8,
+   "policy": "chain",
+   "src": "src/layout_registry.h"
+  },
+  {
+   "key": "GA_72B892",
+   "kind": "call",
+   "via": "layout",
+   "dll": "layout",
+   "owner": "domestic_shortcut",
+   "len": 5,
+   "policy": "chain",
+   "src": "src/layout_registry.h"
+  },
+  {
+   "key": "GA_76FC85",
+   "kind": "call",
+   "via": "layout",
+   "dll": "layout",
+   "owner": "domestic_shortcut",
+   "len": 5,
+   "policy": "chain",
+   "src": "src/layout_registry.h"
+  }
+ ],
+ "registry": {
+  "rows": [
+   {
+    "name": "domestic_shortcut",
+    "module": "domestic-shortcut",
+    "cond": "defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)",
+    "off_id": 102,
+    "wanted": "mod_features.area_direct || mod_features.officer_quick",
+    "install": "package_rows::install(\"domestic_shortcut\")",
+    "refused": "split_feature_off(mod_features.area_direct,102,5);split_feature_off(mod_features.officer_quick,102,5)",
+    "after": [],
+    "seq": 251
+   }
+  ],
+  "subscriptions": [],
+  "unity": [],
+  "flags": []
+ },
+ "notes": ""
+}

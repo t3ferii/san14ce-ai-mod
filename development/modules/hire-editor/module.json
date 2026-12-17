@@ -1,0 +1,99 @@
+{
+ "schema": 2,
+ "id": "hire-editor",
+ "title": "hire-editor",
+ "host": "convenience",
+ "build": "split",
+ "status": "active",
+ "hub": false,
+ "alias_of": "",
+ "depends": [],
+ "conflicts": [],
+ "owns": [
+  "src/native_hire.inl",
+  "src/native_hire_picker.inl",
+  "src/native_hire_search.inl",
+  "src/native_hire_window.inl",
+  "src/package_hire.cpp",
+  "tests/hire_model_fixture.cpp",
+  "tools/build_hire_model_fixture.ps1"
+ ],
+ "sources": [
+  "src/drawn_field.h",
+  "src/hire_model.h",
+  "src/hire_settings.h",
+  "src/hire_title_bridge.h",
+  "src/native_core.inl",
+  "src/native_hire.inl",
+  "src/native_hire_picker.inl",
+  "src/native_hire_search.inl",
+  "src/native_hire_window.inl",
+  "src/native_layout_client.inl",
+  "src/native_patch_core.inl",
+  "src/native_ui_callable.inl",
+  "src/package_core.h",
+  "src/package_hire.cpp",
+  "src/package_ui_links.h",
+  "src/patch_journal.h",
+  "src/pick_window.h",
+  "src/scenario_editor_search.h",
+  "src/settings_live_signal.h"
+ ],
+ "tests": [
+  "hire-model",
+  "split-module"
+ ],
+ "hook_owners": [],
+ "checks": [
+  "hire-model",
+  "split-module"
+ ],
+ "ini": [
+  {
+   "section": "game_flow",
+   "key": "hire_editor"
+  }
+ ],
+ "installer": {
+  "items": [
+   {
+    "section": "game_flow",
+    "key": "hire_editor"
+   }
+  ]
+ },
+ "ui": [],
+ "provides": [],
+ "uses": [],
+ "hooks": [
+  {
+   "key": "GA_336B2B",
+   "kind": "jump",
+   "via": "direct",
+   "dll": "SAN14F_hire",
+   "owner": "hire",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_hire.inl"
+  }
+ ],
+ "registry": {
+  "rows": [
+   {
+    "name": "hire",
+    "module": "hire-editor",
+    "cond": "defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)",
+    "off_id": 0,
+    "wanted": "mod_features.hire_editor",
+    "install": "(package_rows::install(\"hire\"),true)",
+    "refused": "",
+    "after": [],
+    "seq": 125
+   }
+  ],
+  "subscriptions": [],
+  "unity": [],
+  "flags": []
+ },
+ "notes": ""
+}

@@ -34,7 +34,11 @@
   "tests/scenario_editor_fixture.cpp",
   "tests/scenario_editor_panel_harness.cpp",
   "distribution/fonts/NotoSansKR-Regular.ttf",
-  "distribution/fonts/NotoSansKR-Bold.ttf"
+  "distribution/fonts/NotoSansKR-Bold.ttf",
+  "src/host_api.h",
+  "src/host_services.h",
+  "src/service_contracts.h",
+  "src/host_links.h"
  ],
  "tests": [
   "scenario-editor"
@@ -44,6 +48,10 @@
   "scenario-editor"
  ],
  "ini": [
+  {
+   "section": "compat",
+   "key": "stats200"
+  },
   {
    "section": "diagnostics",
    "key": "scenario_editor_verify"
@@ -62,6 +70,11 @@
    {
     "section": "scenario_editor",
     "key": "enabled"
+   },
+   {
+    "section": "compat",
+    "key": "stats200",
+    "retired": true
    },
    {
     "section": "diagnostics",

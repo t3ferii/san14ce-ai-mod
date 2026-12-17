@@ -35,6 +35,9 @@ import g1t
 from build_patch import idrk_entry,lcsk_sections,index_entry
 from build_main_buttons import parse_body,table_entries,build_table,table_names
 from build_layouts import parse_layout,decompress
+sys.path.insert(0,str(P/'tools'))   # this checkout's own copy: the research folders put the main checkout's tools first
+import prepare_ccz_title_layout as title_layout   # compat1210: the title record (45 nodes, 「모드」 and 「고용무장 편집기」 rows) is rebuilt with the panels
+TITLE_KTID=title_layout.K
 sha=lambda b:hashlib.sha256(b).hexdigest()
 
 LIST_KTID=0xA3B4A82E
@@ -102,13 +105,16 @@ PANEL_LATE=[
     (b'Preset_zzmod_rel_cap',34,-270,292,28),      # 「관계」
 ]+[(b'Preset_zzmod_rel_line%d'%i,34,-422-22*i,292,24) for i in range(5)]+[   # 「연계 기준: 장비」, then ◎ 하후씨 ... (one node a line)
 ]+[(b'Preset_zzmod_desc%d'%i,34,-368-26*i,292,26) for i in range(3)]          # item description, wrapped by the code
-PANEL_ALL=PANEL_PRESETS+PANEL_PLATES+PANEL_LATE
+# ui1214-2 (user 「연계기준창 지워버리고 그자리에 최근 검색어를 4개까지 저장할 수 있게」): four standard buttons over the old relation box
+# (2 x 2, the box plate stays hidden), appended last so every older node keeps its number (112..115 = NRecent0..).
+PANEL_RECENT=[(b'Preset_zzmod_recent%d'%i,24+160*(i%2),-424-52*(i//2),152,48) for i in range(4)]
+PANEL_ALL=PANEL_PRESETS+PANEL_PLATES+PANEL_LATE+PANEL_RECENT
 PANEL_HIDE=(6,21,33,42,43,51)       # the delegate body's rows, divider and info line: off screen in the panel copy
 # standard-button nodes of the panel (src/native_officer_filter.inl buttons[])
 PANEL_BUTTONS=(b'Preset_zzmod_stat_pick',b'Preset_zzmod_stat_value',b'Preset_zzmod_inner_pick',b'Preset_zzmod_inner_value',
     b'Preset_zzmod_rel_link',b'Preset_zzmod_rel_sworn',b'Preset_zzmod_rel_parent',b'Preset_zzmod_rel_hate',b'Preset_zzmod_clear',
     b'Preset_zzmod_pick_ok',b'Preset_zzmod_pick_back')+tuple(b'Preset_zzmod_stat_item%d'%i for i in range(6))+tuple(
-    b'Preset_zzmod_inner_item%d'%i for i in range(8))+tuple(b'Preset_zzmod_stage%d'%i for i in range(6))
+    b'Preset_zzmod_inner_item%d'%i for i in range(8))+tuple(b'Preset_zzmod_stage%d'%i for i in range(6))+tuple(p[0] for p in PANEL_RECENT)
 # panel node -> officer_filter enum name (check_panel_pins compares every one)
 PANEL_ENUM={b'Preset_zzmod_stat_pick':'NStatPick',b'Preset_zzmod_stat_value':'NStatValue',b'Preset_zzmod_stat_ge':'NStatGe',
     b'Preset_zzmod_inner_pick':'NInnerPick',b'Preset_zzmod_inner_value':'NInnerValue',b'Preset_zzmod_rel_link':'NLink',b'Preset_zzmod_rel_sworn':'NSworn',
@@ -118,7 +124,7 @@ PANEL_ENUM={b'Preset_zzmod_stat_pick':'NStatPick',b'Preset_zzmod_stat_value':'NS
     b'Plate_zzmod_cond_cap':'NCondPlate',b'Plate_zzmod_rel_cap':'NRelPlate',b'Plate_zzmod_rel_box':'NRelBox',b'Plate_zzmod_desc_box':'NDescBox',
     b'Preset_zzmod_search_cap':'NSearchCap',b'Preset_zzmod_field_light':'NFieldLight',b'Preset_zzmod_field_txt':'NFieldTxt',
     b'Preset_zzmod_field_hint':'NFieldHint',b'Preset_zzmod_cond_cap':'NCondCap',b'Preset_zzmod_rel_cap':'NRelCap',b'Preset_zzmod_rel_line0':'NRelLine0',
-    b'Preset_zzmod_desc0':'NDesc0'}
+    b'Preset_zzmod_desc0':'NDesc0',b'Preset_zzmod_recent0':'NRecent0'}
 # Step 2 test window (docs/NATIVE_PANELS.md 4): 820x600, the same frame stretched, two tabs, a text area and two buttons.
 TEST_KTID=0x52337EC8
 TEST_NAME='06_07_03_item_en'
@@ -364,6 +370,133 @@ BOARD_ENUM=((b'frame_item','nFrameI'),(b'frame_mid','nFrameM'),(b'frame_person',
 def board_enum_text():
     names=[p[0] for p in BOARD_PRESETS]
     return ','.join('%s=%d'%(e,37+names.index(b'Preset_zzmod_awd_'+k)) for k,e in BOARD_ENUM)+',nNodes=%d'%(37+len(names))
+# compat1210 (user 2026-12-10 「우리 모드 설정을 게임 안으로 … 시작화면에 모드 버튼」, 「모드 칸 만들기는 … 한번에 가자」): the in-game mod
+# window opened from the title row 「모드」 (src/native_mod_window.inl). A list_re copy like the 명품 board: one framed list of original
+# radio rows (one radio per setting, ui_cells texts name / note / 켬·끔, orange = on), the eight tabs as one radio run, the wheel
+# scrolls (no page buttons), a slim track + thumb, a keyword chip with the clicked row's effect, 저장 / 닫기 (48 tall, 150 wide).
+MOD_KTID=0x5B813344
+MOD_NAME='11_01_01_00_info_seiryoku0_en'
+MOD_W,MOD_H=1280,872
+MOD_ROWS,MOD_TABS,MOD_THUMBS=11,8,9
+MOD_ROW_X,MOD_ROW_W,MOD_ROW_Y0,MOD_ROW_STEP=28,1196,136,52
+MOD_TRACK_H=MOD_ROWS*MOD_ROW_STEP-4
+MOD_THUMB_H=80
+MOD_TAB_W=(1228+(MOD_TABS-1)*12)//MOD_TABS   # one run of 1228 with 12 overlap: 164
+MOD_PRESETS=[
+    (b'Preset_zzmod_mod_frame_list',16,_y(120),1248,600),
+    (b'Preset_zzmod_mod_chipf_state',1000,_y(14),264,40),
+    (b'Preset_zzmod_mod_chipf_desc',16,_y(732),1248,48),
+    (b'Preset_zzmod_mod_title',24,_y(14),600,40),
+    (b'Preset_zzmod_mod_state',1004,_y(18),256,32),
+    (b'Preset_zzmod_mod_desc',32,_y(740),1216,32),
+    (b'Preset_zzmod_mod_hint',24,_y(812),900,40),
+    (b'Preset_zzmod_mod_track',MOD_ROW_X+MOD_ROW_W+4,_y(MOD_ROW_Y0),12,MOD_TRACK_H),
+]+[(b'Preset_zzmod_mod_thumb%d'%k,MOD_ROW_X+MOD_ROW_W+4,_y(MOD_ROW_Y0+k*(MOD_TRACK_H-MOD_THUMB_H)//(MOD_THUMBS-1)),12,MOD_THUMB_H) for k in range(MOD_THUMBS)]+[
+    (b'Preset_zzmod_mod_tab%d'%c,24+c*(MOD_TAB_W-12),_y(66),MOD_TAB_W,48) for c in range(MOD_TABS)]+[
+    (b'Preset_zzmod_mod_row%d'%r,MOD_ROW_X,_y(MOD_ROW_Y0+r*MOD_ROW_STEP),MOD_ROW_W,48) for r in range(MOD_ROWS)]+[
+    (b'Preset_zzmod_mod_save',942,_y(808),150,48),
+    (b'Preset_zzmod_mod_close',1106,_y(808),150,48),
+]
+# hire1217-14 (user 「0에서 100사이에 마커 두개를 두고 조절하면 좋을거같아 … 확률바는 조금 컸으면 좋겠어」): the 개성 수 page of the 고용무장
+# 편집기 (src/native_hire_window.inl) over the first five rows of this same body: three coloured parts, two gold marks with ▼ and value.
+# The parts and marks are plain coloured pieces (SOLID_PART); the
+# runtime sets their width and place (9338A0 / 932500, as the duel gauge does). The mod window hides all of them.
+HIRE_BAR_X,HIRE_BAR_W,HIRE_BAR_Y,HIRE_BAR_H,HIRE_MARK_W=76,1100,216,84,8
+HIRE_PART_RGBA=((128,128,136,255),(86,140,214,255),(96,176,104,255),(214,112,84,255))
+HIRE_PRESETS=[(b'Preset_zzmod_mod_hpart%d'%k,HIRE_BAR_X,_y(HIRE_BAR_Y),48,HIRE_BAR_H) for k in range(4)]+[   # 0개 / 1개 / 2개 / 3개 (hire1217-22)
+    (b'Preset_zzmod_mod_hmark%d'%k,HIRE_BAR_X,_y(HIRE_BAR_Y-10),4*HIRE_MARK_W,HIRE_BAR_H+20) for k in range(3)]+[
+    (b'Preset_zzmod_mod_harrow%d'%k,HIRE_BAR_X-30,_y(HIRE_BAR_Y-36),60,28) for k in range(3)]+[
+    (b'Preset_zzmod_mod_hvalue%d'%k,HIRE_BAR_X-50,_y(HIRE_BAR_Y-70),100,34) for k in range(3)]+[
+    (b'Preset_zzmod_mod_hname%d'%k,HIRE_BAR_X,_y(HIRE_BAR_Y+26),200,32) for k in range(4)]+[
+    (b'Preset_zzmod_mod_hzero',HIRE_BAR_X-40,_y(HIRE_BAR_Y+HIRE_BAR_H+6),80,30),
+    (b'Preset_zzmod_mod_hfull',HIRE_BAR_X+HIRE_BAR_W-40,_y(HIRE_BAR_Y+HIRE_BAR_H+6),80,30),
+    (b'Preset_zzmod_mod_hsum',HIRE_BAR_X+60,_y(HIRE_BAR_Y+HIRE_BAR_H+34),HIRE_BAR_W-120,34),
+    (b'Preset_zzmod_mod_hthumb',MOD_ROW_X+MOD_ROW_W+4,_y(MOD_ROW_Y0),12,MOD_THUMB_H)]   # hire1217-20: the gold scroll box of 7.6a, one node that moves
+MOD_PRESETS+=HIRE_PRESETS
+assert HIRE_BAR_Y-70>=MOD_ROW_Y0 and HIRE_BAR_Y+HIRE_BAR_H+68<=MOD_ROW_Y0+5*MOD_ROW_STEP-8,'the bar page stays inside the first five rows'
+# The runtime's node names (src/native_mod_window.inl) in MOD_PRESETS order from 37; check_panel_pins compares them.
+MOD_ENUM=((b'frame_list','nFrame'),(b'chipf_state','nChipState'),(b'chipf_desc','nChipDesc'),(b'title','nTitle'),(b'state','nState'),
+    (b'desc','nDesc'),(b'hint','nHint'),(b'track','nTrack'),(b'thumb0','nThumb0'),(b'tab0','nTab0'),(b'row0','nRow0'),(b'save','nSave'),
+    (b'close','nClose'),(b'hpart0','nBar'))
+def mod_enum_text():
+    names=[p[0] for p in MOD_PRESETS]
+    return ','.join('%s=%d'%(e,37+names.index(b'Preset_zzmod_mod_'+k)) for k,e in MOD_ENUM)+',nNodes=%d'%(37+len(names))
+# ui1213-11 (user 2026-12-13 「B로가 새로 만드는게 낫다는게 내판단이야. 내정 버튼 누를때 보여주면되잖아」, 「우리 명품창을 재설계했을때 무장
+# 초상화도 띄우고 잘했어 참고해보면 좋을거같아」): the 본성 menu's 내정 panel (src/native_domestic_shortcut.inl). A list_re copy like the
+# 명품 board: two framed columns 모병담당 / 훈련담당, each a caption tab, the square portrait in the original face frame size (140, the
+# board's math), the officer name button (opens the picker) and 해임. The two portraits use the two face records of list_re
+# (22 dummy_face_0001, 29 dummy_face_0002: parts 29 / 39) so they do not share one texture (local508 「무장무장」).
+DOM_KTID=0x11A26016
+DOM_NAME='06_03_05_naisei_city_en'
+# ui1213-24 (user 2026-12-13 「사진5에서 보이잖아 병사 랑 사기변화 (모병 훈련) 그리고 비용/월 비용/순 … 내정 담당도 한줄 넣어서
+# 다시만들면 되겠구만」): three rows like the original city screen (06_03_05_naisei_city): 내정방침 (the five original choices
+# 현상·상업·농업·병영·위임 as one radio run), 모병담당 and 훈련담당 (square portrait, name button, 해임, change and cost lines).
+DOM_W=760
+DOM_ROW_X,DOM_ROW_W=16,728
+DOM_POL_Y,DOM_POL_H=60,76
+DOM_OFF_Y,DOM_OFF_H,DOM_OFF_GAP=148,228,12   # ui1213-52: one more line (전 담당 대비) under the change line
+DOM_ORDER_Y=DOM_OFF_Y+2*DOM_OFF_H+DOM_OFF_GAP+48   # below the portrait image that hangs under its frame (as the 명품창)
+DOM_H=DOM_ORDER_Y+36+12   # ui1213-32 (user 「명령서도 몇장 쓰는지 창의 하단을 좀 넓혀서 알려줘야지」): the order line
+DOM_PIC_PAD=12
+DOM_FACE_FRAME=140
+DOM_FACE_S=0.44
+DOM_FACE_W,DOM_FACE_H=round(484*DOM_FACE_S),round(512*DOM_FACE_S)
+DOM_BTN_W=160
+DOM_SEG_N,DOM_SEG_W=5,120
+DOM_SEG_X=176
+def _dom_officer(k):
+    y0=DOM_OFF_Y+k*(DOM_OFF_H+DOM_OFF_GAP)
+    picx,picy=28+DOM_PIC_PAD,y0+16+DOM_PIC_PAD
+    cx=picx+DOM_FACE_FRAME//2
+    # ui1213-39 (user 「초상화 위치가 묘하게 테두리랑 어긋남」): local591 photo, the square sat 9 px above the frame centre with the board's
+    # -9 (horizontal centre was right), so this panel uses the original row's 38.5 without it.
+    cy=picy+DOM_FACE_FRAME//2+round(38.5*DOM_FACE_S/0.459)
+    tx=picx+DOM_FACE_FRAME+DOM_PIC_PAD+16
+    return [
+        (b'Preset_zzmod_dom_frame%d'%(k+1),DOM_ROW_X,_y(y0),DOM_ROW_W,DOM_OFF_H),
+        (b'Preset_zzmod_dom_picf%d'%k,picx-DOM_PIC_PAD,_y(picy-DOM_PIC_PAD),DOM_FACE_FRAME+2*DOM_PIC_PAD,DOM_FACE_FRAME+2*DOM_PIC_PAD),
+        (b'Preset_zzmod_dom_pic%d'%k,cx-DOM_FACE_W//2,_y(cy-DOM_FACE_H//2),DOM_FACE_W,DOM_FACE_H),
+        (b'Preset_zzmod_dom_tab%d'%k,tx,_y(y0+12),240,40),
+        (b'Preset_zzmod_dom_name%d'%k,tx,_y(y0+60),DOM_BTN_W,48),
+        (b'Preset_zzmod_dom_fire%d'%k,tx+DOM_BTN_W+12,_y(y0+60),108,48),
+        (b'Preset_zzmod_dom_chg%d'%k,tx,_y(y0+120),DOM_ROW_X+DOM_ROW_W-12-tx,32),
+        (b'Preset_zzmod_dom_cmp%d'%k,tx,_y(y0+152),DOM_ROW_X+DOM_ROW_W-12-tx,32),
+        (b'Preset_zzmod_dom_cost%d'%k,tx,_y(y0+184),DOM_ROW_X+DOM_ROW_W-12-tx,32),
+    ]
+DOM_TRAIT_X=208+DOM_BTN_W+12+108+16   # right of 해임 (tx = 208)
+# ui1213-51 (user 「개성칸 원작처럼 넓게해주면 안돼?」): the officer card (cmn_dlg_officer_new, CB7DEBFC) shows its trait chips 158 x 40
+# (records 28..31: chip 158x40, HitArea at 79,-20 152x34, mrk_base 152x34, val_fc001 144x28); the stand-alone cmn_mrker is 70 x 38.
+# cmn_mrker_en (registry key C7084970 -> layout 08788670, no PE literal: the game never loads it) has the same 7 records, so its body
+# becomes the card-sized chip (same textures, own body tables; only the sizes and the two centred offsets change).
+MRK_KTID=0x08788670
+MRK_NAME='cmn_mrker_en'
+MRK_SIZES={0:(None,None,158,40),1:(79,-20,152,34),2:(None,None,152,34),3:(None,None,144,28),4:(79,-20,158,40),5:(None,None,158,40),6:(None,None,158,40)}
+def build_wide_chip(d):
+    from build_main_buttons import node_offsets
+    out=bytearray(d);S=lcsk_sections(out);pos=node_offsets(out,S)[5]
+    rec,tabs,_=parse_body(bytes(out))
+    assert [table_names(raw) for kk,c,raw in tabs if kk==1][0]==[b'Root',b'HitArea',b'mrk_base',b'val_fc001',b'mrk_forcus',b'000_cmn_cur_waku',b'000_cmn_cur_waku_0001']
+    for i,(x,y,w,h) in MRK_SIZES.items():
+        r=bytearray(out[pos[i]:pos[i+1]]);set_xywh(r,x,y,w,h);out[pos[i]:pos[i+1]]=r
+    return bytes(out)
+DOM_PRESETS=[(b'Preset_zzmod_dom_title',24,_y(14),DOM_W-48,40),
+    (b'Preset_zzmod_dom_frame0',DOM_ROW_X,_y(DOM_POL_Y),DOM_ROW_W,DOM_POL_H),
+    (b'Preset_zzmod_dom_poltab',28,_y(DOM_POL_Y+18),140,40)]+[
+    (b'Preset_zzmod_dom_pol%d'%c,DOM_SEG_X+c*(DOM_SEG_W-12),_y(DOM_POL_Y+14),DOM_SEG_W,48) for c in range(DOM_SEG_N)]+_dom_officer(0)+_dom_officer(1)+[
+    (b'Preset_zzmod_dom_order',28,_y(DOM_ORDER_Y),DOM_ROW_W-24,36),
+    # ui1213-41 (user 「도시내정창에 도시 이름이랑 금이 얼마있는지도 우측상단에 적어줬으면해. 원작처럼」): city name and gold, title row right
+    (b'Preset_zzmod_dom_info',DOM_W-24-320,_y(14),320,40)]+[
+    # ui1213-43/46/49/51 trait: the wide original chip (MRK_NAME below), made by the runtime right of 해임 (no node here)
+    # ui1213-47 (user 「모병은 무력? 훈련은 통솔+무력 … 전담당자 대비」): the abilities the gain reads (2BF6E0 무력, 26A920 통솔·무력)
+    (b'Preset_zzmod_dom_stat%d'%k,208+150,_y(DOM_OFF_Y+k*(DOM_OFF_H+DOM_OFF_GAP)+16),DOM_ROW_X+DOM_ROW_W-12-358,36) for k in range(2)]
+assert DOM_SEG_X+(DOM_SEG_N-1)*(DOM_SEG_W-12)+DOM_SEG_W<=DOM_ROW_X+DOM_ROW_W-8,'policy run inside its row'
+# The runtime's node names (src/native_domestic_shortcut.inl) in DOM_PRESETS order from 37; check_panel_pins compares them.
+DOM_ENUM=((b'title','nTitle'),(b'frame0','nFrame0'),(b'poltab','nPolTab'),(b'pol0','nPol0'),
+    (b'frame1','nFrame1'),(b'picf0','nPicF0'),(b'pic0','nPic0'),(b'tab0','nTab0'),(b'name0','nName0'),(b'fire0','nFire0'),(b'chg0','nChg0'),(b'cmp0','nCmp0'),(b'cost0','nCost0'),
+    (b'frame2','nFrame2'),(b'picf1','nPicF1'),(b'pic1','nPic1'),(b'tab1','nTab1'),(b'name1','nName1'),(b'fire1','nFire1'),(b'chg1','nChg1'),(b'cmp1','nCmp1'),(b'cost1','nCost1'),(b'order','nOrder'),(b'info','nInfo'),(b'stat0','nStat0'),(b'stat1','nStat1'))
+def dom_enum_text():
+    names=[p[0] for p in DOM_PRESETS]
+    return ','.join('%s=%d'%(e,37+names.index(b'Preset_zzmod_dom_'+k)) for k,e in DOM_ENUM)+',nNodes=%d'%(37+len(names))
 # local504: picture and scroll nodes are copies of list_re's own image records (lesson AY: image records point into their body's
 # tables, so they are copied only inside the same body): 22 dummy_face_0001 (144, the 932D40 target), 36 000_cmn_scr_base_0000
 # (736, the original scroll track), 24 win_000_cmn_prt_face_frame (736, the thumb; local506 also the column frames, the picture
@@ -373,7 +506,10 @@ def board_enum_text():
 # frames are copies of the window's own 000_cmn_base_dialog_00 (record 3, the ornate frame of the board itself) instead of the thin
 # face-frame line; the small chips keep the line (the dialog corners need more than 36 px).
 IMAGE_SPECS={b'Preset_zzmod_awd_frame_mid':(3,736),b'Preset_zzmod_awd_picf_':(3,736),b'Preset_zzmod_awd_pic_taker':(22,144),b'Preset_zzmod_awd_pic_item':(10,144),b'Preset_zzmod_awd_track_':(36,736),b'Preset_zzmod_awd_thumb_':(35,144),b'Preset_zzmod_awd_div_':(35,144),
-             b'Preset_zzmod_awd_frame_':(24,736),b'Preset_zzmod_awd_chipf_':(24,736)}
+             b'Preset_zzmod_awd_frame_':(24,736),b'Preset_zzmod_awd_chipf_':(24,736),
+             b'Preset_zzmod_mod_track':(36,736),b'Preset_zzmod_mod_thumb':(24,736),b'Preset_zzmod_mod_frame_':(24,736),
+             b'Preset_zzmod_mod_chipf_':(24,736),b'Preset_zzmod_mod_hpart':(35,144),b'Preset_zzmod_mod_hmark':(35,144),b'Preset_zzmod_mod_hthumb':(35,144),
+             b'Preset_zzmod_dom_frame':(24,736),b'Preset_zzmod_dom_picf':(3,736),b'Preset_zzmod_dom_pic0':(22,144),b'Preset_zzmod_dom_pic1':(29,144)}
 def image_spec(name):   # the longest matching prefix wins (pic_taker before pic_)
     for k in sorted(IMAGE_SPECS,key=len,reverse=True):
         if name.startswith(k):return IMAGE_SPECS[k]
@@ -484,6 +620,21 @@ def text_spec(name):
     if name==b'Preset_zzmod_awd_note':return ('txt',1,HINT)
     if name==b'Preset_zzmod_awd_listcap':return ('cap',0,CAPTION)
     if name==b'Preset_zzmod_awd_arrow':return ('cap',1,GOLD)
+    if name==b'Preset_zzmod_dom_title':return ('cap',0,GOLD)   # ui1213-11 내정 panel
+    # ui1213-22 (user 「모병 담당 훈련담당은 지금 담당관 없는데 눌린것처럼 되잖아」): the role captions are text, not selected radios
+    if name.startswith(b'Preset_zzmod_dom_tab'):return ('cap',0,GOLD)
+    if name==b'Preset_zzmod_dom_poltab':return ('cap',1,GOLD)
+    if name.startswith(b'Preset_zzmod_dom_chg') or name.startswith(b'Preset_zzmod_dom_cmp') or name.startswith(b'Preset_zzmod_dom_cost') or name==b'Preset_zzmod_dom_order':return ('txt',0,BODY)
+    if name==b'Preset_zzmod_dom_info':return ('cap',0,GOLD)
+    if name.startswith(b'Preset_zzmod_dom_stat'):return ('txt',0,BODY)
+    if name==b'Preset_zzmod_mod_title':return ('cap',0,GOLD)   # compat1210 mod window
+    if name==b'Preset_zzmod_mod_state':return ('cap',1,CAPTION)
+    if name==b'Preset_zzmod_mod_desc':return ('txt',0,BODY)
+    if name==b'Preset_zzmod_mod_hint':return ('txt',0,HINT)
+    if name.startswith(b'Preset_zzmod_mod_harrow') or name.startswith(b'Preset_zzmod_mod_hvalue'):return ('cap',1,GOLD)   # hire1217-14
+    if name.startswith(b'Preset_zzmod_mod_hname'):return ('cap',1,(255,255,255))
+    if name in (b'Preset_zzmod_mod_hzero',b'Preset_zzmod_mod_hfull'):return ('txt',1,HINT)
+    if name==b'Preset_zzmod_mod_hsum':return ('txt',1,BODY)
     if name.startswith(b'Preset_zzmod_dlg_loy'):return ('cap',1,CAPTION)
     if name.startswith(b'Preset_zzmod_summary'):return ('txt',0,CAPTION)
     if name.startswith(b'Preset_zzmod_rel_line') or name.startswith(b'Preset_zzmod_desc'):return ('txt',0,BODY)
@@ -524,6 +675,22 @@ def build_list_anchor(d):
     struct.pack_into('<H',rec[0],54,struct.unpack_from('<H',rec[0],54)[0]+1)
     return rebuild(d,rec,tabs,S,[ANCHOR['name']],1)
 
+# hire1217-14: the gold thumb's part 55 is opaque only in its middle columns, so its edge blurs by a quarter of the drawn width: fine for an
+# 8 px bar, not for a part 600 wide. In the mod body the part of the original scroll arrow (record 35, off screen there, its only user)
+# shows those opaque columns alone, so a node is drawn over its whole width with straight edges.
+SOLID_PART,SOLID_U=50,(7/16,9/16)
+def solid_part(rec,tabs):
+    T={kk:table_entries(raw) for kk,c,raw in tabs};p4,p5=T[4][1],T[5][1]
+    assert p4[THUMB_PART][:4]==p4[SOLID_PART][:4]==bytes.fromhex('1c000000') and len(p4[SOLID_PART])==len(p4[THUMB_PART])==32
+    q,tex=struct.unpack_from('<H',p4[SOLID_PART],6)[0],struct.unpack_from('<H',p4[THUMB_PART],8)[0]
+    assert sum(1 for e in p4 if struct.unpack_from('<H',e,6)[0]==q)==1,'the solid part has its own place entry'
+    assert [i for i,r in enumerate(rec) if len(r)==144 and i<LIST_NODES and struct.unpack_from('<H',r,112)[0]==SOLID_PART]==[35]
+    v0,v1=struct.unpack_from('<f',p5[struct.unpack_from('<H',p4[THUMB_PART],6)[0]],8)[0],struct.unpack_from('<f',p5[struct.unpack_from('<H',p4[THUMB_PART],6)[0]],24)[0]
+    e4=bytearray(p4[SOLID_PART]);struct.pack_into('<H',e4,8,tex)
+    e5=p5[q][:4]+struct.pack('<8f',SOLID_U[0],v0,SOLID_U[1],v0,SOLID_U[0],v1,SOLID_U[1],v1);assert len(e5)==len(p5[q])
+    n4=list(p4);n4[SOLID_PART]=bytes(e4);n5=list(p5);n5[q]=e5
+    return [(kk,c,build_table(T[4][0],n4) if kk==4 else build_table(T[5][0],n5) if kk==5 else raw) for kk,c,raw in tabs]
+
 def build_panel(d,w=PANEL_W,h=PANEL_H,presets=PANEL_PRESETS,root_h=None):
     assert d[:8]==b'LCSK7500' and struct.unpack_from('<H',d,20)[0]==LIST_NODES
     rec,tabs,S=parse_body(d);rec=[bytearray(r) for r in rec]
@@ -546,9 +713,14 @@ def build_panel(d,w=PANEL_W,h=PANEL_H,presets=PANEL_PRESETS,root_h=None):
             if name.startswith(b'Preset_zzmod_awd_thumb_') or name.startswith(b'Preset_zzmod_awd_div_'):   # ui1210-28/30: solid middle of 000_cmn_scr_base (part 55), tinted gold
                 struct.pack_into('<H',rec[-1],112,THUMB_PART)
                 for k in range(4):rec[-1][64+4*k:68+4*k]=bytes(THUMB_RGBA if b'thumb' in name else DIV_RGBA)
+            if name.startswith((b'Preset_zzmod_mod_hpart',b'Preset_zzmod_mod_hmark',b'Preset_zzmod_mod_hthumb')):   # hire1217-14: solid over its whole width
+                struct.pack_into('<H',rec[-1],112,SOLID_PART)
+                rgba=HIRE_PART_RGBA[int(name[-1:])] if b'hpart' in name else THUMB_RGBA
+                for k in range(4):rec[-1][64+4*k:68+4*k]=bytes(rgba)
         else:rec.append(node_record(rec[COPY_SOURCE],name,LIST_NODES+n,parent,x,y,pw,ph))
         if kids[n]:struct.pack_into('<H',rec[-1],54,kids[n])
     struct.pack_into('<H',rec[1],54,struct.unpack_from('<H',rec[1],54)[0]+sum(1 for p in presets if len(p)<=5))
+    if presets is MOD_PRESETS:tabs=solid_part(rec,tabs)
     return rebuild(d,rec,tabs,S,[p[0] for p in presets],len(presets))
 
 def build_officer_panel(d):   # local475: the officer filter panel on the delegate body (caption plate available there)
@@ -567,9 +739,9 @@ def build_officer_panel(d):   # local475: the officer filter panel on the delega
     at=DELEGATE_NODES
     for name,x,y,pw,ph in PANEL_PRESETS:rec.append(node_record(rec[DELEGATE_SOURCE_PRESET],name,at,1,x,y,pw,ph));at+=1
     for name,x,y,pw,ph in PANEL_PLATES:rec.append(copy_preset(rec[DELEGATE_PLATE_SOURCE],at,1,x,y,pw,ph));at+=1
-    for name,x,y,pw,ph in PANEL_LATE:rec.append(node_record(rec[DELEGATE_SOURCE_PRESET],name,at,1,x,y,pw,ph));at+=1
+    for name,x,y,pw,ph in PANEL_LATE+PANEL_RECENT:rec.append(node_record(rec[DELEGATE_SOURCE_PRESET],name,at,1,x,y,pw,ph));at+=1
     struct.pack_into('<H',rec[1],54,struct.unpack_from('<H',rec[1],54)[0]+len(PANEL_ALL))
-    return rebuild(d,rec,tabs,S,[p[0] for p in PANEL_ALL],len(PANEL_PRESETS)+len(PANEL_LATE),len(PANEL_PLATES))
+    return rebuild(d,rec,tabs,S,[p[0] for p in PANEL_ALL],len(PANEL_PRESETS)+len(PANEL_LATE)+len(PANEL_RECENT),len(PANEL_PLATES))
 
 def build_delegate(d):
     assert d[:8]==b'LCSK9500' and struct.unpack_from('<H',d,20)[0]==DELEGATE_NODES,'unexpected 06_07_01_jinji_search_cn'
@@ -609,7 +781,7 @@ def build_delegate(d):
     struct.pack_into('<H',rec[1],54,struct.unpack_from('<H',rec[1],54)[0]+len(DELEGATE_ALL))
     return rebuild(d,rec,tabs,S,[p[0] for p in DELEGATE_ALL],len(DELEGATE_PRESETS)+len(DELEGATE_LATE),len(DELEGATE_PLATES)+len(DELEGATE_LINES))
 
-def check_body(new,old,added,expect_names,added144=0,added736=0):
+def check_body(new,old,added,expect_names,added144=0,added736=0,solid=False):
     nrec,ntabs,nS=parse_body(new);orec,otabs,oS=parse_body(old)
     count=len(orec)+added+added144+added736
     assert list(nS)==list(oS) and len(nrec)==count and struct.unpack_from('<H',new,20)[0]==count
@@ -619,6 +791,10 @@ def check_body(new,old,added,expect_names,added144=0,added736=0):
     for (kn,cn,tn),(ko,co,to) in zip(ntabs,otabs):
         assert kn==ko
         if kn==1:assert table_names(tn)==table_names(to)+expect_names
+        elif solid and kn in (4,5):   # solid_part: one entry of each table, same length
+            a,b=table_entries(tn)[1],table_entries(to)[1];diff=[i for i in range(len(b)) if a[i]!=b[i]]
+            want=SOLID_PART if kn==4 else struct.unpack_from('<H',table_entries(next(t for k,c,t in otabs if k==4))[1][SOLID_PART],6)[0]
+            assert len(a)==len(b) and len(tn)==len(to) and diff==[want],('solid part',kn,diff)
         else:assert tn==to,('nested table changed',kn)
     # Header decimal +24/+26/+28/+30: 88/144/224/736 record counts. The original 144 count can differ (Blur), so compare deltas.
     o4=struct.unpack_from('<4H',old,24);n4=struct.unpack_from('<4H',new,24)
@@ -638,7 +814,7 @@ def check_body(new,old,added,expect_names,added144=0,added736=0):
 def check_panel_pins():
     """local464 regression pin: panel width, standard button sizes, and the runtime's button table (all style 3, kind 0) and kPanelW."""
     assert PANEL_W==360 and ANCHOR['w']==PANEL_W,'officer_filter panel width must stay 360 (MOD_DEV_LESSONS local464)'
-    byname={p[0]:p for p in PANEL_PRESETS}
+    byname={p[0]:p for p in PANEL_ALL}
     for n in PANEL_BUTTONS:
         _,x,y,w,h=byname[n]
         assert h==STD_BUTTON_H and w>=STD_BUTTON_MIN_W,('standard button too small',n,w,h)
@@ -660,6 +836,20 @@ def check_panel_pins():
     # the text (officer_inline) and take their own presses; no 「× 지우기」 button (the drawn field has its ×)
     # local471: the word and the number are the original labels 58/59 (no drawn fields; they close with the list), presses by node rect
     assert 'put(state.button[NStatValue],' in src and 'field_rects::hit(hwnd,lp)' in src ,'field = text records, presses by rect (local477)'
+    # ui1214-1..4 (user 「검색어1, 검색어2, 검색어3, .. 이렇게 연결하면 or처럼」「연계기준창 지워버리고 그자리에 최근 검색어를 4개까지」
+    # 「연계누르면 … 연계탭 … 내면누르면 내면탭 의형제누르면 관계탭」, 2026-12-14 「진행」): pins of the confirmed behaviour
+    assert re.search(r"c==L','\s*\|\|\s*c==0xFF0C",src),'search word cut at 「,」 and 「，」 (OR terms)'
+    assert 'kRecent=4' in src and 'NRecent0=112' in src and 'kPanelNodes=116' in src,'four recent-word buttons, panel nodes 112..115'
+    assert len(PANEL_RECENT)==4 and all(n[0] in PANEL_BUTTONS for n in PANEL_RECENT),'recent buttons are bound standard buttons'
+    assert 'show_node(NRelBox,false)' in src,'the relation base box stays hidden (replaced by recent words)'
+    assert 'GA(GA_523920)' in src and 'GA_85FC00' not in src and 'GA(GA_2DE5B0)' in src and 'GA(GA_2DE3F0)' in src and 'GA_2F4360' not in src and 'kMsgLink=0x235,kMsgPersonal=0x451,kMsgInner=0x7E8' in src,\
+        'a press goes to 연계 / 개인 / 내면 by the original tab select (2DE5B0 / 2DE3F0 as 2F3C60 / 2F3C40), never the column sort 2F4360'
+    assert 'want_tab=r==RLink?extra_tabs::kMsgLink:extra_tabs::kMsgPersonal' in src and 'want_tab=extra_tabs::kMsgInner' in src,'연계 -> 연계 tab, 의형제/부모/혐오 -> 개인, 내면 -> 내면'
+    assert 'kTabsCall=GA(GA_2C2CA2)' in src,'extra tabs are added before 2C2BA0 builds the tab bar (ui1214-7: 2C3214 was after it, no buttons)'
+    assert 'GA(GA_2F0A80))(dialog,&keep)' in src,'selection restored by the base 2F0A80, never the sortie 7E8F30 (ui1214-6 repeated unit slots)'
+    assert 'extra_tabs::greyed' in src and 'pointer(config,0x38)' not in src,'greyed rows copied during 2C2BA0, never read later (ui1214-5 crash)'
+    assert 'GA(GA_2D8BF0)' in src and 'go_back(dialog)' in src,'연계 headers rebuilt, relation off goes back (ui1214-8)'
+    assert 'layout_client::ui_forget(nullptr)' in src,'v18.3.3: the last open pane is forgotten in the Layout ledger before a new one (ledger full -> 도시 내정 창 failed)'
     # local480 (user 「원작 ui에 검색창만 코드로」): the white field is code-drawn (drawn_field), the 931AB0 image call made every copied
     # plate look like the field (local479 photo); the field follows its window, not a frame timeout
     assert 'GA_931AB0' not in src and 'drawn_field::publish(drawn_field::SOfficerList' in src,'drawn field, no image call (local480)'
@@ -712,6 +902,36 @@ def check_panel_pins():
     # recall (ruler + item -> award_transfer -> warehouse), refused for warehouse and ruler items
     assert 'Obj pair[]={ruler,item};' in board_src and 'ruler==holder' in board_src and 'award_stored(item)' in board_src,'해제 = original recall'
     assert not any(p[0].startswith(b'Preset_zzmod_awd_line') or p[0]==b'Preset_zzmod_awd_pic_giver' for p in BOARD_PRESETS),'no bottom strip (ui1210-13)'
+    # compat1210 mod window (title row 「모드」): a list_re copy with the board's parts (UI_ADD_GUIDE 7.6a), node numbers from MOD_ENUM
+    mw_=(P/'src/native_mod_window.inl').read_text(encoding='utf-8')
+    assert mod_enum_text() in mw_,('mod window node numbers',mod_enum_text())
+    dw_=(P/'src/native_domestic_shortcut.inl').read_text(encoding='utf-8')
+    assert dom_enum_text() in dw_,('내정 panel node numbers',dom_enum_text())   # ui1213-11
+    assert 'kTraitX=%d,'%DOM_TRAIT_X in dw_ and 'kRowY=%d,kRowStep=%d'%(DOM_OFF_Y,DOM_OFF_H+DOM_OFF_GAP) in dw_,'trait chip beside 해임 (ui1213-49/51)'
+    # s65 (refactor1214-38): the layout names moved to the header layout_wait reads them ahead from
+    br_=(P/'src/pick_window.h').read_text(encoding='utf-8')
+    assert 'kPanelLayout[]="%s",kChipLayout[]="%s",kListLayout[]="00_03_00_list_re"'%(DOM_NAME,MRK_NAME) in br_ and \
+        'kPanelName=pick_window::kPanelLayout;' in dw_ and 'kChipName=pick_window::kChipLayout;' in dw_,'본성 panel layout names'
+    # local587 verified by the user (2026-12-13 「잘되네」, ui1213-12/14), restored by ui1213-40 (「결정버튼 두번눌러서 월드맵으로복귀하는건
+    # 유지하기로 했어」): area 지역내정 = no camera move, the 지역담당 picker first, after 결정 the original flow; nothing hidden.
+    assert 'return fake_camera;' in dw_ and 'if(ours) {p->area=area;pending_area=area;}' in dw_ and dw_.count('GA(GA_772350))(state);')==2 and 'uint64_t __fastcall area_enter(Obj state)' in dw_ and 'GA_76B9C0' not in dw_ and 'area_pick=600;' in dw_,'area path: camera skip + picker first (local587)'
+    # ui1213-55: the area screen hidden only while its picker is up, shown again by any of five signals (ui1213-30: never stay blank)
+    assert 'ui_show(layout,0)' not in dw_ and 'ui_move(layout' not in dw_ and 'hold_' not in dw_ ,'area: original screen at once with its own picker in the same frame, nothing hidden or moved (ui1213-59)'
+    assert 'GA_14501E0' not in dw_ and 'GA_14416A8' not in dw_ and 'GA(GA_743290)' not in dw_,'area path: original flow after 결정 (ui1213-14, local587)'
+    assert 'kName[]="%s"'%MOD_NAME in mw_ and 'ui_window(' not in mw_ and 'ui_label(' not in mw_,'mod window = layout copy, text records only'
+    assert 'kRows=%d,kTabs=%d,kThumbs=%d'%(MOD_ROWS,MOD_TABS,MOD_THUMBS) in mw_,'mod window counts'
+    assert 'for(int k=nBar;k<nNodes;++k)layout_client::ui_node_visible(p,k,0);' in mw_,'hire1217-14: the bar page is hidden in the mod window'
+    hw_=(P/'src/native_hire_window.inl').read_text(encoding='utf-8')
+    hn=[p[0][len(b'Preset_zzmod_mod_'):].decode() for p in MOD_PRESETS];hi=lambda k:37+hn.index(k)
+    assert 'nPart0=%d,nMark0=%d,nArrow0=%d,nValue0=%d,nName0=%d,nZero=%d,nFull=%d,nSum=%d,nGold=%d,nNodes=%d'%(*[hi(k) for k in ('hpart0','hmark0','harrow0','hvalue0','hname0','hzero','hfull','hsum','hthumb')],37+len(hn)) in hw_,'hire1217-14: bar nodes'
+    assert 'kTrackX=%d,kTrackY=%d,kTrackH=%d,kGoldH=%d'%(MOD_ROW_X+MOD_ROW_W+4,MOD_ROW_Y0,MOD_TRACK_H,MOD_THUMB_H) in hw_,'hire1217-20: scroll track'
+    assert 'kBarX=%d,kBarW=%d,kBarY=%d,kBarH=%d,kMarkW=%d'%(HIRE_BAR_X,HIRE_BAR_W,HIRE_BAR_Y,HIRE_BAR_H,HIRE_MARK_W) in hw_,'hire1217-14: bar place'
+    assert 'WM_MOUSEWHEEL' in mw_ and 'ui_cells(w.row[r],kCell,kCells)' in mw_ and 'make(nRow0+r,cRow0+r,0x13,1)' in mw_,'one radio per row, wheel scroll'
+    assert 'ui_hover_reset(' in mw_ and 'ui_activate(p)' in mw_,'hover reset every frame, window registered (vt+0x38)'
+    m=re.search(r'cTab0=(\d+),cRow0=(\d+),cSave=(\d+),cClose=(\d+)',mw_);t0,r0,sv,cl=map(int,m.groups())
+    taken=set(range(t0,t0+MOD_TABS))|set(range(r0,r0+MOD_ROWS))
+    assert sv not in taken and cl not in taken and sv!=cl and 'make(nSave,cSave,3,0)' in mw_ and 'make(nClose,cClose,3,0)' in mw_,'저장 / 닫기 codes'
+    assert all(p[3]>=108 and p[4]==48 for p in MOD_PRESETS if p[0] in (b'Preset_zzmod_mod_save',b'Preset_zzmod_mod_close')),'standard buttons 48 tall, 108+ wide'
     assert [p[1:] for p in BOARD_PRESETS if p[0].startswith(b'Preset_zzmod_awd_frame_')]==[(x,-60,w,676) for x,w in BOARD_FRAMES],'three framed columns'
     assert 'hold(false);b=Board()' in board_src and board_src.count('hold(false)')>=3,'wheel hold released on every way out'
     # row cells line up with the header tabs (each cell starts on its tab's left edge or inside it)
@@ -745,7 +965,9 @@ def check_panel_pins():
     # officer the original rule 1F16B0 changes (not 234FF0 / kin without hate / 애호)
     assert 'GA(GA_35EE80)' in board_src and 'r.keeps_loyalty=keeps_loyalty(p)' in board_src and 'GA(GA_234880)' in board_src and 'r.loyal>100' not in board_src,'ui1210-41: hidden loyalty shown, kept officers do not rise'
     # ui1210-43 (local519, 1안 「역제안대로 해줘」): 「첫 효과 외 N」, ability·special on one bar, the editor trait on its own bar, 「+개성」 for the taker
-    assert '"SAN14EditorExtraTrait"' in board_src and 'L" 외 "' in board_src and 'L"개성 "+it->trait_name' in board_src and 'slot=L"+"+it->trait_name' in board_src,'ui1210-43: item effects and trait (1안)'
+    # the trait export name now lives in host_links.h (SAN14_EXT_ITEM_TRAIT); the board reaches it through host_links::ItemTrait
+    _host_links_src=(P/'src/host_links.h').read_text(encoding='utf-8')
+    assert 'host_links::ItemTrait' in board_src and 'link.trait(1,id)' in board_src and 'SAN14_EXT_ITEM_TRAIT' in _host_links_src and 'L" 외 "' in board_src and 'L"개성 "+it->trait_name' in board_src and 'slot=L"+"+it->trait_name' in board_src,'ui1210-43: item effects and trait (1안)'
     lui_=(P/'src/native_layout_ui.inl').read_text(encoding='utf-8');hr_=lui_[lui_.index('svc_ui_hover_reset'):];hr_=hr_[:hr_.index(chr(10)+'}')]
     assert 'input+0x170' in hr_ and 'GA_86D640' not in hr_,'ui1210-40: hover = input manager +0x170 (875FF0), not 86D640 (+0x178, the clicked control)'
     # ui1210-44 (local519, user-confirmed 2026-12-10 「응응 다확인했어」): the original 관직 screen's column 10 (공로랭크) becomes 「개성」 through the
@@ -837,21 +1059,33 @@ def check_panel_pins():
 
 def main():
     check_panel_pins()
-    src=P/'build/input_package'
+    # ui1213-17 (2026-12-13): the staged bank is the installed runtime's (install_local.py writes RT/build/input_package); the
+    # checkout's own build/input_package may be an old copy (main had a 2026-12-11 folder, not a junction, so local588's record
+    # 0x11A26016 was missing there and the original index read pointed at our bank).
+    from san14_paths import RUNTIME
+    src=RUNTIME/'build/input_package' if (RUNTIME/'build/input_package/traits9_layout.json').is_file() else P/'build/input_package'
     sj=json.loads((src/'traits9_layout.json').read_text(encoding='utf-8'));sb=(src/'traits9_layout.bin').read_bytes()
     assert sha(sb)==sj['bank_sha256']
     records=[dict(x) for x in sj['records']]
-    ours=(LIST_KTID,PANEL_KTID,TEST_KTID,DELEGATE_KTID,PICK_KTID,FACE_ROW_KTID,LEARN_KTID,BOARD_KTID)
-    # Rebuild from a package that already holds this script's output: drop our records at the bank tail.
+    ours=(LIST_KTID,PANEL_KTID,TEST_KTID,DELEGATE_KTID,PICK_KTID,FACE_ROW_KTID,LEARN_KTID,BOARD_KTID,MOD_KTID,DOM_KTID,MRK_KTID,TITLE_KTID)
+    # compat1210: one --layout folder carries the title row 「모드」 and its window. An earlier install left the title record inside the
+    # bank: its row goes and its bytes stay (as prepare_ccz_title_layout.py does); the new title record joins our tail.
+    titles=sorted((r for r in records if r['ktid']==TITLE_KTID),key=lambda r:r['offset'])
+    records=[r for r in records if r['ktid']!=TITLE_KTID]
+    # Rebuild from a package that already holds this script's output: drop our records at the bank tail. compat1210g: that output ends
+    # with the title record right after our records (it joined our tail), so its bytes count as part of the cut.
     if records and records[-1]['ktid'] in ours:
         tail=[r for r in records if r['ktid'] in ours]
-        assert records[-len(tail):]==tail and tail[-1]['offset']+tail[-1]['size']==len(sb)
+        end=tail[-1]['offset']+tail[-1]['size']
+        for t in titles:
+            if t['offset']==end:end+=t['size']
+        assert records[-len(tail):]==tail and end==len(sb)
         cut=tail[0]['offset'];records=records[:-len(tail)];sb=sb[:cut]
     assert all(r['ktid'] not in ours for r in records),'our KTIDs elsewhere in the bank'
     assert all(r['offset']+r['size']<=len(sb) for r in records)
     # The panel name must hash to a registered key whose final layout is PANEL_KTID (no new registry rows).
     reg=json.loads((P.parent/'San14Library/docs/orig/ui_layouts.json').read_text(encoding='utf-8'))['layouts']
-    for ktid,name in ((PANEL_KTID,PANEL_NAME),(TEST_KTID,TEST_NAME),(DELEGATE_KTID,DELEGATE_NAME),(PICK_KTID,PICK_NAME),(LEARN_KTID,LEARN_NAME),(BOARD_KTID,BOARD_NAME)):
+    for ktid,name in ((PANEL_KTID,PANEL_NAME),(TEST_KTID,TEST_NAME),(DELEGATE_KTID,DELEGATE_NAME),(PICK_KTID,PICK_NAME),(LEARN_KTID,LEARN_NAME),(BOARD_KTID,BOARD_NAME),(MOD_KTID,MOD_NAME),(DOM_KTID,DOM_NAME),(MRK_KTID,MRK_NAME)):
         row=next(r for r in reg if r['layout']=='%08X'%ktid)
         assert int(row['key_hash'],16)==h31(name),('name hash',name)
         assert sum(1 for r in reg if r['layout']==row['layout'])==1 and not row.get('pe_literals')
@@ -864,7 +1098,7 @@ def main():
     n=check_body(list_new,list_old,1,[ANCHOR['name']])
     assert (n[LIST_NODES]['parent_id'],n[LIST_NODES]['x'],n[LIST_NODES]['width'])==(0,ANCHOR['x'],ANCHOR['w'])
     panel_new=build_officer_panel(dlg_old)
-    n=check_body(panel_new,dlg_old,len(PANEL_PRESETS)+len(PANEL_LATE),[p[0] for p in PANEL_ALL],len(PANEL_PLATES))
+    n=check_body(panel_new,dlg_old,len(PANEL_PRESETS)+len(PANEL_LATE)+len(PANEL_RECENT),[p[0] for p in PANEL_ALL],len(PANEL_PLATES))
     assert all(n[DELEGATE_NODES+i]['parent_id']==1 for i in range(len(PANEL_ALL)))
     assert (n[5]['width'],n[5]['height'])==(PANEL_W,PANEL_H)
     # The test window copies the same pristine list body (its own KTID's original body is only used for the IDRK entry head).
@@ -877,10 +1111,10 @@ def main():
     assert all(n[LIST_NODES+i]['parent_id']==1 for i in range(len(PICK_PRESETS)))
     for name,x,y,pw,ph in PICK_PRESETS:assert 0<=x and x+pw<=PICK_W and y<=0 and -y+ph<=PICK_H,name
     windows={}
-    for ktid,(w,h,presets) in ((LEARN_KTID,(LEARN_W,LEARN_H,LEARN_PRESETS)),(BOARD_KTID,(BOARD_W,BOARD_H,BOARD_PRESETS))):
+    for ktid,(w,h,presets) in ((LEARN_KTID,(LEARN_W,LEARN_H,LEARN_PRESETS)),(BOARD_KTID,(BOARD_W,BOARD_H,BOARD_PRESETS)),(MOD_KTID,(MOD_W,MOD_H,MOD_PRESETS)),(DOM_KTID,(DOM_W,DOM_H,DOM_PRESETS))):
         body=build_panel(list_old,w,h,presets,h+47)
         i144=sum(1 for p in presets if image_spec(p[0]) and image_spec(p[0])[1]==144);i736=sum(1 for p in presets if image_spec(p[0]) and image_spec(p[0])[1]==736)
-        n=check_body(body,list_old,len(presets)-i144-i736,[p[0] for p in presets],i144,i736)
+        n=check_body(body,list_old,len(presets)-i144-i736,[p[0] for p in presets],i144,i736,ktid==MOD_KTID)
         assert all(n[LIST_NODES+i]['parent_id']==1 for i in range(len(presets)))
         for name,x,y,pw,ph in presets:assert 0<=x and x+pw<=w and y<=0 and -y+ph<=h,name
         windows[ktid]=body
@@ -894,14 +1128,23 @@ def main():
     for name,x,y,pw,ph in DELEGATE_ALL:   # every Preset inside the frame
         assert 0<=x and x+pw<=DELEGATE_W and y<=0 and -y+ph<=DELEGATE_H,name
     face_new=build_face_row(pristine_body(FACE_ROW_KTID,sj['records']))
-    for ktid,body in ((LIST_KTID,list_new),(PANEL_KTID,panel_new),(TEST_KTID,test_new),(DELEGATE_KTID,dlg_new),(PICK_KTID,pick_new),(FACE_ROW_KTID,face_new),(LEARN_KTID,windows[LEARN_KTID]),(BOARD_KTID,windows[BOARD_KTID])):
+    mrk_old=pristine_body(MRK_KTID,sj['records']);mrk_new=build_wide_chip(mrk_old)
+    mr,_,_=parse_body(mrk_new);mo,_,_=parse_body(mrk_old)
+    assert len(mrk_new)==len(mrk_old) and [struct.unpack_from('<HH',bytes(r),44) for r in mr]==[(158,40),(152,34),(152,34),(144,28),(158,40),(158,40),(158,40)]
+    assert all(bytes(a)[:8]==bytes(b)[:8] and bytes(a)[48:]==bytes(b)[48:] for a,b in zip(mr,mo)),'only xywh change'
+    title_new=title_layout.patch(pristine_body(TITLE_KTID,sj['records']))
+    lay,_=parse_layout(title_new,TITLE_KTID)
+    assert lay['node_count']==45 and lay['parent_tree_status']=='all_indices_and_child_counts_consistent','title 45 nodes'
+    for ktid,body in ((LIST_KTID,list_new),(PANEL_KTID,panel_new),(TEST_KTID,test_new),(DELEGATE_KTID,dlg_new),(PICK_KTID,pick_new),(FACE_ROW_KTID,face_new),(LEARN_KTID,windows[LEARN_KTID]),(BOARD_KTID,windows[BOARD_KTID]),(MOD_KTID,windows[MOD_KTID]),(TITLE_KTID,title_new),(DOM_KTID,windows[DOM_KTID]),(MRK_KTID,mrk_new)):   # records already public keep their offsets; new ones go last (prepare_public_release)
         index=original_index(ktid,sj['records'])
         e=idrk_entry(original_raw(ktid,sj['records']),body);off=len(bank);bank+=e
         records.append(dict(ktid=ktid,offset=off,size=len(e),dsz=len(body),original_entry=base64.b64encode(index).decode()))
     meta=dict(list_layout=hex(LIST_KTID),list_nodes=LIST_NODES+1,anchor=LIST_NODES,panel_layout=hex(PANEL_KTID),
               panel_name=PANEL_NAME,panel_nodes=DELEGATE_NODES+len(PANEL_ALL),panel_first=DELEGATE_NODES,panel_source=hex(DELEGATE_SOURCE),
               panel_size=[PANEL_W,PANEL_H],presets=[p[0].decode() for p in PANEL_ALL])
-    j=dict(sj);j.update(bank_sha256=sha(bank),bank_size=len(bank),records=records,
+    j=dict(sj);j['ccz_title']=dict(layout=TITLE_KTID,node=37,art=38,nodes=45,original_sha256=title_layout.ORIGINAL,native_position=[1360,940],
+        original_menu_preserved=True,editor_node=39,editor_art=40,editor_position=[1360,840],mod_node=41,mod_art=42,mod_position=[1360,740],hire_node=43,hire_art=44,hire_position=[1360,640])
+    j.update(bank_sha256=sha(bank),bank_size=len(bank),records=records,
         replaces_ktids=sorted(set(sj.get('replaces_ktids',[]))|set(ours)),native_panels=dict(officer_filter=meta,panel_test=dict(
             layout=hex(TEST_KTID),name=TEST_NAME,nodes=LIST_NODES+len(TEST_PRESETS),first=LIST_NODES,size=[TEST_W,TEST_H],
             presets=[p[0].decode() for p in TEST_PRESETS]),delegate=dict(layout=hex(DELEGATE_KTID),name=DELEGATE_NAME,
@@ -909,7 +1152,9 @@ def main():
             presets=[p[0].decode() for p in DELEGATE_ALL]),pick=dict(layout=hex(PICK_KTID),name=PICK_NAME,
             nodes=LIST_NODES+len(PICK_PRESETS),first=LIST_NODES,size=[PICK_W,PICK_H],presets=[p[0].decode() for p in PICK_PRESETS]),
         sortie_learn=dict(layout=hex(LEARN_KTID),name=LEARN_NAME,nodes=LIST_NODES+len(LEARN_PRESETS),first=LIST_NODES,size=[LEARN_W,LEARN_H]),
-        award_board=dict(layout=hex(BOARD_KTID),name=BOARD_NAME,nodes=LIST_NODES+len(BOARD_PRESETS),first=LIST_NODES,size=[BOARD_W,BOARD_H])))
+        award_board=dict(layout=hex(BOARD_KTID),name=BOARD_NAME,nodes=LIST_NODES+len(BOARD_PRESETS),first=LIST_NODES,size=[BOARD_W,BOARD_H]),
+        mod_window=dict(layout=hex(MOD_KTID),name=MOD_NAME,nodes=LIST_NODES+len(MOD_PRESETS),first=LIST_NODES,size=[MOD_W,MOD_H]),
+        domestic_panel=dict(layout=hex(DOM_KTID),name=DOM_NAME,nodes=LIST_NODES+len(DOM_PRESETS),first=LIST_NODES,size=[DOM_W,DOM_H])))
     out=P/'build/native_panels';out.mkdir(parents=True,exist_ok=True)
     (out/'traits9_layout.bin').write_bytes(bank)
     (out/'traits9_layout.json').write_text(json.dumps(j,indent=1)+'\n',encoding='utf-8')

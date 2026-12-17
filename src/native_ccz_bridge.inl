@@ -103,5 +103,9 @@ bool install(bool block,bool critical) {
     if(!call_publish(link)){log_event("ccz_combat_publish_rejected");return false;}
     return true;
 }
+// compat1211-24: the title-screen mod window changed 매복·치명 (the CALL stays as journaled; SAN14_CCZ.dll reads the two switches).
+void reconfigure() {
+    if(ccz_module::api)ccz_module::api->configure_combat(mod_features.ccz_block,mod_features.ccz_critical);
+}
 #endif
 }

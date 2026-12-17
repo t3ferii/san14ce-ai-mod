@@ -7,9 +7,7 @@
  "status": "active",
  "hub": false,
  "alias_of": "",
- "depends": [
-  "ai"
- ],
+ "depends": [],
  "conflicts": [],
  "owns": [
   "src/native_route_display.inl",
@@ -23,7 +21,11 @@
   "src/move_days_core.inl",
   "src/route_display.hlsl",
   "src/route_display_vs.h",
-  "src/route_display_ps.h"
+  "src/route_display_ps.h",
+  "src/package_info.cpp",
+  "src/package_core.h",
+  "src/host_links.h",
+  "src/service_contracts.h"
  ],
  "tests": [
   "split-module"
@@ -58,7 +60,7 @@
     "cond": "defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)",
     "off_id": 0,
     "wanted": "mod_features.route_display",
-    "install": "(route_display::install(),true)",
+    "install": "(package_rows::install(\"route_display\"),unified_overlay::install(),true)",
     "refused": "",
     "after": [],
     "seq": 168

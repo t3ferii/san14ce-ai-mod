@@ -14,8 +14,11 @@
  ],
  "conflicts": [],
  "owns": [
+  "src/package_tactics.cpp",
   "src/sortie_screen_bridge.h",
   "tools/check_log_side_effects.py",
+  "tools/log_pure_calls.txt",
+  "tools/log_only_writes.txt",
   "src/native_tactic_memory_save.inl",
   "src/native_tactic_priority.inl",
   "src/native_tactic_priority_grid.inl",
@@ -28,8 +31,12 @@
   "tools/build_tactic_priority_fixture.ps1"
  ],
  "sources": [
+  "src/package_tactics.cpp",
+  "src/pick_window.h",
   "src/sortie_screen_bridge.h",
   "tools/check_log_side_effects.py",
+  "tools/log_pure_calls.txt",
+  "tools/log_only_writes.txt",
   "src/tactic_priority_profile.h",
   "src/native_tactic_priority.inl",
   "src/native_tactic_priority_grid.inl",
@@ -37,7 +44,7 @@
   "src/tactic_memory_store.h",
   "src/native_tactic_memory_save.inl",
   "src/layout_registry.h",
-  "src/native_merit_save.inl",
+  "src/native_save_host.inl",
   "tests/tactic_priority_fixture.cpp",
   "tools/build_tactic_priority_fixture.ps1",
   "tests/tactic_memory_fixture.cpp",
@@ -142,7 +149,7 @@
     "cond": "defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)",
     "off_id": 39,
     "wanted": "mod_features.tactic_priority || mod_features.ambush",
-    "install": "tactic_priority::install()",
+    "install": "package_rows::install(\"tactic_priority\")",
     "refused": "split_feature_off(mod_features.tactic_priority,39,5)",
     "after": [],
     "seq": 260

@@ -13,7 +13,7 @@
 
 ## 구조
 - `native_ambush.inl` (편의성 DLL, 모듈 ambush): 티켓, 제안, 토글, 보조 저장 `.ambush`(AMBH v1).
-- `native_ambush_combat.inl` (전투 DLL, 모듈 ambush-combat): CALL C39F4 → AEB40 링크 훅. export `SAN14CombatAmbush(version)`로 만료표(인물 6001명)를 공유한다.
+- `native_ambush_combat.inl` (전투 DLL, 모듈 ambush-combat): CALL C39F4 → AEB40 링크 훅. `combat.links` ambush(version)로 만료표(인물 6001명)를 공유한다.
 - 기동력 절반은 `native_sortie.inl`의 sortie_movement에서 `ambush_hook::active` 판정으로 처리한다.
 - 출진 화면 훅은 tactic_priority 한 곳만 소유한다. `sortie_screen_bridge.h`로 update/leave/depart를 전달받는다.
 - 군사 보고 연결은 `advisor_ambush_bridge.h`가 맡는다. nullptr이면 원작/이전 보고와 같다.

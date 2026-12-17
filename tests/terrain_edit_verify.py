@@ -1,3 +1,4 @@
+import sys as _s14sys;_s14sys.path.insert(0,str(__import__('pathlib').Path(__file__).resolve().parents[1]/'tools'));from san14_paths import GAME,RUNTIME  # layout-sep 2026-12-11
 import sys as _s, os as _o; _s.path.insert(0, _o.path.dirname(_o.path.abspath(__file__))); import ga_expand  # user 2026-11-05 patch resilience: sources spell addresses as GA(GA_x)
 """Independent current-EXE bytes and split ownership; offline, never executes the EXE.
 
@@ -128,11 +129,24 @@ ok(read(0x85961A, 6) == bytes.fromhex('48 8b f9 48 8b da') and read(0x85962C, 5)
 source = R.split_install_text()   # W5: install code plus the generated SplitPointer rows
 registration = source.split('static const SplitPointer split_pointers[]={', 1)[1].split('\n};', 1)[0]
 combat, convenience = registration.split('#else', 1)
+# s63b (2026-12-16): the six slots are core.stage "terrain_edit" of SAN14F_advisor.dll; the hub's table keeps none of them.
+stage = (P / 'src/native_terrain_edit_stage.inl').read_text(encoding='utf-8-sig')
+stage_rows = stage.split('static const TerrainScreenSlot terrain_screen_slots[]={', 1)[1].split('};', 1)[0]
+bridge = (P / 'src/terrain_edit_bridge.h').read_text(encoding='utf-8-sig')
+hub_order = re.search(r'const unsigned slots\[6\]=\{([^}]*)\};', source).group(1).split(',')
+parts = re.search(r'constexpr uint32_t (kDomesticClick=1u[^;]*);', bridge).group(1).split(',')
+for i, part in enumerate(parts):
+    name, value = part.split('=')
+    ok(int(value.rstrip('u')) == 1 << i, f'part bit order {name}')
+    row = next(line for line in stage_rows.splitlines() if f'terrain_edit_parts::{name},' in line)
+    ok(f'{{terrain_edit_parts::{name},{hub_order[i]},' in row, f'the hub logs the slot the stage writes for {name}')
 for slot, original in slots:
     entry = f'{{0x{slot:X},0x{original:X},'
-    ok(entry not in combat, f'combat owns no terrain slot {slot:X}')
-    ok(convenience.count(entry) == 1, f'one convenience owner {slot:X}')
-    ok(any(entry in line and 'kPointerTerrain' in line for line in convenience.splitlines()), 'terrain switch owns slot')
+    ok(entry not in registration, f'no split_pointers row for the screen slot {slot:X}')
+    ok(stage_rows.count(f',0x{slot:X},0x{original:X},') == 1, f'one owner {slot:X}')
+    # ui1213-2 (2026-12-13): the tree menu build slot 143F950 also carries the 내정 단축 city rows: its part kMenuBuild
+    # publishes it for terrain_edit OR officer_quick, and a mismatch switches both off.
+    ok(('kMenuBuild' in next(line for line in stage_rows.splitlines() if f',0x{slot:X},' in line)) == (slot == 0x143F950), 'the menu slot is the shared one')
 for slot, original in removed_slots:
     ok(f'{{0x{slot:X},' not in registration, f'removed city menu slot {slot:X} has no publisher')
     ok(struct.unpack('<Q', read(slot, 8))[0] == base+original, f'original unowned city slot {slot:X}')
@@ -149,19 +163,35 @@ native = (P / 'src/native_terrain_edit.inl').read_text(encoding='utf-8-sig')
 save = (P / 'src/native_terrain_edit_save.inl').read_text(encoding='utf-8-sig')
 for removed in ['begin_development', 'end_development', 'terrain_dev_mode', 'picker_city', 'expanded_city']:
     ok(removed not in native+ui+save+source, f'removed mode and city extension: {removed}')
-ok('0x732FC9' not in ui and '0x732C60' not in ui and '0x7AA610' not in ui, 'city wrapper, caller and fingerprints removed')
-ok('state && tile && valid(tile) && allowed(tile[0x10])' in ui and '!occupied(hex)' in ui,
+# ui1213-2 (2026-12-13): the city menu caller 732FC9 is back in menu_build_from, only as the hand-over to the domestic-shortcut
+# module's rows (domestic_shortcut_bridge::city_rows); the terrain editor itself still never extends the city menu.
+ok(ui.count('0x732FC9') == 1 and 'domestic_shortcut_bridge::city_rows' in ui, 'city caller only hands the rows to domestic_shortcut')
+ok('0x732C60' not in ui and '0x7AA610' not in ui, 'city wrapper and fingerprints removed')
+ok('state && tile && valid(tile) && allowed(tile[0x10])' in ui and '!engine()->occupied(hex)' in ui,
    'regional gate requires allowed valid unoccupied tile')
 ok('fn<int(__fastcall *)(Obj,Obj)>(0x710C50)(state,area)!=0' in ui and
    'fn<int(__fastcall *)(int)>(0x17B390)(0x3A)==0' in ui, 'native membership and input gate')
 ok('target && target==opening_tile' in ui, 'only recorded opening tile expands native hex state')
-ok('reset_ui_context();' in save, 'load cleanup retains only transient picker state')
-ok('#ifndef NO_RUNTIME_LOG\n    if(hex==HexCount && tile)hex=tile_hex(tile);\n    log_event("terrain_domestic_click"' in ui, 'regional diagnostic removed in release')
-ok('if(f.terrain_edit && !terrain_edit_guards_match())split_disable(f.terrain_edit,27);' in source, 'isolated guard disable')
+ok('reset_ui_context();' in save and "void reset_ui_context() {if(const auto *s=terrain_edit_bridge::screen)s->reset_menu();}" in native and
+   '&forget_menu,&forget_highlight}' in ui, 'load cleanup retains only transient picker state')
+# s63a (2026-12-16): engine and editing screen meet only through terrain_edit_bridge.h
+ok(not re.search(r'(?<!->)(?<![\w:])(?:check_world|apply_tile|tile_hex|occupied|active)\(', ui.replace('screen_active(', 'S(')),
+   'the screen calls the engine only through its table')
+ok(not re.search(r'\b(?:expanded_|highlight_(?:locked|obj|hex)|opening_tile)', native + save), 'the engine keeps no menu record')
+ok('#ifndef NO_RUNTIME_LOG\n    if(hex==HexCount && tile && engine())hex=engine()->tile_hex(tile);\n    log_event("terrain_domestic_click"' in ui, 'regional diagnostic removed in release')
+ok('if(f.terrain_edit && terrain_edit_stage::guards(terrain_edit_parts::kBytes))split_disable(f.terrain_edit,27);' in source, 'isolated guard disable')
+ok('if((parts&terrain_edit_parts::kBytes) && !terrain_edit_guards_match())' in stage, 'the stage checks every byte the screen relies on')
+ok('if(bad&terrain_edit_parts::kMenuBuild)split_disable(f.officer_quick,102);' in source, 'a foreign menu slot switches off both users')
+hub_stage = (P / 'src/terrain_edit_stage.h').read_text(encoding='utf-8-sig')
+ok('if(f.trace_original || !f.convenience || !there())return 0;' in hub_stage and
+   '(f.terrain_edit || f.officer_quick?terrain_edit_parts::kMenuBuild:0u)' in hub_stage, 'the shared slot goes in for either switch, never without the package')
 from hub_text import hub_text   # 2026-11-16 multi-unit refactor: hub = native_core.inl + native_patch_core.inl + native_adapter.cpp
 adapter = hub_text(P)
 import registry_text as R   # W5: includes come from the generated per-DLL lists
-ok(R.hosts('native_terrain_edit_ui.inl')==['convenience'], 'UI excluded from combat compilation')
+package = (P / 'src/package_advisor.cpp').read_text(encoding='utf-8-sig')
+ok(package.count('#include "native_terrain_edit_ui.inl"') == 1 and package.count('#include "native_terrain_edit_stage.inl"') == 1, 'the screen is compiled into SAN14F_advisor.dll')
+fixture_only = {e['file']: e.get('cond', '') for e in json.loads((P / 'development/module_registry.json').read_text(encoding='utf-8-sig'))['unity']['entries']}
+ok(all('defined(SPLIT_MODULE_FIXTURE)' in fixture_only[f] for f in ('native_terrain_edit_ui.inl', 'native_terrain_edit_stage.inl')), 'and into the convenience root for fixtures only')
 ok('feature_key(config, L"real_estate", L"terrain_edit", false)' in adapter, 'runtime config section')
 # User/Claude 2026-10-29: two-step picker within native 8/3 row limits.
 picker = re.search(r'picker_entries\[\]=\{(.*?)\n\};', ui, re.S).group(1)
@@ -191,7 +221,7 @@ contract = next(json.loads(line) for line in (P / 'research/ui_atlas/contracts.j
 ok(contract['facts']['record_stride'] == 32 and contract['facts']['create_slot'] == 0x188, 'retained menu contract')
 # The installed Steam EXE has encrypted .text. Verify its identity and unencrypted
 # slots independently; instruction checks above use the matching offline decoded image.
-installed_exe = P.parent / 'SAN14CE_KO.exe'
+installed_exe = GAME / 'SAN14CE_KO.exe'
 installed_data = installed_exe.read_bytes()
 installed_sha256 = hashlib.sha256(installed_data).hexdigest()
 ok(installed_sha256 in ('87ed4e46590e0939c9efcaef14fa0f892917604dfda86e0a4be319fccffa2d6a', '782cf229a56cdde2b95399e0e7536740b3f5e96bea702679365e4dad061abdce'), 'current installed EXE identity')

@@ -11,10 +11,16 @@
 // reachable); calling the original RVA directly would cut other mods out of the chain (design 8.0 G1).
 #include "layout_api.h"
 #include "layout_registry.h"
+#include "patch_journal.h"
 // Production convenience builds route their UI hooks through the manager. Split fixtures and the legacy integrated
 // build keep the direct path against their synthetic images (no Layout DLL there); the Layout registry fixture
 // covers the routed path.
-#if defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE) && !defined(TACTICS_FIXTURE)
+// s55a (2026-12-15, PACKAGE_RULES 1.8): a feature package (SPLIT_PACKAGE) compiles this client too, routed, but it keeps no Layout state of
+// its own: get(), remember(), current_mark() and rollback_to() are the convenience module's (core.runtime layout_api ... layout_rollback,
+// bound by package_core.h). So a moved module's registrations land in the convenience module's handle list and in the journal of the row
+// that is installing it on the same thread, exactly as when its text ran in that module; Transaction and cancel_all cover them. A
+// package never sets the Layout log sink (the convenience module's connect_log does).
+#if (defined(SPLIT_BASE) || defined(SPLIT_PACKAGE)) && !defined(SPLIT_MODULE_FIXTURE) && !defined(TACTICS_FIXTURE)
 #define LAYOUT_ROUTED 1
 #endif
 namespace layout_client {
@@ -24,7 +30,8 @@ inline INIT_ONCE once=INIT_ONCE_STATIC_INIT;
     HMODULE module=GetModuleHandleW(L"SAN14_Layout.dll");
     auto get_api=module?reinterpret_cast<GetLayoutApi>(GetProcAddress(module,"SAN14LayoutGetApi")):nullptr;
     const San14LayoutApiV1 *api=get_api?get_api(san14_layout_abi):nullptr;
-    if(api && api->version==san14_layout_abi && api->size>=sizeof(San14LayoutApiV1) && api->overlay_subscribe &&
+    // compat1211-21: rehook is the last entry; an older Layout without it still runs every UI hook (rehook_api() = nullptr then).
+    if(api && api->version==san14_layout_abi && api->size>=offsetof(San14LayoutApiV1,rehook) && api->overlay_subscribe &&
        api->wndproc_subscribe && api->wndproc_bind && api->set_log_sink && api->hook_vtable && api->hook_call &&
        api->hook_jump && api->hook_block && api->hook_span && api->hook_bytes && api->peer_for_owner) {
         found=api;
@@ -32,8 +39,26 @@ inline INIT_ONCE once=INIT_ONCE_STATIC_INIT;
     }
     return TRUE;
 }
+#ifdef SPLIT_PACKAGE
+// Unbound (an older core.runtime) = no Layout: every registration below returns 0 and the moved module's install fails as without Layout.
+[[maybe_unused]] static const San14LayoutApiV1 *get() {
+    return package_layout::api?static_cast<const San14LayoutApiV1 *>(package_layout::api()):nullptr;
+}
+#else
 [[maybe_unused]] static const San14LayoutApiV1 *get() {InitOnceExecuteOnce(&once,find_api,nullptr,nullptr);return found;}
-#ifndef NO_RUNTIME_LOG
+#endif
+// refactor stage 4.7: the slot of Layout's early 3FA342 claim (layout_api.h save_write_slot; nullptr = not claimed, or no Layout
+// with the field).
+[[maybe_unused]] static void **save_write_slot() {
+    const San14LayoutApiV1 *a=get();
+    return a && a->size>=offsetof(San14LayoutApiV1,save_write_slot)+sizeof(void *) && a->save_write_slot?a->save_write_slot():nullptr;
+}
+// compat1211-21: rehook (settings_live row toggles) only from a Layout that has it.
+[[maybe_unused]] static int (*rehook_api())(int) {
+    const San14LayoutApiV1 *api=get();
+    return api && api->size>=offsetof(San14LayoutApiV1,rehook)+sizeof(api->rehook)?api->rehook:nullptr;
+}
+#if !defined(NO_RUNTIME_LOG) && !defined(SPLIT_PACKAGE)
 // Layout decisions (installed/chained/yielded/refused/bypassed) go to this module's common log_event writer.
 [[maybe_unused]] static void __cdecl sink(const char *kind,unsigned a,unsigned b,unsigned c) {log_event(kind,a,b,c);}
 inline void connect_log() {if(const San14LayoutApiV1 *api=get())api->set_log_sink(&sink);}
@@ -44,19 +69,36 @@ inline void connect_log() {if(const San14LayoutApiV1 *api=get())api->set_log_sin
 }
 static const unsigned kMaxHandles=512;   // local236: with kMaxHooks (native_layout_core.inl)
 inline int handles[kMaxHandles];
+inline DWORD handle_threads[kMaxHandles];   // compat1210h: the registering thread; a rollback takes back only its own thread's handles
 inline unsigned handle_count;
+inline SRWLOCK handle_lock=SRWLOCK_INIT;   // compat1210h: battle_deaths registers from its 25번 wait thread too
+#ifdef SPLIT_PACKAGE
+[[maybe_unused]] static int remember(int handle) {return package_layout::remember?package_layout::remember(handle):handle;}
+#else
 [[maybe_unused]] static int remember(int handle) {
-    if(handle>0 && handle_count<kMaxHandles)handles[handle_count++]=handle;
+    AcquireSRWLockExclusive(&handle_lock);
+    if(handle>0 && handle_count<kMaxHandles) {handle_threads[handle_count]=GetCurrentThreadId();handles[handle_count++]=handle;}
+    ReleaseSRWLockExclusive(&handle_lock);
+    patch_journal::note_layout(handle);   // compat1211-21: the row being installed on this thread (settings_live toggles)
     return handle;
 }
+#endif
 // Registers one registry row. `next` (optional) is preset to the original target so a direct call before the
-// manager installs the hook still reaches the game. `drop` removes manager flags for this owner instance.
-[[maybe_unused]] static int add(unsigned rva,unsigned char kind,void *replacement,void **next,uint32_t drop=0) {
+// manager installs the hook still reaches the game. `drop` removes manager flags for this owner instance, `extra` adds some
+// (compat1210h: LAYOUT_CHAIN_RELAY for the battle deaths rows chained after 통합패치 25번).
+[[maybe_unused]] static int add(unsigned rva,unsigned char kind,void *replacement,void **next,uint32_t drop=0,uint32_t extra=0) {
     const San14LayoutApiV1 *api=get();
     const LayoutRow *row=row_for(rva);
     if(!api || !row || row->kind!=kind || !replacement || !image) {log_event("layout_register_rejected",rva,api?1u:0u,row?1u:0u);return 0;}
     if(next)*next=image+row->original;
-    const uint32_t flags=row->flags&~drop;
+    const uint32_t flags=(row->flags&~drop)|extra;
+#ifdef SPLIT_PACKAGE
+    // s56a: a whitelist slot must hold a function of the convenience module; its entry calls this package's replacement (package_entry.h).
+    if(flags&LAYOUT_NEED_WHITELIST) {
+        replacement=package_layout::entry?package_layout::entry(rva,replacement):nullptr;
+        if(!replacement) {log_event("layout_entry_unavailable",rva);return 0;}
+    }
+#endif
     int handle=0;
     switch(kind) {
     case LR_VT:handle=api->hook_vtable(row->owner,row->rva,row->original,replacement,next,flags);break;
@@ -67,7 +109,7 @@ inline unsigned handle_count;
     return remember(handle);
 }
 [[maybe_unused]] static int vt(unsigned slot,void *replacement,void **next,uint32_t drop=0) {return add(slot,LR_VT,replacement,next,drop);}
-inline int call(unsigned site,void *replacement,void **next,uint32_t drop=0) {return add(site,LR_CALL,replacement,next,drop);}
+inline int call(unsigned site,void *replacement,void **next,uint32_t drop=0,uint32_t extra=0) {return add(site,LR_CALL,replacement,next,drop,extra);}
 inline int jump(unsigned site,void *replacement,void **next,uint32_t drop=0) {return add(site,LR_JUMP,replacement,next,drop);}
 // Block, span and raw-byte registrations (owner and flags given by the caller; the blocklist applies).
 inline int block(const char *owner,unsigned rva,const unsigned char *expect,unsigned len,void *relay,uint32_t flags) {
@@ -107,22 +149,41 @@ inline bool names_wanted() {
 // publish a partial owner that never learned its missing hooks (design G4). `done=true` keeps the registrations.
 // 2026-11-05 local3 (user: a failed optional feature switches only itself off): `current_mark()` before a feature's registrations,
 // `rollback_to(mark)` takes exactly that feature's still unpublished registrations back; every other owner stays registered.
-inline unsigned current_mark() {return handle_count;}
+#ifdef SPLIT_PACKAGE
+inline unsigned current_mark() {return package_layout::mark?package_layout::mark():0;}
+[[maybe_unused]] static void rollback_to(unsigned mark) {if(package_layout::rollback)package_layout::rollback(mark);}
+#else
+inline unsigned current_mark() {
+    AcquireSRWLockShared(&handle_lock);const unsigned n=handle_count;ReleaseSRWLockShared(&handle_lock);
+    return n;
+}
+// compat1210h: another thread's registrations after the mark (battle_deaths' 25번 wait thread) stay registered and move down.
 [[maybe_unused]] static void rollback_to(unsigned mark) {
     const San14LayoutApiV1 *api=get();
-    if(api)for(unsigned i=handle_count;i>mark;--i)api->unhook(handles[i-1]);
-    if(handle_count>mark)handle_count=mark;
+    const DWORD me=GetCurrentThreadId();
+    AcquireSRWLockExclusive(&handle_lock);
+    if(handle_count>mark) {
+        unsigned kept=mark;
+        for(unsigned i=handle_count;i>mark;--i)if(handle_threads[i-1]==me && api) {api->unhook(handles[i-1]);patch_journal::forget_layout(handles[i-1]);}
+        for(unsigned i=mark;i<handle_count;++i)
+            if(handle_threads[i]!=me) {handles[kept]=handles[i];handle_threads[kept]=handle_threads[i];++kept;}
+        handle_count=kept;
+    }
+    ReleaseSRWLockExclusive(&handle_lock);
 }
+#endif
 struct Transaction {
     unsigned mark;bool done;
-    Transaction():mark(handle_count),done(false) {}
+    Transaction():mark(current_mark()),done(false) {}
     ~Transaction() {if(!done)rollback_to(mark);}
 };
 // Rolls back registrations that were not published yet (split_rollback before the Layout publish).
 [[maybe_unused]] static void cancel_all() {
     const San14LayoutApiV1 *api=get();
+    AcquireSRWLockExclusive(&handle_lock);
     if(api)for(unsigned i=handle_count;i>0;--i)api->unhook(handles[i-1]);
     handle_count=0;
+    ReleaseSRWLockExclusive(&handle_lock);
 }
 // UI ownership (layout_api.h, docs/UI_RESOURCE_LIFECYCLE.md 10): the feature module never creates or destroys game UI itself.
 // A scope opens only while the owner's registry hooks are published; every call below is null/-1 outside one.
@@ -154,6 +215,7 @@ inline int input_block(const char *owner,int on) {const San14LayoutApiV1 *a=get(
 inline int ui_hover_reset(void *const *controls,int n) {const San14LayoutApiV1 *a=get();return a&&a->size>=offsetof(San14LayoutApiV1,ui_hover_reset)+sizeof(void *)&&a->ui_hover_reset?a->ui_hover_reset(controls,n):-1;}
 inline int ui_cells(void *control,const int *spec,int n) {const San14LayoutApiV1 *a=get();return a&&a->size>=offsetof(San14LayoutApiV1,ui_cells)+sizeof(void *)&&a->ui_cells?a->ui_cells(control,spec,n):-1;}
 inline int ui_cell_text(void *control,int index,const wchar_t *text,int colour) {const San14LayoutApiV1 *a=get();return a&&a->size>=offsetof(San14LayoutApiV1,ui_cell_text)+sizeof(void *)&&a->ui_cell_text?a->ui_cell_text(control,index,text,colour):-1;}
+inline int ui_forget(void *pane) {const San14LayoutApiV1 *a=get();return a&&a->size>=offsetof(San14LayoutApiV1,ui_forget)+sizeof(void *)&&a->ui_forget?a->ui_forget(pane):-1;}
 inline int ui_node_image(void *pane,int node,int kind,int art) {const San14LayoutApiV1 *a=get();return a&&a->size>=offsetof(San14LayoutApiV1,ui_node_image)+sizeof(void *)&&a->ui_node_image?a->ui_node_image(pane,node,kind,art):-1;}
 inline bool input_blocked() {const San14LayoutApiV1 *a=get();return a&&a->size>=offsetof(San14LayoutApiV1,input_blocked)+sizeof(void *)&&a->input_blocked&&a->input_blocked()!=0;}
 inline int ui_attach(void *parent,int node,void *child) {const San14LayoutApiV1 *a=get();return a&&a->attach?a->attach(parent,node,child):-1;}

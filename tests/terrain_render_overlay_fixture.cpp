@@ -32,17 +32,17 @@ namespace layout_client {static int input_block(const char *,int){return 0;} sta
 namespace ccz_sprites {static bool needs_present(){return false;} static void on_present(ID3D11Device *,ID3D11DeviceContext *,ID3D11Texture2D *,const D3D11_TEXTURE2D_DESC &){}}
 // W4-3: the draw loop is driven by the overlay service; the fixture joins the same rows production generates (module_overlay_subscriptions.inl).
 #include "../src/native_duel_digits.inl"   // local298: the relay duel round number row (idle here)
-static struct {bool ccz_sprites=true,ccz_bands=false,advisor_briefing=true,duel_relay=false,auto_search=false,auto_reward=false,army_mod_label=false,route_display=false;} mod_features;   // 2026-12-09 auto_search/auto_reward: delegate panel row (3e24e080); army_mod_label: army label row (c14289b9)
+static struct {bool ccz_sprites=true,ccz_bands=false,advisor_briefing=true,duel_relay=false,auto_search=false,auto_reward=false;} mod_features;   // 2026-12-09 auto_search/auto_reward: delegate panel row (3e24e080); army_mod_label: army label row (c14289b9)
 // (above) ccz_bands: the sprite pass also serves bands
-// 2026-12-09: the army label row (c14289b9) draws through army_label (native_army_label.inl, not in this fixture): idle stubs.
-namespace army_label {static bool gate(){return false;} static void draw(ID3D11Device *,ID3D11DeviceContext *,ID3D11Texture2D *,const D3D11_TEXTURE2D_DESC &,bool){}}
-// 2026-12-10: the route display row (native_route_display.inl, not in this fixture): idle stubs.
-namespace route_display {static bool gate(){return false;} static bool needs(){return false;} static void draw(ID3D11Device *,ID3D11DeviceContext *,ID3D11Texture2D *,const D3D11_TEXTURE2D_DESC &,bool){}}
 #include "../src/module_overlay_subscriptions.inl"
 static unsigned checks;
 static void check(bool ok,const char *label){++checks;if(!ok){fprintf(stderr,"%s\n",label);ExitProcess(1);}}
 int main() {
     MODULE_SUBSCRIBE_OVERLAY();
+    // s64: SAN14F_duel.dll joins this row through core.overlay (package_duel.cpp) with the values the convenience row had.
+    services::overlay.add("duel_digits",services::OverlaySub{services::kOverlayContext,services::kGateDuel,&duel_digits::gate,&duel_digits::gate,
+        [](ID3D11Device *d,ID3D11DeviceContext *c,ID3D11Texture2D *back,const D3D11_TEXTURE2D_DESC &desc,bool){duel_digits::draw(d,c,back,desc);},nullptr},
+        []{return mod_features.duel_relay;},services::kOverlayDuel);
     using namespace unified_overlay;
     Bounds full=bounds(1920,1080);check(full.x==218 && full.y==156 && full.width==164 && full.height==42,"native UI anchor at full HD");
     Bounds letter=bounds(1280,800);check(letter.x==145 && letter.y==144 && letter.width==109 && letter.height==28,"windowed letterboxing preserves native UI position");

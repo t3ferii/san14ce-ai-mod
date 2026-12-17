@@ -15,9 +15,9 @@ static const BriefingSource briefing_sources[]={
     {GA_1E62F0,1086,Topic::MissionStop,0},{GA_1E7EF0,1287,Topic::MissionStop,0},{GA_1E6730,995,Topic::MissionStop,0},
     {GA_1DEBE0,1557,Topic::MissionStop,0},{GA_1E70A0,2235,Topic::MissionStop,0},{GA_1E7960,667,Topic::MissionStop,0},
     {GA_1E8400,1163,Topic::MissionStop,0},{GA_1E8890,977,Topic::MissionStop,0},{GA_1E6B20,733,Topic::Intel,0},{GA_1E6E00,659,Topic::Intel,0},
-    {GA_1F9670,2703,Topic::Intel,0},{GA_1FA260,714,Topic::Intel,0},{GA_1FA640,2864,Topic::Plot,0},{GA_1FB170,5035,Topic::Plot,0},
-    {GA_1FC530,5120,Topic::Plot,0},{GA_1FD930,5669,Topic::Plot,0},{GA_1FEF60,2115,Topic::Plot,0},{GA_1FF7B0,2364,Topic::Plot,0},
-    {GA_2000F0,3049,Topic::Plot,0},{GA_200CE0,3062,Topic::Plot,0},{GA_1D9DC0,6386,Topic::Journey,kSourceRefine},
+    {GA_1F9670,2703,Topic::Intel,0},{GA_1FA260,714,Topic::Intel,0},{GA_1FA640,2864,Topic::PlotTiger,0},{GA_1FB170,5035,Topic::PlotSabotage,0},
+    {GA_1FC530,5120,Topic::PlotAmbush,0},{GA_1FD930,5669,Topic::PlotWinOver,0},{GA_1FEF60,2115,Topic::PlotRumor,0},{GA_1FF7B0,2364,Topic::PlotDiscord,0},
+    {GA_2000F0,3049,Topic::PlotRevolt,0},{GA_200CE0,3062,Topic::PlotRevolt,0},{GA_1D9DC0,6386,Topic::Journey,kSourceRefine},
     {GA_1DB6C0,571,Topic::Journey,kSourceRefine},{GA_201FA0,896,Topic::Journey,0},{GA_202320,842,Topic::Journey,0},{GA_202670,848,Topic::Journey,0},
     {GA_2029C0,822,Topic::Journey,0},{GA_202D00,2085,Topic::Journey,0},{GA_81B8C0,4813,Topic::Journey,kSourceRefine},{GA_1DB900,885,Topic::Envoy,0},
     {GA_2762B0,578,Topic::Coalition,0},{GA_276500,771,Topic::Coalition,0},{GA_278A70,604,Topic::Coalition,0},{GA_278CD0,791,Topic::Coalition,0},
@@ -73,6 +73,7 @@ static SourceDecision source_decision(const SourceHit &source,const std::wstring
     SourceDecision d;const bool known=source.topic!=Topic::Count;
     const Topic worded=topic_of_text(text);
     d.topic=duel?Topic::Duel:!known?worded:(source.flags&kSourceRefine)?source_refine(source.topic,worded):source.topic;
+    if(!duel)d.topic=split_topic(d.topic,display_text(text));   // compat1212-29: a group topic narrowed by its wording
     d.native=(known && (source.flags&kSourceNative)) || native_scene_line(text);   // kSourceNativeAlarm = the wording itself
     d.no_copy=(known && (source.flags&kSourceNoCopy)) || food_shortage_line(text);
     return d;

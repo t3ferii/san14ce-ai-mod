@@ -32,6 +32,11 @@
   "src/native_ccz_settings.inl",
   "src/native_ccz_sprites.inl",
   "src/native_ccz_title.inl",
+  "src/mod_settings_catalog.h",
+  "src/mod_window_model.h",
+  "src/native_mod_window.inl",
+  "tests/mod_window_build.ps1",
+  "tests/mod_window_fixture.cpp",
   "tests/ccz_battle_build.ps1",
   "tests/ccz_battle_fixture.cpp",
   "tests/ccz_native_editor_build.ps1",
@@ -65,6 +70,11 @@
   "assets/ccz/ccz_catalog.bin",
   "assets/ccz/ccz_catalog.json",
   "src/native_ccz_title.inl",
+  "src/mod_settings_catalog.h",
+  "src/mod_window_model.h",
+  "src/native_mod_window.inl",
+  "tests/mod_window_build.ps1",
+  "tests/mod_window_fixture.cpp",
   "tests/ccz_settings_fixture.cpp",
   "tests/ccz_settings_build.ps1",
   "tests/verify_ccz_settings.py",
@@ -94,7 +104,11 @@
   "assets/ccz/band_portraits.bin",
   "assets/ccz/band_portraits.json",
   "tests/shared_overlay_fixture.cpp",
-  "tools/build_shared_overlay_fixture.ps1"
+  "tools/build_shared_overlay_fixture.ps1",
+  "src/host_api.h",
+  "src/host_services.h",
+  "src/service_contracts.h",
+  "src/host_links.h"
  ],
  "tests": [
   "ccz-sprites",
@@ -170,8 +184,24 @@
    "key": "ccz_sprite_fault"
   },
   {
+   "section": "game_flow",
+   "key": "auto_search"
+  },
+  {
+   "section": "game_flow",
+   "key": "speed_buttons"
+  },
+  {
    "section": "groups",
    "key": "diagnostics"
+  },
+  {
+   "section": "personnel",
+   "key": "merit"
+  },
+  {
+   "section": "unknown",
+   "key": "keep"
   }
  ],
  "installer": {
@@ -523,7 +553,7 @@
     "module": "ccz-sprites",
     "cond": "defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)",
     "off_id": 38,
-    "wanted": "mod_features.ccz_sprites || mod_setting(L\"scenario_editor\",L\"enabled\",0)!=0",
+    "wanted": "!mod_features.trace_original",
     "install": "ccz_title::install()",
     "refused": "log_event(\"feature_off\",38,5)",
     "after": [

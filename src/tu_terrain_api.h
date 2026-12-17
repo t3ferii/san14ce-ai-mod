@@ -71,21 +71,21 @@ bool terrain_render_guards_match();
 
 #if defined(MERIT_CANDIDATE)
 namespace terrain_edit {
-struct MenuEntry;
 extern unsigned flood_count;
 void reset_ui_context();
 unsigned flood_sync(int (__cdecl *want)(int));
-uint64_t __fastcall hex_menu_state(Obj state);
-uint64_t __fastcall menu_build(Obj menu,int x,int y,uint64_t flag,MenuEntry *entries,int count);
-uint64_t __fastcall hex_menu_click(Obj functor,void **arg);
-uint64_t __fastcall hex_menu_hint(Obj functor,void **arg);
-uint64_t __fastcall hex_menu_exit(Obj state,uint64_t rdx);
-uint64_t __fastcall domestic_click(Obj functor,void **arg);
 extern const save_host::SidecarPlugin sidecar_plugin;
 }
-bool terrain_edit_guards_match();
+#if defined(SPLIT_BASE)
+struct San14HostApiV1;
+namespace terrain_edit_service {void provide(const San14HostApiV1 *api);}   // terrain.marks v2 on SAN14_Host.dll's broker (2026-12-12)
+#endif
 #endif
 
+#if defined(SPLIT_BASE) && defined(SPLIT_MODULE_FIXTURE)   // s63b: core.stage "terrain_edit" of SAN14F_advisor.dll, called directly by terrain_edit_stage.h
+uint32_t terrain_screen_prepare(uint32_t parts);
+uint32_t terrain_screen_publish(uint32_t parts);
+#endif
 #if defined(SPLIT_BASE)
 namespace unified_overlay {void install();}   // ui unit (native_unified_overlay.inl); the terrain editor starts the overlay
 #endif

@@ -1,4 +1,5 @@
 """Check the exact CE caller, success roll, raw-damage capture and native writers."""
+import sys as _s14sys;_s14sys.path.insert(0,str(__import__('pathlib').Path(__file__).resolve().parents[1]/'tools'));from san14_paths import GAME,RUNTIME  # layout-sep 2026-12-11
 from pathlib import Path
 import hashlib,json,struct,sys
 P=Path(__file__).resolve().parents[1]
@@ -34,7 +35,7 @@ assert pe.read(0x1FB24A,8)==bytes.fromhex('488b8cc258010000')
 assert pe.read(0x1FB584,4)==bytes.fromhex('488945a8') # primary at RBP-58 (RBP-60 in the previous build)
 assert pe.read(0x1FC467,5)==bytes.fromhex('e81492ffff')   # CALL 1F5680 (building,remaining) after the 296AA0 call
 assert pe.read(0x1FC45D,5)==bytes.fromhex('e83ea60900')   # CALL 296AA0 (building,0,0)
-assert hashlib.sha256((P.parent/'SAN14CE_KO.exe').read_bytes()).hexdigest() in ('87ed4e46590e0939c9efcaef14fa0f892917604dfda86e0a4be319fccffa2d6a','782cf229a56cdde2b95399e0e7536740b3f5e96bea702679365e4dad061abdce') # 782cf229 = Steam buildid 25953386
+assert hashlib.sha256((GAME/'SAN14CE_KO.exe').read_bytes()).hexdigest() in ('87ed4e46590e0939c9efcaef14fa0f892917604dfda86e0a4be319fccffa2d6a','782cf229a56cdde2b95399e0e7536740b3f5e96bea702679365e4dad061abdce') # 782cf229 = Steam buildid 25953386
 out=P/'build/development/building_destruction';out.mkdir(parents=True,exist_ok=True)
 (out/'native_evidence.json').write_text(json.dumps(dict(source=str(pe.SOURCE),source_sha256=hashlib.sha256(pe.data).hexdigest(),ranges=records,
     abi={'complete':'int(command RCX), native CALL 1F91F1 for type 20 only',

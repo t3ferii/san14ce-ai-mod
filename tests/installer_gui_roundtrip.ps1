@@ -126,7 +126,7 @@ foreach($taskFarValue in @(0,1)){
 }
 # 2026-12-07 (user 「인구증가배율도 1개키로 합쳐서 거기서 고르면」, 「무공 1·2단계 병력 은 그 설치키 스위치에서 선택하게」): the switch and
 # its choice in one key - [domestic] population 0..3 (off/x4/x3/x2), [personnel] merit 0..4 (off/3000/2500/2000/1500).
-foreach($taskCase in @(@{Id='domestic.population';Section='domestic';Key='population';Max=3},@{Id='personnel.merit';Section='personnel';Key='merit';Max=4})){
+foreach($taskCase in @(@{Id='domestic.population';Section='domestic';Key='population';Max=3;Default=1},@{Id='personnel.merit';Section='personnel';Key='merit';Max=4;Default=1},@{Id='combat.ai_tactic_rate';Section='combat';Key='ai_tactic_rate';Max=2;Default=0},@{Id='extensions.duel_relay';Section='extensions';Key='duel_relay';Max=12;Default=0})){
     $taskChoice=@($taskItems|Where-Object {$_.Id -eq $taskCase.Id})[0]
     foreach($taskChoiceInput in @(0,1,2,3,4,9)){
         $taskChoiceExpected=[Math]::Max(0,[Math]::Min($taskCase.Max,$taskChoiceInput))
@@ -142,7 +142,7 @@ foreach($taskCase in @(@{Id='domestic.population';Section='domestic';Key='popula
     $taskChoiceDefault=Join-Path $Fixture ($taskCase.Key+'-default.ini')
     [IO.File]::WriteAllText($taskChoiceDefault,"[$($taskCase.Section)]`r`n",[Text.Encoding]::Unicode)
     $taskChoiceDefaultDoc=$taskLoad.Invoke($null,[object[]]@($taskChoiceDefault.psobject.BaseObject))
-    Check ($taskChoiceDefaultDoc.Value($taskChoice) -eq 1) ($taskCase.Id+' defaults to 1 (on, the former default value) when the key is absent')
+    Check ($taskChoiceDefaultDoc.Value($taskChoice) -eq $taskCase.Default) ($taskCase.Id+' defaults to '+$taskCase.Default+' (its installer default) when the key is absent')
 }
 $taskState=$taskForm.GetType().GetField('values',$taskFlags).GetValue($taskForm)
 # 2026-12-07: awards children folded; the chain is checked on terrain_edit -> advisor_briefing

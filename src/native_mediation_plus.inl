@@ -17,6 +17,8 @@
 // rules, and the sworn result is completed by moving the old group's other members to the new id.
 #include "game_addresses.h"
 #include "sworn_union.h"   // local315: the union logic the fixture tests
+#include "compat_gallery.h"
+#include "compat_report.h"
 namespace mediation_plus {
 static const unsigned kPairCall=GA(GA_710DEC),kMarryCalls[2]={GA(GA_6BCDF7),GA(GA_799303)},
     kSwornCalls[2]={GA(GA_6BCDFF),GA(GA_79930B)},kMarryExecCall=GA(GA_7373BB),kSwornExecCall=GA(GA_7373C5);
@@ -174,6 +176,16 @@ static Obj build_filter_relay() {
     return relay;
 }
 bool install() {
+    // compat1210 (user 2026-12-10 「중개 이혼 이런건 그모드한테 완전히 줘도 상관없어. 정상작동한다면 말이야」, 「조건은 감지하면이야」):
+    // sam14 SAN14_Batteki.dll ([Batteki] Mediation) or SAN14_Yuga.dll ([Yuga] Enable + Mediation or Divorce) detected -> the whole
+    // mediation extension (third sworn member, 일부다처, divorce) stays off and the sam14 mediation/divorce runs alone.
+    if(layout_client::yield_to_peer("mediation_plus",kPairCall)) {
+        mod_features.mediation_plus=false;
+        compat_report::add_yield(L"중개 확장(의형제 3인·일부다처·이혼)",kPairCall,L"sam14 중개·이혼에 맡김",
+            compat_gallery::sam14_yuga()?L"SAN14_Yuga.dll":L"SAN14_Batteki.dll");
+        log_event("mediation_plus_ceded",compat_gallery::sam14_batteki()?1u:0u,compat_gallery::sam14_yuga()?1u:0u,0);
+        return true;
+    }
     if(!guards_match()) {log_event("mediation_plus_guard_rejected");return false;}
     Obj relay=build_filter_relay();if(!relay)return false;
     layout_client::Transaction tx;

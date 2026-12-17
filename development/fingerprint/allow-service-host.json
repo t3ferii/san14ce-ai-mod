@@ -1,0 +1,20 @@
+{
+  "base": "baseline-ef42172.json (capture on Windows before the service-host patch; rename to the file actually captured)",
+  "new": "service-host.json (capture after the service-host patch)",
+  "allow": ["route:tactic-priority/s0"],
+  "reason": {
+    "route:tactic-priority/s0": "tools/check_log_side_effects.py counts the source files it scans: 252 -> 258 are the six files the service-host patch adds (src/host_api.h, src/host_main.cpp, src/host_services.h, src/host_links.h, src/native_host_services.inl, src/service_contracts.h). Hits stay 0."
+  },
+  "expected_notes": {
+    "dll added: SAN14_Host.dll": "the new service broker DLL (no hooks, no game code).",
+    "added strings": "SAN14_Host.dll, SAN14HostGetApi, the contract names terrain.marks / editor.session / title.menu / item.extra_trait, the owner terrain, and the log events scenario_editor_services, scenario_editor_services_missing, terrain_edit_marks_failed (Convenience and editor); host_initialized, host_service, host_extension, host_service_conflict, host_service_full, host_service_withdrawn, host_service_unpinned (Host). Added strings are notes, never failures.",
+    "no lost strings": "every literal of the old links stays: the one-release fallback (src/host_links.h, LEGACY-EXPORTS) keeps SAN14_ScenarioEditor.dll / SAN14_Convenience.dll, the export names SAN14Editor* / SAN14TerrainEditor* and the log events ccz_title_editor_link, scenario_editor_link, scenario_editor_terrain_link. A lost-string failure for any of them is a real regression, not an allowed change.",
+    "exports": "unchanged in every DLL that existed before (the old exports stay one release).",
+    "check counts": "r_host_fixture 32 -> 34 and the new r_host_consumers_fixture (47) only add checks (notes)."
+  },
+  "runtime_log_changes": {
+    "scenario_editor_link": "no longer written when the editor provides editor.session on SAN14_Host.dll (Host writes host_service instead); still written as before without Host or with an older editor.",
+    "ccz_title_editor_link": "written (1,1) when the broker's title.menu entry is found; can be written a second time when an entry registers after the old exports were used. Without Host: as before.",
+    "scenario_editor_terrain_link": "written when the broker's terrain.marks table is found (same event, same function mask); without Host: as before."
+  }
+}

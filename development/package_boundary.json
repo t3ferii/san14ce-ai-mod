@@ -1,0 +1,28 @@
+{
+ "schema": 1,
+ "doc": "Boundary table of the feature packages (docs/PACKAGE_RULES.md section 2), checked by tools/check_package_boundary.py. A module not listed stays in the DLL its features.json entry names. host_services = core_services lists that already are Host extension points (package modules may subscribe to those only). relay_entries = whitelist slots (B7) whose slot holds a relay entry of SAN14_Convenience.dll (src/package_entry.h): args is the replacement's argument count, at most 4 register arguments. pending = findings the stage 4.5 audit has not resolved yet; each needs a reason, a stale one fails.",
+ "status": "draft",
+ "relay_entries": [{"slot": "speed_buttons:GA_1476FE0", "args": 4, "reason": "s56a: 칸에는 Convenience의 중계 입구(src/package_entry.h)가 들어가고 패키지의 setup()을 부른다(PACKAGE_RULES 1.9절)"},
+  {"slot": "merit:GA_1416690", "args": 2, "reason": "s61b: 칸에는 Convenience의 중계 입구가 들어가고 패키지의 merit_profile(화면, 무장)을 부른다(PACKAGE_RULES 1.9절). 육아 모드는 이 칸에서 SAN14_Convenience.dll을 찾는다"}],
+ "host_services": ["map_tick", "domestic_tick", "appear_prefetch", "progress_flush", "overlay", "sidecars"],
+ "packages": {
+  "hire": {"stage": 9, "modules": ["hire-editor"], "note": "hire1217: 처음부터 패키지로 만든 고용무장 편집기. 시작 화면 줄은 Convenience의 native_ccz_title.inl이 만들고 이름 붙은 칸 hire.title로 이 DLL의 창을 부른다"},
+  "caravan_stay": {"stage": 2, "modules": ["caravan-stay"], "note": "2단계 시범"},
+  "name_lookup": {"stage": 2, "modules": ["name-lookup"], "note": "2단계 시범"},
+  "tactics": {"stage": 5, "modules": ["tactic-priority", "trait-hover", "drag_learn", "ambush"], "note": "s62c에 옮김(PACKAGE_RULES 1.16절). tactic-priority가 trait-hover(13곳)·drag_learn(6곳)을 부르고 ambush가 tactic-priority(4곳)를 부른다. 밖으로 나가는 연결은 Convenience의 이름 붙은 칸"},
+  "advisor": {"stage": 5, "modules": ["advisor-briefing", "terrain-edit-ui", "domestic-shortcut"], "note": "terrain-edit-ui는 편집 화면만(s63a에 나눔). 지형 엔진과 .terrain 저장은 모듈 terrain-edit로 Convenience에 남김. terrain-edit-ui가 advisor-briefing의 도시 기억과 domestic-shortcut의 메뉴 줄을 쓴다"},
+  "personnel": {"stage": 5, "modules": ["personnel", "injury", "corps-domestic", "domestic", "awards", "recruitment"], "note": "s62b에 옮김(PACKAGE_RULES 1.15절). personnel·injury·corps-domestic은 같은 vtable 칸을 나눠 써서 한 덩어리이고 나머지는 personnel을 부른다. 도시 틱 훅은 s62a에 모듈 domestic-tick으로 나눠 Convenience에 남김"},
+  "merit": {"stage": 5, "modules": ["merit"], "note": "s61b에 옮김(PACKAGE_RULES 1.14절). 세이브 호스트는 s61a에 모듈 save-host로 나눠 Convenience에 남김. B7 칸(GA_1416690)은 중계 입구"},
+  "duel": {"stage": 5, "modules": ["duel-relay"], "note": "s64에 옮김(PACKAGE_RULES 1.18절). 설치기에서 따로 켜고 끄는 기능. 밖에서 부르는 곳이 설치 줄과 덧그림 줄뿐이고, 밖으로는 Layout 창 API만 쓴다"},
+  "info": {"stage": 5, "modules": ["route-display", "army-label", "damage-preview", "diplomacy-intel"], "note": "damage-preview는 s59a, 나머지 셋은 s60a에 옮김(PACKAGE_RULES 1.13절)"},
+  "perf": {"stage": 5, "modules": ["path-fast", "path-count", "appear-batch", "rank-fast"], "note": "path-fast·path-count는 같은 자리를 나눠 써서 한 덩어리"},
+  "modpack": {"stage": 5, "modules": ["modpack-v16", "traits9-captive"]},
+  "quick": {"stage": 5, "modules": ["auto-commands", "speed-buttons", "multiplay"], "note": "multiplay는 s56에 이 묶음으로 합침: 위임 훅이 2P 단추를 만들고 2P가 위임의 글자 함수를 불러 서로 부른다. speed-buttons의 화이트리스트 칸(GA_1476FE0) 입구는 Convenience에 남김(1.9절). fast-menu는 s56에 Convenience에 남기기로 함(훅 busy가 공용 map_tick 구동부)"},
+  "diag": {"stage": 5, "modules": ["progress-log"], "note": "2026-12-15: 옮길 설치 줄과 훅이 없어 DLL을 만들지 않음(자리만 남김). ai-trace는 face-keep과 GA_1B4823을 나눠 써서 4.7단계에 Convenience에 남김"}
+ },
+ "owners": {"governor_lead": "corps-domestic", "panel_test": "lord-change", "delegate_panel": "auto-commands", "injury_herbal": "injury", "terrain_render": "terrain-edit", "ccz_preview": "ccz-sprites", "duel_digits": "duel-relay", "expert_links": "expert-combat", "layout_preload": "layout-wait"},
+ "pending": [
+  {"key": "depends:ambush->advisor-briefing", "rule": "B2", "reason": "s62c: 호출은 끊었다. 매복기동 표는 Convenience의 이름 붙은 칸 advisor_bridge.ambush로, 알림 글은 ui_links로 간다. 설치기의 상위 기능 관계(Requires)라 depends는 남는다"},
+  {"key": "depends:ambush->ambush-combat", "rule": "B2", "reason": "호출은 s49a부터 Host 서비스 combat.links다(옛 export는 한 배포 동안 대체 경로). 전투 DLL이 없으면 이동 중 매복 효과만 없다. 3단계에서 옛 export를 지울 때 이 줄도 정리한다"}
+ ]
+}

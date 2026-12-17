@@ -1,4 +1,5 @@
 """Current CE bytes/ABI sites for the display-only forecast feature."""
+import sys as _s14sys;_s14sys.path.insert(0,str(__import__('pathlib').Path(__file__).resolve().parents[1]/'tools'));from san14_paths import GAME,RUNTIME  # layout-sep 2026-12-11
 import sys as _s,os as _o;_s.path.insert(0,_o.path.join(_o.path.dirname(_o.path.abspath(__file__)),'..','tests'));import ga_expand  # local10 G4: the profile spells GA(GA_x)/GH(0x..) (user 2026-11-05); the import expands them back to the reference-build literals
 from pathlib import Path
 import hashlib,json,struct,sys
@@ -24,7 +25,7 @@ assert pe.read(0x7FC700,9)==bytes.fromhex('4885d20f8429050000')
 assert pe.read(0x7FCB23,5)==bytes.fromhex('e858e696ff')
 assert pe.read(0x7FCB4C,5)==bytes.fromhex('e82fe696ff')
 assert pe.read(0x7FCC32,1)==b'\xc3'
-assert hashlib.sha256((P.parent/'SAN14CE_KO.exe').read_bytes()).hexdigest() in ('87ed4e46590e0939c9efcaef14fa0f892917604dfda86e0a4be319fccffa2d6a','782cf229a56cdde2b95399e0e7536740b3f5e96bea702679365e4dad061abdce') # Steam EXE: 87ed4e46 = before the 2026-11-05 update (the decoded evidence above), 782cf229 = buildid 25953386 (per-build resolution: tools/check_addresses.py, nothing weakened)
+assert hashlib.sha256((GAME/'SAN14CE_KO.exe').read_bytes()).hexdigest() in ('87ed4e46590e0939c9efcaef14fa0f892917604dfda86e0a4be319fccffa2d6a','782cf229a56cdde2b95399e0e7536740b3f5e96bea702679365e4dad061abdce') # Steam EXE: 87ed4e46 = before the 2026-11-05 update (the decoded evidence above), 782cf229 = buildid 25953386 (per-build resolution: tools/check_addresses.py, nothing weakened)
 out=P/'build/development/damage_preview';out.mkdir(parents=True,exist_ok=True)
 (out/'native_evidence.json').write_text(json.dumps(dict(source=str(pe.SOURCE),sha256=hashlib.sha256(pe.data).hexdigest(),ranges=records,
     abi={'refresh':'void(panel RCX, army RDX, target R8); observed native callers ignore return',

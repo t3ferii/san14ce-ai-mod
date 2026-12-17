@@ -249,14 +249,20 @@ def parse_flags(tree):
     return DEFAULT_FLAGS
 
 
+def package_roots(srcs):
+    """Feature packages (refactor stage 2, docs/PACKAGE_RULES.md 1.6): src/package_<id>.cpp is SAN14F_<id>.dll, built with the
+    convenience flags (tools/build_split.ps1); the root defines SPLIT_PACKAGE itself."""
+    return tuple(('SAN14F_' + fn[len('package_'):-len('.cpp')], fn, ()) for fn in sorted(srcs) if re.match(r'package_\w+\.cpp$', fn))
+
+
 def compute_variants(srcs, tree):
     """{file: {dll: set(lines)}} united over the release and diagnostic configurations."""
     base = parse_flags(tree)
     res = {}
-    for dll, rf, extra in DLL_ROOTS:
+    for dll, rf, extra in DLL_ROOTS + package_roots(srcs):
         if rf not in srcs:
             continue
-        flags = base if dll in ('convenience', 'combat', 'ccz', 'layout') else ()
+        flags = base if dll in ('convenience', 'combat', 'ccz', 'layout') or dll.startswith('SAN14F_') else ()
         for cfg in (('NO_RUNTIME_LOG',), ('RUNTIME_COST_PROFILE',)):
             al = active_lines(srcs, rf, tuple(flags) + tuple(extra) + cfg)
             for fn, ls in al.items():
@@ -950,7 +956,9 @@ def build_map(root):
             own = a['owner'] or owner
             if call.startswith('layout_client::') or call == 'ROUTE_VT':
                 kinds = {'layout_client::vt': 'vt', 'layout_client::call': 'call', 'layout_client::jump': 'jump', 'ROUTE_VT': 'vt'}
-                rd = [d for d in dlls if call != 'ROUTE_VT' or d == 'convenience']
+                # LAYOUT_ROUTED (native_layout_client.inl): the convenience build and, since the feature packages, every SAN14F_ unit
+                routed = lambda d: d == 'convenience' or d.startswith('SAN14F_')
+                rd = [d for d in dlls if call != 'ROUTE_VT' or routed(d)]
                 if rd:
                     ent = {'file': fn, 'line': c['line'], 'ga': r[0], 'add': r[1], 'key': canon_key(ga, r[0], r[1]), 'dlls': rd, 'kind': kinds.get(call, k), 'via': call}
                     if call in ('layout_client::block', 'layout_client::span', 'layout_client::bytes'):
@@ -968,7 +976,7 @@ def build_map(root):
                                  bound=a['rows'] is not None, table=a.get('table'))
                 if call != 'ROUTE_VT':
                     continue
-                dd = [d for d in dlls if d != 'convenience']    # outside the routed convenience build ROUTE_VT is patch_pointer
+                dd = [d for d in dlls if not routed(d)]    # outside the routed builds ROUTE_VT is patch_pointer
                 if not dd or canon_key(ga, r[0], r[1]) in rowmap:
                     continue                                     # the production (routed) path owns slots that have a registry row
             else:
@@ -978,6 +986,8 @@ def build_map(root):
                 o2 = rs.eval(args[1], fn)
                 if o2:
                     orig = {'ga': o2[0], 'rva': rvas_for(ga, o2[0], 0)}
+                elif a.get('original'):
+                    orig = {'ga': a['original'][0], 'rva': rvas_for(ga, a['original'][0], 0)}
             for d in dd:
                 ln_eff = lng
                 for lo in hs.get('len_overrides', []):
@@ -1053,8 +1063,11 @@ def bound_addrs(c, aexpr, bindings, rs):
                 if not v:
                     continue
                 g = b.get('guard') or table_guard(rs, fn, tn)
+                # s63 (2026-12-16): the column with the original target of a patch_pointer row, so R13 compares it with the EXE
+                of = rs.field_index(typ, b['original_field'], dfile) if b.get('original_field') is not None else None
+                og = rs.eval(r[of], dfile) if of is not None and of < len(r) else None
                 out.append({'r': v, 'kind': BIND_KIND.get(b.get('kind')), 'len': b.get('len'), 'owner': b.get('owner'), 'rows': True,
-                            'table': tn, 'guard': g})
+                            'table': tn, 'guard': g, 'original': og})
                 made += 1
         if made:
             b['_hit'] = b.get('_hit', 0) + 1

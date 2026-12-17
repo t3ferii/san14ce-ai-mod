@@ -12,6 +12,7 @@
  "owns": [
   "src/rank_fast.h",
   "src/native_rank_fast.inl",
+  "src/package_perf.cpp",
   "tests/rank_fast_fixture.cpp",
   "tests/verify_rank_fast.py",
   "tools/build_rank_fast_fixture.ps1"
@@ -19,6 +20,10 @@
  "sources": [
   "src/rank_fast.h",
   "src/native_rank_fast.inl",
+  "src/package_perf.cpp",
+  "src/package_core.h",
+  "src/patch_journal.h",
+  "src/native_cost_profile.h",
   "src/native_adapter.cpp",
   "src/native_core.inl",
   "src/native_patch_core.inl",
@@ -59,7 +64,7 @@
    "key": "GA_505D2",
    "kind": "call",
    "via": "direct",
-   "dll": "convenience",
+   "dll": "SAN14F_perf",
    "owner": "rank_fast",
    "len": 5,
    "policy": "refuse_if_changed",
@@ -69,7 +74,7 @@
    "key": "GA_50629",
    "kind": "call",
    "via": "direct",
-   "dll": "convenience",
+   "dll": "SAN14F_perf",
    "owner": "rank_fast",
    "len": 5,
    "policy": "refuse_if_changed",
@@ -84,7 +89,7 @@
     "cond": "defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)",
     "off_id": 0,
     "wanted": "mod_features.rank_fast",
-    "install": "(rank_fast::install(),true)",
+    "install": "(package_rows::install(\"rank_fast\"),true)",
     "refused": "",
     "after": [],
     "seq": 195

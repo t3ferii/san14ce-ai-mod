@@ -16,6 +16,14 @@
 #include "native_terrain_render.inl"
 #if defined(MERIT_CANDIDATE)
 #include "native_terrain_edit.inl"
+#endif
+#if defined(MERIT_CANDIDATE) && (!defined(SPLIT_BASE) || defined(SPLIT_MODULE_FIXTURE))
 #include "native_terrain_edit_ui.inl"
+#endif
+#if defined(MERIT_CANDIDATE)
 #include "native_terrain_edit_save.inl"
+#endif
+// slot modules
+#if defined(SPLIT_BASE) && defined(SPLIT_MODULE_FIXTURE)
+#include "native_terrain_edit_stage.inl"
 #endif

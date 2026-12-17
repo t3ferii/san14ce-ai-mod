@@ -18,6 +18,7 @@ no memory is touched. Artifacts go to build/development/patch_next/<target sha8>
 guards.tsv, hookmap_diff.json, report.md, report.json, emit/, stage/).
 Result per id: OK / AUTO / ATTENTION (file:line) / BLOCKED (tools/gen_signatures.py); the report adds the build gate table (features that stay
 off on the target). Standard library only."""
+import sys as _s14sys,os as _s14os;_s14sys.path.insert(0,_s14os.path.dirname(_s14os.path.abspath(__file__)));from san14_paths import GAME as _S14_GAME  # layout-sep 2026-12-11
 import os, sys, re, json, shutil, subprocess, argparse, glob, time, collections, bisect
 
 TOOLS = os.path.dirname(os.path.abspath(__file__))
@@ -28,7 +29,7 @@ import gen_signatures as S                                       # noqa: E402
 import gen_emit as E                                             # noqa: E402
 
 ROOT = P.ROOT
-GAME_DIR = os.path.dirname(ROOT)
+GAME_DIR = str(_S14_GAME)
 PN_DIR = os.path.join(ROOT, 'build', 'development', 'patch_next')
 INSTALLED_EXE = 'SAN14CE_KO.exe'            # the build the table is made for (TimeDateStamp of ga_builds); the other language EXEs are listed only
 NOT_COVERED = {'ccz_sprites'}               # the CCZ guards load SAN14_CCZ.dll, which the file-only fixture cannot judge (tools/check_addresses.py)

@@ -21,6 +21,8 @@
 // Switch off / Layout DLL absent / panel KTID not in the bank: no hook or no panel, the original list.
 #include "game_addresses.h"
 #include "scenario_editor_search.h"
+#include "person_list_tables.h"
+#include "drawn_field.h"   // s56d: the one copy of the drawn search field stays in this module (위임 창 publishes through core.runtime ui_links)
 #include <functional>
 namespace unified_dialogs {bool number_pad(int initial,int minimum,int maximum,std::function<void(bool,int)> done);
     bool number_pad_at(int x,int y,int initial,int minimum,int maximum,std::function<void(bool,int)> done);}   // native_unified_dialogs.inl (ui unit)
@@ -46,7 +48,7 @@ static int hit(HWND hwnd,LPARAM lp) {   // window thread: 0 none, 1 search field
 namespace officer_filter {
 static const char kOwner[]="officer_filter";
 static const char kPanelName[]="12_01_01_help_offset_04_en";   // KTID A8EDFDA8 (registered _en twin of a _cn name the EXE loads)
-static const unsigned kInitCall=GA(GA_2C37B1),kFrameCall=GA(GA_2FD856);
+static const unsigned kInitCall=GA(GA_2C37B1),kFrameCall=GA(GA_2FD856),kTabsCall=GA(GA_2C2CA2);
 // local451 (user test of local450: no panel on the sortie 「무장선택」 nor on 「무장일람」): those windows are classes derived from
 // CDataSelectDlgBase<CPersonData> with their own vtables whose window build reaches 2C2BA0 (callers of 2C2BA0 + ghidra uislot) and whose
 // frame starts with 2FD830: the sortie pick CStrategyUnitMakePersonSelectList 145C708 (slot 63 7D6F40 -> 2C2BA0, frame 7F6450 ->
@@ -66,7 +68,9 @@ static bool person_list(Obj dialog) {
 // local477 (user ui1209-66..74, design v2 「이대로 만들어」): one search field (a plate with the original white image 0x2BA and text
 // records on it, presses by rect), 조건 rows 능력 / 내면, 관계 group with its result box, a summary line, and the 내면 picker (items,
 // description, 단계, 결정 / 뒤로). 소속도시 / 전법 / 시정 are gone (ui1209-69). Node numbers: tools/build_native_panels.py PANEL_ENUM.
-enum : int {kAnchor=37,kListNodes=38,kPanelNodes=112,kPanelW=360,
+// ui1214-2 (user 「연계기준창 지워버리고 그자리에 최근 검색어를 4개까지」): four recent-word buttons appended after the texts (112..115),
+// the relation box and its lines stay hidden.
+enum : int {kAnchor=37,kListNodes=38,kPanelNodes=116,kPanelW=360,NRecent0=112,kRecent=4,
     NStatPick=56,NStatValue=57,NStatGe=58,NInnerPick=59,NInnerValue=60,NLink=61,NSworn=62,NParent=63,NHate=64,NSummary0=65,NClear=67,
     NCount=68,NStatItem0=69,kStatItems=6,NInnerItem0=75,kInnerItems=8,NStage0=83,kStages=6,NPickOk=89,NPickBack=90,
     NSearchPlate=91,NField=92,NCondPlate=93,NRelPlate=94,NRelBox=95,NDescBox=96,
@@ -103,8 +107,10 @@ static const wchar_t *const kInnerDesc[8]={
 enum : int {RNone=0,RLink=1,RSworn=2,RParent=3,RHate=4};
 using Lookup=Obj(__fastcall *)(Obj,Obj,int);
 using Frame=void(__fastcall *)(Obj);
+using NodeShow=void(__fastcall *)(Obj,int,int);
 static Lookup next_lookup;   // 92F440
 static Frame next_frame;     // 87ABC0
+static NodeShow next_tabs;   // 931DA0 (CALL 2C2CA2, ui1214-3/7)
 
 // ---- inline text field (the scenario editor's way: Layout wndproc_subscribe, the game window thread) ----
 // A click on the field (UI thread) only asks for the focus; the window procedure takes it, attaches the default IME context, reads
@@ -181,7 +187,7 @@ static void put_char(wchar_t ch) {
     AcquireSRWLockExclusive(&lock);
     std::wstring &t=text[which==Number?Number:Keyword];
     if(which==Number){if(ch>=L'0' && ch<=L'9' && t.size()<3)t.push_back(ch);}
-    else if(ch>=32 && ch!=127 && t.size()<20)t.push_back(ch);
+    else if(ch>=32 && ch!=127 && t.size()<40)t.push_back(ch);   // ui1214-1: room for 「a, b, c」
     ReleaseSRWLockExclusive(&lock);
     InterlockedIncrement(&revision);
 }
@@ -337,7 +343,8 @@ struct State {
     int inner=-1,inner_value=0;    // 내면 condition: picker item 0..6 (-1 none), value 1..5 (물자: 1 금 / 2 군량 / 3 병사)
     int pick_item=-1,pick_value=0; // the picker's choice before 결정
     std::wstring field_shown;bool field_focus=false;   // local480: what the drawn white field shows
-    Obj base=nullptr;              // relation mode: the officer the keyword named
+    std::vector<std::wstring> terms;   // ui1214-1: the keyword cut at 「,」 / 「，」 (OR)
+    std::vector<Obj> bases;        // relation mode: the officer each term names (nullptr = not found), same order as terms
     unsigned frames=0,shown=0;
     int moved=0;
     LONG revision=-1;int focus=0;  // last field revision / focus seen by the frame
@@ -347,7 +354,7 @@ struct State {
     Obj face=nullptr;int face_set_x=0x7FFFFFFF,face_set_y=0x7FFFFFFF;unsigned face_scans=0;bool face_logged=false;   // local484: the hover face window
 };
 static State state;
-static volatile LONG pending;
+static volatile LONG pending,pending_recent;   // pending_recent: one bit a recent-word button (ui1214-2)
 namespace field {static void request_value(){InterlockedOr(&pending,PStatValue);}static void request_ge(){InterlockedOr(&pending,PStatGe);}}
 
 static std::wstring person_name(Obj p) {
@@ -397,16 +404,11 @@ static bool text_hit(const ksearch::Query &q,const std::wstring &name) {return k
 static unsigned tactic_slot(Obj p,unsigned i) {return fn<unsigned(__fastcall *)(Obj,unsigned)>(GA(GA_22BD60))(p,i);}
 static int ability_of(Obj p,int i) {return fn<int(__fastcall *)(Obj,int,int)>(GA(GA_231770))(p,i,0xFFF);}
 static int grade(Obj p,Obj b) {return fn<char(__fastcall *)(Obj,Obj,int)>(GA(GA_2A8C90))(p,b,1);}
-static std::wstring grade_mark(int g) {   // the original grade text (30DF60: text 0x818 + grade, as the sortie list columns)
-    const wchar_t *t=fn<const wchar_t *(__fastcall *)(int)>(GA(GA_30DF60))(g);
-    std::wstring out;if(t)for(unsigned i=0;i<8 && t[i];++i)out.push_back(t[i]);
-    return out;
-}
 
 static const wchar_t *const kStatText[6]={L"전체",L"통솔",L"무력",L"지력",L"정치",L"매력"};
 static const wchar_t *const kRelText[5]={L"",L"연계",L"의형제",L"부모",L"혐오"};
 
-static Obj person_by_id(unsigned id) {Obj p=id<6000?table(0x158,id,6000):nullptr;return valid(p)?p:nullptr;}
+static Obj person_by_id(unsigned id) {Obj p=id<6000?game_view::world::person_by_id(world(),id):nullptr;return valid(p)?p:nullptr;}
 // The officer a relation keyword names: rows of the list first, then every officer; lowest ksearch score (an exact name is lowest).
 static Obj find_base(const std::wstring &keyword) {
     const ksearch::Query q=ksearch::prepare(keyword);
@@ -421,8 +423,8 @@ static Obj find_base(const std::wstring &keyword) {
     if(best_score<0 || best_score>=100)for(unsigned id=0;id<6000;++id)if(Obj p=person_by_id(id))consider(p);
     return best;
 }
-static bool related(Obj p) {
-    Obj b=state.base;if(!b || p==b)return false;
+static bool related_to(Obj p,Obj b) {
+    if(!b || !p || p==b)return false;
     switch(state.rel) {
     case RLink:return grade(p,b)>=3;
     case RSworn:return fn<char(__fastcall *)(Obj,Obj)>(GA(GA_2CBF80))(p,b)!=0;
@@ -430,6 +432,22 @@ static bool related(Obj p) {
     case RHate:return fn<char(__fastcall *)(Obj,Obj)>(GA(GA_2343A0))(b,p)!=0;
     }
     return false;
+}
+// ui1214-1: related to any base the terms name (「조조, 하후돈」 + 연계 = officers in 연계 with 조조 or with 하후돈)
+static bool related(Obj p) {for(Obj b:state.bases)if(related_to(p,b))return true;return false;}
+static bool is_base(Obj p) {return p && std::find(state.bases.begin(),state.bases.end(),p)!=state.bases.end();}
+// ui1214-1 (user 「검색어1, 검색어2, 검색어3, .. 이렇게 연결하면 or처럼 작동하게해주라」): the word is cut at 「,」 / 「，」 into terms,
+// spaces around a term dropped, at most 8. A row passes if any term matches; each term keeps the local475 plain_hit rule.
+static std::vector<std::wstring> split_terms(const std::wstring &raw) {
+    std::vector<std::wstring> out;std::wstring cur;
+    auto flush=[&] {
+        const size_t a=cur.find_first_not_of(L" \t"),b=cur.find_last_not_of(L" \t");
+        if(a!=std::wstring::npos && out.size()<8)out.push_back(cur.substr(a,b-a+1));
+        cur.clear();
+    };
+    for(wchar_t c:raw) {if(c==L',' || c==0xFF0C)flush();else cur.push_back(c);}
+    flush();
+    return out;
 }
 // The keyword always matches the name OR a trait (user: no 「찾는 곳」 choice).
 static int aptitude(Obj p,int slot) {return *reinterpret_cast<const short *>(p+0x16A+slot*2);}
@@ -442,12 +460,8 @@ static std::wstring inner_value_text(int item,int value) {
     if(item<0 || value<=0)return L"전체";
     return kInnerSlot[item]<0?std::wstring(kGoods[(value-1)%3]):std::to_wstring(value)+L"단계";
 }
-static bool matches(Obj p,const ksearch::Query &q) {
-    if(!valid(p))return false;
-    if(state.stat>0 && state.stat_value>0) {const int a=ability_of(p,state.stat-1);if(state.stat_below?a>state.stat_value:a<state.stat_value)return false;}
-    if(state.inner>=0 && state.inner_value>0 && inner_level(p,state.inner)!=state.inner_value)return false;
-    if(state.rel && !state.keyword.empty())return related(p);
-    if(q.empty)return true;
+static bool term_hit(Obj p,const ksearch::Query &q) {
+    if(q.empty)return false;
     if(q.number>=0)return word(p,0x10)==static_cast<unsigned>(q.number);   // 「#12」 / 「12」: officer number
     if(text_hit(q,person_name(p)))return true;
     for(unsigned k=0;k<9;++k){const unsigned t=word(p,0x118+k*2);if(t && text_hit(q,trait_name(t)))return true;}
@@ -455,11 +469,274 @@ static bool matches(Obj p,const ksearch::Query &q) {
     if(const unsigned pol=*reinterpret_cast<const unsigned char *>(p+0x14D))if(text_hit(q,policy_name(pol)))return true;
     return text_hit(q,base_name(word(p,0xE2)));
 }
-static bool filtering() {return !state.keyword.empty() || (state.stat && state.stat_value) || (state.inner>=0 && state.inner_value>0);}
-static std::wstring parent_text(unsigned id) {
-    if(Obj p=person_by_id(id))return person_name(p);
-    return id>=10000 && id!=0xFFFF?std::wstring(L"가공 인물"):std::wstring(L"없음");
+static bool matches(Obj p,const std::vector<ksearch::Query> &qs) {
+    if(!valid(p))return false;
+    if(state.stat>0 && state.stat_value>0) {const int a=ability_of(p,state.stat-1);if(state.stat_below?a>state.stat_value:a<state.stat_value)return false;}
+    if(state.inner>=0 && state.inner_value>0 && inner_level(p,state.inner)!=state.inner_value)return false;
+    if(state.rel && !state.terms.empty())return related(p);
+    if(qs.empty())return true;
+    for(const ksearch::Query &q:qs)if(term_hit(p,q))return true;
+    return false;
 }
+// ui1214-3/4 (user 「연계누르면 현재 무장일람, 무장선택창에 연계탭이 생겼으면 좋겠고 내면누르면 내면탭 의형제누르면 관계탭인가? 원작에 뜨는
+// 탭」「탭이 무장일람인지 무장선택인지에따라서 안뜨는게 있고 뜨는게 있어 그런거 상관없이 누르면 뜨게끔」; proposal 「진행」: the tabs are
+// there from the open, a press goes to its tab).
+// Original tab tables (names = msgdata_exce block 1, Steam 1a4a447d): 무장일람 1A33810 = 소속 능력 진형 전법1 전법2 정책 개성 공로 임무
+// 개인 (0x451: 성별 연령 주의 부친 모친 배우자 의형) 내면 (0x7E8: 의리 .. 건설); 출진 무장선택 (dialog +0x2F0, built by 7D6F40) = 기본 진형
+// 연계 (0x235, columns per unit member, ids at dialog +0x398) 전법1 전법2 개성. No list has a 「관계」 tab: 의형제 / 부모 / 혐오 go to 개인.
+// 2C2BA0 reads the tab table (config +8) and the column table (+0x10) of the dialog's own config copy (dialog +0x1A8, filled by 253CE0)
+// when it builds the tab bar (+0x9C block, 84DA40) and the list (2C1360 through vt+0x1E0). CALL 2C2CA2 (its 931DA0(dlg+0x130, 0xE, 0),
+// right after the config copy, before both) swaps them for copies with the missing tabs appended; the caller's config and the original tables are not written:
+//   - columns = the original 1A2E830 (213; traits9's 217 while traits9 is on, and its tabs for 1A33810: person_list_tables, since its
+//     2C1360 stub no longer sees the original pointers): a column copy + three 연계 columns (grade mark 30DF60(2A8C90(row, base, 1)) against the first three
+//     bases of the search, 「기준」 on the base; header 「연계(name)」 by +8 with +0x48 = -1); tabs + 연계 / 개인 / 내면 when missing.
+//   - the sortie pick (vt 145C708; columns = its own copy at +0x3C8 (0xDD) or traits9's copy of it (0xE1)): a per-open column copy +
+//     the three 연계 columns as 「검색 연계」 beside its member 연계 (ui1214-6), tabs + 개인 / 내면.
+//   - any other table (the recruit copy, mod dialogs): untouched.
+// A tab is added only when every column it names is present (record +0 dword = id); its first column is the table's first column
+// (the name). Records keep the table's style: a name pointer with -1 (sortie: 30F010 text) or a null name with the message id (일람).
+namespace extra_tabs {
+constexpr unsigned kColRec=0x60,kTabRec=0x18,kMaxTabs=20,kLinkCols=3,kSlots=16,kSortieCols=0xD4,kListCols=213,kSwornCol=33;
+constexpr int kMsgLink=0x235,kMsgPersonal=0x451,kMsgInner=0x7E8;
+constexpr unsigned kSortieColsAt=0x3C8;   // the sortie pick's own column table inside the dialog (7D6F40)
+constexpr unsigned kNoTabSelect=~0u;   // officer_filter_tab_missing: a list class without a known tab select
+struct Tab {const int *ids;const wchar_t *name;int msg;int pad;};
+static_assert(sizeof(Tab)==kTabRec,"native tab record ABI");
+static const int kPersonalCols[7]={29,28,24,30,31,32,33},kInnerCols[7]={186,187,188,189,190,191,192};
+static wchar_t link_head[kLinkCols][24];
+static Obj link_bases[kLinkCols];
+static void name_link_heads(const std::vector<Obj> &bases) {   // UI thread (apply): the first three bases found
+    unsigned k=0;
+    for(Obj b:bases)if(b && k<kLinkCols)link_bases[k++]=b;
+    for(unsigned i=k;i<kLinkCols;++i)link_bases[i]=nullptr;
+    for(unsigned i=0;i<kLinkCols;++i) {
+        std::wstring h=link_bases[i]?L"연계("+person_name(link_bases[i])+L")":i==0?std::wstring(L"연계"):std::wstring();
+        if(h.size()>22)h.resize(22);
+        wcscpy_s(link_head[i],h.c_str());
+    }
+}
+static int link_grade(Obj p,Obj b) {return !p || !b?-1:p==b?99:grade(p,b);}
+template<unsigned K> static void *link_value(void *row) {
+    Obj p=static_cast<Obj>(row),b=link_bases[K];
+    if(!b || !valid(p))return const_cast<wchar_t *>(L"");
+    if(p==b)return const_cast<wchar_t *>(L"기준");
+    const wchar_t *t=fn<const wchar_t *(__fastcall *)(int)>(GA(GA_30DF60))(grade(p,b));
+    return const_cast<wchar_t *>(t?t:L"");
+}
+template<unsigned K,int Up> static intptr_t link_sort(void *a,void *b) {   // true = a first; strict both ways like the original pairs (345250/344590 give 0 on ties)
+    const int ga=link_grade(static_cast<Obj>(a),link_bases[K]),gb=link_grade(static_cast<Obj>(b),link_bases[K]);
+    return Up?ga<gb:gb<ga;
+}
+// Column copies with the three 연계 columns after `count` records. 2C1360 writes +0x5C of named records: writable heap copies.
+// A fixed table (1A2E830, traits9's) is copied once (owner null). A sortie dialog's own table (+0x3C8, or traits9's copy of it; 7D6F40
+// refills it at every open) is copied again at every open into that dialog's slot (owner = dialog; ring like traits9's t9sortie).
+constexpr unsigned kColSlots=8,kSortieOwnCols=0xDD;
+struct ColCopy {const unsigned char *base;Obj owner;unsigned count,cap;unsigned char *out;};
+static ColCopy col_copies[kColSlots];static unsigned next_col;
+static void fill_cols(unsigned char *out,const unsigned char *base,unsigned count,unsigned model) {
+    memcpy(out,base,static_cast<size_t>(count)*kColRec);
+    void *const value[kLinkCols]={reinterpret_cast<void *>(&link_value<0>),reinterpret_cast<void *>(&link_value<1>),reinterpret_cast<void *>(&link_value<2>)};
+    void *const up[kLinkCols]={reinterpret_cast<void *>(&link_sort<0,1>),reinterpret_cast<void *>(&link_sort<1,1>),reinterpret_cast<void *>(&link_sort<2,1>)};
+    void *const down[kLinkCols]={reinterpret_cast<void *>(&link_sort<0,0>),reinterpret_cast<void *>(&link_sort<1,0>),reinterpret_cast<void *>(&link_sort<2,0>)};
+    for(unsigned k=0;k<kLinkCols;++k) {
+        unsigned char *r=out+(count+k)*kColRec;
+        memcpy(r,base+model*kColRec,kColRec);                       // 「의형」 (a 132 px name column) as the model
+        const uint64_t number=count+k;memcpy(r,&number,8);
+        const wchar_t *head=link_head[k];memcpy(r+8,&head,8);      // header text by +8 (unified_dialogs 「선택 항목」 does the same)
+        const int no_message=-1;memcpy(r+0x48,&no_message,4);
+        void *none=nullptr;memcpy(r+0x20,&none,8);memcpy(r+0x28,&none,8);
+        memcpy(r+0x18,&value[k],8);memcpy(r+0x30,&up[k],8);memcpy(r+0x38,&down[k],8);
+    }
+}
+static unsigned char *copy_cols(const unsigned char *base,unsigned count,Obj owner) {
+    for(ColCopy &c:col_copies)if(c.out && c.owner==owner && (owner || c.base==base)) {
+        if(!owner)return c.count==count?c.out:nullptr;
+        if(c.cap<count+kLinkCols)break;
+        c.base=base;c.count=count;fill_cols(c.out,base,count,kSwornCol);return c.out;
+    }
+    ColCopy *slot=nullptr;
+    for(ColCopy &c:col_copies)if(c.out && c.owner==owner && owner){slot=&c;break;}   // this dialog's slot, too small
+    if(!slot)for(ColCopy &c:col_copies)if(!c.out){slot=&c;break;}
+    if(!slot && owner)for(unsigned t=0;t<kColSlots && !slot;++t) {   // reuse the oldest dialog slot, never a fixed table's
+        ColCopy &c=col_copies[next_col];next_col=(next_col+1)%kColSlots;if(c.owner)slot=&c;
+    }
+    if(!slot)return nullptr;
+    if(!slot->out || slot->cap<count+kLinkCols) {
+        if(slot->out)HeapFree(GetProcessHeap(),0,slot->out);
+        slot->out=static_cast<unsigned char *>(HeapAlloc(GetProcessHeap(),0,(count+kLinkCols)*kColRec));
+        slot->cap=slot->out?count+kLinkCols:0;
+    }
+    if(!slot->out){*slot={};return nullptr;}
+    slot->base=base;slot->owner=owner;slot->count=count;
+    fill_cols(slot->out,base,count,kSwornCol);
+    return slot->out;
+}
+// The 연계 tab of the mod has its own name (msg -1: 2C2BA0's tab bar then shows +8): 「연계」 where the list has none, 「검색 연계」
+// beside the sortie's own member 연계 (user 「연계탭이 검색어 무장기준으로 정렬…이 안되고」).
+static const wchar_t kLinkName[]=L"연계",kFoundLinkName[]=L"검색 연계";
+static bool link_tab(const Tab &t) {return t.name==kLinkName || t.name==kFoundLinkName;}
+// id lists of the added tabs (lead = the table's name column), and the tab tables (a list keeps +0x150 = the table for its life)
+struct IdSet {int lead,link_first;int link[kLinkCols+2],personal[9],inner[9];};
+static IdSet id_sets[8];static unsigned id_count;
+static const IdSet *ids_for(int lead,int link_first) {
+    for(unsigned i=0;i<id_count;++i)if(id_sets[i].lead==lead && id_sets[i].link_first==link_first)return &id_sets[i];
+    if(id_count>=8)return nullptr;
+    IdSet &s=id_sets[id_count++];s.lead=lead;s.link_first=link_first;
+    s.link[0]=lead;for(unsigned k=0;k<kLinkCols;++k)s.link[1+k]=link_first+static_cast<int>(k);s.link[kLinkCols+1]=-1;
+    s.personal[0]=s.inner[0]=lead;
+    for(unsigned k=0;k<7;++k){s.personal[1+k]=kPersonalCols[k];s.inner[1+k]=kInnerCols[k];}
+    s.personal[8]=s.inner[8]=-1;
+    return &s;
+}
+struct Built {Tab tabs[kMaxTabs+4];unsigned n;};
+static Built *built;static unsigned next_built;
+static const Tab *keep_tabs(const Tab *t,unsigned n) {   // n records + the end record; identical tables share a slot
+    if(!built)built=static_cast<Built *>(HeapAlloc(GetProcessHeap(),HEAP_ZERO_MEMORY,sizeof(Built)*kSlots));
+    if(!built || n+1>kMaxTabs+4)return nullptr;
+    for(unsigned i=0;i<kSlots;++i)if(built[i].n==n+1 && !memcmp(built[i].tabs,t,sizeof(Tab)*(n+1)))return built[i].tabs;
+    Built &b=built[next_built];next_built=(next_built+1)%kSlots;
+    memcpy(b.tabs,t,sizeof(Tab)*(n+1));b.n=n+1;
+    return b.tabs;
+}
+// Records in a sortie column table: its own +0x3C8 table (0xDD), or traits9's per-dialog copy of it (published count), else only the
+// original columns below 0xD4 are trusted (no 연계 copy).
+static unsigned sortie_count(Obj dialog,const unsigned char *cols,bool *copyable) {
+    *copyable=true;
+    if(cols==dialog+kSortieColsAt)return kSortieOwnCols;
+    const person_list_tables::Published &t9=person_list_tables::traits9();
+    if(mod_features.traits9 && t9.sortie_bufs && t9.sortie_buf_size && cols>=t9.sortie_bufs &&
+       cols<t9.sortie_bufs+static_cast<size_t>(t9.sortie_slots)*t9.sortie_buf_size &&
+       (cols-t9.sortie_bufs)%t9.sortie_buf_size==0)return t9.sortie_cols;
+    *copyable=false;
+    return kSortieCols;
+}
+// 0 = tabs added; 1 no config, 2 no tables, 3 tab count, 4 other table, 5 name column missing, 6 nothing missing, 7 no room
+static unsigned extend(Obj dialog,unsigned *added) {
+    Obj cfg=pointer(dialog,0x1A8);if(!cfg)return 1;
+    const Tab *tabs=reinterpret_cast<const Tab *>(pointer(cfg,8));const unsigned char *cols=pointer(cfg,0x10);
+    if(!tabs || !cols)return 2;
+    const unsigned char *original=image+GA(GA_1A2E830);
+    const bool own=cols==original,sortie=pointer(dialog,0)==image+GA(GA_145C708);
+    bool copyable=own;
+    unsigned count=own?kListCols:sortie?sortie_count(dialog,cols,&copyable):0;
+    if(!count)return 4;
+    if(own && mod_features.traits9) {   // the traits9 stub in 2C1360 swaps each table by itself: columns whenever they are 1A2E830
+        const person_list_tables::Published &t9=person_list_tables::traits9();
+        if(t9.cols && t9.pages && t9.col_count>kListCols) {
+            cols=t9.cols;count=t9.col_count;
+            if(reinterpret_cast<const unsigned char *>(tabs)==image+GA(GA_1A33810))tabs=reinterpret_cast<const Tab *>(t9.pages);
+        }
+    }
+    unsigned n=0;while(n<kMaxTabs && tabs[n].ids)++n;
+    if(!n || n>=kMaxTabs)return 3;
+    auto has=[&](int id){return id>=0 && static_cast<unsigned>(id)<count && dword(const_cast<Obj>(cols),static_cast<unsigned>(id)*kColRec)==static_cast<unsigned>(id);};
+    auto text=[](int msg){return fn<const wchar_t *(__fastcall *)(unsigned)>(GA(GA_30F010))(static_cast<unsigned>(msg));};
+    auto present=[&](int msg) {
+        const wchar_t *want=text(msg);
+        for(unsigned i=0;i<n;++i)if(tabs[i].msg==msg || (tabs[i].name && want && !wcscmp(tabs[i].name,want)))return true;
+        return false;
+    };
+    for(unsigned i=0;i<n;++i)if(link_tab(tabs[i]))return 6;   // already ours (a config kept from an earlier open)
+    const int lead=tabs[0].ids[0];
+    if(!has(lead) || !has(static_cast<int>(kSwornCol)))return 5;
+    const IdSet *ids=ids_for(lead,static_cast<int>(count));if(!ids)return 7;
+    Tab out[kMaxTabs+4];memcpy(out,tabs,sizeof(Tab)*n);unsigned m=n;
+    const bool named=tabs[0].name!=nullptr;
+    auto add=[&](const int *list,int msg){out[m++]=Tab{list,named?text(msg):nullptr,named?-1:msg,0};};
+    unsigned char *link_cols=nullptr;
+    if(copyable && (link_cols=copy_cols(cols,count,own?nullptr:dialog))!=nullptr)
+        out[m++]=Tab{ids->link,present(kMsgLink)?kFoundLinkName:kLinkName,-1,0};
+    bool all=true;for(int id:kPersonalCols)all=all && has(id);
+    if(all && !present(kMsgPersonal))add(ids->personal,kMsgPersonal);
+    all=true;for(int id:kInnerCols)all=all && has(id);
+    if(all && !present(kMsgInner))add(ids->inner,kMsgInner);
+    if(m==n)return 6;
+    out[m]=tabs[n];   // the table's own end record
+    const Tab *kept=keep_tabs(out,m);if(!kept)return 7;
+    const unsigned char *cols_out=link_cols?link_cols:cols;
+    memcpy(cfg+8,&kept,8);memcpy(cfg+0x10,&cols_out,8);
+    *added=m-n;
+    return 0;
+}
+static unsigned guarded_extend(Obj dialog,unsigned *added) {   // no C++ objects here (__try); 8 = fault while reading the tables
+    __try {return extend(dialog,added);}
+    __except(EXCEPTION_EXECUTE_HANDLER) {return 8;}
+}
+// A press goes to its tab the way the game picks a tab itself (ui1214-7/8: the bar under the title must move too). The bar is
+// dialog +0x190 (2C2BA0 param_1[0x32], 84DA40, vtable 1470038); 84F5D0 (its vt+0x188) puts its buttons at +0x130 (count +0x140,
+// button +0x80 = index) into the group +0x138 and gives each the click functor 14709A0, whose call 862820 writes bar +0x80 = index and
+// sends 0x44C -> 459300 -> dialog vt+0x230 = 2F3C60 -> 2DE5B0(list, bar +0x80). 523920(group, index) is the original programmatic
+// pick (callers 4E0B20, 5D0460, …; 84DA40's bar gets it with cfg +0xAC at setup): it lights that button and sends it 0x7FFFFFFE, the
+// click. After it the list's tab is checked; without the bar, or if the tab did not change, the page alone is switched as 2F3C60 does
+// (list class 13AFFA0 -> 2DE5B0, 13B0910 -> 2DE3F0). (2F4360 is the column sort, 85FC00 another group: neither is used.)
+static int find_tab(Obj list,int msg) {
+    const Tab *tabs=reinterpret_cast<const Tab *>(pointer(list,0x150));if(!tabs)return -1;
+    const int n=static_cast<int>(dword(list,0x20C));
+    if(msg==kMsgLink)for(int i=0;i<n && i<static_cast<int>(kMaxTabs)+4 && tabs[i].ids;++i)if(link_tab(tabs[i]))return i;   // ours first
+    const wchar_t *want=fn<const wchar_t *(__fastcall *)(unsigned)>(GA(GA_30F010))(static_cast<unsigned>(msg));
+    for(int i=0;i<n && i<static_cast<int>(kMaxTabs)+4 && tabs[i].ids;++i)
+        if(tabs[i].msg==msg || (tabs[i].name && want && !wcscmp(tabs[i].name,want)))return i;
+    return -1;
+}
+static bool press_bar(Obj dialog,Obj list,int i) {
+    Obj bar=pointer(dialog,0x190);
+    if(!bar || pointer(bar,0)!=image+GA(GA_1470038))return false;
+    const int n=static_cast<int>(dword(bar,0x140));Obj buttons=pointer(bar,0x130),group=pointer(bar,0x138);
+    if(!buttons || !group || i<0 || i>=n || n!=static_cast<int>(dword(list,0x20C)))return false;
+    Obj b=pointer(buttons,static_cast<unsigned>(i)*8);
+    if(!b || static_cast<int>(dword(b,0x80))!=i)return false;
+    fn<void(__fastcall *)(Obj,int)>(GA(GA_523920))(group,i);
+    return static_cast<int>(dword(list,0x208))==i;
+}
+static bool select(Obj dialog,Obj list,int i,unsigned msg) {
+    if(press_bar(dialog,list,i)){log_event("officer_filter_tab",msg,static_cast<unsigned>(i),1);return true;}
+    if(static_cast<int>(dword(list,0x208))==i){log_event("officer_filter_tab",msg,static_cast<unsigned>(i),2);return true;}
+    const Obj vt=pointer(list,0);
+    const unsigned go=vt==image+GA(GA_13AFFA0)?GA(GA_2DE5B0):vt==image+GA(GA_13B0910)?GA(GA_2DE3F0):0u;
+    if(!go){log_event("officer_filter_tab_missing",msg,kNoTabSelect);return false;}
+    fn<void(__fastcall *)(Obj,int)>(go)(list,i);
+    log_event("officer_filter_tab",msg,static_cast<unsigned>(i),0);
+    return true;
+}
+// ui1214-8 (user 「연계탭해제해도 연계창이 안사라짐」): a relation press remembers the tab it left; turning the relation off goes back
+// there while the list still shows the tab the press chose.
+static Obj back_dialog;static int back_tab=-1,landed_tab=-1;
+static void show(Obj dialog,int msg,bool remember) {   // game UI thread (frame_work)
+    Obj list=dialog?pointer(dialog,0x180):nullptr;if(!list)return;
+    const int i=find_tab(list,msg);
+    if(i<0){log_event("officer_filter_tab_missing",static_cast<unsigned>(msg),dword(list,0x20C));return;}
+    const int now=static_cast<int>(dword(list,0x208));
+    if(now==i)return;
+    const bool held=back_dialog==dialog && back_tab>=0;   // 연계 then 의형제: still back to the tab before 연계
+    if(select(dialog,list,i,static_cast<unsigned>(msg)) && remember){if(!held){back_dialog=dialog;back_tab=now;}landed_tab=i;}
+}
+static void go_back(Obj dialog) {
+    Obj list=dialog?pointer(dialog,0x180):nullptr;
+    if(list && back_dialog==dialog && back_tab>=0 && static_cast<int>(dword(list,0x208))==landed_tab &&
+       back_tab<static_cast<int>(dword(list,0x20C)))select(dialog,list,back_tab,0);
+    back_dialog=nullptr;back_tab=landed_tab=-1;
+}
+// ui1214-8 (user 「첫번째 무장만나옴」: headers 2 and 3 stayed empty after the search grew): the 연계 headers are rebuilt from the
+// column table on the open tab by 2D8BF0(list, tab), as the sortie does for its member 연계 after a pick (7F2F30 -> 2D8BF0(list, 2)).
+static void refresh_heads(Obj dialog) {
+    Obj list=dialog?pointer(dialog,0x180):nullptr;
+    if(!list || pointer(list,0)!=image+GA(GA_13AFFA0))return;
+    const Tab *tabs=reinterpret_cast<const Tab *>(pointer(list,0x150));if(!tabs)return;
+    const int now=static_cast<int>(dword(list,0x208));
+    if(now<0 || now>=static_cast<int>(dword(list,0x20C)) || now>=static_cast<int>(kMaxTabs)+4 || !link_tab(tabs[now]))return;
+    fn<void(__fastcall *)(Obj,int)>(GA(GA_2D8BF0))(list,now);
+}
+// ui1214-5 (튕김 06:43:35, officer_filter::apply -> list_first): config +0x38 is a list of the caller of 2C2BA0 (the sortie's own,
+// gone once the window is open). Its rows are copied while 2C2BA0 runs; apply greys those again.
+static std::vector<Obj> greyed;static Obj greyed_owner;
+static void capture_greyed(Obj dialog) {
+    greyed.clear();greyed_owner=dialog;
+    Obj cfg=pointer(dialog,0x1A8);Obj g=cfg?pointer(cfg,0x38):nullptr;
+    if(!g)return;
+    for(Link *l=list_first(*reinterpret_cast<GameList *>(g));l && greyed.size()<6000;l=l->next)greyed.push_back(l->value);
+}
+}   // namespace extra_tabs
+static bool filtering() {return !state.keyword.empty() || (state.stat && state.stat_value) || (state.inner>=0 && state.inner_value>0);}
 
 static Obj current_page(Obj list,Obj *pages=nullptr,int *count=nullptr) {
     if(!list)return nullptr;
@@ -480,9 +757,17 @@ static void selected_objects(Obj page,std::vector<Obj> &out) {
     }
 }
 // Shown keyword: letters typed with the IME off read as 2-beolsik Hangul (the scenario editor's display); ksearch matches both.
+// ui1214-1: per comma term (「whdwh, gkgnehs」 shows 「조조, 하후돈」).
+static std::wstring shown_term(const std::wstring &seg) {
+    const size_t a=seg.find_first_not_of(L' ');if(a==std::wstring::npos)return seg;
+    const std::wstring body=seg.substr(a);
+    bool letters=true;for(wchar_t c:body)if(!((c>=L'a' && c<=L'z') || (c>=L'A' && c<=L'Z')))letters=false;
+    return letters?seg.substr(0,a)+ksearch::keys_to_hangul(body):seg;
+}
 static std::wstring shown_keyword(const std::wstring &raw) {
-    bool letters=!raw.empty();for(wchar_t c:raw)if(!((c>=L'a' && c<=L'z') || (c>=L'A' && c<=L'Z')))letters=false;
-    return letters?ksearch::keys_to_hangul(raw):raw;
+    std::wstring out,seg;
+    for(wchar_t c:raw) {if(c==L',' || c==0xFF0C){out+=shown_term(seg);out.push_back(c);seg.clear();}else seg.push_back(c);}
+    return out+shown_term(seg);
 }
 // The search field: text records on the field plate show the word and the IME composition (dark, with a light outline); the grey
 // hint 「이름·개성·전법·도시」 while empty. local477 (user 「커서 깜빡임? 때문인지 글자가 왔다갔다 한다
@@ -522,37 +807,50 @@ static std::vector<std::wstring> wrap(const std::wstring &text,size_t width,size
 static void put_lines(int first,int count,const std::vector<std::wstring> &lines) {
     for(int i=0;i<count;++i)put_node(first+i,i<static_cast<int>(lines.size())?lines[i]:std::wstring());
 }
-static void update_info() {   // inside a UiScope: relation base line, then related officers (the rows of the list) with marks
+// ui1214-2 (user 「연계기준창 지워버리고 그자리에 최근 검색어를 4개까지 저장할 수 있게」): the relation box is gone. What it carried moved:
+// base names and 「찾지 못함」 to the 「적용 중」 line, 연계 grade marks to the 연계 tab, 부·모 names to the 개인 tab (ui1214-3). In its
+// place four standard buttons hold the last words searched (newest first), kept while the game runs (no file, no ini write). A word
+// is recorded when typing ends (Enter, a click elsewhere, focus loss) and when a button brings it back; one press searches it again.
+namespace recent {
+static std::vector<std::wstring> words;   // game UI thread only
+static void note(const std::wstring &raw) {
+    const size_t a=raw.find_first_not_of(L" \t,"),b=raw.find_last_not_of(L" \t,");
+    if(a==std::wstring::npos)return;
+    const std::wstring w=raw.substr(a,b-a+1);
+    words.erase(std::remove(words.begin(),words.end(),w),words.end());
+    words.insert(words.begin(),w);
+    if(words.size()>static_cast<size_t>(kRecent))words.resize(kRecent);
+}
+static std::wstring label(const std::wstring &w) {   // a 152 px button holds about 8 characters
+    std::wstring t=shown_keyword(w);
+    return t.size()>8?t.substr(0,7)+L"…":t;
+}
+}
+static void update_info() {   // inside a UiScope: relation box hidden, recent-word buttons
     if(!state.pane || !state.texts)return;
-    const bool box=state.rel && !state.menu;   // local471: no empty box outside a relation mode
-    show_node(NRelBox,box);for(int i=0;i<kRelLines;++i)show_node(NRelLine0+i,box);
-    if(!state.rel)return;
-    std::vector<std::wstring> lines;
-    if(state.keyword.empty())lines={std::wstring(kRelText[state.rel])+L" 기준: 무장 이름을",L"검색창에 입력하세요"};
-    else lines.push_back(std::wstring(kRelText[state.rel])+L" 기준: "+(state.base?person_name(state.base):std::wstring(L"찾지 못함")));
-    if(state.rel==RParent && state.base) {
-        lines.push_back(L"부: "+parent_text(word(state.base,0xB4)));lines.push_back(L"모: "+parent_text(word(state.base,0xB6)));
-    } else if(state.rel && state.base) {
-        struct Item {int g;std::wstring name;};
-        std::vector<Item> items;
-        for(Obj p:state.all)if(related(p))items.push_back({state.rel==RLink?grade(p,state.base):0,person_name(p)});
-        std::stable_sort(items.begin(),items.end(),[](const Item &a,const Item &b){return a.g>b.g;});
-        const size_t room=kRelLines-1;
-        for(size_t i=0;i<items.size() && i<room;++i) {
-            if(i==room-1 && items.size()>room){lines.push_back(L"외 "+std::to_wstring(items.size()-i)+L"명");break;}
-            lines.push_back((state.rel==RLink?grade_mark(items[i].g)+L" ":std::wstring())+items[i].name);
-        }
-        if(items.empty())lines.push_back(L"이 목록에 해당 무장이 없습니다");
+    show_node(NRelBox,false);for(int i=0;i<kRelLines;++i)show_node(NRelLine0+i,false);
+    for(int i=0;i<kRecent;++i)if(Obj b=state.button[NRecent0+i]) {
+        const bool on=state.menu==MNone && i<static_cast<int>(recent::words.size());
+        layout_client::ui_show(b,on?1:0);
+        if(on)put(b,recent::label(recent::words[static_cast<size_t>(i)]));
     }
-    put_lines(NRelLine0,kRelLines,lines);
 }
 static std::wstring summary_text() {   // 「적용 중: …」 (design v2: why these officers are listed)
     std::vector<std::wstring> parts;
     if(!state.keyword.empty() && !state.rel)parts.push_back(L"「"+shown_keyword(state.keyword)+L"」");
-    if(state.rel)parts.push_back(std::wstring(kRelText[state.rel])+(state.base?L"("+person_name(state.base)+L")":std::wstring()));
+    if(state.rel) {   // ui1214-1/2: every base the terms name, then the terms that named nobody
+        std::wstring names,lost;
+        for(size_t i=0;i<state.terms.size();++i) {
+            Obj b=i<state.bases.size()?state.bases[i]:nullptr;
+            if(b)names+=(names.empty()?L"":L"·")+person_name(b);else lost+=(lost.empty()?L"":L"·")+shown_term(state.terms[i]);
+        }
+        if(state.terms.empty())names=L"이름을 입력하세요";
+        parts.push_back(std::wstring(kRelText[state.rel])+(names.empty()?std::wstring():L"("+names+L")"));
+        if(!lost.empty())parts.push_back(L"찾지 못함: "+lost);
+    }
     if(state.stat && state.stat_value)parts.push_back(std::wstring(kStatText[state.stat])+L" "+std::to_wstring(state.stat_value)+(state.stat_below?L" 이하":L" 이상"));
     if(state.inner>=0 && state.inner_value>0)parts.push_back(std::wstring(kInnerText[state.inner])+L" "+inner_value_text(state.inner,state.inner_value));
-    if(parts.empty())return L"적용 중인 조건 없음";
+    if(parts.empty())return {};   // s65: update_labels shows the comma hint in this place
     std::wstring t=L"적용 중: ";for(size_t i=0;i<parts.size();++i)t+=(i?L" · ":L"")+parts[i];
     return t;
 }
@@ -582,7 +880,11 @@ static void update_labels() {   // inside a UiScope
     put(state.button[NInnerValue],state.inner>=0 && kInnerSlot[state.inner]<0?L"물자: "+inner_value_text(state.inner,state.inner_value):
                                   L"단계: "+inner_value_text(state.inner,state.inner_value));
     put_node(NCondCap,state.menu==MInner?L"내면 항목 고르기":L"조건");
-    put_lines(NSummary0,2,wrap(summary_text(),22,2));
+    // s65 (refactor1214-37, user 「검색창에 "," <- 이거로 추가 검색어 설정할 수 있다는거 보여주고 싶은데 칸이 너무 적네」): no condition = the two
+    // lines say how to search several names; the field keeps its size and place.
+    static const std::vector<std::wstring> hint={L"쉼표(,)로 여러 개 찾기",L"예: 장료, 관우"};
+    const std::wstring summary=summary_text();
+    put_lines(NSummary0,2,summary.empty()?hint:wrap(summary,22,2));
     update_picker();
     update_field();update_info();
 }
@@ -602,7 +904,7 @@ static void set_menu(int menu) {   // MNone closes both
     show_node(NDescBox,menu==MInner);for(int i=0;i<kDescLines;++i)show_node(NDesc0+i,menu==MInner);
     if(menu==MInner){state.pick_item=state.inner;state.pick_value=state.inner_value;}
     update_picker();
-    if(state.pane && state.texts){const bool box=state.rel && !menu;show_node(NRelBox,box);for(int i=0;i<kRelLines;++i)show_node(NRelLine0+i,box);}
+    update_info();   // ui1214-2: recent-word buttons only while no dropdown / picker is open
     if(fails)log_event("officer_filter_dropdown_fail",static_cast<unsigned>(menu)|0x100,fails);   // set_visible refused
 }
 static void snapshot(Obj dialog);   // defined below (panel part)
@@ -615,24 +917,32 @@ static void apply() {
     if(page && !state.page_filtered){snapshot(dialog);log_event("officer_filter_resnap",static_cast<unsigned>(state.all.size()));}
     if(!page || state.all.empty()) {log_event("officer_filter_apply_skipped",page?1u:0u,static_cast<unsigned>(state.all.size()));return;}
     std::vector<Obj> before;selected_objects(page,before);
-    const ksearch::Query q=ksearch::prepare(state.keyword);
+    state.terms=split_terms(state.keyword);
+    std::vector<ksearch::Query> qs;for(const std::wstring &t:state.terms)qs.push_back(ksearch::prepare(t));
     GameList rows;list_init(rows);
     std::vector<Obj> shown;shown.reserve(state.all.size());
     // Selected officers stay on screen whatever the conditions say (search A, tick, search B keeps A ticked and decidable).
     // Relation modes: the base officer stays on screen too.
-    state.base=state.rel && !state.keyword.empty()?find_base(state.keyword):nullptr;
-    for(Obj p:state.all)if((matches(p,q) || (state.base && p==state.base) || std::find(before.begin(),before.end(),p)!=before.end()) &&
+    state.bases.clear();
+    if(state.rel)for(const std::wstring &t:state.terms)state.bases.push_back(find_base(t));
+    extra_tabs::name_link_heads(state.bases);   // ui1214-3: the 연계 tab's columns follow the bases
+    for(Obj p:state.all)if((matches(p,qs) || is_base(p) || std::find(before.begin(),before.end(),p)!=before.end()) &&
                            list_add(rows,p))shown.push_back(p);
     for(int i=0;i<count;++i)if(Obj pg=pointer(pages,static_cast<unsigned>(i)*8))fn<void(__fastcall *)(Obj,GameList *)>(GA(GA_7E61A0))(pg,&rows);
     list_free(rows);
     GameList keep;list_init(keep);unsigned kept=0;
     for(Obj p:before)if(std::find(shown.begin(),shown.end(),p)!=shown.end() && list_add(keep,p))++kept;
-    reinterpret_cast<void(__fastcall *)(Obj,GameList *)>(pointer(pointer(dialog,0),0x200))(dialog,&keep);   // 2F0A80: 2F0840 + vt+0x248
+    // ui1214-6 (사진1: 출진 연계 머리글에 조조·하후연이 거듭 나옴): the base 2F0A80 (2F0840 + vt+0x248), not vt+0x200: the sortie's
+    // 7E8F30 also puts every given officer not ticked before into a free unit slot (27D6BA0 × 9), and the refill above cleared the ticks
+    fn<void(__fastcall *)(Obj,GameList *)>(GA(GA_2F0A80))(dialog,&keep);
     list_free(keep);
     Obj config=pointer(dialog,0x1A8);
-    if(config && pointer(config,0x38)) {   // greyed rows, as 2C2BA0 gives them (2EF250 maps objects to indices)
-        Link *first=list_first(*reinterpret_cast<GameList *>(pointer(config,0x38)));Obj none=nullptr;
-        fn<void(__fastcall *)(Obj,Link **,Obj *)>(GA(GA_2EF250))(list,&first,&none);
+    if(config && extra_tabs::greyed_owner==dialog && !extra_tabs::greyed.empty()) {   // greyed rows as 2C2BA0 gave them (copied then)
+        GameList grey;list_init(grey);
+        for(Obj p:extra_tabs::greyed)list_add(grey,p);
+        Link *first=list_first(grey);Obj none=nullptr;
+        fn<void(__fastcall *)(Obj,Link **,Obj *)>(GA(GA_2EF250))(list,&first,&none);   // 2EF250 maps objects to indices
+        list_free(grey);
     }
     state.shown=static_cast<unsigned>(shown.size());state.page_filtered=true;
     log_event("officer_filter_applied",state.shown,static_cast<unsigned>(state.all.size()),
@@ -649,6 +959,7 @@ static void clicked(void *,void *ctx) {   // input path: only remember it, the f
     if(node>=NInnerItem0 && node<NInnerItem0+kInnerItems)bit=PInnerItem0<<(node-NInnerItem0);
     if(node>=NStage0 && node<NStage0+kStages)bit=PStage0<<(node-NStage0);
     if(bit)InterlockedOr(&pending,bit);
+    if(node>=NRecent0 && node<NRecent0+kRecent)InterlockedOr(&pending_recent,1L<<(node-NRecent0));
     InterlockedIncrement(&field::diag_clicks);
 }
 // Room for the panel: the dialog moves left only as far as the panel would leave the 1920 screen (again at every open: a cached
@@ -671,11 +982,14 @@ static void snapshot(Obj dialog) {   // rows the original put on the current pag
 }
 static void reset_conditions() {
     field::request(-1);field::clear();
-    state.keyword.clear();state.stat=state.stat_value=state.rel=0;state.stat_below=false;state.base=nullptr;
+    state.keyword.clear();state.stat=state.stat_value=state.rel=0;state.stat_below=false;state.terms.clear();state.bases.clear();extra_tabs::name_link_heads(state.bases);
     state.inner=-1;state.inner_value=0;
 }
+// v18.3.3: the pane each kept pick dialog got at its last open (forgotten in the Layout ledger at the next open)
+struct PaneOf {Obj dialog,pane;};constexpr unsigned kPaneOf=8;static PaneOf panes_of[kPaneOf];static unsigned next_pane_of;
 static void build(Obj dialog) {
-    state=State{};state.dialog=dialog;InterlockedExchange(&pending,0);
+    state=State{};state.dialog=dialog;InterlockedExchange(&pending,0);InterlockedExchange(&pending_recent,0);
+    extra_tabs::back_dialog=nullptr;extra_tabs::back_tab=extra_tabs::landed_tab=-1;
     field::request(-1);field::clear();
     Obj table=dialog+0x130;
     snapshot(dialog);
@@ -684,7 +998,21 @@ static void build(Obj dialog) {
     if(!scope.ok)why=1;
     else if(fn<Obj(__fastcall *)(Obj,int)>(GA(GA_92F390))(table,kAnchor))why=2;   // anchor already bound
     else {
+        // v18.3.3 (user report: 「시간이 조금만 지나면 … 비활성화」, the Layout ledger full of officer_filter entries): the dialog is
+        // kept (45D850) and every open reloads it, so the pane of the last open stays its child and stays in the 256-entry ledger with
+        // its ~50 controls. Before loading this open's pane, the last one is forgotten (not destroyed: the dialog still owns it).
+        // v18.3.5 (user report: the game makes a new list window at every open, so the same-window lookup found nothing and 8 closed
+        // windows x 36 entries filled the ledger again): forget every entry of this owner; only one list window is open at a time.
+        {const int gone=layout_client::ui_forget(nullptr);log_event("officer_filter_forget",static_cast<unsigned>(gone<0?0:gone));}
+        for(PaneOf &o:panes_of)o=PaneOf{};
         Obj pane=static_cast<Obj>(layout_client::ui_sublayout(dialog,kPanelName,0,0));
+        if(pane) {   // remember it whatever happens below (4/5 keep it tracked and hidden too)
+            PaneOf *slot=nullptr;
+            for(PaneOf &o:panes_of)if(o.dialog==dialog){slot=&o;break;}
+            if(!slot)for(PaneOf &o:panes_of)if(!o.dialog){slot=&o;break;}
+            if(!slot){slot=&panes_of[next_pane_of];next_pane_of=(next_pane_of+1)%kPaneOf;}
+            slot->dialog=dialog;slot->pane=pane;
+        }
         if(!pane)why=3;
         else if(dword(pane+0x130,0x10)!=static_cast<unsigned>(kPanelNodes))why=4;   // name fell back to another layout: not ours
         else if(layout_client::ui_attach(dialog,kAnchor,pane)<0)why=5;
@@ -702,7 +1030,9 @@ static void build(Obj dialog) {
                 {NStatItem0,3,0},{NStatItem0+1,3,0},{NStatItem0+2,3,0},{NStatItem0+3,3,0},{NStatItem0+4,3,0},{NStatItem0+5,3,0},
                 {NInnerItem0,3,0},{NInnerItem0+1,3,0},{NInnerItem0+2,3,0},{NInnerItem0+3,3,0},{NInnerItem0+4,3,0},{NInnerItem0+5,3,0},
                 {NInnerItem0+6,3,0},{NInnerItem0+7,3,0},
-                {NStage0,3,0},{NStage0+1,3,0},{NStage0+2,3,0},{NStage0+3,3,0},{NStage0+4,3,0},{NStage0+5,3,0}};
+                {NStage0,3,0},{NStage0+1,3,0},{NStage0+2,3,0},{NStage0+3,3,0},{NStage0+4,3,0},{NStage0+5,3,0},
+                {NRecent0,3,0},{NRecent0+1,3,0},{NRecent0+2,3,0},{NRecent0+3,3,0}};   // ui1214-2 recent words. ui1214-9 tried hanyou (style 2): local606
+                // crashed in the original draw (AD0710) as soon as the first recent button showed (4 runs, 07:31~07:33); standard again
             for(const auto &d:buttons) {
                 Obj b=static_cast<Obj>(layout_client::ui_button(pane,d[0],d[1],d[2]));
                 if(!b)continue;
@@ -878,6 +1208,10 @@ static void move_face(Obj dialog) {   // inside a UiScope, every frame of an ope
 static void frame_work(Obj dialog) {
     ++state.frames;
     LONG bits=InterlockedExchange(&pending,0);
+    const LONG recent_bits=InterlockedExchange(&pending_recent,0);
+    std::wstring recent_pick;bool recent_hit=false;int recent_index=-1;   // resolved now: a focus-loss note below may reorder the list
+    for(int i=0;i<kRecent && !recent_hit;++i)if(recent_bits&(1L<<i) && i<static_cast<int>(recent::words.size()))
+        {recent_pick=recent::words[static_cast<size_t>(i)];recent_hit=true;recent_index=i;}
     layout_client::UiScope scope(kOwner);
     if(!scope.ok)return;
     // A select dialog is prepared once and kept (45D850, ui_native 「무장 선택창」): opened again, the original refills the rows without
@@ -917,11 +1251,24 @@ static void frame_work(Obj dialog) {
         const int value=number.empty()?0:_wtoi(number.c_str());
         if(key!=state.keyword) {state.keyword=key;changed=true;}
         if(value!=state.stat_value) {state.stat_value=value;changed=changed || state.stat>0;}
+        // ui1214-2: typing ended (Enter, a click elsewhere, focus loss) -> the word joins the recent list
+        if(state.focus==field::Keyword && focus!=field::Keyword && !key.empty()){recent::note(key);update_info();}
         if(focus!=state.focus)log_event("officer_filter_field",static_cast<unsigned>(focus)|(field::last_bind<<8),static_cast<unsigned>(key.size()),
                                         static_cast<unsigned>(number.size()));
         state.revision=rev;state.focus=focus;
         update_field();
     }
+    if(recent_hit) {   // ui1214-2: search it again
+        const std::wstring w=recent_pick;
+        AcquireSRWLockExclusive(&field::lock);field::text[field::Keyword]=w;field::comp.clear();ReleaseSRWLockExclusive(&field::lock);
+        InterlockedIncrement(&field::revision);
+        if(InterlockedCompareExchange(&field::target,0,0))field::request(-1);
+        if(w!=state.keyword){state.keyword=w;changed=true;}
+        recent::note(w);update_field();labels=true;
+        log_event("officer_filter_recent",static_cast<unsigned>(recent_index),static_cast<unsigned>(w.size()));
+    }
+    int want_tab=0;   // ui1214-3: the tab a press asks for (연계 / 개인 / 내면 message id)
+    bool rel_off=false;   // ui1214-8: a relation turned off goes back to the tab it left
     if(bits) {
         const int was_open=state.menu;
         if(bits&PStatValue) {
@@ -940,6 +1287,7 @@ static void frame_work(Obj dialog) {
         if(picks) {   // a pick opens its dropdown / the picker; the same pick again closes it
             const int m=bits&PStatPick?MStat:MInner;
             set_menu(was_open==m?MNone:m);
+            if(m==MInner)want_tab=extra_tabs::kMsgInner;
         }
         for(int i=0;i<kStatItems;++i)if(bits&(PItem0<<i)) {state.stat=i;changed=true;}
         // picker: an item or a 단계 only marks the choice (design v2 「바로 선택하게하지말고」); 결정 applies it, 뒤로 drops it
@@ -957,12 +1305,16 @@ static void frame_work(Obj dialog) {
         if(bits&PStatGe) {state.stat_below=!state.stat_below;changed=state.stat>0 && state.stat_value>0;}
         for(int r=RLink;r<=RHate;++r)if(bits&(PRel0<<(r-RLink))) {   // again = off; with no name yet the field takes the focus
             state.rel=state.rel==r?RNone:r;changed=!state.keyword.empty() || changed;
+            if(state.rel)want_tab=r==RLink?extra_tabs::kMsgLink:extra_tabs::kMsgPersonal;else rel_off=true;
             if(state.rel && state.keyword.empty() && field::ready())field::request(field::Keyword);
         }
-        if(bits&PClear) {changed=filtering() || state.rel;reset_conditions();set_menu(MNone);}
+        if(bits&PClear) {rel_off=state.rel!=0;changed=filtering() || state.rel;reset_conditions();set_menu(MNone);}
     }
     if(changed)apply();
     if(changed || labels)update_labels();
+    if(changed)extra_tabs::refresh_heads(dialog);   // ui1214-8: 연계 headers follow the bases while that tab is open
+    if(want_tab)extra_tabs::show(dialog,want_tab,want_tab!=extra_tabs::kMsgInner);   // after apply: filtered rows, fresh headers
+    else if(rel_off)extra_tabs::go_back(dialog);
 }
 
 // ---- hooks ----
@@ -974,21 +1326,39 @@ static Obj __fastcall lookup(Obj table,Obj out,int node) { COST_SCOPE("officer_f
         build(dialog);
     return result;
 }
+// ui1214-3/7: before 2C2BA0 builds the tab bar (its +0x9C block reads config +8) and the list (extra_tabs). CALL 2C2CA2 =
+// 931DA0(dlg+0x130, 0xE, 0), the last node of the six it resets after the config copy (253CE0 at 2C2C13). ui1214-3 used CALL 2C3214
+// (after the bar): the list got the tabs, the bar did not (사진3·4).
+static void __fastcall tabs_prepare(Obj table,int node,int on) { COST_SCOPE("officer_filter::tabs_prepare");   // only CALL 2C2CA2
+    Obj dialog=table-0x130;
+    if(mod_features.officer_filter && node==0xE && person_list(dialog)) {
+        extra_tabs::capture_greyed(dialog);
+        unsigned why=9,added=0;
+        why=extra_tabs::guarded_extend(dialog,&added);
+        static unsigned logged;   // once a reason
+        if(why<32 && !(logged&(1u<<why))) {logged|=1u<<why;
+            log_event("officer_filter_tabs",why,added,(static_cast<unsigned>(reinterpret_cast<uintptr_t>(pointer(dialog,0))-reinterpret_cast<uintptr_t>(image)))&0xFFFFFF);}
+    }
+    next_pick(next_tabs,GA(GA_931DA0))(table,node,on);
+}
 static void __fastcall frame(Obj dialog) { COST_SCOPE("officer_filter::frame");   // only CALL 2FD856 (all select dialogs)
     next_pick(next_frame,GA(GA_87ABC0))(dialog);
     if(state.dialog && dialog==state.dialog && state.pane && person_list(dialog))frame_work(dialog);
 }
 static bool guards_match() {
     static const unsigned char before_init[]={0x41,0xB8,0x20,0x00,0x00,0x00,0x48,0x8D,0x54,0x24,0x70,0x49,0x8B,0xCD};   // mov r8d,20h; lea rdx,[rsp+70h]; mov rcx,r13
+    static const unsigned char before_tabs[]={0x45,0x33,0xC0,0x41,0x8D,0x50,0x0E,0x49,0x8B,0xCD};   // xor r8d,r8d; lea edx,[r8+0Eh]; mov rcx,r13
     static const unsigned char before_frame[]={0x48,0x89,0x9C,0x24,0xB8,0x00,0x00,0x00,0x48,0x8B,0xD9};                 // mov [rsp+0B8h],rbx; mov rbx,rcx
     return !ga::mcmp_at(image,kInitCall-sizeof(before_init),before_init,sizeof(before_init)) &&
-           !ga::mcmp_at(image,kFrameCall-sizeof(before_frame),before_frame,sizeof(before_frame));
+           !ga::mcmp_at(image,kFrameCall-sizeof(before_frame),before_frame,sizeof(before_frame)) &&
+           !ga::mcmp_at(image,kTabsCall-sizeof(before_tabs),before_tabs,sizeof(before_tabs));
 }
 static bool install() {
     if(!guards_match()) {log_event("officer_filter_guard_rejected");return false;}
     layout_client::Transaction tx;
     if(!layout_client::call(kInitCall,reinterpret_cast<void *>(&lookup),reinterpret_cast<void **>(&next_lookup)) ||
-       !layout_client::call(kFrameCall,reinterpret_cast<void *>(&frame),reinterpret_cast<void **>(&next_frame))) {
+       !layout_client::call(kFrameCall,reinterpret_cast<void *>(&frame),reinterpret_cast<void **>(&next_frame)) ||
+       !layout_client::call(kTabsCall,reinterpret_cast<void *>(&tabs_prepare),reinterpret_cast<void **>(&next_tabs))) {
         log_event("officer_filter_register_rejected");return false;
     }
     tx.done=true;log_event("officer_filter_installed");return true;

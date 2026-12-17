@@ -5,6 +5,7 @@
 // its display position (+0x90) and the text. Present thread (overlay service): the camera ViewProj (as duel_multi / ccz_sprites), the
 // flag point above the army, and a GDI-drawn box copied into the back buffer (as the unified overlay's button). Reads only; no game
 // write, no new hook. Off, combat DLL absent or no text = nothing is drawn.
+#include "host_links.h"   // combat.links (refactor stage 4.7)
 #include <d3d11.h>
 #include <cmath>
 #include "army_journal_shared.h"
@@ -20,10 +21,10 @@ static DescribeArmy describe_fn;
 static bool looked;
 static DescribeArmy describe() {
     if (describe_fn || looked) return describe_fn;
-    HMODULE combat = GetModuleHandleW(L"SAN14_CombatAI.dll");
-    if (!combat) return nullptr;   // not loaded yet: ask again next time
+    const auto combat_link = host_links::combat_fn(&San14CombatLinksV1::describe_army);   // combat.links (stage 4.7)
+    if (!combat_link.loaded) return nullptr;   // not loaded yet: ask again next time
     looked = true;
-    describe_fn = reinterpret_cast<DescribeArmy>(GetProcAddress(combat, "SAN14CombatDescribeArmy"));
+    describe_fn = combat_link.fn;
     log_event(describe_fn ? "army_label_ready" : "army_label_missing", 0, 0, 0);
     return describe_fn;
 }

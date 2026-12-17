@@ -301,9 +301,15 @@ static void panel_note(Obj army,const std::vector<unsigned> &cells,const std::ve
     if(!++panel.seq)panel.seq=1;
     ReleaseSRWLockExclusive(&panel_lock);
 }
+// s53b (2026-12-15, refactor1214-11, switch independence): the hook is a backend of two switches. [officer_ui] move_estimate
+// replaces the screen's days; [officer_ui] route_display only needs the walk for its editing labels (panel_note), so with
+// move_estimate off the screen keeps the original days and the labels still get the count. s53e: the subscriber list is the hub's
+// (native_core.inl sortie_days_wanted), so this module reads no other module's switch.
+static bool wanted() {return sortie_days_wanted();}
 static int __fastcall days(Obj army,Obj route) {
     const uintptr_t back=reinterpret_cast<uintptr_t>(_ReturnAddress())-reinterpret_cast<uintptr_t>(image);
-    if(!mod_features.move_estimate || back==computer_return[0] || back==computer_return[1])return gate(army,route);
+    if(!wanted() || back==computer_return[0] || back==computer_return[1])return gate(army,route);
+    const bool replace=mod_features.move_estimate;
     if(!route) {
 #ifndef NO_RUNTIME_LOG
         if(InterlockedIncrement(&fail_logged)<=40)log_event("move_estimate_days_fail",7,0,0);
@@ -320,6 +326,7 @@ static int __fastcall days(Obj army,Obj route) {
     int estimate_days=0;unsigned ticks=0;std::vector<unsigned long long> at;
     if(!estimate(army,cells,estimate_days,ticks,&at))return original;
     panel_note(army,cells,at,estimate_days);
+    if(!replace)return original;   // s53b: route display only, the screen keeps its own days (no move_estimate_days line)
 #ifndef NO_RUNTIME_LOG
     // Diagnostic builds, first 80 screen calls: move_estimate_days (original days | new days << 16, route cells, ticks).
     if(InterlockedIncrement(&logged)<=80)
@@ -333,7 +340,7 @@ static bool call_ok(unsigned site,unsigned target) {
     return site && target && image[site]==0xE8 && site+5+static_cast<unsigned>(delta)==target;
 }
 static bool prepare(CodeLink &link) {
-    if(!mod_features.move_estimate)return false;
+    if(!wanted())return false;
     const unsigned rva=GA(GA_267D90),cf=GA(GA_CF150),rt=GA(GA_267B80);
     static const unsigned char entry[5]={0x48,0x8B,0xC4,0x55,0x56};   // MOV RAX,RSP / PUSH RBP / PUSH RSI
     const bool callers=cf && rt && call_ok(cf+0x1DA,rva) && call_ok(rt+0x1AC,rva);
@@ -352,7 +359,7 @@ static bool prepare(CodeLink &link) {
 }
 }
 // 2026-12-10 hl1210-16/17: the route display (convenience DLL) reads the panel's last count (move_days::RoutePanelGet).
-extern "C" __declspec(dllexport) unsigned __cdecl SAN14CombatRoutePanel(unsigned version,unsigned known,move_days::RoutePanel *out) {
+static unsigned __cdecl SAN14CombatRoutePanel(unsigned version,unsigned known,move_days::RoutePanel *out) {
     using P=move_days::RoutePanel;
     if(version!=P::kVersion || !out)return 0;
     AcquireSRWLockShared(&sortie_days::panel_lock);
@@ -478,7 +485,10 @@ static bool publish_sortie(SortieCode &code) { COST_SCOPE("sortie_links:publish_
         log_event("sortie_call_skip",c.site,0,3);
     }
     if(code.dispatch_ready && !publish_link(code.dispatch))log_event("sortie_call_skip",GA(GA_1EDC30),0,3);
-    if(code.days_ready)log_event(publish_link(code.days)?"move_estimate_days_installed":"move_estimate_days_skip",GA(GA_267D90),6,0);
+    if(code.days_ready) {
+        const bool days_in=publish_link(code.days);   // outside log_event: release builds drop its arguments (hire1217-26)
+        log_event(days_in?"move_estimate_days_installed":"move_estimate_days_skip",GA(GA_267D90),6,0);
+    }
     return planners!=0;
 }
 static void restore_sortie(SortieCode &code) { COST_SCOPE("sortie_links:restore_sortie");

@@ -1,4 +1,5 @@
 """Compare real CMD apply/restore in isolated folders with the full layout index."""
+import sys as _s14sys;_s14sys.path.insert(0,str(__import__('pathlib').Path(__file__).resolve().parents[1]/'tools'));from san14_paths import GAME as _S14_GAME  # layout-sep 2026-12-11
 from pathlib import Path
 import base64, hashlib, json, shutil, struct, subprocess, time, zipfile
 
@@ -25,7 +26,7 @@ for label in ('before', 'after'):
     game.mkdir()
     with zipfile.ZipFile(share['zip']) as z:
         z.extractall(game)
-    shutil.copyfile(p.parent/'SAN14CE_KO.exe', game/'SAN14CE_KO.exe')
+    shutil.copyfile(_S14_GAME/'SAN14CE_KO.exe', game/'SAN14CE_KO.exe')
     (game/'0002').mkdir()
     index = game/'0002/ScreenLayout.rdb'
     index.write_bytes(original)
@@ -52,7 +53,7 @@ for label in ('before', 'after'):
             assert not (game/'SAN14_CombatAI.dll').exists()
             assert not (game/'SAN14_Convenience.dll').exists()
             assert not (game/'0002/ScreenLayout.rdb.bin30').exists()
-    assert (game/'SAN14CE_KO.exe').read_bytes() == (p.parent/'SAN14CE_KO.exe').read_bytes()
+    assert (game/'SAN14CE_KO.exe').read_bytes() == (_S14_GAME/'SAN14CE_KO.exe').read_bytes()
     results[label] = times
 assert results['before']['patched_index_sha256'] == results['after']['patched_index_sha256']
 results['status'] = 'installer_speed_verified'

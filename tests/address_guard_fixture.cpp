@@ -36,6 +36,7 @@ namespace damage_forecast {
 #include "../src/native_name_lookup.inl"
 #include "../src/native_occupy_fast.inl"
 #include "../src/native_caravan_stay.inl"
+#include "../src/native_hire.inl"
 #endif
 
 static unsigned char *map_exe(const char *path) {
@@ -77,7 +78,7 @@ static unsigned char *map_exe(const char *path) {
     X(region_officers) X(domestic_free) X(region_officer_traits) X(battle_rules) X(loyalty) X(terrain_edit) \
     X(building_destruction_all) X(building_destruction_boost) X(diplomacy_counterturn) X(damage_preview) X(traits9) X(tooltip_collab) \
     X(stats200) X(battle_deaths) X(scenery_skip) X(stats200_growth) X(speed_buttons) X(occupy_fast) X(fast_save) \
-    X(caravan_stay) X(fast_menu) X(advisor_briefing) X(appear_batch) X(area_index) X(path_fast) X(face_keep) X(face_prefetch) \
+    X(caravan_stay) X(hire_editor) X(fast_menu) X(advisor_briefing) X(appear_batch) X(area_index) X(path_fast) X(face_keep) X(face_prefetch) \
     X(stat_exp) X(dispatch_days) X(mediation_plus) X(drag_learn) X(lord_change) X(tactic_priority) X(distance) X(name_lookup) X(layout_keep) \
     X(ai_wall_block) X(ai_build_control) X(district_intercept_block) X(combat_cut) X(hit_response) X(obstacle) X(recall_veto) \
     X(sortie_formation) X(departures) X(group_advance) X(stationary_retreat) X(morale) X(support) X(mission_v2) \
@@ -212,6 +213,23 @@ int main(int argc,char **argv) {
             x=50;y=40;w=40;
             return !t9s::unit_tab(0,nullptr,nullptr,x,y,w,24) && w==40;   // 폭 62 미만: 원래 인자 그대로
         }()),
+        // s67 refactor1214-41: 글자 노드 모형(뜬 글자·다음 글자). 폭을 바꾸면 뜬 글자가 다음 글자로 되돌아온다(원작 ACFEF0).
+        // 첫 채우기 뒤 칸 1을 바꿔 다시 채우고 그려도 모든 칸이 새 글자여야 한다(5개·6개·9개, 줄었다 늘어나는 경우 포함).
+        track("traits9_unit_text_order",[]{
+            struct Node {int shown,next;} node[9]={};
+            int wrote[9]={},mode=2;
+            auto resize=[&](int to) {if(mode==to)return false;for(unsigned k=0;k<5;++k)node[k].next=node[k].shown;mode=to;return true;};
+            auto fill=[&](const int *text,unsigned n) {
+                for(unsigned u=0;u<n;++u) {
+                    t9s::unit_before_text(u,resize,[&](unsigned k) {node[k].next=wrote[k];});
+                    node[u].next=wrote[u]=text[u];
+                }
+                for(unsigned u=0;u<n;++u) {node[u].shown=node[u].next;if(node[u].shown!=text[u])return false;}
+                return true;
+            };
+            const int a[9]={11,59,13,14,15,16,17,18,19},b[9]={11,10,13,14,15,16,17,18,19},c[9]={21,22,23,24,25,26,27,28,29};
+            return fill(a,8) && fill(b,8) && fill(a,8) && fill(c,5) && fill(b,6) && fill(a,5) && fill(c,9) && fill(b,9);
+        }()),
         // local10: 1a4a447d has the short JE+NOP3 whose JE target MOV ESI,100 is the relay site
         track("modpack_clamp_form",modpack_clamp_short()==GA(GA_231AFB)+0x47)
 #endif
@@ -220,7 +238,7 @@ int main(int argc,char **argv) {
         track("activate_region_officers",region_officers::guards_match()),track("activate_mediation_plus",mediation_plus::guards_match()),
         track("activate_stat_exp",stat_exp::guards_match()),track("activate_dispatch_days",dispatch_days::guards_match()),
         track("activate_ccz_title",ccz_title::guards_match()),track("activate_name_lookup",name_lookup_guards_match()),
-        track("activate_occupy_fast",occupy_fast::guards_match()),track("activate_caravan_stay",caravan_stay::guards_match()),
+        track("activate_occupy_fast",occupy_fast::guards_match()),track("activate_caravan_stay",caravan_stay::guards_match()),track("activate_hire",hire::guards_match()),
         track("activate_drag_learn",drag_learn::guards_match())
 #endif
     };};

@@ -4161,20 +4161,17 @@ static void log_hover() {   // first-run check that the map frame keeps the curs
 static unsigned fault_code;   // a non-exception failure found by the frame (5 = no raster within 3 s)
 // Layout calls overlay subscribers in subscription order and Convenience subscribes its unified overlay lazily (advisor, CCZ, or the
 // terrain renderer's first mark, which can come from this editor's own paint). Its Present draws the terrain renderer onto the back buffer,
-// so a later subscription would paint ground over the panel. Ask Convenience to subscribe first (export SAN14ConvenienceOverlayInstall,
-// a no-op when it is already installed); without Convenience nothing else draws on the strategy map.
-static unsigned overlay_first() {
-    HMODULE convenience=GetModuleHandleW(L"SAN14_Convenience.dll");if(!convenience)return 0;
-    auto f=reinterpret_cast<void(__cdecl *)()>(GetProcAddress(convenience,"SAN14ConvenienceOverlayInstall"));if(!f)return 1;
-    f();return 2;
-}
+// so a later subscription would paint ground over the panel. Ask Convenience to subscribe first (overlay.first on SAN14_Host.dll;
+// a no-op when it is already installed); without Convenience nothing else draws on
+// the strategy map. Refactor stage 4.7 (2026-12-14): was the last editor -> Convenience lookup by DLL name (review M-7).
+static unsigned overlay_first() {return host_links::overlay_first();}
 static bool services() {
     if(services_tried)return services_ok;
     services_tried=true;
     const unsigned first=overlay_first();
     const int a=layout->overlay_subscribe(&present,nullptr),b=layout->wndproc_subscribe(&window_proc,nullptr);
     services_ok=a>=0 && b>=0;
-    editor_log("scenario_editor_services",static_cast<unsigned>(a+1)|(first<<16),static_cast<unsigned>(b+1));   // first: 0 no Convenience, 1 no export, 2 called
+    editor_log("scenario_editor_services",static_cast<unsigned>(a+1)|(first<<16),static_cast<unsigned>(b+1));   // first: 0 no Convenience, 1 no install(), 2 called
     return services_ok;
 }
 static void frame(Obj state) {

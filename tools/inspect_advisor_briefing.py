@@ -33,11 +33,19 @@ def inspect(symbol_directory=None):
     for line in (build/'SAN14_Convenience.map').read_text(encoding='utf-8',errors='replace').splitlines():
         match=re.search(r'\s(\S+)\s+([0-9A-Fa-f]{16})\s',line)
         if match:symbols[match[1]]=int(match[2],16)-0x180000000
+    # s63c (2026-12-16): the report runs in SAN14F_advisor.dll, the overlay and the switches stay in SAN14_Convenience.dll
+    package,package_size,package_path=modules['san14f_advisor.dll']
+    assert digest(Path(package_path))==digest(build/'SAN14F_advisor.dll'),'Installed package differs from diagnostic build; do not use this map'
+    package_symbols={}
+    for line in (build/'SAN14F_advisor.map').read_text(encoding='utf-8',errors='replace').splitlines():
+        match=re.search(r'\s(\S+)\s+([0-9A-Fa-f]{16})\s',line)
+        if match:package_symbols[match[1]]=int(match[2],16)-0x180000000
     def address(prefix,optional=False):
-        found=[v for k,v in symbols.items() if k.startswith('?'+prefix)]
+        at,table=(package,package_symbols) if '@advisor_briefing' in prefix else (dll,symbols)
+        found=[v for k,v in table.items() if k.startswith('?'+prefix)]
         if not found and optional:return None
         assert len(found)==1,'Ambiguous/missing symbol: '+prefix
-        return dll+found[0]
+        return at+found[0]
     scalar_names=['enabled@@','diagnostic_logging@@','visible@briefing_overlay','ready@briefing_overlay',
                   'portrait_captured@briefing_overlay','portrait_requested@briefing_overlay',
                   'buffer_width@unified_overlay','buffer_height@unified_overlay',
@@ -85,7 +93,7 @@ def inspect(symbol_directory=None):
     slots=[]
     for aa,tt in re.findall(r'\{0x([0-9A-F]+),0x([0-9A-F]+)\}',profile):
         a,t=int(aa,16),int(tt,16);actual=q(base+a)
-        slots.append(dict(slot=aa,owner='convenience' if dll<=actual<dll+size else 'native' if actual==base+t else 'other'))
+        slots.append(dict(slot=aa,owner='convenience' if dll<=actual<dll+size else 'package' if package<=actual<package+package_size else 'native' if actual==base+t else 'other'))
     report=q(address('report_state@advisor_briefing'))
     native_report=dict(active=bool(report),phase=u(report+0x470) if report else None,
                        deferred=bool(rd(address('report_deferred@advisor_briefing'),1)[0]))

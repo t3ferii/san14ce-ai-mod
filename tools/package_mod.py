@@ -1,6 +1,7 @@
 """Replace the existing graphics DLL import name, preserving original headers.
 No captured/decrypted code is written to the executable. Exact version only.
 """
+import sys as _s14sys,os as _s14os;_s14sys.path.insert(0,_s14os.path.dirname(_s14os.path.abspath(__file__)));from san14_paths import GAME as _S14_GAME  # layout-sep 2026-12-11
 from pathlib import Path
 import argparse
 import hashlib
@@ -10,7 +11,7 @@ import sys
 import ctypes
 
 PROJECT = Path(__file__).resolve().parents[1]
-GAME = PROJECT.parent
+GAME = _S14_GAME
 sys.path.insert(0, str(PROJECT / 'tools'))
 from pe_image import PEImage   # tracked copy (2026-11-16); was the untracked legacy audit_native_game
 # User 2026-11-05 patch resilience: the installed game EXE is identified by a per-build table (one entry per supported game

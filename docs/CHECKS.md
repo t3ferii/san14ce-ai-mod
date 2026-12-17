@@ -1,6 +1,6 @@
 # 검사 체계 (변경 기반 선택 + 캐시)
 
-설계 근거: [HISTORY.md](HISTORY.md). 이 문서는 사용법 요약이다. 모든 검사는 원작 EXE 분석·게임 실행·설치 없이 돌고 `build/development` 안에만 쓴다.
+설계 근거: [HISTORY.md](HISTORY.md). 이 문서는 사용법 요약이다. 기능을 넣을 때 무엇을 등록하는지는 [NEW_FEATURE_GUIDE](NEW_FEATURE_GUIDE.md) 3절에 있다. 아래 측정표와 「제안 문구」 절은 2026-11 기록이다. 모든 검사는 원작 EXE 분석·게임 실행·설치 없이 돌고 `build/development` 안에만 쓴다.
 
 ## 실행
 
@@ -13,8 +13,8 @@
 & .\AI_TacticsMod\tools\check_feature.ps1 -Changed -NoCache  # 캐시 무시
 # 모듈 하나를 직접 지정 (캐시 없음, 기존 동작)
 & .\AI_TacticsMod\tools\check_feature.ps1 -Feature tactic-priority [-List] [-Build]
-# 설치·배포 전 필수 (캐시 없음)
-& .\AI_TacticsMod\tools\check_feature.ps1 -Feature dll-split -Build
+# 설치 전 필수: 커밋한 뒤 한 번 (정합성 경로 + dll-split + build_split -Both + 설치할 모듈 목록)
+powershell -File .\AI_TacticsMod\tools\local_install.ps1 -CheckOnly [-Gui]
 ```
 
 - `-Feature`와 `-Changed`는 둘 중 하나만. `-Base/-Paths/-NoCache`는 `-Changed` 전용.

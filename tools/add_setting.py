@@ -58,8 +58,18 @@ def plan_item(items: list, modules: dict, a) -> tuple[dict, int, list[str]]:
             errs.append(f"requires '{a.requires}' is not an installer item")
         elif items[parent_idx]["tab"] != a.tab:
             errs.append(f"parent is on tab '{items[parent_idx]['tab']}'; a └ child must share the parent's tab (checklist §2)")
+    source = getattr(a, "inherit", "")
+    if source:
+        # 2026-12-16 (NEW_FEATURE_GUIDE 5-3절): a switch split from another one takes that one's value while an older ini has no line for it.
+        held = next((i for i in items if f"{i['section']}.{i['key']}" == source), None)
+        if held is None or held.get("retired"):
+            errs.append(f"inherit '{source}' is not a live installer item")
+        if a.requires:
+            errs.append("--inherit is for a switch that stands on its own; with a parent use --requires only")
+        if a.group not in ("convenience", "combat"):
+            errs.append("--inherit: only the convenience and combat groups have a checked DLL line (tests/verify_installer_gui.py)")
     item = {"tab": a.tab, "group": a.group, "section": a.section, "key": a.key,
-            "default": a.default, "requires": a.requires or "", "inherit": "",
+            "default": a.default, "requires": a.requires or "", "inherit": getattr(a, "inherit", "") or "",
             "label": a.label, "note": a.note.replace("\\n", "\n"), "retired": False, "module": a.module}
     if parent_idx is not None:
         # children are not contiguous in the map: go after the parent's last descendant
@@ -89,6 +99,12 @@ def add_flag(reg_text: str, flag: str) -> str:
 
 def cpp_lines(a) -> list[str]:
     cd = a.code_default
+    source = getattr(a, "inherit", "").partition(".")[2]
+    if source:   # tests/verify_installer_gui.py wants exactly this shape
+        return [
+            f"    bool {a.key} = false;   // [{a.section}] <local번호>: split from {source}: <한 줄 설명>",
+            f"    f.{a.key} = {'' if a.group == 'combat' else 'on && '}feature_key(config, L\"{a.section}\", L\"{a.key}\", f.{source});   // below the f.{source} line",
+        ]
     parent = a.requires.partition(".")[2] if a.requires else ""
     guard = f"f.{parent} && " if parent else ""
     return [
@@ -120,6 +136,13 @@ def selftest() -> int:
     t = add_flag('{"flags": ["a", "b"],\n "x": 1}', "c")
     assert '"flags": ["a", "b", "c"]' in t, t
     assert "f.mission_v2 && feature_key" in cpp_lines(argparse.Namespace(key="k", section="combat", requires="combat.mission_v2", code_default="false"))[1]
+    split = argparse.Namespace(**{**vars(ns), "section": "x", "key": "part", "tab": "편의성", "group": "convenience", "requires": "", "inherit": "x.y"})
+    item, _, errs = plan_item(items, mods, split)
+    assert item["inherit"] == "x.y" and not errs, errs
+    assert cpp_lines(split)[1].startswith('    f.part = on && feature_key(config, L"x", L"part", f.y);'), cpp_lines(split)
+    assert plan_item(items, mods, argparse.Namespace(**{**vars(split), "inherit": "x.none"}))[2], "unknown inherit accepted"
+    assert plan_item(items, mods, argparse.Namespace(**{**vars(split), "group": "ccz"}))[2], "inherit in an unchecked group accepted"
+    assert "f.part = feature_key(" in cpp_lines(argparse.Namespace(**{**vars(split), "group": "combat"}))[1], "combat keys have no `on &&`"
     print("add_setting selftest ok")
     return 0
 
@@ -131,6 +154,7 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--default", type=int, default=0, help="installer default (user-facing)")
     ap.add_argument("--code-default", default="false", help="feature_key fallback in the DLL; keep the safe value")
     ap.add_argument("--requires", default="", help="parent as section.key")
+    ap.add_argument("--inherit", default="", help="switch this one is split from, as section.key: an ini without the new key takes that value")
     ap.add_argument("--label", default=""); ap.add_argument("--note", default="")
     ap.add_argument("--apply", action="store_true"); ap.add_argument("--selftest", action="store_true")
     a = ap.parse_args(argv)
@@ -163,8 +187,19 @@ def main(argv: list[str]) -> int:
         print(f"{'ok ' if r.returncode == 0 else 'FAIL'} {' '.join(cmd)}" + ("" if r.returncode == 0 else "\n  " + "\n  ".join(tail)))
         if r.returncode != 0 and cmd[-1] == "--apply":
             return r.returncode
-    print("next: place the C++ lines, add the switch to docs/FEATURE_SWITCHES.md, new requires pair → tests/verify_installer_gui.py expected_requires, "
-          "then check_feature.ps1 -Feature installer-gui and the module's route; install with -Gui.")
+    print("next: place the C++ lines, add the switch to docs/FEATURE_SWITCHES.md, new requires pair → tests/verify_installer_gui.py expected_requires.")
+    # 2026-12-12 (local560 shipped combat.ai_tactic_rate as a next-launch row: this script never named the live step, FEATURE_RULES 2절)
+    print("LIVE (required, FEATURE_RULES 2절): make the key switch in the in-game mod tab - add it to LIVE_KEYS here in "
+          "tools/gen_installer_catalog.py AND to src/settings_live.h kLive (docs/SETTINGS_LIVE.md 2-2: read the switch at the hook entry, "
+          "or put the hook in a journal row), test off = original / on again = same; if it truly cannot be live, give the reason in "
+          "development/not_live_keys.json + SETTINGS_LIVE 2-2-2. tests/verify_settings_live.py fails until one of the two is done.")
+    print("VALUE LIST (switch + 1/2...): InstallerGui.cs Choices/SwitchChoice/value range, both FeatureSelect.ps1 copies, "
+          "tests/installer_gui_roundtrip.ps1 range case - else the installer writes 2 as 1 and the install rolls back.")
+    print("Splitting one switch in two (--inherit) or folding a switch into another: docs/NEW_FEATURE_GUIDE.md section 5-3 "
+          "(shared install row: wanted + any_key; folded switch: retired row, also_*, group).")
+    print("New feature: docs/NEW_FEATURE_GUIDE.md section 3 (install row, package files, kSplitLiveRows, guard test) - this script does step 3 only.")
+    print("Full order: docs/FEATURE_CHANGE_CHECKLIST.md 2-1 (live, value list, fixture on/off/on, installer note 주의:, log lines, install).")
+    print("then check_feature.ps1 -Feature installer-gui, python tests/verify_settings_live.py and the module's route; install with -Gui.")
     return 0
 
 

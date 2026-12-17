@@ -686,6 +686,10 @@ bool pick_open(Obj state) {
     Obj dialog=pointer(state,0x4B0);   // 7CA2B0's list dialog; 8637F0 clears +0x40 bit 0x20 first when it closes (MOD_DEV_LESSONS AZ)
     return dialog && (dword(dialog,0x40)&0x20)!=0;
 }
+// s65 (refactor1214-33, user 「숫자입력칸 위에 전법버튼이 보임」): the click on a troop count armed the raise and two frames later the button
+// was drawn over the number pad that click opened. Like the pick dialog, a state of the game over this screen defers the raise.
+static pick_window::Cover add_cover;
+bool add_covered(Obj state) {return pick_open(state) || add_cover.over(state,fn<bool(__fastcall *)(Obj)>(GA(GA_572670))(state));}
 bool add_click_edge(Obj state) {
     bool edge=false;
     const bool down=(GetAsyncKeyState(VK_LBUTTON)&0x8000)!=0;
@@ -733,7 +737,7 @@ bool add_needs_work(Obj state) {
     header_orders_check(state);
     if(add.raise_wait && !add.mouse_down && --add.raise_wait==0) {
         if(lp.open || pop.open || add_pending)add.raise_why=0;      // the popup was activated after the button: leave it on top
-        else if(pick_open(state))add.raise_wait=1;                  // the pick dialog stays on top; raise once it is gone
+        else if(add_covered(state))add.raise_wait=1;                // the pick dialog / number pad stays on top; raise once it is gone
         else {add.raise=true;add.raise_why=2;}
     }
     if(add_click_edge(state))add.raise_wait=2;
@@ -766,7 +770,7 @@ void sync_add(Obj state) {
 #endif
     }
     if(slot<0)return;
-    if(add.raise && !pick_open(state)) {   // one frame after the page changed: draw the button after the page again (never over the pick dialog)
+    if(add.raise && !add_covered(state)) {   // one frame after the page changed: draw the button after the page again (never over a dialog)
         add.raise=false;
         const int raised=add_reactivate(add.pane);(void)raised;   // logged in diagnostic builds only
 #ifndef NO_RUNTIME_LOG

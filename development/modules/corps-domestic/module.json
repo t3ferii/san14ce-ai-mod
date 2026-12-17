@@ -24,7 +24,9 @@
   "personnel",
   "native"
  ],
- "hook_owners": [],
+ "hook_owners": [
+  "ai_search2"
+ ],
  "checks": [
   "personnel",
   "native"
@@ -51,7 +53,8 @@
   "items": [
    {
     "section": "personnel",
-    "key": "ai_search2"
+    "key": "ai_search2",
+    "retired": true
    },
    {
     "section": "personnel",
@@ -60,7 +63,8 @@
    },
    {
     "section": "personnel",
-    "key": "officer_first"
+    "key": "officer_first",
+    "retired": true
    },
    {
     "section": "personnel",
@@ -78,7 +82,7 @@
    "key": "GA_134C288",
    "kind": "vt",
    "via": "direct",
-   "dll": "convenience",
+   "dll": "SAN14F_personnel",
    "owner": "corps_domestic",
    "len": 8,
    "policy": "refuse_if_changed",
@@ -88,7 +92,7 @@
    "key": "GA_134C580",
    "kind": "vt",
    "via": "direct",
-   "dll": "convenience",
+   "dll": "SAN14F_personnel",
    "owner": "corps_domestic",
    "len": 8,
    "policy": "refuse_if_changed",
@@ -98,7 +102,7 @@
    "key": "GA_1355B18",
    "kind": "vt",
    "via": "direct",
-   "dll": "convenience",
+   "dll": "SAN14F_personnel",
    "owner": "corps_domestic",
    "len": 8,
    "policy": "refuse_if_changed",
@@ -108,7 +112,7 @@
    "key": "GA_C4383",
    "kind": "call",
    "via": "direct",
-   "dll": "convenience",
+   "dll": "SAN14F_personnel",
    "owner": "corps_domestic",
    "len": 5,
    "policy": "refuse_if_changed",

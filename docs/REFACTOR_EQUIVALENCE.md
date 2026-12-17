@@ -9,7 +9,7 @@
 | 항목 | 내용 | 비교 규칙 |
 |---|---|---|
 | dlls | 진단판·배포판 DLL 6개씩: 내보내는 함수, 데이터 구역 문자열(설정 섹션·키, 로그 이름, 메시지, 셰이더·자원 이름; 빌드 경로 제외), `.text` 해시 | 함수가 사라지면 실패. 문자열은 아래 "원본 문자열 규칙"(코드가 바뀐 비교) 또는 문자열 하나하나(`--same-code`)로 본다. 추가된 문자열은 목록으로 보고. `--same-code`면 코드 바이트도 같아야 함 |
-| hooks | `build/development/hook_map.json` 606곳: 종류·주소·길이·소유자·기능·DLL·원래 함수·플래그·가드(소스 줄 위치 제외) | 추가·삭제·변경 모두 실패 |
+| hooks | `build/development/hook_map.json` 606곳(기준 local199; 2ef48e54는 823곳): 종류·주소·길이·소유자·기능·DLL·원래 함수·플래그·가드(소스 줄 위치 제외) | 추가·삭제·변경 모두 실패. 같은 줄이 여러 개면 개수까지 비교 |
 | settings | `development/installer_map.json` 행(섹션·키·기본값·모듈·은퇴) | 사라지거나 바뀌면 실패 |
 | features | `development/features.json` 모듈 → 검사 경로 | 모듈이나 검사가 빠지면 실패 |
 | routes | 모든 검사 단계의 마지막 출력 줄(상태·검사 수·해시; 시간 값 제외) | 단계가 빠지거나 실패하면 실패. 검사 수는 늘 수 있고 줄면 실패. 다른 값이 바뀌면 실패 |
@@ -108,3 +108,64 @@
       - 생성기: 단위 인터페이스 include를 첫 모듈의 `#if` 밖에 둔다. 첫 모듈(관리 순환)에 `!SPLIT_MODULE_FIXTURE` 조건이 있어서 모의 변형의 주 단위가 선언을 하나도 못 봤던 것을 고쳤다. 단위 동등성 검사도 함께 고쳤다. 모의 변형은 군사 브리핑·외교 정보를 단위에서 빼므로, 그때는 주 단위가 같은 텍스트로 컴파일하는지 본다.
       - 증명: unit_equivalence가 4변형에서 통과했다(파일 564개 비교, 인터페이스로 옮긴 정의 8줄). 오브젝트 감사는 배포판·진단판·모의 모두 통과했고, 분리 모의 호환 사례도 전부 통과했다. 조조전 DLL은 레이아웃 헤더를 함께 읽는데, 크기가 같고 명령 43,891개의 종류·개수도 같다. 차이는 로드 시 표 초기화 순서가 바뀐 32곳뿐이다. 깨끗한 커밋에서 전체 58경로가 통과했다(585초). 지문 `development/fingerprint/refactor-ui.json`은 기준과 `fingerprint_equal`이다(원본 문자열 규칙, 허용 2건 `allow-refactor-ui.json`: 소스 파일 수 198→204, 선택 검사 자체검사 37→49). 편의 DLL의 레이아웃 전용 문자열 58개가 사라지고 57개가 생겼다. 상수 이웃 바이트, 람다 RTTI 이름 해시, 원래 쓰던 CRT `sin`/`exp` 이름표의 배치가 바뀐 것이고, 새 가져오기는 없다. 텍스트를 읽는 검사 2개(`terrain_render_verify.py` 해시 고정, `verify_advisor_briefing.py`)는 뗀 `static`을 따라가게 고쳤다.
       - 재빌드 시간(`build_split -Both`, 진단판+배포판, 캐시 상태): 주 단위 모듈(공적) 수정 23.8초, ui 모듈(군사 브리핑) 수정 23.5초(둘 다 나누기 전 28초), 지형 모듈 13.8초, 공용 코어(`native_core.inl`) 36.5초(단위 전부 + 전투 DLL). 단위 하나의 컴파일은 12~14초이고, 링크·감사·내보내기 검사가 약 7초를 더한다. 각 단위가 공용 헤더를 따로 컴파일하므로 더 나눠도 이득이 작다. 다음 시간 단축은 검사 쪽이다.
+
+## 5. 기능 패키지 이동 동등성 (2026-12-12)
+
+사용자 지시(2026-12-12): 「리팩토링 했을 때 그 이전과 게임에서 결과가 같다는 걸 증명할 테스트 코드로 확인해야 해. 그렇지 않으면 리팩토링만으로 버그가 생기는 건 원치 않으니까」.
+
+기능을 `SAN14F_<id>.dll`로 옮기는 커밋([PACKAGE_RULES](PACKAGE_RULES.md) 3절)은 아래 층을 모두 통과해야 한다. 1~3층은 게임 없이 돌고, 4~5층은 진단판으로 게임을 한 번씩 돌린다. 6층(런타임 등록 표)은 진단판 실행 기록에서 뽑아 비교한다(5.3절, 2단계 2026-12-14).
+
+| 층 | 무엇이 같아야 하나 | 도구 | 다르면 |
+|---|---|---|---|
+| 1 패키지 이동 지문 | 훅 자리(2ef48e54: 823곳)의 종류·주소·길이·소유자·원래 함수·가드·방식이 개수까지 같음. `dll`과 `variant`만 `development/package_moves.json`대로 Convenience → 패키지로 바뀜. 내보내기는 DLL마다 제자리, 문자열은 Convenience 것은 Convenience+패키지에, 나머지 DLL 것은 그 DLL에. 설정 키와 기본값, 기능별 검사, 검사 결과 줄 | `tools/package_equivalence.py compare <기준 지문> <이동 후 지문> --moves development/package_moves.json [--built <빌드 목록>] [--commits <기준 SHA> <새 SHA>]`. 지문을 `--results` 없이 떴으면 `--commits`를 준다: 문자열을 두 커밋의 src/ 리터럴 기준으로 본다(없으면 리터럴 앞에 붙은 상수·되감기 바이트가 바뀐 것까지 잃은 문자열로 센다. 2026-12-14 12회차) | 실패. 의도한 차이만 `--allow`(이유 필수)나 moves의 `stays`·`converted`(이유 필수)로 |
+| 2 옮긴 코드 | 옮긴 모듈의 전처리 결과가 옮기기 전과 같음(인터페이스 헤더로 옮긴 선언 줄만 다름), 공유 static 사본 없음 | `tools/unit_equivalence.py` (4절과 같은 방법) | 실패 |
+| 3 기능 모의 검사 | 옮긴 기능의 fixture가 같은 입력에서 같은 결과, 검사 수가 줄지 않음 | `check_feature.ps1 -Feature <id>` 결과 줄(1층 지문의 routes가 비교) | 실패 |
+| 4 설치 결과 | 시작 기록(`*_installed` 등)·실패 신호·30일 활동이 기준 실행과 같음 | `tools/runtime_smoke.py compare` ([RUNTIME_SMOKE](RUNTIME_SMOKE.md)) | 문제 0이어야 통과. 서비스 설치 개수·순서 해시는 아직 "확인할 차이"로만 나온다(5.3절에서 실패로) |
+| 5 같은 세이브 게임 결과 | 같은 쌍둥이 세이브에서 관전으로 돌린 AI 추적 기록이 정한 날 수 동안 날마다 같음(행 순서·스레드·seq 제외, 군세·부대 번호는 처음 나온 순서로) | `tools/trace_equivalence.py compare <기준.csv> <이동 후.csv> --days N --noise <기준2.csv>` | 종료 코드 1 실패, 2 판정 불가 |
+
+- 기준 만들기(0단계): 이동 전 커밋에서 지문(1·3층), runtime_smoke 기준(4층), 기준 빌드 추적 두 번(5층 기준과 잡음)을 뜬다.
+- 끄기 대조: 패키지를 `load_list.ini`에서 뺀 실행의 4·5층 기록은, 이동 전 빌드에서 그 기능 스위치를 끈 실행과 같아야 한다. 도구는 `tools/off_equivalence.py compare --package SAN14F_<id>.dll --base-log <이동 전·스위치 끔> --new-log <이동 후·패키지 끔> [--base-trace … --new-trace … --trace-days N]`다. 6층 표(끄기 방식: 패키지가 시작하지 않고 아무것도 더하지 않음), 시작 기록(`*_installed` 등, 첫 숫자까지), 새 실패 신호, 처음 N일 활동(양쪽 방향), 주면 5층 추적을 본다. 자체 검사 17가지(`checks-selftest` t5i).
+- 자체 검사: `package_equivalence.py selftest`(36가지), `trace_equivalence.py selftest`(20가지). 둘 다 `checks-selftest`의 t5c·t5d. 사례는 아래 5.1·5.2절의 규칙마다 하나 이상이고, 1층 사례는 실제 `hook_map.json` 줄 모양(모든 칸, `variant`는 `dll`과 같음)으로 만든다.
+- 지문 뜨기(`feature_fingerprint.py capture`)는 `SAN14_Host.dll`과 빌드 폴더의 `SAN14F_*.dll`(대소문자 무시)도 함께 담는다. `feature_fingerprint.py compare`의 훅 비교도 개수까지 본다(hook_map에는 소스 위치를 빼면 똑같아지는 줄이 여러 개 있다).
+
+### 5.1 1층 규칙 (`package_equivalence.py`)
+
+- 훅: 기준 줄마다 feature가 `moves`에 있으면(feature 칸이 비면 owner가 `owners`에 있으면) `dll`이 `convenience`인 줄의 `dll`과 `variant`를 둘 다 패키지 이름으로 바꾼 것이 기대값이다. 기대값과 새 줄을 개수까지(Counter) 비교한다. Layout 등록 줄(`dll`이 `layout`)은 기능이 옮겨도 그대로여야 한다.
+- `stays`: 옮긴 기능의 자리 중 Convenience에 남는 것(예: 썽크 표 때문에 남는 자리). `{"key", "owner"?, "reason"}`.
+- `converted`: 설치 방식이 바뀌는 자리(예: 직접 패치를 Layout 등록으로). `{"key", "owner"?, "set": {...}, "reason"}`이고 `set`은 dll·variant·via·method·guard·flags·kind·snap·len만 바꿀 수 있다. 무엇을 거는지(ga·add·key·rva·original·owner·feature)는 못 바꾼다.
+- `stays`·`converted` 항목은 이유가 없거나 기준 자리와 하나도 맞지 않으면 실패다.
+- 내보내기: 기준 DLL마다 기준 내보내기가 같은 DLL에 그대로 있어야 한다. 로더가 DLL 이름으로 함수를 찾기 때문이다(module_loader.cpp:62, scenario_editor_ui.inl:4168). 다른 DLL에 같은 이름이 있어도 대신하지 못한다. 패키지 DLL은 `SAN14FeatureDescribe` 하나만 내보낸다.
+- 문자열: 변형별로 Convenience와 패키지를 한 묶음으로, 다른 DLL은 각자 비교한다. Convenience 문자열이 CombatAI로 가면 실패다.
+- 패키지: 이름 없는 패키지, 이름 있는데 빠진 패키지, 배포판의 `SAN14F_diag`는 실패다. 이름은 대소문자를 가리지 않는다(윈도 파일 이름).
+- 남은 파일: `build_split.ps1`은 폴더의 옛 `SAN14F_*.dll`을 지우지 않는다. 남은 옛 파일이 새 패키지에서 빠진 문자열을 채워 줄 수 있다. `--built`에 이번 빌드가 쓴 DLL 목록(`{"diag": [...], "release": [...]}` 또는 둘에 같은 목록)을 주면, 목록에 없는 패키지 파일은 실패다. 이 목록은 아직 빌드가 만들지 않는다. 패키지를 처음 빌드하는 커밋에서 `build_split.ps1`이 목록을 쓰거나 패키지 파일을 먼저 지우게 한다. 그때까지는 목록 없이 돌리면 "검사 안 함" 메모가 나온다.
+- `--allow`: `{"allow": [키], "reason": {키: 이유}}`. 모든 실패 종류에 듣고 키마다 이유가 있어야 한다. 키는 `hook:<줄>`, `exports:<변형/DLL>`, `dll:`, `string:`, `package:`, `leftover:`, `moves:`, `setting:`, `feature:`, `route:`.
+- feature 칸이 빈 자리: 2ef48e54의 hook_map은 823자리(layout 447, convenience 244, combat 112, 닿지 않음 20)이고, Convenience 자리 중 175곳이 feature 칸이 비어 있다(2026-12-14 `hook_map.py --no-exe`로 다시 셈). 이 자리는 `owners`로 패키지를 정한다.
+  - owner 하나는 한 패키지로만 갈 수 있다. 그래서 `adapter`(11자리)처럼 여러 기능이 섞인 owner나, `progress`처럼 일부(progress-log)만 diag로 가는 owner는 `owners`로 나타낼 수 없다. 그런 자리는 0단계에서 `hook_map.py`가 feature 칸을 채우게 해서 `moves`로 정한다.
+  - feature 칸 채우기는 모든 줄의 feature가 바뀌므로, 기준 지문을 다시 뜨는 독립 커밋으로 한다.
+
+### 5.2 5층 규칙 (`trace_equivalence.py`)
+
+- `--days N`은 필수다. 기준 실행의 첫 날(0 이상)부터 N일이 비교 창이고, 모든 실행이 마지막 날까지 가야 한다. 기준이나 잡음이 짧으면 판정 불가(2), 새 빌드가 짧으면 실패(1)다.
+- 창 안에서 한쪽에만 있는 날은 차이다.
+- 군세 번호(force 칸)와 부대 번호(kind=army의 id 칸)는 실행마다 처음 나온 순서로 바꿔 비교한다. 모두 하나씩 밀린 실행은 같다고 보고, 두 부대가 한쪽에서만 같은 번호를 쓰면 다르다고 본다. `--raw-ids`로 끈다.
+- meta 줄: 모든 실행에 `meta,mode=mod`가 있어야 한다. `ai_trace_original=1` 실행은 우리 훅이 꺼진 원작 AI라 아무것도 증명하지 않는다. 새 빌드의 meta 줄(mode, 노드별 `chained_mod_hook`)은 기준과 같아야 한다. `disk_low_stop`으로 멈춘 실행은 끝나지 않은 것으로 본다.
+- 잡음(`--noise`): 새 빌드는 기준 두 번이 처음 어긋나는 날 전까지 모든 날이 기준과 같아야 한다. 그 뒤의 날은 판정하지 않고 `unjudged_days`로 보고한다. 기준 두 번이 다시 우연히 맞는 날을 새 빌드에 요구하면 옳은 빌드도 떨어지기 때문이다. 증명된 범위는 `proven_through`다. 기준 두 번이 첫날부터 어긋나면 판정 불가(2)다.
+- 한계: 잡음 규칙은 증명 범위를 "기준 두 번이 처음 어긋나는 날 전"으로 줄일 뿐이다. 잡음이 이르면 5층이 거의 아무것도 증명하지 못한다. 더 나은 길은 `ai_trace_seed`(native_ai_trace.inl:1385, 지금은 원작 모드에서만 들음)를 우리 모드에서도 듣게 해서 잡음 자체를 없애는 것이다. 이것은 동작 변경이라 별도 커밋으로 한다.
+- 종료 코드 2는 argparse 사용법 오류에도 쓰인다. 그때는 JSON 줄이 나오지 않는다.
+
+### 5.3 런타임 등록 표 층 (2단계에 도구 만듦, 2026-12-14)
+
+1층은 소스에서 뽑은 hook_map과 DLL 겉모습을 본다. 그래서 실제 게임 안에서 누가 먼저 설치하고, 체인에서 몇 번째에 서고, 어떤 서비스를 누가 제공하는지는 보지 못한다. 패키지 분리는 바로 이 순서와 연결을 바꾸기 쉽다. 그래서 진단판이 초기화 끝에 표 하나를 남기고, 기준 실행의 표와 비교하는 층을 더한다.
+
+- 표 내용(한 줄에 하나): Layout 설치 자리마다 자리·owner·DLL·체인 위치·판정(installed/chained/yielded/refused), 게시 묶음, Host 서비스 제공자, core_services 행 순서, save.plugin 순서, DLL별 설정 해시, svc_install 개수와 order_hash(module_table_convenience.inl:312~316).
+- 남기는 곳: Layout 로그를 거쳐 `SAN14_runtime_table.csv` 하나. 패키지는 자기 로그 파일을 따로 만들지 않고 Host(Layout 로그 경유)로만 남긴다.
+- 비교: 순서와 개수까지 같아야 하고, 기대되는 차이는 `package_moves.json`(어느 owner가 어느 DLL로)에서 계산한다. 나머지 차이는 이유가 있는 allow만 받는다.
+- 4층의 svc_install 개수·order_hash와 Layout 설치 판정은 이 층이 생길 때 실패로 올린다. 지금 runtime_smoke에서 바로 실패로 올리지 않은 까닭은 두 가지다. 패키지로 옮기면 개수가 정당하게 바뀌는데, 그 기대값을 moves에서 계산할 곳이 이 층이다. 또 runtime_smoke에는 자체 검사가 없어 게임 기록 없이 시험할 수 없다.
+
+만든 것(2026-12-14, `tools/runtime_table.py`, 자체 검사 32가지 `checks-selftest` t5h):
+
+- 새 로그를 더하지 않고, 진단판 편의 로그(`SAN14_AITactics[.old].log`)의 시작 구역(day=-1)에 이미 있는 줄로 표를 만든다. Layout의 훅 자리마다 상태 줄(`layout_installed`·`chained`·`yielded`·`refused` 등: 자리, 이유, owner 해시), Host의 `host_service`·`host_extension`(이름 해시, 판, 제공자 해시), `svc_install`(목록마다 개수와 owner 순서 해시, save.plugin 순서는 5번 목록), `svc_ext`(Host로 받은 core.* 항목 수와 거부 수), 로더의 `package_load`(목록 줄, 상태, 파일 이름 해시), path_fast의 `path_caller_dll`.
+- `extract --out 표.json`으로 뜨고 `compare 기준.json 새.json --moves development/package_moves.json`으로 비교한다. Layout 행과 `svc_install`은 개수·순서까지 같아야 한다. 옮긴 구독자는 owner 이름과 order가 같으므로 같은 목록 같은 자리에 들어가 개수와 해시가 그대로여야 한다. moves에서 계산하는 기대 차이는 넷뿐이다: 옮긴 패키지마다 `package_load` 상태 1(moves 순서), core.* 점의 `host_extension` 행과 그만큼 늘어난 `svc_ext`, 패키지마다 path_fast 호출자 칸 하나, 그리고 시작한 기능마다 `core.module` `host_extension` 한 줄(owner = 기능 id)과 그때 Convenience가 내는 `core.runtime` `host_service` 한 줄(PACKAGE_RULES 1.6, svc_ext에는 세지 않음; 2026-12-15 s51 실게임 비교에서 도구가 이 둘을 몰라 문제로 낸 것을 고침). 나머지는 이유가 있는 `--allow`만 받는다.
+- 적재 순서와 커지는 묶음(2026-12-15 s55 설치 전 예행연습에서 거짓 실패 3개를 찾아 고침): `load_list.ini`는 설치 스크립트가 `$taskPackageModules` 순서(이름순)로 쓰므로 새 패키지가 앞에 설 수 있다. 비교는 그 목록을 `distribution/SplitManage.ps1`에서 읽어 기대 순서로 쓴다. 기준 실행에 이미 있던 패키지에 기능이 더 들어오면 새 기능의 줄만 늘어야 하고, 하나라도 빠지면 실패다.
+- 4층 `runtime_smoke`의 svc_install·Layout 판정은 이 층에서 실패로 다룬다(위 설계대로).
+- 한계: (1) Layout은 Convenience가 로그 받을 곳을 정하기 전 줄을 64개까지만 모아 둔다(`native_layout_core.inl` ring). 그 전에 나오는 줄(Host 시작, 패키지 적재)이 64개를 넘으면 뒤 줄은 사라진다. 패키지를 여럿 내기 전에 이 크기를 확인한다. (2) 체인에서 몇 번째인지는 로그에 없어 상태(installed/chained)까지만 본다. (3) DLL별 설정 해시는 아직 로그에 없다. 설정은 1층 지문의 설정 키·기본값 비교가 맡는다. (4) 실제 비교는 윈도에서 진단판으로 게임을 돌린 기록이 있어야 한다.

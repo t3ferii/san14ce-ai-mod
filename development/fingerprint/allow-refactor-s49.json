@@ -1,0 +1,17 @@
+{
+  "base": "baseline-s49.json (capture on main eceb05d before stage 4.7; rename to the file actually captured)",
+  "new": "refactor-s49.json (capture on refactor/s49c-direct-link-rule)",
+  "allow": [],
+  "reason": {},
+  "expected_notes": {
+    "added strings": "the contract names combat.links and overlay.first and the owners combat and overlay (src/service_contracts.h); nothing else. Added strings are notes, never failures.",
+    "no lost strings": "nothing is removed: the old export names (SAN14CombatTraceStep, SAN14CombatAmbush, SAN14CombatDescribeArmy, SAN14CombatSeasonMobility, SAN14CombatRoutePanel, SAN14CombatWallAge, SAN14CombatLive, SAN14LayoutSaveWriteSlot, SAN14ConvenienceOverlayInstall) and SAN14_CombatAI.dll stay as the one-release fallback (src/host_links.h, src/native_layout_client.inl, LEGACY-EXPORTS). A lost-string failure for any of them is a real regression.",
+    "exports": "unchanged in every DLL (the old exports stay one release).",
+    "hook sites": "unchanged. No hook, guard or patch byte changes in stage 4.7 step 1-3.",
+    "check counts": "r_host_consumers_fixture 47 -> 58 checks (combat.links and overlay.first cases); coupling_map selftest 14 -> 18 cases and the new coupling_map check step t5k (notes)."
+  },
+  "runtime_log_changes": {
+    "host_service": "two more lines per run with SAN14_Host.dll: CombatAI provides combat.links v1 (owner combat) when Convenience asks for its API, and Convenience provides overlay.first v1 (owner overlay) next to terrain.marks. Without Host: nothing.",
+    "other events": "unchanged: ai_trace, ambush, army label, season mobility, route display, wall age, settings_live_combat_link, merit save slot and the editor overlay install write the same events with the same values, whether they reach the function through Host or through the old export."
+  }
+}

@@ -30,7 +30,7 @@ static std::vector<Event> events;
 static void log_event(const char *name,unsigned a=0,unsigned b=0,unsigned c=0) {events.push_back({name,a,b,c});}
 static int today=10;
 static int game_day() {return today;}
-#define SPLIT_BASE
+#define SPLIT_PACKAGE   // s54d: the module lives in SAN14F_perf.dll (native_path_count.inl compiles its body there)
 // instrumentation is supplied by the adapter in production
 #define COST_SCOPE(name) do {} while(0)
 #define COST_SCOPE_HOT(name) do {} while(0)

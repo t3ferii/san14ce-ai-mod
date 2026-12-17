@@ -1304,6 +1304,23 @@ static int svc_ui_cell_text(void *control,int index,const wchar_t *text,int colo
         if(colour>=0)gf<void(__fastcall *)(Obj,int)>(GA(GA_931710))(node,colour);
     })?0:-1;
 }
+static int svc_ui_forget(void *pane) {   // v18.3.3: see layout_api.h ui_forget
+    // pane null (v18.3.5): every entry of the scope owner (the game makes a new list window at every open, so the last pane is
+    // not reachable by its window; only one list is open at a time)
+    if(!in_event() || scope_depth<=0)return -1;
+    int n=0;void *gone[64];unsigned g=0;
+    AcquireSRWLockExclusive(&ui_lock);
+    for(unsigned i=created_count;i>0;--i)
+        if((!pane || created[i-1].obj==pane || created[i-1].owner==pane) && !strcmp(created[i-1].feature,scope_owner)) {
+            if(created[i-1].kind==CK_PANE && g<64)gone[g++]=created[i-1].obj;
+            for(CellSet &c:cell_sets)if(c.control==created[i-1].obj)c=CellSet{};
+            created[i-1]=created[created_count-1];--created_count;++n;
+        }
+    ReleaseSRWLockExclusive(&ui_lock);
+    if(pane)ctl_forget(pane);
+    for(unsigned k=0;k<g;++k)ctl_forget(gone[k]);
+    return n;
+}
 static int svc_ui_node_image(void *pane,int node,int kind,int art) {
     if(!in_event() || scope_depth<=0 || !pane || node<0 || !image)return -1;
     AcquireSRWLockShared(&ui_lock);
@@ -1323,6 +1340,7 @@ static int svc_ui_node_image(void *pane,int node,int kind,int art) {
 static int api_ui_cells(void *control,const int *spec,int n) {return svc_ui_cells(control,spec,n);}
 static int api_ui_cell_text(void *control,int index,const wchar_t *text,int colour) {return svc_ui_cell_text(control,index,text,colour);}
 static int api_ui_node_image(void *pane,int node,int kind,int art) {return svc_ui_node_image(pane,node,kind,art);}
+static int api_ui_forget(void *pane) {return svc_ui_forget(pane);}
 static int api_ui_tooltip(const wchar_t *text) {return svc_ui_tooltip(text);}
 static void *api_ui_duel_gauge(void *cell_a,void *cell_b,int x,int y) {return svc_ui_duel_gauge(cell_a,cell_b,x,y);}
 static int api_ui_pane_scale(void *pane,float scale) {return svc_ui_pane_scale(pane,scale);}

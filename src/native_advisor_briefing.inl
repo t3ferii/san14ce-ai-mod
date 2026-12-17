@@ -1,4 +1,4 @@
-// Convenience DLL; original UI callbacks only. No save writes or remote calls.
+// SAN14F_advisor.dll (s63c; before: the convenience DLL); original UI callbacks only. No save writes or remote calls.
 #include "game_addresses.h"
 #include "advisor_briefing_profile.h"
 #include "advisor_terrain_bridge.h"
@@ -7,17 +7,25 @@
 #include "advisor_face_files.h"   // local224: portrait heads read from the original archive files (worker thread below)
 #include "advisor_ambush_bridge.h"   // [game_flow] ambush (docs/AMBUSH.md): proposal + blue count, nullptr = off
 #include "ic_gate.h"   // 2026-11-18: the 9332B0 text link waits for the integrated patch's IC check
+#include "compat_report.h"   // compat1210: SceneSkip chain lines in ai행동교정모드호환성.log
+#include "compat_gallery.h"   // compat1210c: 14번 TraitHover detection (the 9332B0 text link waits for it)
 namespace advisor_briefing {
-static void ambush_tick(){if(advisor_bridge::ambush)advisor_bridge::ambush->tick();}
-[[maybe_unused]] static unsigned ambush_badge(){return advisor_bridge::ambush?advisor_bridge::ambush->badge():0;}
-[[maybe_unused]] static bool ambush_offer_pending(){return advisor_bridge::ambush && advisor_bridge::ambush->offer_pending();}
-[[maybe_unused]] static void ambush_offer_shown(){if(advisor_bridge::ambush)advisor_bridge::ambush->offer_shown();}
-static void ambush_answer(bool accept){if(advisor_bridge::ambush)advisor_bridge::ambush->answer(accept);}
-static unsigned ambush_tickets(){return advisor_bridge::ambush && advisor_bridge::ambush->tickets?advisor_bridge::ambush->tickets():0;}
-static void ambush_status(std::wstring &out){out.clear();if(advisor_bridge::ambush && advisor_bridge::ambush->status)advisor_bridge::ambush->status(out);}
-static unsigned ambush_offers(){return advisor_bridge::ambush && advisor_bridge::ambush->offers?advisor_bridge::ambush->offers():0;}
-static unsigned ambush_offer_kind(){return advisor_bridge::ambush && advisor_bridge::ambush->offer_kind?advisor_bridge::ambush->offer_kind():0;}
+static const advisor_bridge::AmbushHooks *ambush_hooks(){const advisor_bridge::AmbushHooks *h=advisor_bridge::ambush;return h && h->size==sizeof(*h)?h:nullptr;}
+static void ambush_tick(){if(const auto *h=ambush_hooks())h->tick();}
+[[maybe_unused]] static unsigned ambush_badge(){const auto *h=ambush_hooks();return h?h->badge():0;}
+[[maybe_unused]] static bool ambush_offer_pending(){const auto *h=ambush_hooks();return h && h->offer_pending();}
+[[maybe_unused]] static void ambush_offer_shown(){if(const auto *h=ambush_hooks())h->offer_shown();}
+static void ambush_answer(bool accept){if(const auto *h=ambush_hooks())h->answer(accept);}
+static unsigned ambush_tickets(){const auto *h=ambush_hooks();return h && h->tickets?h->tickets():0;}
+static void ambush_status_text(void *out,const wchar_t *text){static_cast<std::wstring *>(out)->assign(text);}
+static void ambush_status(std::wstring &out){out.clear();const auto *h=ambush_hooks();if(h && h->status)h->status(&ambush_status_text,&out);}
+static unsigned ambush_offers(){const auto *h=ambush_hooks();return h && h->offers?h->offers():0;}
+static unsigned ambush_offer_kind(){const auto *h=ambush_hooks();return h && h->offer_kind?h->offer_kind():0;}
 static bool scene_yield=false;
+// compat1210 (user 2026-12-10 「충돌부분만 동시에 돌아가게」, only when detected): SceneSkip itself was detected (its DLL or its module
+// ini), so the yielded scene entries and disaster calls are chained over its hooks later (scene_chain) instead of staying yielded.
+static bool scene_chain_wanted=false;
+static bool (*scene_skip_probe)()=nullptr;   // fixture seam: SceneSkip detected
 // local5: a failing guard reports which sub-guard it was (diagnostic group, one line per failure):
 // advisor_guard_failed(part, index, rva): part 1 callee prologue (index = row of the prologue list), 2 hash row (index in guards[]),
 // 3 vtable slot (index in slots[]), 4 phase call opcode, 5 phase call target.
@@ -29,6 +37,28 @@ static bool guard_failed(unsigned part,unsigned index,unsigned rva) { COST_SCOPE
 #endif
     return false;
 }
+// compat1212-15 (local566 실게임 + 통패 R43.57: advisor_guard_failed part 3 slot 17 = 13D9458): 통패 22번 DomesticTalent(그리고 sam14
+// 안개 FogTrial)가 전략 화면 갱신 칸 13D9458을 우리보다 먼저 쓴다. 그 칸은 Layout 이어 걸기 규칙(native_layout_core.inl chain_rules,
+// owner advisor_briefing)이 상대 값 뒤에 우리를 건다. 그래서 칸 값이 그 두 DLL 안을 가리키면 가드는 받는다.
+static bool slot_held_by_chained_peer(const void *value) {
+    HMODULE module=nullptr;
+    if(!value || !GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+        static_cast<LPCWSTR>(value),&module) || !module)return false;
+    wchar_t path[MAX_PATH];
+    const DWORD length=GetModuleFileNameW(module,path,MAX_PATH);
+    if(!length || length>=MAX_PATH)return false;
+    const wchar_t *base=wcsrchr(path,L'\\');base=base?base+1:path;
+    return !_wcsicmp(base,L"SAN14_DomesticTalent.dll") || !_wcsicmp(base,L"SAN14_FogTrial.dll");
+}
+// compat1212-19: SAN14Mods\\modules\\SceneSkip.ini [Mod] Enabled=0 (IP's ModCore then does not load SAN14_SceneSkip.dll).
+static bool sceneskip_ini_off() {
+    if(scene_skip_probe)return false;   // fixtures decide through the probe
+    wchar_t path[MAX_PATH];const DWORD n=GetModuleFileNameW(nullptr,path,MAX_PATH);if(!n || n>=MAX_PATH)return false;
+    wchar_t *slash=wcsrchr(path,L'\\');if(!slash)return false;*slash=0;
+    if(wcscat_s(path,MAX_PATH,L"\\SAN14Mods\\modules\\SceneSkip.ini"))return false;
+    if(GetFileAttributesW(path)==INVALID_FILE_ATTRIBUTES)return false;
+    return GetPrivateProfileIntW(L"Mod",L"Enabled",1,path)==0;
+}
 static bool guards_match() { COST_SCOPE("advisor_briefing:guards_match");
     struct Prologue {unsigned rva;const unsigned char *bytes;unsigned size;};
     const Prologue prologues[]={
@@ -38,41 +68,57 @@ static bool guards_match() { COST_SCOPE("advisor_briefing:guards_match");
         {GA(GA_4541E0),picture_show_bytes,sizeof(picture_show_bytes)},{GA(GA_4421F0),picture_close_bytes,sizeof(picture_close_bytes)}};
     for(unsigned i=0;i<sizeof(prologues)/sizeof(prologues[0]);++i)
         if(ga::mcmp_at(image,prologues[i].rva,prologues[i].bytes,prologues[i].size))return guard_failed(1,i,prologues[i].rva);
-    scene_yield=other_mod_present(L"SAN14_SceneSkip.dll") || ga::mcmp(image,GA_6C6B10,0,scene_prologue,sizeof(scene_prologue)) || ga::mcmp(image,GA_6C6DD0,0,scene_prologue,sizeof(scene_prologue));
+    // compat1212-19 (local568 「군사보고 등용할떄도 무장이름 뜨고 설명안나오는 현상 … 재발」): IP keeps SAN14_SceneSkip.dll in the game
+    // folder even when its module ini says Enabled=0 (our compat row scene_skip writes that), so the file alone no longer means it runs.
+    // Loaded, or present with its ini not saying 0 (no ini = an older standalone SceneSkip), counts; otherwise we own the six sites now
+    // instead of yielding for the 90 s chain wait (that window lost the employ detail lines).
+    const bool skip_file=(scene_skip_probe && scene_skip_probe()) || GetModuleHandleW(L"SAN14_SceneSkip.dll") ||
+        (other_mod_present(L"SAN14_SceneSkip.dll") && !sceneskip_ini_off());
+    scene_yield=skip_file || ga::mcmp(image,GA_6C6B10,0,scene_prologue,sizeof(scene_prologue)) || ga::mcmp(image,GA_6C6DD0,0,scene_prologue,sizeof(scene_prologue));
+    scene_chain_wanted=skip_file;
     // 2026-11-18: our hooks normally go in before the IP SceneSkip DLL loads, so its module ini (peer rule) counts too.
 #ifdef LAYOUT_ROUTED   // guard-only fixture bindings compile this unit without the Layout client
-    if(!scene_yield)scene_yield=layout_client::yield_to_peer("scene_yield",GA(GA_6C6B10));
+    if(!scene_yield)scene_chain_wanted=scene_yield=layout_client::yield_to_peer("scene_yield",GA(GA_6C6B10));
 #endif
     unsigned row=0;
     for(const auto &g:guards) {
         const unsigned index=row++;
         if(scene_yield && (g.rva==GA(GA_6C6B10) || g.rva==GA(GA_6C6DD0)))continue;   // owned by the other mod's prologue hook
         ga::ObserverSet used;   // local11: shared observer tolerance (ga::hash_ok); feature code 48 = advisor_briefing gate id
-        if(!ga::hash_ok(image,g.rva,g.size,g.hash,&used))return guard_failed(2,index,g.rva);
+        if(!ga::hash_ok(image,g.rva,g.size,g.hash,&used)) {
+            const Guard *head=nullptr;
+            for(const auto &p:guard_prefixes)if(p.rva==g.rva)head=&p;
+            ga::ObserverSet head_used;
+            if(!head || !ga::hash_ok(image,head->rva,head->size,head->hash,&head_used))return guard_failed(2,index,g.rva);
+            log_event("advisor_guard_prefix_tolerated",index,g.rva,head->size);   // compat1210c: tail rewritten by an IP module
+            continue;
+        }
         for(unsigned k=0;k<used.count;++k)log_event("observer_hook_tolerated",48,used.rva[k]);
     }
     unsigned slot_index=0;
     for(const auto &s:slots) {
-        if(pointer(image,s.rva)!=image+s.original)return guard_failed(3,slot_index,s.rva);
+        if(pointer(image,s.rva)!=image+s.original) {
+            if(s.rva!=GA(GA_13D9458) || !slot_held_by_chained_peer(pointer(image,s.rva)))return guard_failed(3,slot_index,s.rva);
+            log_event("advisor_slot_peer_tolerated",slot_index,s.rva,0);
+        }
         ++slot_index;
     }
     if(image[GA(GA_813A6D)]!=0xE8)return guard_failed(4,0,GA(GA_813A6D));
     int phase_call=*reinterpret_cast<int *>(image+GA(GA_813A6E));
     if(phase_call!=static_cast<int>(GA(GA_818600)-GA(GA_813A72))) {
-#if defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)
+#ifdef SPLIT_PACKAGE
         // 2026-12-07 (local431 regression: the archived overinvest left 3 call sites, the final-phase CALL moved from slot 6 to 1 and
         // this fixed index made the briefing guard fail): the diplomacy link is found by its call site, not by its slot.
-        bool owned_ok=false;
-        for(const auto &owned:diplomacy_intel::links)
-            if(owned.site==GA(GA_813A6D))owned_ok=owned.published && owned.redirected==phase_call;
-        if(!owned_ok)return guard_failed(5,0,GA(GA_813A6E));
+        // s60a: the links live in SAN14F_info.dll; its answer comes through the convenience module's cell (package_info.cpp).
+        bool (*const phase_link)(int)=services::FnCell<bool (*)(int)>{"diplomacy_intel.phase_link"};
+        if(!phase_link || !phase_link(phase_call))return guard_failed(5,0,GA(GA_813A6E));
 #else
         return guard_failed(5,0,GA(GA_813A6E));
 #endif
     }
     return true;
 }
-#if (defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)) || defined(ADVISOR_BRIEFING_FIXTURE)
+#if defined(SPLIT_PACKAGE) || defined(ADVISOR_BRIEFING_FIXTURE)
 using namespace advisor_briefing_core;
 static Inbox inbox;
 #ifndef NO_RUNTIME_LOG
@@ -155,14 +201,19 @@ static bool settings=false,rendered_settings=false;
 static unsigned settings_revision=0,rendered_settings_revision=0;
 static bool collects(Topic t) {   // local243: 일기토·등용 성공·포로 always
     const unsigned bit=static_cast<unsigned>(t);
+    if(never_collected(t) || t==Topic::Talent)return false;   // compat1212-32: the original plays these
     if(always_collected(t))return true;
     if(bit<kTopicFirst)return ((static_cast<unsigned>(collect_mask)>>bit)&1u)!=0;
     return bit<static_cast<unsigned>(Topic::Count) && ((static_cast<unsigned>(collect_mask2)>>(bit-kTopicFirst))&1u)!=0;
 }
+static bool collects_plot() {   // compat1212-29: the plot camera follows the 계략 group (any of its split topics collected)
+    for(unsigned i=0;i<static_cast<unsigned>(Topic::Count);++i)if(plot_topic(static_cast<Topic>(i)) && collects(static_cast<Topic>(i)))return true;
+    return false;
+}
 static bool topic_gate(Topic t){const bool on=collects(t);InterlockedExchange(&native_item,on?0:1);return on;}
 static void collect_apply() {
-#if defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)
-    InterlockedExchange(&scenery_collect_live,collects(Topic::Scenery)?1:0);
+#ifdef SPLIT_PACKAGE   // the convenience module's cell; SAN14F_modpack.dll reads it (modpack_bridge.h)
+    if(void **live=services::bridge_cell("scenery_collect_live"))InterlockedExchange(reinterpret_cast<volatile LONG *>(live),collects(Topic::Scenery)?1:0);
 #endif
 }
 // 2026-12-07 (user 「군사보고 수집함에서 좌하단 조언이랑 로그 켜고 끌 수 있게」 → 「두개 만들필요 없고 1개로 합쳐」): the original
@@ -170,7 +221,7 @@ static void collect_apply() {
 // ([advisor_briefing] native_hud, 0 hidden). Both flags follow it (the per-part code below stays able to split them).
 static volatile LONG show_native_advice=0,show_native_log=0;
 static void collect_load() {
-#if defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)
+#ifdef SPLIT_PACKAGE
     wchar_t path[MAX_PATH];
     if(mod_ini_path(path,L"기능설정.ini")) {
         const LONG hud=GetPrivateProfileIntW(L"advisor_briefing",L"native_hud",0,path)?1:0;
@@ -183,26 +234,27 @@ static void collect_load() {
     collect_apply();
 }
 // local243: the [수집 설정] list = topic_order without the always-collected topics (일기토·등용 성공·포로).
-static std::vector<Topic> settable_topics(){std::vector<Topic> out;for(Topic each:topic_order)if(!always_collected(each))out.push_back(each);return out;}
+// compat1212-32: strategy-turn topics are left out; 인재 발견·등용 성공·포로 are listed as fixed rows (locked_topic), 일기토 is not listed.
+static std::vector<Topic> settable_topics(){std::vector<Topic> out;for(Topic each:topic_order)if(!never_collected(each) && each!=Topic::Duel)out.push_back(each);return out;}
 // index = the row of the [수집 설정] list (settable_topics), not the bit.
 static void collect_toggle(unsigned index) {
     const std::vector<Topic> listed=settable_topics();
     if(index==listed.size()) {   // the native HUD row after the topics (advice and log together)
         const LONG next=show_native_advice?0:1;
         InterlockedExchange(&show_native_advice,next);InterlockedExchange(&show_native_log,next);++settings_revision;
-#if defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)
+#ifdef SPLIT_PACKAGE
         wchar_t path[MAX_PATH];
         if(mod_ini_path(path,L"기능설정.ini"))WritePrivateProfileStringW(L"advisor_briefing",L"native_hud",next?L"1":L"0",path);
         log_event("advisor_native_hud_choice",show_native_advice?1u:0u,show_native_log?1u:0u,0);
 #endif
         return;
     }
-    if(index>=listed.size())return;
+    if(index>=listed.size() || locked_topic(listed[index]))return;   // compat1212-32: a fixed row does not toggle
     const unsigned bit=static_cast<unsigned>(listed[index]);
     if(bit<kTopicFirst)InterlockedExchange(&collect_mask,static_cast<LONG>(static_cast<unsigned>(collect_mask)^(1u<<bit)));
     else InterlockedExchange(&collect_mask2,static_cast<LONG>(static_cast<unsigned>(collect_mask2)^(1u<<(bit-kTopicFirst))));
     ++settings_revision;collect_apply();
-#if defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)
+#ifdef SPLIT_PACKAGE
     wchar_t path[MAX_PATH],value[16],value2[16];
     if(mod_ini_path(path,L"기능설정.ini") && swprintf_s(value,L"%u",collect_to_ini(static_cast<unsigned>(collect_mask)))>0 &&
        swprintf_s(value2,L"%u",collect2_to_ini(static_cast<unsigned>(collect_mask2)))>0) {
@@ -214,7 +266,7 @@ static void collect_toggle(unsigned index) {
 }
 static std::vector<std::wstring> collect_labels() {
     std::vector<std::wstring> out;
-    for(Topic each:settable_topics())out.push_back(std::wstring(topic_name(each))+(collects(each)?L"  ·  알림함":L"  ·  원작대로"));
+    for(Topic each:settable_topics())out.push_back(std::wstring(topic_name(each))+(locked_topic(each)?L"  ·  고정":collects(each)?L"  ·  알림함":L"  ·  원작대로"));
     out.push_back(std::wstring(L"좌하단 숨김")+(show_native_advice?L"  ·  끔":L"  ·  켬"));   // 2026-12-08 (user 「좌하단 숨김 on/off 로 바꿔줘」): 켬 = hidden
     return out;
 }
@@ -431,10 +483,23 @@ static void refresh_places() { COST_SCOPE("advisor_briefing:refresh_places");
     log_event("advisor_places",static_cast<unsigned>(place_names.size()),0,0);
 #endif
 }
-// The place a report row moves the camera to: the message's own hex when the original record has one, else the first city its text names.
+// refactor1214-28: the tile of the city a person belongs to (+0xE2, 1..51), 48400 when none.
+static unsigned person_place(Obj person) {
+    if(!person)return 48400;
+    const unsigned id=word(person,0xE2);if(!id || id>51)return 48400;
+    Obj city=fn<Obj(__fastcall *)(Obj,unsigned)>(GA(GA_32E3B0))(world(),id);
+    const unsigned hex=city && valid(city)?fn<unsigned short(__fastcall *)(Obj)>(GA(GA_22F190))(city):48400u;
+    return hex<48400?hex:48400u;
+}
+static unsigned person_by_name(Obj root,const std::wstring &name);                       // below
+static bool person_named_at(const std::wstring &text,size_t at,size_t longer);           // below
+// The place a report row moves the camera to: the message's own hex when the original record has one, a recruit outcome the city of the
+// person asked (refactor1214-28), else the first city its text names.
 static unsigned row_place(const Event &e) {
     if(e.hex<48400)return e.hex;
-    const int at=city_in_text(e.text,place_names);
+    const std::wstring target=recruit_target(e.text);Obj root=target.empty()?nullptr:world();
+    if(root)if(const unsigned id=person_by_name(root,target)){const unsigned hex=person_place(pointer(root,0x158+id*8));if(hex<48400)return hex;}
+    const int at=city_in_text(e.text,place_names,[&](size_t from,size_t longer){return person_named_at(e.text,from,longer);});
     return at>=0?place_hexes[static_cast<size_t>(at)]:48400u;
 }
 static std::vector<unsigned> shown_log_hex;   // local235: the 로그 rows last built, top to bottom: each line's hex (48400 = none); empty off 로그
@@ -456,8 +521,7 @@ static void open_city_domestic_direct(unsigned id) { COST_SCOPE("advisor_briefin
     if(!valid(city) || word(city,0x4E)!=id)return;
     Obj tile=fn<Obj(__fastcall *)(Obj)>(GA(GA_22EF50))(city);
     Obj area=valid(tile)?fn<Obj(__fastcall *)(Obj)>(GA(GA_22B8E0))(tile):nullptr;
-    terrain_edit::advisor_city_pending=city;terrain_edit::advisor_area_pending=area;
-    terrain_edit::advisor_city_armed_ms=GetTickCount64();
+    *terrain_edit::advisor_city()={city,area,GetTickCount64()};
     struct Params {Obj city;void *second;};
     struct Functor {uint64_t slots[8];};
     alignas(16) static unsigned char completion[0x500]={};
@@ -735,10 +799,19 @@ static bool capture_message(unsigned path,int speaker,const wchar_t *text,const 
     // army = return address rva; value = topic | flags << 8 | path << 16 | known << 20 | native << 21 | no copy << 22; hex = worded topic
     log_event("advisor_topic_source",source.rva,static_cast<unsigned>(topic)|(static_cast<unsigned>(source.flags)<<8)|(path<<16)|
               (source.topic!=Topic::Count?1u<<20:0u)|(native?1u<<21:0u)|(no_copy?1u<<22:0u),static_cast<unsigned>(topic_of_text(e.text)));
+    if(topic==Topic::Growth) {   // s66 (refactor1214-42): which ability, below or above 100. army = 0 통솔 .. 4 매력 (5 = none named), value = largest number, hex = caller
+        static const wchar_t *const names[5]={L"통솔",L"무력",L"지력",L"정치",L"매력"};
+        const std::wstring shown=display_text(e.text);unsigned ability=5,largest=0,run=0;
+        for(unsigned k=0;k<5 && ability==5;++k)if(shown.find(names[k])!=std::wstring::npos)ability=k;
+        for(const wchar_t ch:shown) {run=ch>=L'0' && ch<=L'9' && run<100000?run*10+static_cast<unsigned>(ch-L'0'):0;if(run>largest)largest=run;}
+        log_event("briefing_growth",ability,largest,source.rva);
+    }
 #endif
     if(no_copy){InterlockedExchange(&native_item,1);return false;}   // 군량 부족: the original window only, nothing stored
     const bool capture_scene=mod_features.briefing16 && native;   // stored, and shown natively like a duel line
     if(!topic_gate(topic))return false;   // local99: topic switched off = the original window
+    // refactor1214-27: the visit itself is no news. It is taken (no original window, as before) and reaches the log only; the outcome is stored.
+    if(topic==Topic::Employ && !native && visit_line(e.text))return true;
     e.topic=static_cast<unsigned char>(topic);
     if(path==2 && speaker>=0 && speaker<6001)name_speaker(e,pointer(world(),0x158+static_cast<unsigned>(speaker)*8));
     if(!message_gate(path,message_store_failed,store({e})))return false;
@@ -760,7 +833,7 @@ static void __fastcall message_call(const wchar_t *text,int mode) { COST_SCOPE("
 // 834E00(manager, speaker id, line, 0), then frees the list nodes (3F9170). A captured line skips that scene, so the same calls
 // are made here: the original log - and the report's log tab, which drains it - get the same lines whether or not it is collected.
 static void native_log_lines(int speaker,const wchar_t *text) { COST_SCOPE("advisor_briefing:native_log_lines");
-#if defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)
+#ifdef SPLIT_PACKAGE
     Obj manager=pointer(image,GA(GA_27D6C78));Obj root=world();
     if(!manager || !root || !text || !GA(GA_834E00) || !GA(GA_8463D0))return;
     // kNoSpeaker: a line with no speaker (the message window 1F1E90 -> CCmnNarrationState); the original writes those with person 0
@@ -824,9 +897,9 @@ static bool scene_advantage(Obj place,std::wstring &name) { COST_SCOPE("advisor_
     Obj handle=fn<Obj(__fastcall *)(Obj)>(GA(GA_40060))(place);
     return handle && scene_object_name(fn<Obj(__fastcall *)(Obj)>(GA(GA_935F0))(handle),name);
 }
-static bool save_scene(unsigned path,Kind kind,Obj actor,const std::wstring &summary,const std::wstring &row) { COST_SCOPE("advisor_briefing:save_scene");
+static bool save_scene(unsigned path,Kind kind,Obj actor,const std::wstring &summary,const std::wstring &row,unsigned hex=48400) { COST_SCOPE("advisor_briefing:save_scene");
     if(!message_gate(path,message_fields,!summary.empty()))return false;
-    Event e;e.kind=kind;e.day=day();e.speaker=word(actor,0x10);e.text=e.report=summary;e.row=row;
+    Event e;e.kind=kind;e.day=day();e.speaker=word(actor,0x10);e.text=e.report=summary;e.row=row;e.hex=hex;
     return message_gate(path,message_store_failed,store({e}));
 }
 // 2026-11-08 user (FX2), 2026-11-09 user (PW17): a successful recruitment still plays its whole original
@@ -1002,7 +1075,7 @@ static bool capture_employ_scene(Obj params) { COST_SCOPE("advisor_briefing:capt
     if(!message_gate(4,message_fields,scene_person(actor,a) && scene_person(target,b)))return false;
     const bool success=dword(params,0x10)!=0;
     if(!scene_gate(success?Topic::Employ:Topic::EmployFail))return false;   // local220: 등용 성공 / 등용 실패
-    const bool stored=save_scene(4,Kind::Recruitment,actor,recruitment_scene_summary(a,b,success),recruitment_scene_row(a,b,success));
+    const bool stored=save_scene(4,Kind::Recruitment,actor,recruitment_scene_summary(a,b,success),recruitment_scene_row(a,b,success),person_place(target));   // the person asked: read before a success moves them
     if(stored && success && mod_features.briefing16)remember_scene_row(actor,target);
     return stored;
 }
@@ -1072,6 +1145,7 @@ static void __fastcall scenery_scene(unsigned force,Obj actor,Obj scenery,unsign
 static constexpr unsigned scene_site_count=sizeof(scene_sites)/sizeof(*scene_sites);
 static CallLink scene_calls[scene_site_count];
 static Obj scene_next[scene_site_count]{};
+static bool scene_next_theirs[scene_site_count];   // refactor1214-61: chained over SceneSkip (scene_chain), so its push/wait pair keeps running
 struct ScenePending {Obj caller=nullptr;};
 static thread_local ScenePending disaster_pending[2];
 static void clear_scene_pending(){for(auto &pending:disaster_pending)pending={};}
@@ -1172,13 +1246,15 @@ template<unsigned Branch> static void __fastcall disaster_push(Obj state_manager
         std::vector<Event> batch;
         if(caller && message_gate(path,message_bad_text,copy_scene_list(list,batch,Kind::Disaster))) {
             captured=message_gate(path,message_store_failed,store(std::move(batch)));
-            if(captured)pending.caller=caller;
+            // refactor1214-61: over SceneSkip the briefing only records. Its push and wait count each other (armed -> pending -> wait), so
+            // a push we kept from it would leave a count behind and hide a later window; it skips the window itself.
+            if(captured && !scene_next_theirs[index])pending.caller=caller;
         }
     }
 #ifndef NO_RUNTIME_LOG
     InterlockedIncrement64(&message_entry_counts[path][captured?0:1]);
 #endif
-    if(!captured)reinterpret_cast<DisasterPush>(scene_next[index])(state_manager,type,list,callback);
+    if(!captured || scene_next_theirs[index])reinterpret_cast<DisasterPush>(scene_next[index])(state_manager,type,list,callback);
 }
 template<unsigned Branch> static void __fastcall disaster_yield(Obj caller) { COST_SCOPE("disaster_yield");
     auto &pending=disaster_pending[Branch];bool skipped=caller && pending.caller==caller;
@@ -1189,7 +1265,7 @@ static void prepare_scene_calls(Obj relay) { COST_SCOPE("advisor_briefing:prepar
     void *hooks[]={reinterpret_cast<void *>(&destiny_call),reinterpret_cast<void *>(&disaster_push<0>),reinterpret_cast<void *>(&disaster_yield<0>),reinterpret_cast<void *>(&disaster_push<1>),reinterpret_cast<void *>(&disaster_yield<1>)};
     // Existing advisor relays end at 825. [832,912) holds five 16-byte jumps.
     for(unsigned i=0;i<scene_site_count;++i) {
-        scene_calls[i]={};scene_next[i]=nullptr;
+        scene_calls[i]={};scene_next[i]=nullptr;scene_next_theirs[i]=false;
         // 2026-11-18: SceneSkip patches the four disaster push/yield calls (rows 1-4) itself; they stay a pair, so skip both.
         if(scene_yield && i>=1 && i<=4){log_event("advisor_scene_call_skip",scene_sites[i].rva,scene_sites[i].original,3);continue;}
         Obj next=scene_call_target(i),at=relay+832+i*16;
@@ -1290,6 +1366,18 @@ static unsigned person_by_name(Obj root,const std::wstring &name) {
     for(const std::wstring tail:{std::wstring(L"부대"),std::wstring(L"군")})
         if(name.size()>tail.size()+1 && ends_with(name,tail))if(const unsigned id=find(name.substr(0,name.size()-tail.size())))return id;
     return 0;
+}
+// A living person's name longer than `longer` characters that starts at `at` and ends as a name does (refactor1214-28).
+static bool person_named_at(const std::wstring &text,size_t at,size_t longer) {
+    Obj root=world();if(!root)return false;
+    if(person_names_root!=root || person_names_day!=started_day)index_person_names(root);
+    for(size_t n=longer+1;n<=8 && at+n<=text.size();++n) {
+        if(!name_ends_at(text,at+n))continue;
+        const std::wstring name=text.substr(at,n);
+        auto it=std::lower_bound(person_names.begin(),person_names.end(),name,[](const std::pair<std::wstring,unsigned> &a,const std::wstring &b){return a.first<b;});
+        if(it!=person_names.end() && it->first==name)return true;
+    }
+    return false;
 }
 static unsigned event_person(const Event &e,Obj root) {   // as the report rows: the speaker when the row is named after them, else the name
     if(!root)return 0;
@@ -1399,7 +1487,7 @@ void hud(Obj layout,bool eligible,bool modal) { COST_SCOPE("advisor_briefing:hud
 #endif
             }
         }
-        else if(!city_list && action>=1000)selected=action-1000;   // a row: its whole text and records fill the panel below
+        else if(!city_list && action>=1000){const unsigned row=action-1000;if(row>=display_cache.rows.size() || !display_cache.rows[row].header)selected=row;}   // compat1212-29: a section line is not a row   // a row: its whole text and records fill the panel below
         if(!city_list && (action==5 || action==6))cards=inbox.tabs();
         if(!city_list && !offer && !advice && open && !cards.empty()) {   // the open tab is read (전체: every message; 로그: lines are read)
             if(log_count && page==report_pages(cards.size())){}
@@ -1467,7 +1555,8 @@ void hud(Obj layout,bool eligible,bool modal) { COST_SCOPE("advisor_briefing:hud
             speakers.emplace_back(id,name);return name;
         };
         std::vector<ReportRow> all_rows;std::vector<ReportRow> page_rows;std::vector<unsigned> page_hex;size_t total=0;unsigned first_day=0,last_day=0;
-        std::vector<std::pair<bool,unsigned>> page_order;   // local243: (failure, day) of each page row, for the success-first order
+        std::vector<std::pair<unsigned,unsigned>> page_order;   // local243: (section, day) of each page row, for the success-first order
+        const unsigned open_tab=!logs && !every && page<cards.size()?cards[page].tab:~0u;   // compat1212-29: 등용/계략 sections
         std::uint64_t gold=0;bool gold_known=true,any_gold=false;
         all_rows.reserve(items.size());
         unsigned faceless_named=0,faceless_unnamed=0,faceless_topics=0;   // local229 diagnostics: the open tab's rows without a person
@@ -1484,7 +1573,7 @@ void hud(Obj layout,bool eligible,bool modal) { COST_SCOPE("advisor_briefing:hud
                 if(e->kind==Kind::Gold){any_gold=true;if(e->gold)gold+=e->gold;else gold_known=false;}
                 // local240/243: a row with a place (the record's hex, else a city or region its text names) gets a [지도 이동] button
                 const unsigned place=logs?e->hex:row_place(*e);r.place=place<48400;
-                page_rows.push_back(r);page_hex.push_back(place);page_order.emplace_back(!logs && event_failed(*e),e->day);
+                page_rows.push_back(r);page_hex.push_back(place);page_order.emplace_back(logs?0u:sectioned_tab(open_tab)?event_section(*e,open_tab):event_failed(*e)?1u:0u,e->day);
                 collect_names(e->text,m.names);if(!name.empty())add_name(m.names,name);
             }
             all_rows.push_back(std::move(r));
@@ -1492,17 +1581,27 @@ void hud(Obj layout,bool eligible,bool modal) { COST_SCOPE("advisor_briefing:hud
         if(!logs) {   // local243 (user 2026-11-19 "로그처럼 ... 실패 소식은 아래에 깔고 성공 소식을 위에"): successes first, then failures, each
             // newest first (arrival order reversed, then a stable sort on failure and day). all_rows stays in day order for report_records.
             std::vector<size_t> order(page_rows.size());for(size_t i=0;i<order.size();++i)order[i]=order.size()-1-i;
-            std::stable_sort(order.begin(),order.end(),[&](size_t a,size_t b){return page_order[a].first!=page_order[b].first?!page_order[a].first:page_order[a].second>page_order[b].second;});
-            std::vector<ReportRow> rows;std::vector<unsigned> hexes;rows.reserve(order.size());hexes.reserve(order.size());
-            for(size_t i:order){rows.push_back(std::move(page_rows[i]));hexes.push_back(page_hex[i]);}
+            std::stable_sort(order.begin(),order.end(),[&](size_t a,size_t b){return page_order[a].first!=page_order[b].first?page_order[a].first<page_order[b].first:page_order[a].second>page_order[b].second;});
+            std::vector<ReportRow> rows;std::vector<unsigned> hexes;rows.reserve(order.size()+3);hexes.reserve(order.size()+3);
+            // compat1212-29 (user 「등용 성공 위로 올려서 묶어 보여주고 등용시도 실패 로 아래에 또 따로 … 계략도 이런식으로」): in the 등용 and
+            // 계략 tabs each section opens with a header line (no face, not selectable, no place).
+            const bool sections=sectioned_tab(open_tab);unsigned last_section=~0u;
+            for(size_t i:order) {
+                if(sections && page_order[i].first!=last_section) {
+                    last_section=page_order[i].first;size_t count=0;for(const auto &o:page_order)if(o.first==last_section)++count;
+                    ReportRow h;h.header=true;h.summary=section_title(open_tab,last_section,count);rows.push_back(std::move(h));hexes.push_back(48400);
+                }
+                rows.push_back(std::move(page_rows[i]));hexes.push_back(page_hex[i]);
+            }
             page_rows.swap(rows);page_hex.swap(hexes);
         }
         const bool capped=page_rows.size()>kReportRows;
         if(capped){page_rows.resize(kReportRows);page_hex.resize(kReportRows);}   // local235/243: newest first everywhere, the latest lead
         shown_log_hex=page_hex;   // local240: report rows too (48400 = no place)
-        if(selected>=page_rows.size()) {
+        if(selected>=page_rows.size() || page_rows[selected].header) {
             selected=0;
-            for(size_t i=0;i<page_rows.size();++i)if(page_rows[i].unread){selected=static_cast<unsigned>(i);break;}
+            for(size_t i=0;i<page_rows.size();++i)if(page_rows[i].unread && !page_rows[i].header){selected=static_cast<unsigned>(i);break;}
+            while(selected+1<page_rows.size() && page_rows[selected].header)++selected;   // compat1212-29: never a section line
         }
 #ifndef NO_RUNTIME_LOG
         // local229 (user 2026-11-18 "초상화 안나오던거는 뭐야?"): when a tab opens, how many of its rows have no face: named (a name
@@ -1691,12 +1790,12 @@ static Topic report_line_topic(unsigned category,const std::wstring &text) {
     const Topic worded=topic_of_text(text);
     switch(category) {
     case 3:return worded==Topic::AttackRequest?worded:Topic::Diplomacy;
-    case 4:return Topic::Plot;
+    case 4:return split_topic(Topic::Plot,display_text(text));   // compat1212-29
     case 6:return Topic::Intel;
     default:break;
     }
     if(worded!=Topic::Other)return worded;
-    return category==0?Topic::Officer:category==1?Topic::Rise:category==5?Topic::Army:Topic::Other;
+    return split_topic(category==0?Topic::Officer:category==1?Topic::Rise:category==5?Topic::Army:Topic::Other,display_text(text));
 }
 // Report lines of switched-off topics are dropped (income tables too when 수입과 지출 is off).
 static void report_filter(std::vector<Event> &batch) {
@@ -1739,7 +1838,8 @@ struct CaptureScope {
 using TextSetter=void(__fastcall *)(Obj,int,const wchar_t *,unsigned long long);
 static TextSetter original_text;
 static CodeLink text_link;
-static bool text_late_wanted;   // ic_gate: install() prepared text_link but left its publish to publish_late()
+static bool text_late_wanted;
+static bool late_writes;   // compat1212-09: install left a write to a worker (settled())   // ic_gate: install() prepared text_link but left its publish to publish_late()
 using SpeechSetter=void(__fastcall *)(Obj,int,Obj,const wchar_t *,Obj);
 static SpeechSetter original_speech;
 static CodeLink speech_link;
@@ -2453,17 +2553,18 @@ static void __fastcall log_leave(Obj layout,Obj context) { COST_SCOPE("advisor_b
 }
 // U6 (user 2026-11-09 "캡처 말고 군사 초상화를 직접 불러오는 방식"): the face manager (GA_27D73E0) entry of the art,
 // 8AA550(manager,10,art) -> index into manager+0x178, holds the face as a 512x512 BC3 texture one level below its
-// +0x10 / +0x08 object at +0xD8. Evidence: local11/12 PW26 dumps advisor_face_<art>_0100001B (depth 1, slot 0x1B) were
+// +0x10 object at +0xD8 (resident_face; the +0x08 slot is a load job and is never read). Evidence: local11/12 PW26 dumps advisor_face_<art>_0100001B (depth 1, slot 0x1B) were
 // 관우 for art 2 and 제갈량 for art 45. Every pointer is read under SEH and the object must be a d3d11 COM object of that
 // exact shape, so a wrong guess only falls back to the capture path. Returns an AddRef'd texture or null.
 static uintptr_t face_d3d_low,face_d3d_high;
-// local36 diagnostic: why the 512 face was not taken, per probed slot (+0x10, +0x08): 0 no object, 1 not a d3d11 object,
-// 2 no texture interface, else format<<24 | width<<12 | height; 0xFFFFFFFF = slot object missing.
-static unsigned face_last_shape[2];
+// local36 diagnostic: why the 512 face was not taken: 0 no object, 1 not a d3d11 object, 2 no texture interface, else
+// format<<24 | width<<12 | height.
 static unsigned face_probe_shape;
 // local328 (user 2026-11-24 "진단 렉 정리"): some face entries hold a non-address at +0xD8 (e.g. 0x4451CD3B00000000). Reading it
 // raised a handled access violation whose first-chance record stalled diagnostic runs for seconds and used up the three
 // record slots. A value that cannot be a user-mode object address is now refused before it is read: same null result.
+// refactor1214-20 (s57 runs: 4 records at this read, e.g. 0x309400): until the game binds the image to a node it draws, +0xD8 is no pointer
+// but any number, so a range test alone lets some through. The first read goes through ReadProcessMemory, which fails without an exception.
 static bool face_plausible(const void *p) {
     const uintptr_t v=reinterpret_cast<uintptr_t>(p);return v>=0x10000 && v<0x00007FFFFFFF0000ull;
 }
@@ -2471,8 +2572,9 @@ static ID3D11Texture2D *face_texture_from(Obj object) {
     face_probe_shape=0;
     if(!object || !face_plausible(object) || (reinterpret_cast<uintptr_t>(object)&7))return nullptr;   // a COM object is 8-aligned
     __try {
-        const uintptr_t vt=*reinterpret_cast<uintptr_t *>(object);
+        uintptr_t vt=0;SIZE_T got=0;
         face_probe_shape=1;
+        if(!ReadProcessMemory(GetCurrentProcess(),object,&vt,sizeof(vt),&got) || got!=sizeof(vt))return nullptr;
         if(vt<face_d3d_low || vt>=face_d3d_high)return nullptr;
         face_probe_shape=2;
         IUnknown *unknown=reinterpret_cast<IUnknown *>(object);
@@ -2492,26 +2594,6 @@ static ID3D11Texture2D *face_texture_from(Obj object) {
 static Obj face_slot(Obj base,unsigned offset) {
     if(!face_plausible(base))return nullptr;
     __try {Obj value=*reinterpret_cast<Obj *>(base+offset);return value;} __except(EXCEPTION_EXECUTE_HANDLER) {return nullptr;}
-}
-static ID3D11Texture2D *face_texture_for(unsigned art,unsigned &where) { COST_SCOPE("advisor_briefing:face_texture_for");
-    where=0;
-    if(!face_d3d_high) {
-        HMODULE module=GetModuleHandleW(L"d3d11.dll");MODULEINFO info{};
-        if(!module || !GetModuleInformation(GetCurrentProcess(),module,&info,sizeof(info)) || !info.lpBaseOfDll)return nullptr;
-        face_d3d_low=reinterpret_cast<uintptr_t>(info.lpBaseOfDll);face_d3d_high=face_d3d_low+info.SizeOfImage;
-    }
-    Obj manager=pointer(image,GA(GA_27D73E0));if(!manager){where=1;return nullptr;}
-    const int id=fn<int(__fastcall *)(Obj,int,int)>(GA(GA_8AA550))(manager,10,static_cast<int>(art));
-    if(id<0){where=2;return nullptr;}
-    Obj t=face_slot(manager,0x178);Obj e=t?face_slot(t,static_cast<unsigned>(id)*8):nullptr;if(!e){where=3;return nullptr;}
-    unsigned probe=0;
-    for(unsigned offset:{0x10u,0x8u}) {
-        Obj start=face_slot(e,offset);face_probe_shape=0;
-        ID3D11Texture2D *texture=start?face_texture_from(face_slot(start,0xD8)):nullptr;
-        face_last_shape[probe++]=start?face_probe_shape:0xFFFFFFFFu;
-        if(texture){where=offset;return texture;}
-    }
-    where=4;return nullptr;
 }
 // local223 (user 2026-11-17 "처음켰을땐 렉이좀 심해 끊김도 있고", "전령이 고순 초상화로 고정"): a row face is taken only when the game
 // already holds it: its reference count is above 0 (+0x180 table) and its texture is made (+0x178[id] -> +0x10 object -> +0xD8, a
@@ -2787,7 +2869,8 @@ static std::wstring glyph_seed() {
     for(const wchar_t *w:{L"주공, 새로 전할 소식이 없습니다",L"주공, 소식을 모으고 있습니다",L"이번 순의 일이 끝나면 한데 모아 보고드리겠습니다.",
         L"다음 진행부터 천시·재해·성장·인재와 탐색 소식을 이곳에서 확인하실 수 있습니다.",L"전체 소식 건 새 소식 기간 일차 금 합계 표시 최근 인물 구분 내용",
         L"지우기 모두 지우기 군사 제안 수집 설정 보고로 부동산 개발 수락 거절 알림함에 모을 소식 원작대로 보유한 성 지금은 올릴 계책이 없습니다.",
-        L"매복 작전 제안 파괴공작 제안 포상 위임 주공을 대신해 에게 포상했습니다 외 명 장수 로그 위치 지도 이동 내정 ›"})glyph_take(out,w);
+        L"매복 작전 제안 파괴공작 제안 포상 위임 주공을 대신해 에게 포상했습니다 외 명 장수 로그 위치 지도 이동 내정 ›",
+        L"등용 성공 등용 시도 실패 계략 성공 계략 실패 적의 계략 군사 제안 결과 세력 흥망 인사 이동 반 연합"})glyph_take(out,w);
     for(unsigned i=0;i<kTopicListed;++i){glyph_take(out,topic_name(topic_order[i]));glyph_take(out,report_tab_caption(static_cast<unsigned>(topic_order[i])));}
     for(unsigned k=0;k<=static_cast<unsigned>(Kind::Reward);++k){glyph_take(out,caption(static_cast<Kind>(k)));glyph_take(out,tab_caption(static_cast<Kind>(k)));}
     return out;
@@ -2909,7 +2992,7 @@ static void native_adviser_tick(Obj advice_layout) { COST_SCOPE("advisor_briefin
         if(!h.face_tried || now-h.face_tried>=250) {
             if(!h.face_tried)h.resident_from=now;
             h.face_tried=now;unsigned where=0;
-            if(ID3D11Texture2D *texture=face_texture_for(art,where)) {
+            if(ID3D11Texture2D *texture=resident_face(art,where)) {
                 briefing_overlay::offer_face(texture,portrait_serial);h.face_path=2;
 #ifndef NO_RUNTIME_LOG
                 log_event("advisor_native_face",static_cast<unsigned>(portrait_serial),art,2);
@@ -3076,28 +3159,40 @@ static void __fastcall advice_frame(Obj layout) { COST_SCOPE("advisor_briefing::
     Obj adviser=pointer(layout,0x448);unsigned art=adviser?word(adviser,0xA6):~0u;
     if(adviser!=last_adviser || art!=last_art){last_adviser=adviser;last_art=art;++portrait_serial;}
     bool needs_portrait=replace_legacy() && adviser && !briefing_overlay::captured(portrait_serial);
-    // U6 (local17 briefing16): the original face texture replaces the capture fallback. local36 (user 2026-11-10 "초상화가
-    // 예전방식"): the 512 face is often not resident on the first tries, and the old loop stopped as soon as the capture
-    // was accepted, so the capture stayed. Keep retrying until the face is offered for this serial (250 ms for 5 s, then
-    // 1 s); take_face_offer replaces an accepted capture. No per-art cache: the game may reuse a texture for another face.
-    static int face_offered=-1;
-    if(replace_legacy() && adviser && mod_features.briefing16 && face_offered!=portrait_serial) {
-        static ULONGLONG face_tried_at,face_started_at;static int face_started_serial=-1;
+    // refactor1214-25 (user 2026-12-16 「군사보고 창의 초상화가 이상한 사진으로 바뀌었어」): the face file first, as the report's badge and rows
+    // take it; then the texture the game itself holds (resident_face: counted, never the +0x08 load job, whose memory another face's load
+    // reuses). The screen capture copies whatever is drawn at the portrait's place, so it is asked only for a face that neither has after
+    // a second of looks. local36: an accepted capture is replaced as soon as the texture comes (250 ms for 5 s, then 1 s).
+    static int face_offered=-1,face_started_serial=-1;static ULONGLONG face_tried_at,face_started_at;
+    bool ask_capture=false;
+    if(replace_legacy() && adviser && face_offered!=portrait_serial) {
         const ULONGLONG now=GetTickCount64();
         if(face_started_serial!=portrait_serial){face_started_serial=portrait_serial;face_started_at=now;face_tried_at=0;}
+        const std::vector<std::uint8_t> *pixels=nullptr;
+        const FaceFile file=face_file(art,pixels);
+        const bool file_gone=file==FaceFile::None || (file==FaceFile::Pending && now-face_started_at>=4000);
         const ULONGLONG gap=now-face_started_at<5000?250:1000;
-        if(!face_tried_at || now-face_tried_at>=gap) {
+        if(file==FaceFile::Ready) {
+            if(briefing_overlay::offer_face_pixels(pixels->data(),pixels->size(),portrait_serial)) {
+                face_offered=portrait_serial;
+#ifndef NO_RUNTIME_LOG
+                log_event("advisor_face_lookup",static_cast<unsigned>(portrait_serial),art,0x40);   // 0x40: the face file
+#endif
+            }
+        } else if(file_gone && mod_features.briefing16 && (!face_tried_at || now-face_tried_at>=gap)) {
+            if(!face_tried_at)face_started_at=now;   // the second of looks starts when the file is known to be missing
             face_tried_at=now;unsigned where=0;
-            if(ID3D11Texture2D *texture=face_texture_for(art,where)){briefing_overlay::offer_face(texture,portrait_serial);face_offered=portrait_serial;}
+            if(ID3D11Texture2D *texture=resident_face(art,where)){briefing_overlay::offer_face(texture,portrait_serial);face_offered=portrait_serial;}
 #ifndef NO_RUNTIME_LOG
             static unsigned face_logs;
             if(face_logs<80 && (where!=4 || now-face_started_at<5000)){++face_logs;log_event("advisor_face_lookup",static_cast<unsigned>(portrait_serial),art,where);}
-            if(where==4){static unsigned shape_logs;if(shape_logs<20){++shape_logs;log_event("advisor_face_shape",art,face_last_shape[0],face_last_shape[1]);}}
+            if(where==4){static unsigned shape_logs;if(shape_logs<20){++shape_logs;log_event("advisor_face_shape",art,face_probe_shape,0);}}
 #endif
         }
+        ask_capture=file_gone && face_offered!=portrait_serial && (!mod_features.briefing16 || now-face_started_at>=1000);
     }
     move(old_advice,hide_native_hud() && replace_legacy() && !needs_portrait);
-    if(needs_portrait && fn<unsigned(__fastcall *)(Obj)>(GA(GA_871600))(layout)) {
+    if(needs_portrait && ask_capture && fn<unsigned(__fastcall *)(Obj)>(GA(GA_871600))(layout)) {
         int pos[2]{},size[2]{};fn<void(__fastcall *)(Obj,int *,int)>(GA(GA_92EFC0))(layout+0x130,pos,5);fn<void(__fastcall *)(Obj,int *,int)>(GA(GA_92F440))(layout+0x130,size,5);
         // The call above refreshes the node's native matrix. Use its complete
         // world scale, including the parent's transform, rather than texel size.
@@ -3121,7 +3216,7 @@ static void *replacements[]={reinterpret_cast<void *>(&user_enter),reinterpret_c
 namespace plot_camera {
 using Focus=void(__fastcall *)(unsigned,unsigned,unsigned *,float);
 static void __fastcall focus(unsigned tile,unsigned ms,unsigned *state,float zoom) { COST_SCOPE("plot_camera:focus");
-    Obj camera=mod_features.briefing16 && state && advisor_briefing::collects(advisor_briefing_core::Topic::Plot)?fn<Obj(__fastcall *)()>(GA(GA_110D0))():nullptr;
+    Obj camera=mod_features.briefing16 && state && advisor_briefing::collects_plot()?fn<Obj(__fastcall *)()>(GA(GA_110D0))():nullptr;
     if(!camera){fn<Focus>(GA(GA_2DC840))(tile,ms,state,zoom);return;}
     float *out=reinterpret_cast<float *>(state);
     for(unsigned i=0;i<4;++i)out[4+i]=static_cast<float>(*reinterpret_cast<double *>(camera+0xA0+i*8));
@@ -3153,6 +3248,209 @@ static void install() { COST_SCOPE("plot_camera:install");
     log_event(ok?"plot_camera_installed":"plot_camera_rejected",2,n,0);
 }
 }   // namespace plot_camera
+// compat1210: the integrated patch's SAN14_SceneSkip.dll writes a 6-byte entry jump at 6C6B10 / 6C6DD0 (its bridge: filter, then
+// either ret or the displaced prologue) and retargets the disaster push/wait CALLs 29A31B/29A323/29A715/29A71D, when its module
+// loads (after us; its ModCore refuses changed bytes, so we may not write first). With SceneSkip detected, install() leaves those
+// six sites and this worker waits: a site SceneSkip took is chained (our hook first, its hook as our "original": we capture the
+// briefing line, it skips the scene and writes its history line); a site still original after the grace time (that SceneSkip part
+// off) or when the module never loads gets our normal hook. A site taken by anything else stays yielded.
+namespace scene_chain {
+static Obj relay;
+static bool normal_ready[2],entry_done[2],call_done[scene_site_count];
+static ULONGLONG started,loaded_at;
+static const ULONGLONG kLoadMs=90000,kGraceMs=15000;
+static bool (*fixture_code)(const void *)=nullptr;   // fixture seams: address inside SceneSkip / module loaded
+static bool (*fixture_loaded)()=nullptr;
+static bool sceneskip_loaded() {return fixture_loaded?fixture_loaded():GetModuleHandleW(L"SAN14_SceneSkip.dll")!=nullptr;}
+static bool in_sceneskip(const void *p) {
+    if(fixture_code)return fixture_code(p);
+    HMODULE own=GetModuleHandleW(L"SAN14_SceneSkip.dll"),m=nullptr;
+    return own && GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,static_cast<LPCWSTR>(p),&m) && m==own;
+}
+// refactor1214-61: its ModCore never points a game jump at the module directly. It puts a 14-byte relay `FF 25 00000000 imm64` near the
+// game (ModCore MakeRelay) and jumps there, so on 2026-12-12 all six sites looked like an unknown module's and stayed yielded.
+// Returns the relay's far address, or nullptr when p is no such relay.
+static const void *relay_target(const void *p) {
+    __try {
+        const unsigned char *r=static_cast<const unsigned char *>(p);
+        if(r[0]!=0xFF || r[1]!=0x25 || r[2] || r[3] || r[4] || r[5])return nullptr;
+        const void *far_target;memcpy(&far_target,r+6,8);return far_target;
+    } __except(EXCEPTION_EXECUTE_HANDLER) {return nullptr;}
+}
+static bool sceneskip_code(const void *p) {
+    if(in_sceneskip(p))return true;
+    const void *far_target=relay_target(p);
+    return far_target && in_sceneskip(far_target);
+}
+static unsigned entry_rva(unsigned i) {return i?GA(GA_6C6DD0):GA(GA_6C6B10);}
+static bool entry_original(unsigned i) {return !ga::mcmp_at(image,entry_rva(i),scene_prologue,sizeof(scene_prologue));}
+static bool call_row(unsigned i) {return i>=1 && i<=4;}
+// install(), before the relay turns read-only: our jumps for the six sites, and the displaced prologue when it is still original.
+static void prepare(Obj at) {
+    relay=at;
+    void *entries[2]={reinterpret_cast<void *>(&employ_scene),reinterpret_cast<void *>(&discovery_scene)};
+    for(unsigned i=0;i<2;++i) {
+        Obj jump=at+512+i*64;absolute_jump(jump,entries[i]);
+        normal_ready[i]=entry_original(i);
+        if(normal_ready[i]){memcpy(jump+32,image+entry_rva(i),sizeof(scene_prologue));absolute_jump(jump+32+sizeof(scene_prologue),image+entry_rva(i)+sizeof(scene_prologue));}
+        entry_done[i]=false;
+    }
+    void *calls[scene_site_count]={nullptr,reinterpret_cast<void *>(&disaster_push<0>),reinterpret_cast<void *>(&disaster_yield<0>),
+        reinterpret_cast<void *>(&disaster_push<1>),reinterpret_cast<void *>(&disaster_yield<1>)};
+    for(unsigned i=0;i<scene_site_count;++i){call_done[i]=!call_row(i) || !calls[i];if(!call_done[i])absolute_jump(at+832+i*16,calls[i]);}
+    started=GetTickCount64();loaded_at=0;
+}
+// 1 chained over SceneSkip, 2 our normal hook, 0 left alone (foreign owner or a failed publish).
+static unsigned chain_entry(unsigned i) {
+    const unsigned rva=entry_rva(i);Obj jump=relay+512+i*64;
+    SceneCall next=nullptr;unsigned how=0;
+    if(entry_original(i)) {   // our normal entry hook: the displaced prologue prepared at install
+        if(!normal_ready[i])return 0;
+        next=reinterpret_cast<SceneCall>(jump+32);how=2;
+    } else {                  // SceneSkip's 6-byte jump: its bridge becomes our original, its 6th byte (NOP) stays
+        if(image[rva]!=0xE9)return 0;
+        int delta;memcpy(&delta,image+rva+1,4);Obj target=image+rva+5+delta;
+        if(!sceneskip_code(target))return 0;
+        next=reinterpret_cast<SceneCall>(target);how=1;
+    }
+    if(!prepare_link(scene_links[i],rva,0xE9,jump))return 0;
+    if(how==2)memset(scene_links[i].modified+(rva-scene_links[i].block)+5,0x90,sizeof(scene_prologue)-5);
+    if(i)original_discovery_scene=next;else original_employ_scene=next;
+    return publish_link(scene_links[i])?how:0;   // the CAS is a full barrier: the pointer is visible before the jump
+}
+static unsigned chain_call(unsigned i) {
+    Obj next=scene_call_target(i);   // the original callee or a target outside the image
+    if(!next)return 0;
+    const bool theirs=next!=image+scene_sites[i].original;
+    if(theirs && !sceneskip_code(next))return 0;
+    if(!call_prepare(scene_calls[i],scene_sites[i].rva,relay+832+i*16))return 0;
+    scene_next[i]=next;scene_next_theirs[i]=theirs;
+    if(!scene_call_publish(scene_calls[i])){scene_next[i]=nullptr;scene_next_theirs[i]=false;return 0;}
+    return theirs?1u:2u;
+}
+static void report(unsigned rva,unsigned how) {
+    log_event("advisor_scene_chain",rva,how,0);
+    compat_report::add_chain(L"advisor_briefing",rva,how==1,how==1?L"장면 건너뛰기 훅 위에 이어 붙임":how==2?L"장면 건너뛰기가 이 자리를 안 걸어 원래대로 걸음":
+        L"다른 모드가 걸어 두어 양보",L"SAN14_SceneSkip.dll");
+}
+// One worker step at time now (ms); true while a site still waits.
+static bool step(ULONGLONG now) {
+    if(!loaded_at && sceneskip_loaded())loaded_at=now+1;
+    const bool over=loaded_at?now+1-loaded_at>=kGraceMs:now-started>=kLoadMs;
+    bool waiting=false;
+    // The yield call of a pair first: a push is only suppressed with its own published yield (disaster_push).
+    static const unsigned order[]={2,1,4,3};
+    for(unsigned i:order) {
+        if(call_done[i])continue;
+        const bool taken=scene_call_target(i)!=image+scene_sites[i].original;
+        if(!taken && !over){waiting=true;continue;}
+        call_done[i]=true;report(scene_sites[i].rva,chain_call(i));
+    }
+    for(unsigned i=0;i<2;++i) {
+        if(entry_done[i])continue;
+        if(entry_original(i) && !over){waiting=true;continue;}
+        entry_done[i]=true;report(entry_rva(i),chain_entry(i));
+    }
+    return waiting;
+}
+#if !defined(ADVISOR_BRIEFING_FIXTURE)
+static DWORD WINAPI worker(LPVOID) {
+    while(step(GetTickCount64()))Sleep(250);
+    return 0;
+}
+#endif
+static void start() {
+#if !defined(ADVISOR_BRIEFING_FIXTURE)
+    HANDLE t=CreateThread(nullptr,0,&worker,nullptr,0,nullptr);
+    if(t){CloseHandle(t);log_event("advisor_scene_chain_wait",0,0,0);}
+    else log_event("advisor_scene_chain_no_worker",GetLastError(),0,0);   // stays yielded (the previous behaviour)
+#endif
+}
+}   // namespace scene_chain
+// compat1210c: 통합패치 14번 TraitHover (SAN14Mods\ModPack\SAN14_TraitHover.dll) requires the first 16 bytes of 9332B0 original twice:
+// at its start (its check table 0x69C0 entry 0x3E, check function 0x4A70 with group 0, called at 0x2EB3; success sets its byte
+// +0xA7208) and once more inside its deferred install (InitOnceExecuteOnce on +0xA7210, callback 0x3720, run by the first call of one
+// of its UI slot thunks 0x3680/0x36D0; a mismatch there uninstalls it). It never compares again. So with TraitHover on, the text link
+// goes in only after that InitOnce has completed. The two offsets belong to one build of the DLL: FNV-1a of the 30,208-byte file
+// 1DB191CBEAC8E687 (IP R43.57). Another build, or a TraitHover that started but has not run its deferred install yet, keeps the link
+// out (theirs first); TraitHover that never loads (90 s) or did not start (flag still 0 after 30 s loaded) lets it in.
+namespace trait_gate {
+static const unsigned long long kFileHash=0x1DB191CBEAC8E687ull;
+static const unsigned kFileSize=30208,kStarted=0xA7208,kInitOnce=0xA7210;
+static const ULONGLONG kLoadMs=90000,kStartMs=30000,kPollMs=500,kFogSettleMs=5000;
+// fog1212-04 (user 2026-12-12 「안개모드 감지하면 안개가 걸때까지 기다렸다가 이어걸어」): sam14 안개 SAN14_FogTrial.dll compares the
+// first 0x20 bytes of 9332B0 once in its start-up (cm_install, 「MINIMAP 1.5.1 terrain pill」 signatures; differs -> 「off (code
+// differs)」). Its loader runs that start-up right after loading it, so with its file present the text link goes in 5 s after
+// FogTrial is loaded (90 s when it never loads). Without the file nothing changes.
+static bool fog_present() {
+    return other_mod_present(L"SAN14_FogTrial.dll") || other_mod_present(L"SAN14Mods\\Minimap\\SAN14_FogTrial.dll");
+}
+static bool gate_wanted() {return compat_gallery::traithover_on() || fog_present();}
+enum Verdict : unsigned {Wait=0,Publish=1,Yield=2};
+static bool file_matches(HMODULE m) {
+    wchar_t path[MAX_PATH];
+    const DWORD n=GetModuleFileNameW(m,path,MAX_PATH);
+    if(!n || n>=MAX_PATH)return false;
+    HANDLE f=CreateFileW(path,GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,nullptr,OPEN_EXISTING,0,nullptr);
+    if(f==INVALID_HANDLE_VALUE)return false;
+    std::vector<unsigned char> bytes(kFileSize+1);
+    DWORD got=0;
+    const bool read=ReadFile(f,bytes.data(),kFileSize+1,&got,nullptr)!=0;
+    CloseHandle(f);
+    if(!read || got!=kFileSize)return false;
+    unsigned long long h=0xCBF29CE484222325ull;
+    for(DWORD i=0;i<got;++i)h=(h^bytes[i])*0x100000001B3ull;
+    return h==kFileHash;
+}
+// One poll. reason: 1 never loaded, 2 its deferred install completed, 3 it did not start, 4 unknown build (yield), 5 waiting.
+static ULONGLONG fog_loaded_at;   // worker thread only
+static Verdict step(ULONGLONG elapsed,ULONGLONG &loaded_at,int &known,unsigned &reason) {
+    if(fog_present()) {   // fog1212-04: reason 6 = waiting for 안개, 7 = 안개 never loaded
+        if(!fog_loaded_at && GetModuleHandleW(L"SAN14_FogTrial.dll"))fog_loaded_at=elapsed+1;
+        if(!fog_loaded_at && elapsed<kLoadMs) {reason=6;return Wait;}
+        if(fog_loaded_at && elapsed+1-fog_loaded_at<kFogSettleMs) {reason=6;return Wait;}
+        if(!compat_gallery::traithover_on()) {reason=fog_loaded_at?2u:7u;return Publish;}
+    }
+    HMODULE m=GetModuleHandleW(L"SAN14_TraitHover.dll");
+    if(!m) {reason=elapsed>=kLoadMs?1u:5u;return elapsed>=kLoadMs?Publish:Wait;}
+    if(!loaded_at)loaded_at=elapsed+1;
+    if(known<0)known=file_matches(m)?1:0;
+    if(!known) {reason=4;return Yield;}
+    const unsigned char *base=reinterpret_cast<const unsigned char *>(m);
+    const ULONG_PTR once=*reinterpret_cast<const volatile ULONG_PTR *>(base+kInitOnce);
+    if((once&3)==2) {reason=2;return Publish;}
+    const unsigned char started=*reinterpret_cast<const volatile unsigned char *>(base+kStarted);
+    if(!started && elapsed+1-loaded_at>=kStartMs) {reason=3;return Publish;}
+    reason=5;return Wait;
+}
+static DWORD WINAPI worker(LPVOID) {
+    const ULONGLONG start=GetTickCount64();
+    ULONGLONG loaded_at=0;int known=-1;unsigned reason=5;bool told=false;
+    for(;;) {
+        const ULONGLONG elapsed=GetTickCount64()-start;
+        const Verdict v=step(elapsed,loaded_at,known,reason);
+        if(v==Wait) {
+            if(!told && loaded_at) {told=true;log_event("advisor_text_traithover_wait",static_cast<unsigned>(elapsed),0,0);}
+            Sleep(static_cast<DWORD>(kPollMs));continue;
+        }
+        if(v==Yield) {log_event("advisor_text_traithover_yield",reason,static_cast<unsigned>(elapsed),0);return 0;}
+        const bool ok=publish_link(text_link);
+        log_event(ok?"advisor_text_late":"advisor_text_late_rejected",GA(GA_9332B0),reason,static_cast<unsigned>(elapsed/1000));
+        return 0;
+    }
+}
+// Publishes now when TraitHover is off, else starts the worker (a failed thread keeps the link out: theirs first).
+static void publish_or_wait(const char *why) {
+    if(!gate_wanted()) {
+        const bool ok=publish_link(text_link);
+        log_event(ok?"advisor_text_late":"advisor_text_late_rejected",GA(GA_9332B0),0,0);
+        return;
+    }
+    HANDLE t=CreateThread(nullptr,0,&worker,nullptr,0,nullptr);
+    if(t)CloseHandle(t);
+    log_event("advisor_text_traithover_gate",t?1u:0u,why && *why=='i'?1u:0u,0);   // value 1 = started from the IC late worker
+}
+}   // namespace trait_gate
 bool install() { COST_SCOPE("advisor_briefing:install");
     if(!guards_match())return false;
     Obj relay=allocate_near(image+GA(GA_9332B0));if(!relay)return false;
@@ -3180,12 +3478,14 @@ bool install() { COST_SCOPE("advisor_briefing:install");
         prepare_link(text_link,GA(GA_9332B0),0xE9,relay) && prepare_link(speech_link,GA(GA_843B60),0xE9,relay+128);
     original_time_wait=reinterpret_cast<TimeWait>(relay+800);
     prepare_scene_calls(relay);
+    if(scene_yield && scene_chain_wanted)scene_chain::prepare(relay);   // compat1210
     absolute_jump(relay+1024,reinterpret_cast<void *>(&report_results));
     prepared=prepared && call_prepare(report_results_call,GA(GA_6793CD),relay+1024);
     if(!prepared || !VirtualProtect(relay,4096,PAGE_EXECUTE_READ,&old) || !FlushInstructionCache(GetCurrentProcess(),relay,1040)){VirtualFree(relay,0,MEM_RELEASE);return false;}
     unsigned n=0;
     // 2026-11-18 (ic_gate.h): 9332B0 lies inside IC's start-up check ranges; with IC installed it goes in from publish_late().
-    const bool text_late=ic_gate::pending();
+    // compat1210c: 14번 TraitHover on -> also late (trait_gate), so the link never goes in before its two checks.
+    const bool text_late=ic_gate::pending() || trait_gate::gate_wanted();   // fog1212-04: 안개 file present -> late too
     bool published=(text_late || publish_link(text_link)) && publish_link(speech_link);
     for(unsigned i=0;i<3 && published;++i)published=publish_link(message_links[i]);
     published=published && publish_link(event_link);
@@ -3212,19 +3512,25 @@ bool install() { COST_SCOPE("advisor_briefing:install");
     log_event("advisor_briefing_entry_schema",message_entry_paths,message_reason_columns);
     log_event("advisor_briefing_picture_schema",picture_count_slots);
 #endif
+    if(scene_yield && scene_chain_wanted)scene_chain::start();   // compat1210: chain over SceneSkip once it has written
     plot_camera::install();   // optional part of briefing16; its failure leaves the report as it is
     advice_refresh::install();   // local233: optional; its failure leaves the advice rebuilds to the original
     collect_load();   // local99: topics chosen on the [수집 설정] page
     text_late_wanted=text_late;
+    late_writes=text_late || (scene_yield && scene_chain_wanted);   // compat1212-09: writes outside the install (no live switching then)
+    if(text_late && !ic_gate::pending()) {text_late_wanted=false;trait_gate::publish_or_wait("start");}   // no IC: TraitHover gate now
     log_event("advisor_briefing_installed");return true;
 }
 // Late worker (native_adapter.cpp, after the IC check): the one deferred link. A CAS on its 16-byte block, no game call.
 // A refusal leaves only the 9332B0 text setter original; the rest of the briefing stays installed.
+// compat1212-09 (user 2026-12-12 「군사 열흘보고랑 모드 전투 지휘만 바꾸면 되겠는데」): the mod window takes this row's hooks out and puts
+// them back (patch_journal). Writes a worker makes later (the text link behind IC / TraitHover, the SceneSkip chain) are not in the row's
+// journal, so the row then keeps its state until the next launch (native_split_install.inl kSplitLiveRows settled).
+bool settled() {return !late_writes;}
 void publish_late() { COST_SCOPE("advisor_briefing:publish_late");
     if(!text_late_wanted)return;
     text_late_wanted=false;
-    const bool ok=publish_link(text_link);
-    log_event(ok?"advisor_text_late":"advisor_text_late_rejected",GA(GA_9332B0),0,0);
+    trait_gate::publish_or_wait("ic");
 }
 #endif
 }

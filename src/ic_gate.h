@@ -14,8 +14,16 @@
 #include <windows.h>
 #include <wchar.h>
 namespace ic_gate {
-inline volatile LONG late=0;   // 1 from install() until the late worker has published the deferred owners
+// late: 1 from install() until the late worker has published the deferred owners. A package reads the convenience module's (s63c).
+#ifndef SPLIT_PACKAGE
+inline volatile LONG late=0;
 inline bool pending() {return InterlockedCompareExchange(&late,0,0)!=0;}
+#else
+inline bool pending() {
+    void **late=services::bridge_cell("ic_gate.late");
+    return late && InterlockedCompareExchange(reinterpret_cast<volatile LONG *>(late),0,0)!=0;
+}
+#endif
 inline bool game_path(wchar_t *path,const wchar_t *relative) {
     DWORD n=GetModuleFileNameW(nullptr,path,MAX_PATH);
     if(!n || n>=MAX_PATH)return false;

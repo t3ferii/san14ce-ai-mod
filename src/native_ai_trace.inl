@@ -8,9 +8,11 @@
 // is written, no thread is created (except the capture writer, ai_trace_capture=1, fn::cap), and the only native calls are the date getter 32BA50 and
 // the army force getter 22CC40, both on the calling AI thread. The original call holds no lock;
 // overlapping calls from other threads are marked conc=1 so analysis can discard them.
+#include "host_links.h"   // combat.links (refactor stage 4.7)
 #include "game_addresses.h"
 #include "ai_trace_nodes.h"
 #include <tlhelp32.h>
+#include "package_names.h"   // 리팩토링 1.5단계: feature packages count as the mod's own DLLs
 #if !defined(NO_RUNTIME_LOG) && !defined(AI_TRACE_FIXTURE)
 #include "ai_trace_turn_hooks.h"   // entry-hook rows (fn::install -> turn::install, local339)
 #include "ai_capture.h"            // first-run capture core (fn::cap, local343)
@@ -723,8 +725,8 @@ template<unsigned I> static uint64_t __fastcall wrap(Obj node,Obj context,Obj su
 template<unsigned... I> static constexpr std::array<Exec,sizeof...(I)> wrappers(std::integer_sequence<unsigned,I...>) {return {&wrap<I>...};}
 static const auto replacement=wrappers(std::make_integer_sequence<unsigned,kNodes>{});
 // A slot may hold the original Execute or a hook published earlier by one of the mod's own
-// DLLs (SAN14_CombatAI.dll / SAN14_Convenience.dll); the trace then wraps that hook, so mod
-// effects are observed too. Anything else (another program's hook) rejects the trace.
+// DLLs (SAN14_CombatAI.dll / SAN14_Convenience.dll, and since 리팩토링 1.5단계 a feature package SAN14F_*.dll beside this DLL); the
+// trace then wraps that hook, so mod effects are observed too. Anything else (another program's hook) rejects the trace.
 static bool mod_module(const void *p) {
     HMODULE module=nullptr;wchar_t path[MAX_PATH];
     if(!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
@@ -732,7 +734,8 @@ static bool mod_module(const void *p) {
     if(module==self_module)return true;
     if(!GetModuleFileNameW(module,path,MAX_PATH))return false;
     const wchar_t *name=wcsrchr(path,L'\\');name=name?name+1:path;
-    return !_wcsicmp(name,L"SAN14_CombatAI.dll") || !_wcsicmp(name,L"SAN14_Convenience.dll");
+    return !_wcsicmp(name,L"SAN14_CombatAI.dll") || !_wcsicmp(name,L"SAN14_Convenience.dll") ||
+           (package_names::is_package(name) && package_names::beside(path,self_module));
 }
 static bool (*accept_hook)(const void *)=&mod_module;
 static Obj current[kNodes];
@@ -749,6 +752,39 @@ static bool swap_slot(unsigned rva,Obj expected,Obj replacement_ptr) {
     void *previous=InterlockedCompareExchangePointer(slot,replacement_ptr,expected);
     VirtualProtect(slot,8,old,&restored);
     return previous==expected;
+}
+// compat1211-27 (local551 in-game, 「훅 점검 이상」 at 134C1D0 / 134CC78 / 1354D80): a node slot that holds this trace's wrapper leads
+// to originals[i], which the wrapper reads on every call. patch_journal::cell reads and writes our hooks there (nullptr = not ours).
+unsigned char *chain_cell(unsigned char *slot) {
+    for(unsigned i=0;i<kNodes;++i)
+        if(image+trace_nodes[i].slot==slot)
+            return pointer(image,trace_nodes[i].slot)==reinterpret_cast<Obj>(replacement[i])?reinterpret_cast<unsigned char *>(&originals[i]):nullptr;
+    return nullptr;
+}
+// compat1212-01 (local552 in-game: Layout's unhook of the wrapped domestic node slots came back STUCK, their hooks stayed below the
+// wrapper): the mod window's live apply (title screen, no AI tree running) takes this trace's wrappers out of the node slots first
+// (each slot back to the function below it), so Layout, the journal and the late-install guards find their own values, and wraps them
+// again after, over whatever the apply left there.
+static bool held_out[kNodes];
+void hold(bool out) {
+    unsigned moved=0;
+    for(unsigned i=0;i<kNodes;++i) {
+        if(out) {
+            held_out[i]=swap_slot(trace_nodes[i].slot,reinterpret_cast<Obj>(replacement[i]),reinterpret_cast<Obj>(originals[i]));
+            if(held_out[i])++moved;
+            continue;
+        }
+        if(!held_out[i])continue;
+        held_out[i]=false;
+        const Obj now=pointer(image,trace_nodes[i].slot);
+        current[i]=now;chained[i]=now!=image+trace_nodes[i].execute;originals[i]=reinterpret_cast<Exec>(now);
+        if(swap_slot(trace_nodes[i].slot,now,reinterpret_cast<Obj>(replacement[i])))++moved;
+    }
+#ifndef AI_TRACE_FIXTURE
+    if(moved)log_event("ai_trace_hold",out?1u:0u,moved,0);   // army 1 = wrappers out, 0 = back in; value = slots
+#else
+    (void)moved;
+#endif
 }
 #ifdef AI_TRACE_FIXTURE
 static unsigned fail_after;
@@ -2178,9 +2214,9 @@ bool install(bool original,bool cost=false) {
 #if !defined(NO_RUNTIME_LOG) || defined(AI_TRACE_FIXTURE)
     if(original){trace_mode=original_mode();if(trace_mode<3)bt::open();}   // decision record (local339, modes 1-2); a failed open only leaves it off
 #endif
-    if(!original)if(HMODULE combat=GetModuleHandleW(L"SAN14_CombatAI.dll")) {
-        mod_steps=reinterpret_cast<StepFn>(GetProcAddress(combat,"SAN14CombatTraceStep"));
-        if(mod_steps)mod_steps(nullptr,0);
+    if(!original) {
+        const auto combat_link=host_links::combat_fn(&San14CombatLinksV1::trace_step);   // combat.links (stage 4.7)
+        if(combat_link.loaded) {mod_steps=combat_link.fn;if(mod_steps)mod_steps(nullptr,0);}
     }
     for(unsigned i=0;i<kNodes;++i) {
         current[i]=pointer(image,trace_nodes[i].slot);chained[i]=current[i]!=image+trace_nodes[i].execute;

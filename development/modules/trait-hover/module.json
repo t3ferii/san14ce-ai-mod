@@ -8,17 +8,18 @@
  "hub": false,
  "alias_of": "",
  "depends": [
-  "layout",
-  "modpack-v16"
+  "layout"
  ],
  "conflicts": [],
  "owns": [
+  "src/trait_hover_stage.h",
   "src/native_trait_hover.inl",
   "src/trait_hover_profile.h",
   "tests/trait_hover_fixture.cpp",
   "tools/build_trait_hover_fixture.ps1"
  ],
  "sources": [
+  "src/trait_hover_stage.h",
   "src/native_trait_hover.inl",
   "src/trait_hover_profile.h",
   "src/layout_registry.h",
@@ -43,6 +44,10 @@
  ],
  "ini": [
   {
+   "section": "compat",
+   "key": "collab"
+  },
+  {
    "section": "extensions",
    "key": "tooltip_collab"
   }
@@ -52,6 +57,11 @@
    {
     "section": "extensions",
     "key": "tooltip_collab"
+   },
+   {
+    "section": "compat",
+    "key": "collab",
+    "retired": true
    }
   ]
  },
@@ -1628,7 +1638,7 @@
     "cond": "defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE) && defined(SPLIT_MODPACK)",
     "off_id": 34,
     "wanted": "trait_hover_wanted()",
-    "install": "trait_hover_install()",
+    "install": "package_rows::install(\"trait_hover\")",
     "refused": "trait_hover_off=true;log_event(\"feature_off\",34,5)",
     "after": [
      "battle_deaths"

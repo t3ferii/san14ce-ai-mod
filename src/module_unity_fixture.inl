@@ -14,6 +14,7 @@
 #include "native_ai_wall.inl"
 #endif
 #ifdef UNITY_SLOT_DEPARTURES
+#include "compat_ijok.inl"
 #include "move_days_core.inl"
 #include "native_district_intercept.inl"
 #if defined(SORTIE_FORMATION)
@@ -38,21 +39,24 @@
 #endif
 #endif
 #ifdef UNITY_SLOT_DOMESTIC
+#include "native_domestic_tick.inl"
+#if (!defined(SPLIT_BASE) || defined(SPLIT_MODULE_FIXTURE))
 #include "native_domestic.inl"
 #include "native_population.inl"
-#if defined(PERSONNEL_CANDIDATE) || defined(RECRUITMENT_UI_CANDIDATE)
+#endif
+#if (defined(PERSONNEL_CANDIDATE) || defined(RECRUITMENT_UI_CANDIDATE)) && (!defined(SPLIT_BASE) || defined(SPLIT_MODULE_FIXTURE))
 #include "native_personnel.inl"
 #include "native_personnel_batch.inl"
 #include "native_recruit_ai.inl"
 #endif
-#if defined(INJURY_PROTECTION)
+#if defined(INJURY_PROTECTION) && (!defined(SPLIT_BASE) || defined(SPLIT_MODULE_FIXTURE))
 #include "native_injury.inl"
 #endif
-#if defined(RECRUITMENT_UI_CANDIDATE)
+#if defined(RECRUITMENT_UI_CANDIDATE) && (!defined(SPLIT_BASE) || defined(SPLIT_MODULE_FIXTURE))
 #include "native_ui_common.inl"
 #include "native_recruit_ui.inl"
 #endif
-#if defined(AWARD_WAREHOUSE)
+#if defined(AWARD_WAREHOUSE) && (!defined(SPLIT_BASE) || defined(SPLIT_MODULE_FIXTURE))
 #include "native_awards.inl"
 #endif
 #include "native_terrain_foam.inl"
@@ -61,27 +65,40 @@
 #include "native_terrain_render.inl"
 #if defined(MERIT_CANDIDATE)
 #include "native_terrain_edit.inl"
-#include "native_terrain_edit_ui.inl"
-#include "native_terrain_edit_save.inl"
-#include "native_merit.inl"
 #endif
-#if defined(MERIT_CANDIDATE) && defined(AWARD_WAREHOUSE)
-#include "native_awards_save.inl"
+#if defined(MERIT_CANDIDATE) && (!defined(SPLIT_BASE) || defined(SPLIT_MODULE_FIXTURE))
+#include "native_terrain_edit_ui.inl"
 #endif
 #if defined(MERIT_CANDIDATE)
+#include "native_terrain_edit_save.inl"
+#include "native_save_host.inl"
+#endif
+#if defined(MERIT_CANDIDATE) && (!defined(SPLIT_BASE) || defined(SPLIT_MODULE_FIXTURE))
+#include "native_merit.inl"
+#endif
+#if defined(MERIT_CANDIDATE) && defined(AWARD_WAREHOUSE) && (!defined(SPLIT_BASE) || defined(SPLIT_MODULE_FIXTURE))
+#include "native_awards_save.inl"
+#endif
+#if defined(MERIT_CANDIDATE) && (!defined(SPLIT_BASE) || defined(SPLIT_MODULE_FIXTURE))
 #include "native_tactic_memory_save.inl"
 #include "native_merit_save.inl"
 #endif
 #endif
 #ifdef UNITY_SLOT_LINKS
-#if defined(INJURY_PROTECTION)
+#if (!defined(SPLIT_BASE) || defined(SPLIT_MODULE_FIXTURE))
+#include "native_recruit_links.inl"
+#endif
+#if defined(INJURY_PROTECTION) && (!defined(SPLIT_BASE) || defined(SPLIT_MODULE_FIXTURE))
 #include "native_injury_links.inl"
 #endif
 #include "native_district_intercept_link.inl"
 #if defined(MERIT_CANDIDATE)
+#include "native_save_host_links.inl"
+#endif
+#if defined(MERIT_CANDIDATE) && (!defined(SPLIT_BASE) || defined(SPLIT_MODULE_FIXTURE))
 #include "native_merit_links.inl"
 #endif
-#if defined(AWARD_WAREHOUSE)
+#if defined(AWARD_WAREHOUSE) && (!defined(SPLIT_BASE) || defined(SPLIT_MODULE_FIXTURE))
 #include "native_awards_links.inl"
 #endif
 #if defined(SORTIE_FORMATION)
@@ -89,50 +106,37 @@
 #endif
 #include "native_siege_guard.inl"
 #include "native_ambush_combat.inl"
+#include "native_tactic_rate.inl"
 #include "native_route_hook.inl"
 #include "native_army_journal.inl"
 #endif
 #ifdef UNITY_SLOT_MODULES
-#if defined(CORPS_DOMESTIC_HOOKS)
+#if defined(CORPS_DOMESTIC_HOOKS) && (!defined(SPLIT_BASE) || defined(SPLIT_MODULE_FIXTURE))
 #include "native_corps_domestic.inl"
 #endif
-#include "native_path_count.inl"
+#if defined(SPLIT_BASE) && defined(SPLIT_MODULE_FIXTURE)
+#include "native_personnel_stage.inl"
+#include "native_terrain_edit_stage.inl"
+#endif
 #if defined(RECRUITMENT_UI_CANDIDATE) || defined(PROGRESS_NATIVE_FIXTURE)
 #include "native_progress.inl"
 #endif
 #if defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)
-#include "native_name_lookup.inl"
-#include "native_speed_buttons.inl"
 #include "native_layout_wait.inl"
 #include "gpu_profile.h"
 #include "native_save_codec.inl"
 #include "native_occupy_fast.inl"
-#endif
-#if defined(SPLIT_BASE)
-#include "native_duel_digits.inl"
-#include "native_army_label.inl"
-#include "native_route_display.inl"
-#endif
-#if defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)
-#include "native_duel_multi.inl"
-#include "native_duel_manual.inl"
-#include "native_caravan_stay.inl"
-#include "native_auto_commands.inl"
 #include "native_stat_exp.inl"
 #include "native_dispatch_days.inl"
 #include "native_fast_menu.inl"
-#include "native_appear_batch.inl"
-#include "native_rank_fast.inl"
 #include "native_area_index.inl"
 #include "native_path_fast.inl"
 #include "native_face_keep.inl"
 #include "native_mediation_plus.inl"
-#include "native_drag_learn.inl"
 #include "native_ui_callable.inl"
 #include "native_lord_change.inl"
 #include "native_officer_filter.inl"
 #include "native_region_officers.inl"
-#include "native_damage_preview.inl"
 #include "native_building_destruction.inl"
 #include "native_diplomacy_intel.inl"
 #endif
@@ -141,7 +145,6 @@
 #endif
 #if defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)
 #include "native_ai_trace.inl"
-#include "native_multiplay.inl"
 #endif
 #endif
 #ifdef UNITY_SLOT_UI_HOSTS
@@ -156,9 +159,7 @@
 #include "native_ccz_bands.inl"
 #include "native_ccz_editor.inl"
 #include "native_ccz_title.inl"
-#include "native_tactic_priority.inl"
-#include "native_advisor_briefing.inl"
-#include "native_ambush.inl"
+#include "native_advisor_overlay_bridge.inl"
 #include "native_wall_age_save.inl"
 #include "native_modpack_dll.inl"
 #endif

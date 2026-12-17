@@ -1,4 +1,5 @@
 """Read the latest call-wrapper session from the existing common game log only."""
+import sys as _s14sys;_s14sys.path.insert(0,str(__import__('pathlib').Path(__file__).resolve().parents[1]/'tools'));from san14_paths import GAME,RUNTIME  # layout-sep 2026-12-11
 from pathlib import Path
 import argparse,json,re
 P=Path(__file__).resolve().parents[1]
@@ -33,5 +34,5 @@ def inspect(path):
         last_calls=list(calls.values())[-12:],snapshots=data)
 
 if __name__=='__main__':
-    ap=argparse.ArgumentParser();ap.add_argument('log',nargs='?',type=Path,default=P.parent/'SAN14_AITactics.log');args=ap.parse_args()
+    ap=argparse.ArgumentParser();ap.add_argument('log',nargs='?',type=Path,default=GAME/'SAN14_AITactics.log');args=ap.parse_args()
     print(json.dumps(inspect(args.log),ensure_ascii=False,indent=2))

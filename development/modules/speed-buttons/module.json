@@ -13,10 +13,17 @@
  "conflicts": [],
  "owns": [
   "src/native_speed_buttons.inl",
+  "src/package_quick.cpp",
   "tests/verify_speed_buttons.py"
  ],
  "sources": [
   "src/native_speed_buttons.inl",
+  "src/package_quick.cpp",
+  "src/package_core.h",
+  "src/package_entry.h",
+  "src/native_layout_client.inl",
+  "src/service_contracts.h",
+  "src/native_split_install.inl",
   "tests/verify_speed_buttons.py"
  ],
  "tests": [
@@ -35,6 +42,10 @@
  ],
  "ini": [
   {
+   "section": "compat",
+   "key": "speed_buttons"
+  },
+  {
    "section": "diagnostics",
    "key": "day_stage"
   },
@@ -48,6 +59,11 @@
    {
     "section": "game_flow",
     "key": "speed_buttons"
+   },
+   {
+    "section": "compat",
+    "key": "speed_buttons",
+    "retired": true
    }
   ]
  },
@@ -104,7 +120,7 @@
     "cond": "defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)",
     "off_id": 35,
     "wanted": "mod_features.speed_buttons",
-    "install": "speed_buttons::install()",
+    "install": "package_rows::install(\"speed_buttons\")",
     "refused": "split_feature_off(mod_features.speed_buttons,35,5)",
     "after": [],
     "seq": 80

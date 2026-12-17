@@ -8,7 +8,7 @@
     [string]$JavaHome='C:\Users\<user>\AppData\Local\Programs\Eclipse Adoptium\jdk-21.0.12.101-hotspot',
     [ValidatePattern('^\d+[GM]$')][string]$Heap='4G',
     [ValidateRange(1,16)][int]$MaxCpu=4,
-    [string]$RefRoot=(Join-Path $env:USERPROFILE 'Documents\Codex\analysis\SAN14_refs'),
+    [string]$RefRoot=(Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'ghidra\SAN14_refs'),   # 2026-12-11: dev root C:\SAN14Dev\ghidra (was Documents\Codex\analysis)
     [string]$Only='',
     [ValidateRange(0,16)][int]$Parallel=0,
     [switch]$Force
@@ -24,7 +24,7 @@ $taskBuilds=@{
     '1a4a447d'=@{source='build\ui_native_analysis\editor83_b25953386\game.exe.unpacked.exe';hash='1a4a447d14e68c40ad2a5107c29c7341c10eee8fc297a7b35032900c341dbcaa';folder='1a4a447d14e68c40'}
 }
 $taskBuild=$taskBuilds[$Build]
-if(-not $PSBoundParameters.ContainsKey('ProjectRoot')){$ProjectRoot=Join-Path $env:USERPROFILE ('Documents\Codex\analysis\SAN14CE_KO\'+$taskBuild.folder)}
+if(-not $PSBoundParameters.ContainsKey('ProjectRoot')){$ProjectRoot=Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) ('ghidra\SAN14CE_KO\'+$taskBuild.folder)}
 $ProjectRoot=[IO.Path]::GetFullPath($ProjectRoot)
 $taskSource=Join-Path $taskProject $taskBuild.source
 $taskHash=$taskBuild.hash
@@ -67,7 +67,7 @@ if($Action -eq 'RefExport') {
         $rxFuncCopyNew=Join-Path $rxIn 'orig_functions_1a4a447d.tsv';if(Test-Path -LiteralPath $rxFuncsNew){Copy-Item -LiteralPath $rxFuncsNew -Destination $rxFuncCopyNew -Force}
         # target discovery (analysis folder only; no runtimes / installers)
         $rxFiles=@()
-        foreach($rxDir in @('분석용\refermod_1\support\payload','분석용\refermod_2\packs','분석용\refermod_2_261105','분석용\refermod_2_261108')) {
+        foreach($rxDir in @('분석용\refermod_1\support\payload','분석용\refermod_2\packs','분석용\refermod_2_261105','분석용\refermod_2_261108','분석용\refermod_3_261211')) {   # 261211: sam14 v3.5 Chat/FogTrial
             $rxFiles+=Get-ChildItem -LiteralPath (Join-Path $rxGame $rxDir) -Recurse -File -Filter *.dll -ErrorAction SilentlyContinue
         }
         $rxFiles=$rxFiles|Where-Object{$_.FullName -notmatch 'San14BgmExpansion'}

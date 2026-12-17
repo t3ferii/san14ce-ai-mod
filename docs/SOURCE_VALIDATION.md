@@ -1,4 +1,5 @@
-# v15.10 local29 소스 검증
+# v18.6 소스
 
-미서명 배포판 소스입니다. C/C++ 실행 토큰 동일 검사와 함수 색인 생성을 통과했습니다. 원본 작업트리의 무로그 split 빌드 및 17개 검사 경로, 배포 패키지 검사 135개가 통과했습니다. 사용자가 local29 실게임 속도 개선을 확인했습니다. 기존 feature_deps 메타데이터 검사 14개 실패는 별도 잔여 사항이며 이번 성능 변경으로 생긴 실패가 아닙니다.
-`tools/build_public_smoke.ps1 -Combat -Ccz` 공개 소스 빌드 검사도 통과했습니다. 설치 및 실게임 검증과는 별도입니다.
+미서명 배포판 `SAN14_AI_v18.6`을 만든 소스입니다(2026-12-17). 직접 빌드하는 방법은 [SOURCE_BUILD](SOURCE_BUILD.md), 파일 목록과 해시는 `development/public_source_manifest.json`에 있습니다.
+
+`tools/build_public_smoke.ps1 -Combat -Ccz`로 받은 소스가 빌드되는지 볼 수 있습니다.

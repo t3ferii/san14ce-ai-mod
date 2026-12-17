@@ -355,11 +355,11 @@ int main() {
         *reinterpret_cast<int *>(domestic_state+0x4B8)=0;
         before=domestic_calls;opened=open_calls;click_tile(tile_data);
         require(domestic_calls==before+1 && open_calls==opened,"ordinary regional development keeps the original land click (no advisor marker)");
-        terrain_edit::advisor_city_pending=domestic_state;terrain_edit::advisor_city_armed_ms=GetTickCount64();
+        *terrain_edit::advisor_city()={domestic_state,nullptr,GetTickCount64()};
         put(domestic_state,0x470,domestic_state);
         before=domestic_calls;opened=open_calls;click_tile(tile_data);
         require(domestic_calls==before && open_calls==opened+1 && dword(domestic_state,0x4B8)==0x54454431,"the advisor-armed city gets the marker on its first land click");
-        terrain_edit::advisor_city_pending=nullptr;
+        terrain_edit::advisor_city()->city=nullptr;
         *reinterpret_cast<int *>(domestic_state+0x4B8)=0x54454431;
         if(!immediate) {
             require(opening_tile==tile_data,"deferred state retains exact tile");

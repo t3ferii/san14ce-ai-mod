@@ -98,7 +98,7 @@ def main():
     if a.selftest:
         return selftest()
     os.makedirs(a.out, exist_ok=True)
-    logs = a.log or [p for p in (os.path.join(os.path.dirname(here), n) for n in ('SAN14_AITactics.old.log', 'SAN14_AITactics.log'))
+    logs = a.log or [p for p in (os.path.join(__import__('san14_paths').GAME, n) for n in ('SAN14_AITactics.old.log', 'SAN14_AITactics.log'))
                      if os.path.exists(p)]
 
     def lines():

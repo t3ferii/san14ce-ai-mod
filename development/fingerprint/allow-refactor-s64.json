@@ -1,0 +1,12 @@
+{
+ "base": "s64-base.json (06cc859b)",
+ "new": "s64-new.json (1a045099)",
+ "allow": [
+  "string:officer_filter",
+  "string:W:groups"
+ ],
+ "reason": {
+  "string:officer_filter": "글자는 두 DLL에 모두 두 번 있다. 옛 DLL에서 앞의 상수 바이트 D와 붙어 Dofficer_filter로 따로 세어졌다. 배치가 바뀌어 같은 모양이 됐다.",
+  "string:W:groups": "글자는 두 DLL에 모두 있다. 옛 DLL에서 앞의 숫자 표 끝 99와 붙은 모양이 하나 더 세어졌다. 배치가 바뀌어 붙은 모양이 없어졌다."
+ }
+}

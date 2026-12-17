@@ -230,6 +230,14 @@ def c_r8():
     return run_case('r8', edits={'src/native_adapter.cpp': lambda o: o.replace('#include "native_beta.inl"', '#endif\n#ifdef SPLIT_COMBAT\n#include "native_beta.inl"\n#endif\n#ifdef SPLIT_BASE')})
 
 
+@case('R8')
+def c_r8_relay():
+    # a relay entry (package_boundary.json, s56a) excuses a SAN14F_ package only: the same combat registration still fails
+    slots = json.dumps({'relay_entries': [{'slot': 'beta:GA_A010', 'args': 4, 'reason': 'test'}]})
+    return run_case('r8_relay', edits={'src/native_adapter.cpp': lambda o: o.replace('#include "native_beta.inl"', '#endif\n#ifdef SPLIT_COMBAT\n#include "native_beta.inl"\n#endif\n#ifdef SPLIT_BASE')},
+                    extra={'development/package_boundary.json': slots})
+
+
 @case('R9')
 def c_r9():
     return run_case('r9', edits={'src/native_alpha.inl': lambda o: o.replace('layout_client::call(GA(GA_B000),reinterpret_cast<void *>(&alpha_call),&next_call)<=0)', 'false)')})
@@ -314,6 +322,28 @@ def main():
     al_comb = X.active_lines(nested, 'root.cpp', ('SPLIT_COMBAT',)).get('root.cpp', set())
     check(4 not in al_base and 6 in al_base and 10 in al_base, 'active_lines: nested #if in an inactive group stays inactive (lines %s)' % sorted(al_base))
     check(4 in al_comb and 6 in al_comb and 10 not in al_comb, 'active_lines: nested #if in an active group keeps working (lines %s)' % sorted(al_comb))
+    # s63: the original column of a table of direct slot patches (hook_sites.json "original_field") is compared with the EXE as well
+    table = {'src/layout_registry.h': lambda o: o.replace('    {"beta",LR_VT,GA(GA_A010),GA(GA_F010),LF_CW},\n', ''),
+             'src/native_beta.inl': 'struct BetaSlot {unsigned slot,original;void *replacement;};\n'
+                                    'static const BetaSlot beta_slots[]={{GA(GA_A010),GA(GA_F010),reinterpret_cast<void *>(&beta_vt)}};\n'
+                                    'static bool publish_beta() {\n    for(const auto &s:beta_slots)if(!patch_pointer(s.slot,s.original,s.replacement))return false;\n    return true;\n}\n',
+             'development/hook_sites.json': json.dumps({'schema': 1, 'ignore_calls': [], 'com_sites': [], 'bindings': [
+                 {'file': 'native_beta.inl', 'call': 'patch_pointer', 'arg': 's.slot', 'table': 'beta_slots', 'field': 'slot', 'original_field': 'original', 'owner': 'beta'}]})}
+    right = [(b, r, (H.IMAGE_BASE + o).to_bytes(8, 'little')) for b, r, o in ((OLD, 0xA010, 0xF010), (NEW, 0xA010 + NEW_DELTA, 0xF010 + NEW_DELTA))]
+    res = run_case('table_original', edits=table, corrupt=right)
+    site = [s for s in res['mp'].sites if s['key'] == 'GA_A010' and s['dll'] == 'convenience']
+    check(len(site) == 1 and (site[0]['original'] or {}).get('ga') == 'GA_F010' and not groups(res, 'R13', 'error'), 'a table row of a direct slot patch carries its original target')
+    res = run_case('table_original_wrong', edits=table, corrupt=right[:1] + [(NEW, 0xA010 + NEW_DELTA, (H.IMAGE_BASE + 0x1234).to_bytes(8, 'little'))])
+    check(len(groups(res, 'R13', 'error')) == 1, 'and another value in the EXE is an R13 error')
+    # s61b: ROUTE_VT goes through Layout in the convenience build and in a feature package; only the combat unit patches the slot itself
+    routed = BETA.replace('layout_client::vt(GA(GA_A010),reinterpret_cast<void *>(&beta_vt),&next_beta)>0', 'ROUTE_VT(GA(GA_A010),GA(GA_F010),&beta_vt,&next_beta)')
+    slots = json.dumps({'relay_entries': [{'slot': 'beta:GA_A010', 'args': 2, 'reason': 'test'}]})
+    res = run_case('package_route', edits={'src/native_beta.inl': routed, 'src/native_adapter.cpp': lambda o: o.replace('#include "native_beta.inl"\n', '')},
+                   extra={'src/package_beta.cpp': '#include "game_addresses.h"\n#include "native_layout_client.inl"\n#include "native_beta.inl"\n',
+                          'development/package_boundary.json': slots})
+    errs = [(f['rule'], f['msg'][:90]) for f in res['findings'] if f['severity'] == 'error']
+    direct = [s for s in res['mp'].sites if s['via'] == 'direct' and s['key'] == 'GA_A010']
+    check(not errs and not direct, 'ROUTE_VT in a feature package registers the row through Layout (%s)' % (errs[:2] or 'no error'))
     # the self test must have written only below build/development/hookmap_selftest
     check(os.path.isdir(BASE), 'synthetic trees live under build/development/hookmap_selftest')
     print('%s: %d checks' % ('hook_map self test passed' if ok else 'hook_map self test FAILED', total))

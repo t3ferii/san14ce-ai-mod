@@ -1,0 +1,43 @@
+# Read by tools/check_log_side_effects.py: variables written only in code the release build drops although released code names them,
+# each read and found harmless (hire1217-28). Add a line only after reading every released use; give the reason after #.
+src/ccz_bands.inl:foreign_today  # counter or log limit: only logged, released code at most resets or adds to it
+src/ccz_bands.inl:seen_troops  # counter or log limit: only logged, released code at most resets or adds to it
+src/native_adapter.cpp:mod_step_wanted  # counter or log limit: only logged, released code at most resets or adds to it
+src/native_adapter.cpp:mod_step_length  # counter or log limit: only logged, released code at most resets or adds to it
+src/native_advisor_briefing.inl:diplomatic  # another name in another scope, not the same variable
+src/native_advisor_briefing.inl:face_d3d_low  # released code sets it itself; the log-only write is extra
+src/native_advisor_briefing.inl:face_d3d_high  # released code sets it itself; the log-only write is extra
+src/native_advisor_briefing.inl:glyph_done_runs  # counter or log limit: only logged, released code at most resets or adds to it
+src/native_advisor_briefing.inl:glyph_done_chars  # counter or log limit: only logged, released code at most resets or adds to it
+src/native_advisor_briefing.inl:glyph_done_ms  # counter or log limit: only logged, released code at most resets or adds to it
+src/native_ccz_sprites.inl:step  # another name in another scope, not the same variable
+src/native_ccz_sprites.inl:units_drawn  # counter or log limit: only logged, released code at most resets or adds to it
+src/native_ccz_sprites.inl:depth_state  # released code sets it itself; the log-only write is extra
+src/native_core.inl:diagnostic_logging  # released code sets it itself; the log-only write is extra
+src/native_core.inl:army  # another name in another scope, not the same variable
+src/native_core.inl:value  # another name in another scope, not the same variable
+src/native_cost_profile.h:Leave  # measuring code, not in release builds
+src/native_cost_profile.h:Enter  # measuring code, not in release builds
+src/native_cost_profile.h:Mod  # measuring code, not in release builds
+src/native_cost_profile.h:OrigPass  # measuring code, not in release builds
+src/native_cost_profile.h:OrigExtra  # measuring code, not in release builds
+src/native_cost_profile.h:Probe  # measuring code, not in release builds
+src/native_duel_manual.inl:req_logs  # counter or log limit: only logged, released code at most resets or adds to it
+src/native_duel_manual.inl:pose_logs  # counter or log limit: only logged, released code at most resets or adds to it
+src/native_duel_multi.inl:last_shot  # counter or log limit: only logged, released code at most resets or adds to it
+src/native_duel_multi.inl:shot_frames  # counter or log limit: only logged, released code at most resets or adds to it
+src/native_duel_multi.inl:shot_logs  # counter or log limit: only logged, released code at most resets or adds to it
+src/native_path_fast.inl:second  # another name in another scope, not the same variable
+src/native_path_fast.inl:buffer  # another name in another scope, not the same variable
+src/native_path_fast.inl:alt_allowed  # released code sets it itself; the log-only write is extra
+src/native_path_fast.inl:sorts  # counter or log limit: only logged, released code at most resets or adds to it
+src/native_path_fast.inl:misses  # counter or log limit: only logged, released code at most resets or adds to it
+src/native_path_fast.inl:trial_enabled  # a trial by design: runs only while a diagnostic comparison (verify) is on, released code must see false
+src/native_season_bake.inl:rd_lit  # counter or log limit: only logged, released code at most resets or adds to it
+src/native_season_bake.inl:rd_draw  # counter or log limit: only logged, released code at most resets or adds to it
+src/native_season_bake.inl:rd_grab  # counter or log limit: only logged, released code at most resets or adds to it
+src/native_terrain_render.inl:size  # another name in another scope, not the same variable
+src/native_terrain_render.inl:Count  # another name in another scope, not the same variable
+src/native_unified_overlay.inl:present_qpc  # measuring code, not in release builds
+src/scenario_editor_dll.cpp:post  # another name in another scope, not the same variable
+src/scenario_editor_dll.cpp:has  # another name in another scope, not the same variable

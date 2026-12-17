@@ -66,6 +66,16 @@ inline Node *replay_chain(Node *buffer,const Saved *saved,std::size_t n) {
     }
     return n?buffer+saved[0].cell:nullptr;
 }
+// s66 (2026-12-16, refactor1214-40): a measurement must not change the answer. The finished chain is kept by value, `run` (the
+// original on the same slot) may write any node, then the kept chain is written back, so the caller gets the answer it had.
+// No memory for the copy: `run` is not called (ran = false) and the answer stays as it is.
+template<class Run> inline Node *measured_beside(Node *result,Node *buffer,bool &ran,Run run) {
+    std::vector<Saved> kept;
+    ran=false;
+    try {save_chain(result,kept);}catch(...) {return result;}
+    run();ran=true;
+    return replay_chain(buffer,kept.data(),kept.size());
+}
 // local25 (user 2026-11-10 lag analysis: heap work was 20% of each path search): each heap slot carries its own
 // key {f, insertion sequence} next to the node id, so a comparison no longer reads two 40-byte nodes. The order is
 // the same as before (f, then the earlier insertion), so every pop and every result is unchanged.

@@ -1,38 +1,42 @@
 // CTitleState: native ninth menu row, original UI thread only. Existing IDs stay unchanged.
 // Layout E7A28866: 37 -> 39 nodes, node37 clones menu row32, node38 clones its art33.
 // 2026-12-02 (scenario editor v2, user 「조조전 버튼 위쪽에」): 39 -> 41 nodes, node39 = row 「시나리오 편집」 directly above 조조전, node40
-// its art. The row exists only when SAN14_ScenarioEditor.dll is loaded and its hooks stand (SAN14EditorReady); pressing it asks the
+// its art. The row exists only when SAN14_ScenarioEditor.dll is loaded and its hooks stand (title.menu ready()); pressing it asks the
 // editor for an edit session and runs the original 새로시작 handler 4A6140 (52F8B0 case 0x14 shape: title, control, title).
 // ABI comes from retained 504670/4E81D0/50B800/4F9310 C+asm and running .text checks.
+// compat1210 (user 2026-12-10 「시작화면에 모드 버튼 추가」, 「모드 버튼도 그 위에 표시되는걸 원하는데」): 41 -> 43 nodes, node41 = row
+// 「모드」 above 「시나리오 편집」, node42 its art. hire1217 (user 2026-12-17 「모드와 시나리오편집기 버튼보단 아래에」): 43 -> 45 nodes, node43 = the
+// fourth slot, node44 its art. The present rows fill the slots 37, 39, 41, 43 bottom-up (조조전 if on, 고용무장 편집기 while SAN14F_hire.dll's
+// rules run, 시나리오 편집 if the editor is ready, 모드 always), so 「모드」 alone sits where 조조전 would. Pressing it opens the mod window (native_mod_window.inl).
 #include "game_addresses.h"
 #include "native_ui_call_trace.inl"
+#include "native_mod_window.inl"
+#include "host_links.h"   // title.menu (service_contracts.h)
+#include "hire_title_bridge.h"   // 고용무장 편집기 window (SAN14F_hire.dll)
 namespace ccz_title {
-const unsigned kVtable=GA(GA_13E7E98),kRoot=GA(GA_13E7D08),kPane=GA(GA_13E7F10),kButton=37,kCount=39,kEditorButton=39,kEditorCount=41;
+const unsigned kVtable=GA(GA_13E7E98),kRoot=GA(GA_13E7D08),kPane=GA(GA_13E7F10),kButton=37,kCount=39,kEditorButton=39,kEditorCount=41,kModButton=41,kModCount=43,kHireNode=43,kHireCount=45;
 static Obj current,pane,button,editor_pane,editor_button,initializing;static bool requested,editor_requested,visibility_logged,initializing_button_added;
+static Obj mod_pane,mod_button;static bool mod_requested;
+static Obj hire_pane,hire_button;static bool hire_requested;   // hire1217
+static bool hire_open() {return hire_title_bridge::window && hire_title_bridge::window->is_open();}
 static unsigned logged_phase=~0u;
 // Edit request in flight: 4A6140 pushes CWaitState -> scenario list onto the state stack and the title stays in phase 0x13 underneath
 // (local365 live), and between two setup screens the title is the top state (572670) for a frame or two (local366/367 live: dropped
 // at 13.5 s). So the request is given up only after the title was the top state in phase 0x13 for 2 s without a break.
 static bool editor_waiting,editor_covered;static ULONGLONG editor_click_ms,editor_idle_since;
-static constexpr int menu_ids[]={13,20,22,24,26,28,30,32,37,39};
+static constexpr int menu_ids[]={13,20,22,24,26,28,30,32,37,39,41,43};
 constexpr unsigned kMenuRows=sizeof(menu_ids)/sizeof(menu_ids[0]);
 static Obj intro_rows[kMenuRows]={};static unsigned intro_visible[kMenuRows]={};
-// SAN14_ScenarioEditor.dll (loaded by dinput8 after Layout when [scenario_editor] enabled=1): looked up once, on the first title build.
+static Obj cover_rows[kMenuRows]={};static bool covering;   // compat1210: rows hidden while the mod window is up
+// The 「시나리오 편집」 row's entry (2026-12-12): the title.menu extension point on SAN14_Host.dll's service broker (service_contracts.h);
+// the editor adds its entry at its initialize and the list is read again whenever the broker changed, so load order does not matter.
+// Without Host or without an entry on it there is no row (host_links.h). Original UI thread only (no locking here).
 namespace editor_link {
-using Ready=bool(__cdecl *)();using Request=bool(__cdecl *)();using Idle=void(__cdecl *)();
-static Ready ready;static Request request;static Idle idle;static bool looked;
-static bool on(){
-    if(!looked){
-        looked=true;
-        if(HMODULE m=GetModuleHandleW(L"SAN14_ScenarioEditor.dll")){
-            ready=reinterpret_cast<Ready>(GetProcAddress(m,"SAN14EditorReady"));
-            request=reinterpret_cast<Request>(GetProcAddress(m,"SAN14EditorTitleRequest"));
-            idle=reinterpret_cast<Idle>(GetProcAddress(m,"SAN14EditorTitleIdle"));
-        }
-        log_event("ccz_title_editor_link",ready?1u:0u,request && idle?1u:0u);
-    }
-    return ready && request && idle && ready();
-}
+static host_links::Title link;
+static void link_log(const char *event,unsigned a,unsigned b){log_event(event,a,b);}
+static bool on(){return link.on(&link_log);}
+static void idle(){link.idle(&link_log);}
+static bool request(){return link.request(&link_log);}
 }
 using Initialize=unsigned long long(__fastcall *)(Obj);
 using Frame=void(__fastcall *)(Obj,Obj,Obj);
@@ -126,10 +130,12 @@ static void *callback_vtable[]={reinterpret_cast<void *>(&callback_copy),reinter
 static void clicked(Obj control){
     start_click_trace();
     ui_call_trace::run(ui_call_trace::Clicked,[&]{
-        log_event("ccz_title_clicked",control==button?1u:control==editor_button?2u:0u,current?dword(current,0x470):~0u,control?dword(control,0x40):0);
+        log_event("ccz_title_clicked",control==button?1u:control==editor_button?2u:control==mod_button?3u:control==hire_button?4u:0u,current?dword(current,0x470):~0u,control?dword(control,0x40):0);
         if(current && control && dword(current,0x470)==0x13 && !(dword(control,0x40)&8)){
             if(control==button)requested=true;
             else if(control==editor_button)editor_requested=true;
+            else if(control==mod_button)mod_requested=true;
+            else if(control==hire_button)hire_requested=true;
         }
     });
 }
@@ -163,19 +169,26 @@ static bool make_row(Obj root,unsigned node,const wchar_t *text,Obj &row_pane,Ob
     row_pane=object;row_button=control;
     return true;
 }
-// 조조전 row (node 37) with the 조조전 feature, editor row (node 39) on a 41-node layout with the editor ready. A 39-node layout (older
-// layout install) still gets the 조조전 row.
+// Rows bottom-up into the slots the layout has (39 nodes: 37; 41: 37, 39; 43: 37, 39, 41; 45: one more above): 조조전 with the 조조전
+// feature, 고용무장 편집기 with its package running, 시나리오 편집 with the editor ready, 모드 always (compat1210).
+// An older layout install gets fewer slots; the lowest rows keep theirs.
 static bool add_button(Obj state){
     Obj root=pointer(state,0x4B8);
     const unsigned count=root && pointer(root,0)==image+kRoot?dword(root+0x130,0x10):0;
-    if(count!=kCount && count!=kEditorCount){log_event("ccz_title_layout_missing",count);return false;}
-    Obj p=nullptr,b=nullptr,ep=nullptr,eb=nullptr;
-    if(mod_features.ccz_sprites && !make_row(root,kButton,L"조조전",p,b))p=b=nullptr;
-    const bool editor=count==kEditorCount && editor_link::on();
-    if(editor && !make_row(root,kEditorButton,L"시나리오 편집",ep,eb))ep=eb=nullptr;
-    log_event("ccz_title_button_added",(p?1u:0u)|(ep?2u:0u)|(editor?4u:0u),count,0);
-    if(!p && !ep)return false;
-    current=state;pane=p;button=b;editor_pane=ep;editor_button=eb;requested=editor_requested=false;
+    if(count!=kCount && count!=kEditorCount && count!=kModCount && count!=kHireCount){log_event("ccz_title_layout_missing",count);return false;}
+    const unsigned slots[]={kButton,kEditorButton,kModButton,kHireNode};
+    const unsigned have=count==kHireCount?4u:count==kModCount?3u:count==kEditorCount?2u:1u;
+    unsigned next=0,where=0;
+    Obj p=nullptr,b=nullptr,ep=nullptr,eb=nullptr,mp=nullptr,mb=nullptr,hp=nullptr,hb=nullptr;
+    if(mod_features.ccz_sprites && next<have){if(make_row(root,slots[next],L"조조전",p,b))where|=slots[next]<<0;else p=b=nullptr;++next;}
+    // Four rows need the 45-node layout; with an older one 모드 and 시나리오 편집 keep their places.
+    const bool editor=editor_link::on(),hire=hire_title_bridge::ready() && next+(editor?1u:0u)+1u<have;
+    if(hire){if(make_row(root,slots[next],L"고용무장 편집기",hp,hb))where|=slots[next]<<24;else hp=hb=nullptr;++next;}
+    if(editor && next<have){if(make_row(root,slots[next],L"시나리오 편집",ep,eb))where|=slots[next]<<8;else ep=eb=nullptr;++next;}
+    if(next<have){if(make_row(root,slots[next],L"모드",mp,mb))where|=slots[next]<<16;else mp=mb=nullptr;++next;}
+    log_event("ccz_title_button_added",(p?1u:0u)|(ep?2u:0u)|(editor?4u:0u)|(mp?8u:0u)|(hp?16u:0u),count,where);
+    if(!p && !ep && !mp && !hp)return false;
+    current=state;pane=p;button=b;editor_pane=ep;editor_button=eb;mod_pane=mp;mod_button=mb;hire_pane=hp;hire_button=hb;requested=editor_requested=mod_requested=hire_requested=false;
     return true;
 }
 // The ninth row must be attached while the native title constructor is still
@@ -190,6 +203,8 @@ static void __fastcall attach_after_native(Obj root,int id,Obj object,int order)
 static void intro_visibility(Obj state);
 static unsigned long long __fastcall initialize(Obj state){ COST_SCOPE("initialize");
     visibility_logged=false;logged_phase=~0u;phase_frames=0;initializing=state;initializing_button_added=false;
+    const LONG visit=InterlockedIncrement(&settings_live::title_visits);   // read by layout_residue::group_allowed: counted in release builds too (hire1217-26)
+    log_event("settings_live_title_visit",static_cast<unsigned>(visit),0,0);   // compat1211-20
     memset(intro_rows,0,sizeof(intro_rows));
     unsigned long long result;
     {TraceCall trace(GA(GA_506ED0),0);result=next_pick(next_initialize,GA(GA_506ED0))(state);}
@@ -198,7 +213,9 @@ static unsigned long long __fastcall initialize(Obj state){ COST_SCOPE("initiali
     initializing=nullptr;return result;
 }
 static void __fastcall leave(Obj state,Obj arg){ COST_SCOPE("leave");
-    if(current==state){ccz_settings::abandon();current=pane=button=editor_pane=editor_button=nullptr;requested=editor_requested=editor_waiting=false;memset(intro_rows,0,sizeof(intro_rows));}
+    if(hire_title_bridge::window)hire_title_bridge::window->leave(state,arg);   // hire1217: both windows belong to this screen
+    mod_window::leave(state,arg);   // compat1210: the mod window pane goes before the native destroy sequence
+    if(current==state){ccz_settings::abandon();current=pane=button=editor_pane=editor_button=nullptr;mod_pane=mod_button=hire_pane=hire_button=nullptr;hire_requested=false;requested=editor_requested=editor_waiting=mod_requested=false;memset(intro_rows,0,sizeof(intro_rows));memset(cover_rows,0,sizeof(cover_rows));covering=false;}
     next_pick(next_leave,GA(GA_4FBB70))(state,arg);   // native owns the extra pane through its layout manager
 }
 // 86F250 requires both low visibility bits. The old 0xA mask copied the
@@ -243,18 +260,40 @@ static void intro_visibility(Obj state){
         }
     }
 }
+// compat1210: while the mod window is up every menu row (native and ours) is hidden the way the intro phases hide them (bit 0, 875720),
+// so no row takes a click or the focus under the window; the rows this hid come back when it closes.
+static void cover(Obj state,bool on){
+    if(!on && !covering)return;
+    Obj root=pointer(state,0x4B8);if(!root || pointer(root,0)!=image+kRoot)return;
+    const unsigned rows=dword(root+0x130,0x10);
+    for(unsigned i=0;i<kMenuRows;++i){
+        if(static_cast<unsigned>(menu_ids[i])>=rows)continue;
+        Obj row=fn<Obj(__fastcall *)(Obj,int)>(GA(GA_92F390))(root+0x130,menu_ids[i]);
+        if(!row)continue;
+        if(on){
+            if(dword(row,0x40)&1){*reinterpret_cast<unsigned *>(row+0x40)&=~1u;fn<void(__fastcall *)(Obj,int)>(GA(GA_875720))(row,1);cover_rows[i]=row;}
+        }else{
+            if(cover_rows[i]==row){*reinterpret_cast<unsigned *>(row+0x40)|=1u;fn<void(__fastcall *)(Obj,int)>(GA(GA_875720))(row,1);}
+            cover_rows[i]=nullptr;
+        }
+    }
+    if(covering!=on)log_event("ccz_title_cover",on?1u:0u,dword(state,0x470),0);
+    covering=on;
+}
 static void __fastcall frame(Obj state,Obj a,Obj b){ COST_SCOPE("frame");
     if(current==state)intro_visibility(state);
     if(ui_call_trace::sample(ui_call_trace::TitleFrame,4))ui_call_trace::call(ui_call_trace::TitleFrame,GA(GA_50DEC0),next_pick(next_frame,GA(GA_50DEC0)),state,a,b);
     else next_pick(next_frame,GA(GA_50DEC0))(state,a,b);
-    if(current!=state || (!pane && !editor_pane))return;
+    if(current!=state || (!pane && !editor_pane && !mod_pane && !hire_pane))return;
     Obj root=pointer(state,0x4B8);if(!root)return;
     Obj peer=fn<Obj(__fastcall *)(Obj,int)>(GA(GA_92F390))(root+0x130,32);
     Obj peer_button=peer?fn<Obj(__fastcall *)(Obj,int)>(GA(GA_92F390))(peer+0x130,2):nullptr;
     if(pane){sync(pane,peer);if(peer)sync(button,peer_button);}
     if(editor_pane){sync(editor_pane,peer);if(peer)sync(editor_button,peer_button);}
+    if(mod_pane){sync(mod_pane,peer);if(peer)sync(mod_button,peer_button);}
+    if(hire_pane){sync(hire_pane,peer);if(peer)sync(hire_button,peer_button);}
     intro_visibility(state);
-    Obj shown=pane?pane:editor_pane;Obj shown_button=pane?button:editor_button;
+    Obj shown=pane?pane:editor_pane?editor_pane:mod_pane?mod_pane:hire_pane;Obj shown_button=pane?button:editor_pane?editor_button:mod_pane?mod_button:hire_button;
     if(!visibility_logged && peer){
         visibility_logged=true;log_event("ccz_title_visibility_flags",dword(peer,0x40),dword(shown,0x40),shown_button?dword(shown_button,0x40):0);
     }
@@ -283,13 +322,13 @@ static void __fastcall frame(Obj state,Obj a,Obj b){ COST_SCOPE("frame");
             } else if(now-editor_idle_since>=2000){
                 editor_waiting=false;
                 log_event("ccz_title_editor_idle",editor_covered?1u:0u,static_cast<unsigned>(waited));
-                if(editor_link::idle)editor_link::idle();
+                editor_link::idle();
             }
         }
         if(editor_requested){
             editor_requested=false;
             if(phase==0x13 && !(dword(editor_button,0x40)&8)){
-                const bool ok=editor_link::request && editor_link::request();
+                const bool ok=editor_link::request();
                 log_event("ccz_title_editor_start",ok?1u:0u,phase);
                 if(ok){
                     editor_waiting=true;editor_covered=false;editor_click_ms=GetTickCount64();editor_idle_since=0;
@@ -300,6 +339,28 @@ static void __fastcall frame(Obj state,Obj a,Obj b){ COST_SCOPE("frame");
             }
         }
     }
+    if(mod_pane){
+        if(mod_requested){
+            mod_requested=false;
+            if(phase==0x13 && !(dword(mod_button,0x40)&8) && !mod_window::is_open() && !hire_open()){
+                const bool ok=mod_window::open(state);
+                log_event("ccz_title_mod_open",ok?1u:0u,phase);
+            }
+        }
+        if(mod_window::is_open())mod_window::tick(state,phase,fn<bool(__fastcall *)(Obj)>(GA(GA_572670))(state));
+    }
+    if(hire_pane){   // hire1217
+        if(hire_requested){
+            hire_requested=false;
+            if(phase==0x13 && !(dword(hire_button,0x40)&8) && !mod_window::is_open() && hire_title_bridge::ready() && !hire_open()) {
+                const bool ok=hire_title_bridge::window->open(state);   // outside log_event: release builds drop its arguments (hire1217-26)
+                log_event("ccz_title_hire_open",ok?1u:0u,phase);
+            }
+        }
+        if(hire_open())
+            hire_title_bridge::window->tick(state,phase,fn<bool(__fastcall *)(Obj)>(GA(GA_572670))(state));
+    }
+    if(mod_pane || hire_pane)cover(state,mod_window::is_open() || hire_open());
     if(!pane)return;
     ccz_settings::tick(state);
     if(!requested)return;requested=false;

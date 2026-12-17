@@ -98,7 +98,7 @@ inline unsigned exe_stamp() {
     return stamp;
 }
 
-// Name of the DLL that calls us (Loader/Layout/CombatAI/Convenience/CCZ).
+// Name of the DLL that calls us (Loader/Layout/CombatAI/Convenience/CCZ, or the feature package SAN14F_*).
 inline const wchar_t *module_name() {
     static wchar_t name[64]=L"?";
     static bool done=false;
@@ -200,6 +200,44 @@ inline void add_text(const wchar_t *what,unsigned rva,const wchar_t *why,const w
 
 inline void add(const wchar_t *what,unsigned rva,unsigned why,const wchar_t *other_module) {
     add_text(what,rva,why_text(why),other_module,why==9);
+}
+
+// compat1210 (2026-12-10): a hook that waited for another mod and then chained on top of it, or stopped waiting.
+// Line: "... <calling DLL> 이어붙임|기다림끝 <what> 0x<rva> <how> <other module>"
+inline void add_chain(const wchar_t *what,unsigned rva,bool chained,const wchar_t *how,const wchar_t *other_module) {
+    State &s=state();
+    AcquireSRWLockExclusive(&s.lock);
+    if(!s.header_done) {
+        if(claim_session())write_header();
+        s.header_done=true;
+    }
+    wchar_t time[32],line[768];
+    timestamp(time,32);
+    swprintf_s(line,768,L"%s [게임] %s %s %s 0x%08X %s %s",time,module_name(),chained?L"이어붙임":L"기다림끝",
+        what?what:L"?",rva,how?how:L"?",(other_module && *other_module)?other_module:L"-");
+    write_line(line);
+    ReleaseSRWLockExclusive(&s.lock);
+}
+
+// compat1210: one gallery-mod decision (user 2026-12-10). verb 양보 = a whole feature left to a detected mod that does the same job,
+// 선택 = the [compat] choice switched the other mod's published key, 되돌림 = that key restored.
+// Line: "... <calling DLL> <verb> <what> 0x<rva> <how> <other module>"
+inline void add_event(const wchar_t *verb,const wchar_t *what,unsigned rva,const wchar_t *how,const wchar_t *other_module) {
+    State &s=state();
+    AcquireSRWLockExclusive(&s.lock);
+    if(!s.header_done) {
+        if(claim_session())write_header();
+        s.header_done=true;
+    }
+    wchar_t time[32],line[768];
+    timestamp(time,32);
+    swprintf_s(line,768,L"%s [게임] %s %s %s 0x%08X %s %s",time,module_name(),verb?verb:L"?",what?what:L"?",rva,how?how:L"?",
+        (other_module && *other_module)?other_module:L"-");
+    write_line(line);
+    ReleaseSRWLockExclusive(&s.lock);
+}
+inline void add_yield(const wchar_t *what,unsigned rva,const wchar_t *how,const wchar_t *other_module) {
+    add_event(L"양보",what,rva,how,other_module);
 }
 
 // A split feature switched itself off (feature_off id / guard_mismatch id).

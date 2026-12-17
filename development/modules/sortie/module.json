@@ -14,6 +14,7 @@
   "src/native_sortie.inl",
   "src/native_sortie_links.inl",
   "src/sortie_policy.h",
+  "src/tribe_sortie_policy.h",
   "src/computer_tactics.h",
   "src/native_campaign_departures.inl"
  ],

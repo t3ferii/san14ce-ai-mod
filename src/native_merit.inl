@@ -3,8 +3,8 @@
  * game calls; these wrappers execute synchronously on native caller threads. */
 #include "merit_bond.h"
 // native_ui::officer_notice (shared UI call). The module include lists pull native_ui_common.inl in before this file
-// only under RECRUITMENT_UI_CANDIDATE; the merit fixture compiles without it, so provide it here.
-#if !defined(RECRUITMENT_UI_CANDIDATE)
+// only under RECRUITMENT_UI_CANDIDATE; the merit fixture compiles without it and SAN14F_merit.dll has no such list, so provide it here.
+#if !defined(RECRUITMENT_UI_CANDIDATE) || defined(SPLIT_PACKAGE)
 #include "native_ui_common.inl"
 #endif
 using MeritHas=int(__fastcall *)(Obj,Obj);
@@ -15,8 +15,8 @@ using MeritQuery=uint64_t(__fastcall *)(Obj,unsigned);
 using MeritReset=void(__fastcall *)(Obj);
 using MeritNormalize=void(__fastcall *)(Obj);
 using MeritText=const wchar_t *(__fastcall *)(int);
-// Layout manager chain of the merit UI/save slots (design 8.0 G1; null: original game function).
-static void *next_merit_person_read,*next_merit_profile,*next_merit_profile_tick,*next_merit_save_host,*next_merit_load_host;
+// Layout manager chain of the merit UI slots (design 8.0 G1; null: original game function).
+static void *next_merit_person_read,*next_merit_profile,*next_merit_profile_tick;
 static MeritHas original_merit_has;
 static MeritList original_merit_list;
 static MeritBatch original_merit_batch;
@@ -584,7 +584,7 @@ static unsigned merit_effect_state_slow(Obj current,unsigned config) {
     return state;
 }
 [[maybe_unused]] static bool merit_effects() {return merit_effect_state()!=0;}
-#if !defined(NO_RUNTIME_LOG) && defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)
+#if !defined(NO_RUNTIME_LOG) && defined(SPLIT_PACKAGE)
 // local265 diagnostics (user 2026-11-19, performance proposal 3.3-3): which original paths read abilities this often. One call
 // in 65,536 keeps the five frames above merit_query (exe rva; anything else 0xFFFFFFFF); every 256 samples the eight most
 // frequent stacks are logged as merit_caller (samples, frame0, frame1) and merit_caller2 (frame2, frame3, frame4), frame0
@@ -623,7 +623,7 @@ static uint64_t __fastcall merit_query(Obj person,unsigned effect) {
     // local265 (performance proposal 3.3-1): a hot scope, timed only with [diagnostics] call_trace; about 150,000 calls a
     // second made the plain scope's own cost most of what it showed.
     COST_SCOPE_HOT("merit_query");
-#if !defined(NO_RUNTIME_LOG) && defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)
+#if !defined(NO_RUNTIME_LOG) && defined(SPLIT_PACKAGE)
     // take() is called from here directly: its frame skip of 2 counts take() and this function.
     // local268 (Fable advice): a per-thread count instead of one interlocked counter shared by every AI thread (~150,000 calls/s).
     static thread_local unsigned sample_calls;

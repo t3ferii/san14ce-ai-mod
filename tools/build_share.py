@@ -1,9 +1,10 @@
 """Package only mod-owned files, using a Python-free PowerShell manager."""
+import sys as _s14sys,os as _s14os;_s14sys.path.insert(0,_s14os.path.dirname(_s14os.path.abspath(__file__)));from san14_paths import GAME as _S14_GAME  # layout-sep 2026-12-11
 from pathlib import Path
 import argparse,hashlib,json,zipfile,re,posixpath
 
 PROJECT=Path(__file__).resolve().parents[1]
-GAME=PROJECT.parent
+GAME=_S14_GAME
 parser=argparse.ArgumentParser()
 parser.add_argument('--payload',type=Path,default=PROJECT/'build/input_package')
 parser.add_argument('--local-diagnostic-candidate',action='store_true',
@@ -38,7 +39,7 @@ for name,source in (('관리.ps1','Manage.ps1'),('진단.ps1','Diagnose.ps1'),
                     ('SplitManage.ps1','SplitManage.ps1'),('FeatureSelect.ps1','FeatureSelect.ps1')):
     files['AI_TacticsMod/'+name]=windows_text(PROJECT/'distribution'/source,True)
 for name,digest in manifest['split_modules']['files'].items():
-    assert name in ('dinput8.dll','SAN14_CombatAI.dll','SAN14_Convenience.dll','SAN14_CCZ.dll','SAN14_Layout.dll','SAN14_ModPack.dll','SAN14_Multiplay.dll','SAN14_ScenarioEditor.dll')
+    assert name in ('dinput8.dll','SAN14_CombatAI.dll','SAN14_Convenience.dll','SAN14_CCZ.dll','SAN14_Layout.dll','SAN14_ModPack.dll','SAN14_Multiplay.dll','SAN14_ScenarioEditor.dll','SAN14_Host.dll') or __import__('re').fullmatch(r'SAN14F_[A-Za-z0-9_]{1,20}\.dll',name)   # 2026-12-14: feature packages
     data=(PAYLOAD/name).read_bytes();assert hashlib.sha256(data).hexdigest()==digest
     files['AI_TacticsMod/build/input_package/'+name]=data
 files['AI_TacticsMod/build/input_package/manifest.json']=(PAYLOAD/'manifest.json').read_bytes()
@@ -59,6 +60,13 @@ if (PAYLOAD/'release_features.json').exists():
 for name,key in (('traits9_layout.bin','bank_sha256'),('traits9_layout.json','json_sha256')):
     data=(PAYLOAD/name).read_bytes();assert hashlib.sha256(data).hexdigest()==manifest['layout_patch'][key]
     files['AI_TacticsMod/build/input_package/'+name]=data
+# 2026-12-17: the duel motion bind (tools/motion/duelbind.py; SplitManage Get-MotionBindPlan applies and removes it).
+if (PAYLOAD/'duel_motion.json').exists():
+    bind=json.loads((PAYLOAD/'duel_motion.json').read_text(encoding='utf-8'))
+    for g in bind['indexes']:
+        data=(PAYLOAD/g['file']).read_bytes();assert hashlib.sha256(data).hexdigest()==g['bank_sha256'],g['file']
+        files['AI_TacticsMod/build/input_package/'+g['file']]=data
+    files['AI_TacticsMod/build/input_package/duel_motion.json']=(PAYLOAD/'duel_motion.json').read_bytes()
 # Current releases use 기능설정.ini; old installations retain legacy fallback files.
 for document in ('FEATURE_SWITCHES.md','COMBAT_AI.md','DOMESTIC.md','REGION_OFFICERS.md',
                  'SPEED_AND_SAVE.md','EXPERT_SETTINGS.md','EXTENSIONS.md','UNIFIED_PERSONNEL.md',
@@ -71,6 +79,11 @@ files['AI_TacticsMod/docs/README.md']=windows_text(PROJECT/'docs/PACKAGE_INDEX.m
 # User 2026-12-03: the scenario editor panel uses bundled Noto Sans KR (SIL OFL 1.1, loaded FR_PRIVATE).
 for font in ('NotoSansKR-Regular.ttf','NotoSansKR-Bold.ttf','OFL.txt'):
     files['AI_TacticsMod/fonts/'+font]=(PROJECT/'distribution/fonts'/font).read_bytes()
+# User 2026-12-17 「실게임 미확인 이런건 왜넣는거야.. 배포판에 제발 쓸데없는 말좀 적지마」: public text says what the player gets, never the
+# state of our checks (docs/PUBLISH.md).
+for name,text in [(q,(PROJECT/q).read_text(encoding='utf-8-sig')) for q in ('README.md','docs/RELEASE_NOTES.md','docs/CHANGES_ALL.md','distribution/읽어주세요.txt')]:
+    hit=re.search(r'.{0,30}(?:실게임|실제 게임에서|게임 확인|미확인|장시간|장기 플레이|모의 검사|진단 로그|진단판|확인하지 않았).{0,30}',text)
+    if hit:raise RuntimeError(name+': public text must not report our check state: '+hit.group(0))
 # User 2026-10-29: every release names the other mods it borrowed from (docs/CREDITS.md).
 credits=[l for l in (PROJECT/'docs/CREDITS.md').read_text(encoding='utf-8-sig').splitlines() if l.startswith('- ')]
 assert credits,'docs/CREDITS.md lists no credited features.'

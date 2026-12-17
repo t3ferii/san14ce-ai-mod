@@ -1,0 +1,916 @@
+{
+ "_source": {
+  "repo": "https://github.com/t3ferii/san14-grand-library",
+  "commit": "d1dfbaf2f04741191b4e361bbb2d87079fa8b159",
+  "file": "docs/orig/structs.json",
+  "license": "San14 Grand Library contributors, https://github.com/t3ferii/san14-grand-library, docs/ under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Modified: only the structs listed in development/game_view.json are kept."
+ },
+ "meta": {
+  "generated": "2026-11-27",
+  "scope": "STRUCT",
+  "baseline_build": "1a4a447d14e68c40 (Steam buildid 25953386)",
+  "note": "오프셋은 두 빌드 동일(build_remap.md §1). 필드 conf: 확정/추정/충돌/미해결",
+  "counts": {
+   "structs": 26,
+   "fields": 364,
+   "by_conf": {
+    "확정": 334,
+    "추정": 18,
+    "미해결": 7,
+    "코드": 4,
+    "충돌": 1
+   },
+   "conflicts": 22
+  }
+ },
+ "structs": [
+  {
+   "id": "WORLD",
+   "ko": "세계 루트(CWorldData)",
+   "rtti": "CWorldData",
+   "world_table": "image+0x2780F60 (옛 빌드 image+0x277DF18; 포인터 전역)",
+   "stride": "-",
+   "anchor": "-",
+   "src": "DM '주소 기준점', build_remap.md §1",
+   "notes": "세계 루트에서 각 객체 표로 가는 오프셋 모음. 두 빌드의 오프셋이 같다(build_remap.md §1: 22종 사용 횟수·값 일치; 객체 크기는 간접 확인). 게임 진행 단일 객체는 +0x871E8의 포인터.",
+   "fields": [
+    {
+     "off": "+0xDD38",
+     "width": "ptr table",
+     "name": "city_table",
+     "meaning": "도시 객체 표(stride 0x168, 객체 앵커 +0x34). 도시 id 0~0x33",
+     "src": "DM 주소 기준점",
+     "conf": "확정"
+    },
+    {
+     "off": "+0xDC80",
+     "width": "-",
+     "name": "state_table",
+     "meaning": "주(州) 객체 표 23칸(8B 포인터; fixdata 표 `state`와 같은 번호). 도시 `+0xCE`(byte) 가 번호, `935F0`이 조회(범위 밖은 0번). 주 `+0x30`(byte) = state.geo(0..17) = 지방 이점 번호(`92AE0`)",
+     "src": "L3 5차(`A5B10`·`935F0`·`2C9120`)",
+     "conf": "확정"
+    },
+    {
+     "off": "+0x85990",
+     "width": "-",
+     "name": "geo_advantage_table",
+     "meaning": "지방 이점 객체 표 18칸(주 `+0x30` 색인, 0 = 없음). 객체 `+0x95`(byte) = 기준 도시 수 cap(+0xA0..A8 목록이 5원소면 vcall +0x48 로 계산), 번호 `22F440`(조건 140)",
+     "src": "L3 5차(`93480`·`2C9120`)",
+     "conf": "확정(위치·기준값)/추정(이점 효과 내용)"
+    },
+    {
+     "off": "+0xDED8",
+     "width": "ptr table",
+     "name": "gate_table",
+     "meaning": "관문 객체 표(stride 0xC0). 관문 id 0x34~0x3D",
+     "src": "DM",
+     "conf": "확정"
+    },
+    {
+     "off": "+0xDF30",
+     "width": "ptr table",
+     "name": "force_table",
+     "meaning": "세력 객체 표(stride 0x268)",
+     "src": "DM",
+     "conf": "확정"
+    },
+    {
+     "off": "+0xE0D0",
+     "width": "ptr table",
+     "name": "corps_table",
+     "meaning": "군단 객체 표(stride 0x30, 앵커 +0x10)",
+     "src": "DM",
+     "conf": "확정"
+    },
+    {
+     "off": "+0xE270",
+     "width": "u64 ptr table[48400]",
+     "name": "hex_table",
+     "meaning": "칸(HEX) 포인터 표 220x220. 칸 번호=(객체-표[0])>>5 (`22F830`)",
+     "src": "W §0.2; DM",
+     "conf": "확정"
+    },
+    {
+     "off": "+0x6CAF0",
+     "width": "ptr table",
+     "name": "area_table",
+     "meaning": "지역 객체 표(stride 0x98, 앵커 +0x52). 지역 1..343, 덤프 area 표는 501칸",
+     "src": "DM; W §1.1",
+     "conf": "확정"
+    },
+    {
+     "off": "+0x6DA98",
+     "width": "ptr table",
+     "name": "building_table",
+     "meaning": "지도 건축물(시설) 표(stride 0x20). 덤프 3,063개",
+     "src": "DM; WB §6.1",
+     "conf": "확정"
+    },
+    {
+     "off": "+0x73860",
+     "width": "ptr table[31]",
+     "name": "terrain_objects",
+     "meaning": "지형 객체 표(객체 0x48 B; 덤프 정의표에서는 0x80B로도 기재). 2026-11-25 판독: 8바이트 포인터 배열이고 번호가 0x1F 이상이면 0번을 쓴다(`233310`)",
+     "src": "W §0.4; CA §15; WB §6.2; `233310` (2026-11-25 판독, 디컴파일 대조)",
+     "conf": "확정"
+    },
+    {
+     "off": "+0x73958",
+     "width": "ptr table[31]",
+     "name": "facility_defs",
+     "meaning": "시설 정의 표(런타임 104B). `27A8D0`의 3번째 인자",
+     "src": "W §3.1; WB §6.2",
+     "conf": "확정"
+    },
+    {
+     "off": "+0x73A50",
+     "width": "contiguous/slot table",
+     "name": "person_table",
+     "meaning": "무장 객체 표(stride 0x1F0, 앵커 +0xEC). 물리 길이 1851, 참고 스캔 상한 3000",
+     "src": "DM",
+     "conf": "확정"
+    },
+    {
+     "off": "+0x774D0",
+     "width": "table",
+     "name": "tactic_table",
+     "meaning": "전법 표(201칸) — 무장 +0x130[10]이 이 표의 id를 가진다",
+     "src": "CA #23",
+     "conf": "추정(주소만 인용됨)"
+    },
+    {
+     "off": "+0x77428",
+     "width": "ptr table[21]",
+     "name": "formation_table",
+     "meaning": "진형 객체 표(stride 0xC8). 길 찾기가 부대 [+0x1B]/[+0x1C]로 인덱스",
+     "src": "DM; W §4.5",
+     "conf": "확정"
+    },
+    {
+     "off": "+0x77B18",
+     "width": "table",
+     "name": "treasure_table",
+     "meaning": "명품 객체 표(stride 0x80)",
+     "src": "DM",
+     "conf": "확정"
+    },
+    {
+     "off": "+0x78490",
+     "width": "table",
+     "name": "rank_post_table",
+     "meaning": "관직 순위 표",
+     "src": "approx_inventory.md S8",
+     "conf": "추정"
+    },
+    {
+     "off": "+0x784F8",
+     "width": "table",
+     "name": "post_table",
+     "meaning": "관직 객체 표(stride 0x58)",
+     "src": "DM",
+     "conf": "확정"
+    },
+    {
+     "off": "+0x78D50",
+     "width": "table",
+     "name": "policy_table",
+     "meaning": "정책 객체 표(stride 0xA8)",
+     "src": "DM",
+     "conf": "확정"
+    },
+    {
+     "off": "+0x79118",
+     "width": "table[31]",
+     "name": "tactic_book_table",
+     "meaning": "전법서 31칸(21B 레코드). 세력 +0x120[idx]가 재고",
+     "src": "CA #23",
+     "conf": "확정"
+    },
+    {
+     "off": "+0x7DD18",
+     "width": "ptr table[356]",
+     "name": "trait_objects",
+     "meaning": "개성 객체 표(232B). 한 무장은 개성 9칸(traits9 이전 5칸)",
+     "src": "WB §5.2",
+     "conf": "확정"
+    },
+    {
+     "off": "+0x7E838",
+     "width": "ptr table[501]",
+     "name": "army_table",
+     "meaning": "부대 객체 표(stride 0x200)",
+     "src": "DM; BUILD_25953386_COMBAT §1",
+     "conf": "확정"
+    },
+    {
+     "off": "+0x7F8D8",
+     "width": "u64 ptr table",
+     "name": "troops_by_id",
+     "meaning": "군세 id 조회 표",
+     "src": "DM(추가 관측)",
+     "conf": "확정"
+    },
+    {
+     "off": "+0x80880",
+     "width": "table",
+     "name": "policy_effect_index",
+     "meaning": "세력 정책 효과 index 표(`41E570`/`22DFD0`이 사용)",
+     "src": "WB §5.3; formation_mapping.md",
+     "conf": "확정"
+    },
+    {
+     "off": "+0x85A90",
+     "width": "list",
+     "name": "scenery_table",
+     "meaning": "명승(Scenery) 표 101칸(간격 0x78). 객체 `+0x5C` = 칸, `+0x5F` bit0, `+0x64`/`+0x66`/`+0x68`/`+0x6C` = 투자·발전 필드(`8B190` case 44 조건: +0x64==1, +0x6C 1..5, +0x66==0, +0x68<1). 이전 \"숨은 물건 목록\" 해석은 정정",
+     "src": "L3b 2차(`8FFA0`, `2826B0`)",
+     "conf": "확정(표 종류)/추정(필드 이름)"
+    },
+    {
+     "off": "+0x85DF0",
+     "width": "table(7x4B)",
+     "name": "rank_reward_table",
+     "meaning": "fixdata 표 ID 39 `공적 보상`(7 x 4B)",
+     "src": "CA §15 항목 5",
+     "conf": "확정"
+    },
+    {
+     "off": "+0x85F20",
+     "width": "table",
+     "name": "doctrine_table",
+     "meaning": "주의(신념) 표 (+0x44 항). BUILD_..._COMBAT는 '기술 0x85F20'",
+     "src": "BUILD_25953386_COMBAT §1; DMs",
+     "conf": "확정(주소)/의미 추정"
+    },
+    {
+     "off": "+0x871E8",
+     "width": "ptr",
+     "name": "game_state",
+     "meaning": "게임 진행 단일 객체(GAME) 포인터. 플레이어 세력 `2337B0`(새 235150)이 여기를 읽음",
+     "src": "DM; DF §1",
+     "conf": "확정"
+    },
+    {
+     "off": "+0x158",
+     "width": "u64 table",
+     "name": "person_gameid_lookup",
+     "meaning": "무장 게임ID 조회표(+0x73A50 슬롯표와 구분)",
+     "src": "DM",
+     "conf": "확정"
+    },
+    {
+     "off": "+0x60",
+     "width": "list handle",
+     "name": "unit_link_list",
+     "meaning": "부대 연결 목록 핸들(`*핸들` = 목록 번호). 노드 `{+0 부대, +8 next, +0x10 prev}`",
+     "src": "`2B2390`·`24C8C0` (2026-11-25 판독, 디컴파일 대조)",
+     "conf": "확정(위치·노드 모양)/미해결(용도)"
+    },
+    {
+     "off": "+0x80",
+     "width": "-",
+     "name": "base_link_list",
+     "meaning": "거점(도시·관문) 연결 목록 핸들. `32E3B0`이 거점 번호(객체 `+0x4E`, 0x3E 미만)로 찾고, 번호 0이면 city_table 0번, 못 찾으면 목록 첫 항목을 돌려준다",
+     "src": "`32E3B0` (2026-11-27 판독, 디컴파일 대조)",
+     "conf": "확정(위치·검색 키)/추정(내용 = 거점)"
+    },
+    {
+     "off": "+0x90",
+     "width": "-",
+     "name": "city_link_list",
+     "meaning": "도시 연결 목록 핸들. 도시 `+0xCE` = 주 번호(`2ABCD0`이 같은 주의 도시를 모은다). 교전 참가자 순회가 부대 목록 다음에 돈다",
+     "src": "functions.md `B2D30` 검토 행; rules_combat.md 참가자 순회(`171160`); `2ABCD0`",
+     "conf": "확정"
+    },
+    {
+     "off": "+0x872C0",
+     "width": "table",
+     "name": "mod_expansion",
+     "meaning": "모드 확장 표 — 원래 배열 범위로 일반화 금지",
+     "src": "DM",
+     "conf": "확정(주의)"
+    }
+   ],
+   "conflicts": [
+    [
+     "충돌",
+     "+0x85F20 표 이름: BUILD_25953386_COMBAT는 '기술 0x85F20', dump_measurements는 '표 0x85F20 +0x44 = 주의 항'. 같은 주소를 달리 부름(내용은 주의/기술 계열 표로 추정).",
+     "BUILD_25953386_COMBAT.md §1; dump_measurements.md:191"
+    ]
+   ],
+   "status": "현재"
+  },
+  {
+   "id": "CITY",
+   "ko": "도시(거점) 객체",
+   "rtti": "CCityData",
+   "world_table": "+0xDD38",
+   "stride": 360,
+   "anchor": "+0x34",
+   "src": "DM 도시 표; pre6_occupation §0; L2 S1",
+   "notes": "관문(GATE)은 같은 표 형식의 변형(stride 0xC0). 덤프의 거점 블록과 같은 필드.",
+   "fields": [
+    {
+     "off": "+0x2E",
+     "width": "u16",
+     "name": "governor",
+     "meaning": "태수(`2A0CF0`도 읽음)",
+     "src": "DM; `2A0CF0` (2026-11-25 판독, 디컴파일 대조)",
+     "conf": "확정"
+    },
+    {
+     "off": "+0x30",
+     "width": "u8",
+     "name": "corps_slot",
+     "meaning": "군단 객체 슬롯(마스터 세력 ID 아님)",
+     "src": "DM",
+     "conf": "확정"
+    },
+    {
+     "off": "+0x34",
+     "width": "u32",
+     "name": "gold",
+     "meaning": "금",
+     "src": "DM",
+     "conf": "확정"
+    },
+    {
+     "off": "+0x38",
+     "width": "u32",
+     "name": "food",
+     "meaning": "군량",
+     "src": "DM",
+     "conf": "확정"
+    },
+    {
+     "off": "+0x3C",
+     "width": "u32",
+     "name": "troops",
+     "meaning": "병사(수비병). `2BE030`·`2A0CF0`도 읽고 쓴다",
+     "src": "DM; `2BE030`·`2A0CF0` (2026-11-25 판독, 디컴파일 대조)",
+     "conf": "확정"
+    },
+    {
+     "off": "+0x40",
+     "width": "u32",
+     "name": "wounded_pool",
+     "meaning": "부상병 풀(거점) — 덤프 파서의 wounded_base. `2A0CF0`도 부상병으로 다룬다",
+     "src": "pre6_occupation §용어; dump_measurements.md:69; `2A0CF0` (2026-11-25 판독, 디컴파일 대조)",
+     "conf": "확정(덤프)"
+    },
+    {
+     "off": "+0x44",
+     "width": "u8",
+     "name": "morale",
+     "meaning": "사기. `2BDCD0` 이 byte 로 읽는다(도시도 u8; 에디터의 u16 은 폭 선언 차이로 해소). `2BE030`·`2A0CF0`도 사기로 다룬다",
+     "src": "DM; L3b(`2BDCD0` 코드); `2BE030`·`2A0CF0` (2026-11-25 판독, 디컴파일 대조)",
+     "conf": "확정"
+    },
+    {
+     "off": "+0x46",
+     "width": "u16",
+     "name": "durability_cap",
+     "meaning": "내구 상한",
+     "src": "DM",
+     "conf": "확정"
+    },
+    {
+     "off": "+0x4E",
+     "width": "u16",
+     "name": "base_no",
+     "meaning": "거점번호(`2BE030`도 이 값으로 거점을 가린다)",
+     "src": "DM; `2BE030` (2026-11-25 판독, 디컴파일 대조)",
+     "conf": "확정"
+    },
+    {
+     "off": "+0x50",
+     "width": "u16",
+     "name": "officer_alloc_50",
+     "meaning": "부상병이 아니다. 부상병 풀은 `+0x40`(`2BDCD0`: 풀을 병력 `+0x3C` 로 전환·사기 `+0x44` 혼합). 에디터의 '부상병' 선언은 오류로 해소",
+     "src": "DM; dump_measurements.md:69; L3b",
+     "conf": "확정"
+    },
+    {
+     "off": "+0x58",
+     "width": "u8[10]",
+     "name": "adjacent_bases",
+     "meaning": "인접거점 슬롯(u16[10] 아님)",
+     "src": "DM 정정; city_attack_routes",
+     "conf": "확정"
+    },
+    {
+     "off": "+0xA0 / +0xA4",
+     "width": "i32",
+     "name": "turn_eval",
+     "meaning": "순 시작 평가 `CF840`이 쓰는 두 값(rules_time.md; 뜻 추정)",
+     "src": "`CF840`",
+     "conf": "확정(쓰기)"
+    },
+    {
+     "off": "+0xA8",
+     "width": "ptr",
+     "name": "threat_base",
+     "meaning": "가장 위협적인 인접 적 거점(동원 전투력이 자기 절반 초과 중 최대; 없으면 0). `242270`이 씀",
+     "src": "`CF840`; ai/unresolved.md 3-4",
+     "conf": "확정(코드)"
+    },
+    {
+     "off": "+0xB0",
+     "width": "ptr",
+     "name": "threat_entry_area",
+     "meaning": "위협 거점에서 오는 경로가 처음 들어오는 자기 세력 지역(지역 객체). `242260`이 씀. 토석벽 칸 노드 `7CB80`이 경로 출발점 고르기에 씀",
+     "src": "`CF840`·`7CB80`",
+     "conf": "확정(코드)"
+    },
+    {
+     "off": "+0xB8",
+     "width": "u8",
+     "name": "size",
+     "meaning": "규모 1..4(시나리오 이벤트 `3AB400`/`3B3B60`로 성장). 병력·금·군량 상한 기준(`269760`)",
+     "src": "L2 S1",
+     "conf": "확정"
+    },
+    {
+     "off": "+0xCA",
+     "width": "u16",
+     "name": "recruit_officer",
+     "meaning": "모병담당",
+     "src": "DM",
+     "conf": "확정"
+    },
+    {
+     "off": "+0xCC",
+     "width": "u16",
+     "name": "training_officer",
+     "meaning": "훈련담당",
+     "src": "DM",
+     "conf": "확정"
+    },
+    {
+     "off": "+0xCE",
+     "width": "u8",
+     "name": "state_no",
+     "meaning": "주(州) 번호 0..22(`935F0` → world `+0xDC80`[23]; 2.절 표). 옛 「이민족 부족 유형」 추정은 기각(2026-11-25). 같은 값이 「지방 코드」로도 쓰인다: 개성 판정 `1FC530`이 개성 0x53~0x56과 지역 매칭을 하고, `2A2F60`이 레코드 `+0x15`와 비교한다",
+     "src": "`935F0`; 조건 139; `1FC530`·`2A2F60` (2026-11-25 판독, 디컴파일 대조)",
+     "conf": "확정(코드)"
+    },
+    {
+     "off": "+0xCF",
+     "width": "u8",
+     "name": "recruit_turns",
+     "meaning": "모병 순수(1일 0, 11일 1, 21일 2)",
+     "src": "RULES.md 징병",
+     "conf": "확정"
+    },
+    {
+     "off": "+0xD0, +0xD4, +0xD8",
+     "width": "u32? ×3",
+     "name": "monthly_income_accum",
+     "meaning": "월 수입 누적 3종(`+0xD0` 금, `+0xD4` 군량, `+0xD8` 병력). 월 처리 `2BE030`이 다룬다. 폭은 판독 목록에 없음",
+     "src": "`2BE030` (2026-11-25 판독, 디컴파일 대조)",
+     "conf": "확정(위치·쓰임)/추정(폭)"
+    }
+   ],
+   "conflicts": [
+    [
+     "충돌",
+     "도시 +0x50: 에디터(DM)는 부상병 u16, pre6_occupation·dump_parse는 부상병 풀=+0x40이고 +0x50은 officer_alloc_50. 덤프 근거로 +0x40 채택.",
+     "REA_Analysis/data_model.md vs pre6_occupation.md; dump_measurements.md:69"
+    ],
+    [
+     "충돌",
+     "도시 사기 +0x44 폭: 에디터 도시 스키마 u16, 관문 스키마/코드 후보 u8. 값이 같아 보이는 검증만으로 상위 바이트 의미 미확정.",
+     "REA_Analysis/data_model.md 정정·충돌"
+    ]
+   ],
+   "status": "현재"
+  },
+  {
+   "id": "PERSON",
+   "ko": "무장(Person)",
+   "rtti": "CPersonData",
+   "world_table": "+0x73A50",
+   "stride": 496,
+   "anchor": "+0xEC",
+   "src": "DM 무장 표(memschema 선언), command_audit, lane_L1/L2, sim.h",
+   "notes": "에디터 레코드 stride 496, 앵커 +0xEC(능력 5개 u8). 파일 저장 스키마(402B)와 메모리 객체(0x1F0)는 다른 배치.",
+   "fields": [
+    {
+     "off": "+0x10",
+     "width": "u16",
+     "name": "game_id",
+     "meaning": "게임ID",
+     "src": "DM",
+     "conf": "확정"
+    },
+    {
+     "off": "+0x12",
+     "width": "utf16[14]",
+     "name": "surname",
+     "meaning": "성(+0x20 명, +0x2E 자, +0x34 이름[24])",
+     "src": "DM",
+     "conf": "확정"
+    },
+    {
+     "off": "+0xA6",
+     "width": "u16",
+     "name": "portrait",
+     "meaning": "모습",
+     "src": "DM",
+     "conf": "확정"
+    },
+    {
+     "off": "+0xA8",
+     "width": "u16",
+     "name": "join_year",
+     "meaning": "임관",
+     "src": "DM",
+     "conf": "확정"
+    },
+    {
+     "off": "+0xA9",
+     "width": "u8",
+     "name": "gender",
+     "meaning": "성별(0 남 1 여; 개성 조건 21/22)",
+     "src": "-",
+     "conf": "확정"
+    },
+    {
+     "off": "+0xAA",
+     "width": "u16",
+     "name": "appear",
+     "meaning": "등장 연도(덤프 1,400명 대조: 시나리오 +0xD9 와 같은 값)",
+     "src": "DM; L1 3차",
+     "conf": "확정"
+    },
+    {
+     "off": "+0xAC",
+     "width": "u16",
+     "name": "birth",
+     "meaning": "생년",
+     "src": "DM",
+     "conf": "확정"
+    },
+    {
+     "off": "+0xAE",
+     "width": "u16",
+     "name": "death",
+     "meaning": "졸년",
+     "src": "DM",
+     "conf": "확정"
+    },
+    {
+     "off": "+0xB0",
+     "width": "u8",
+     "name": "death_kind",
+     "meaning": "사인 구분(0 / 1). 1이면 졸년 + 10~13년 사망, 질병 발병 임계 +10(`26B920`). 기존 표는 u16 death_cause 로 선언했으나 런타임 값은 0/1뿐이고 시나리오 `+0xDF` 와 1,400/1,400 일치",
+     "src": "L1 3차(덤프 + `26B920`)",
+     "conf": "확정"
+    },
+    {
+     "off": "+0xB2",
+     "width": "u16",
+     "name": "clan",
+     "meaning": "씨족. 2026-11-25 판독: 이 값이 같으면 사망 불가 조건이 된다(`376A70`·`376FB0`·`376540`·`2FA7C0` 묶음에서 읽힘; 무엇과 같아야 하는지는 판독 목록에 없음)",
+     "src": "`376A70`·`376FB0`·`376540`·`2FA7C0` (2026-11-25 판독, 디컴파일 대조)",
+     "conf": "확정(씨족)/추정(사망 불가 쓰임의 비교 대상)"
+    },
+    {
+     "off": "+0xB4",
+     "width": "u16",
+     "name": "father",
+     "meaning": "부(`2C5ED0`)",
+     "src": "`2C5ED0` (2026-11-25 판독, 디컴파일 대조)",
+     "conf": "확정"
+    },
+    {
+     "off": "+0xB6",
+     "width": "u16",
+     "name": "mother",
+     "meaning": "모(`2C5ED0`)",
+     "src": "`2C5ED0` (2026-11-25 판독, 디컴파일 대조)",
+     "conf": "확정"
+    },
+    {
+     "off": "+0xBA",
+     "width": "u16",
+     "name": "spouse",
+     "meaning": "배우자(`2CAE70`)",
+     "src": "`2CAE70` (2026-11-25 판독, 디컴파일 대조)",
+     "conf": "확정"
+    },
+    {
+     "off": "+0xBC",
+     "width": "u16",
+     "name": "sworn",
+     "meaning": "의형제 그룹(그룹값; `2CBF80`)",
+     "src": "`2CBF80` (2026-11-25 판독, 디컴파일 대조)",
+     "conf": "확정"
+    },
+    {
+     "off": "+0xBE",
+     "width": "u8",
+     "name": "affinity",
+     "meaning": "상성(0~149). 무장정보 항목 4 가 byte 로 읽는다. `2A8010` 상성 격차(원형 거리 최대 75), `2A8C90` 등급 경계 11/30/47",
+     "src": "DM; L3b; L2 3차",
+     "conf": "확정"
+    },
+    {
+     "off": "+0xC0",
+     "width": "u16[8]",
+     "name": "favorites",
+     "meaning": "친애(애호 목록)",
+     "src": "DM",
+     "conf": "확정"
+    },
+    {
+     "off": "+0xD0",
+     "width": "u16[8]",
+     "name": "hate",
+     "meaning": "혐오",
+     "src": "DM",
+     "conf": "확정"
+    },
+    {
+     "off": "+0xE0",
+     "width": "u8",
+     "name": "corps_slot",
+     "meaning": "군단 객체 슬롯(마스터 세력 ID 아님)",
+     "src": "DM",
+     "conf": "확정"
+    },
+    {
+     "off": "+0xE2",
+     "width": "u16",
+     "name": "home_base",
+     "meaning": "소속 거점/등장도시. 병참 연결 판정의 출발 거점(`2AB620`). 사망 불가 판정 묶음(`376A70` 등)도 읽는다",
+     "src": "W §2.1; DM; `376A70`·`376FB0`·`376540`·`2FA7C0` (2026-11-25 판독, 디컴파일 대조)",
+     "conf": "확정"
+    },
+    {
+     "off": "+0xE4",
+     "width": "u16",
+     "name": "location",
+     "meaning": "현재 위치",
+     "src": "DM",
+     "conf": "확정"
+    },
+    {
+     "off": "+0xE6",
+     "width": "u8",
+     "name": "status",
+     "meaning": "신분(1 군주, 4/2/3/6 등). 사망 불가·포로 군주 처리 판정 묶음(`376A70`·`376FB0`·`376540`·`2FA7C0`)도 읽는다",
+     "src": "CA 충성; DMs; `376A70`·`376FB0`·`376540`·`2FA7C0` (2026-11-25 판독, 디컴파일 대조)",
+     "conf": "확정"
+    },
+    {
+     "off": "+0xE7",
+     "width": "u8",
+     "name": "post",
+     "meaning": "관직(관직 표 인덱스)",
+     "src": "DM; DMs",
+     "conf": "확정"
+    },
+    {
+     "off": "+0xE8",
+     "width": "u8",
+     "name": "loyalty",
+     "meaning": "충성",
+     "src": "DM; CA",
+     "conf": "확정"
+    },
+    {
+     "off": "+0xEC..+0xF0",
+     "width": "u8 x5",
+     "name": "abilities",
+     "meaning": "통솔·무력·지력·정치·매력(실효값은 `231770`/옛 22FCE0 경유)",
+     "src": "DM; 능력치.md",
+     "conf": "확정"
+    },
+    {
+     "off": "+0xF2",
+     "width": "u8[5]",
+     "name": "growth_room",
+     "meaning": "성장여유",
+     "src": "DM",
+     "conf": "확정"
+    },
+    {
+     "off": "+0xF8",
+     "width": "u16[5]",
+     "name": "ability_cap",
+     "meaning": "능력상한",
+     "src": "DM",
+     "conf": "확정"
+    },
+    {
+     "off": "+0x104",
+     "width": "u32[5]",
+     "name": "exp",
+     "meaning": "경험누계",
+     "src": "DM",
+     "conf": "확정"
+    },
+    {
+     "off": "+0x118",
+     "width": "u16[9] (traits9 이전 5)",
+     "name": "traits",
+     "meaning": "개성",
+     "src": "DM; WB §5.2",
+     "conf": "확정"
+    },
+    {
+     "off": "+0x12C",
+     "width": "u32",
+     "name": "formation_mask",
+     "meaning": "진형",
+     "src": "DM",
+     "conf": "확정"
+    },
+    {
+     "off": "+0x130",
+     "width": "u8[10]",
+     "name": "tactics",
+     "meaning": "전법 id 바이트(표 +0x774D0)",
+     "src": "DM; CA #23",
+     "conf": "확정"
+    },
+    {
+     "off": "+0x14C",
+     "width": "u8",
+     "name": "principle",
+     "meaning": "주의(신념)",
+     "src": "DM",
+     "conf": "확정"
+    },
+    {
+     "off": "+0x14D",
+     "width": "u8",
+     "name": "policy",
+     "meaning": "정책",
+     "src": "DM",
+     "conf": "확정"
+    },
+    {
+     "off": "+0x15E",
+     "width": "u16 bits",
+     "name": "flags",
+     "meaning": "시나리오 속성 플래그: 비트 5(0x20) 위임 중 전법 사용 불가(`170216`에서 검사, 사유 `0xC964`), 비트 13 충성 255 고정(`1FEF60`), 비트 14 연계 불참(조건 159), 0x8000 acted(포상 실행 `1ED620`·`1ED8F0` 이 set), 0x4000 이탈 등급(`335C20` set), 0x6000, 비트 0 = 무장정보 항목 12. **L3 5차 추가 비트**: 비트 10(0x400) = 건강 틱 면제(발병 `26B920`·빈사 사망 `26B500`·`345D00`·`3566E0` 이 `&0x400==0` 을 요구; `2E46F0` 이 비트 13 이 켜진 무장(ID 3001~3150 밖)에 set, `229820` 이 ID 5101~5200 에 0x600 을 set), 비트 9(0x200) = 가공·특수 무장 표식(`229820` 이 ID 5101~5200 에 비트 9·10 동시 set; `2FAFD0` 등용 가능 판정·`2FA7C0` 이 읽음, 등용·인발 대상 제외 계열 추정; **2026-11-25 판독 보충**: `376A70`·`376FB0`·`376540`·`2FA7C0`에서 「사망 불가 조건」이자 「포로가 된 군주의 즉시 해방 조건」으로도 읽힘), 비트 7(0x80) = 신규 합류·생성 직후 표식(`29FB50` 무장 생성/편입·`273100` 임관 처리가 set; 목록 정렬 `3BAC00`·`3C0A90`·`3DFDD0` UI 가 읽음, 추정), 비트 4(0x10) = 이번 등용 실패 표식(`2FC080` 이 `279DE0`==0 일 때 set; UI `66B850`·`672450` 이 읽음, 추정), 비트 3(0x8) = 건강 계열(`26B3F0`·`27E480`·`2CB210` 이 발병·행동 계산에서 읽음, 의미 추정), 비트 11(0x800)(`20B640` 이 set, `36BF30` 이 읽음, 의미 미확인)",
+     "src": "L3 C3; CA 15절; DMs; L2 2차",
+     "conf": "확정(일부 비트)/추정"
+    },
+    {
+     "off": "+0x161",
+     "width": "u8",
+     "name": "injury_grade",
+     "meaning": "건강·부상 등급 0~3 -> 능력 계수 100/80/50/20 %. 질병 틱 `27E480` 이 1/2 를 쓰고 읽으며 월 경계에서만 바뀐다. 2026-11-25 판독: 접전 판정 묶음(`376A70`·`376FB0`·`376540`)도 부상 등급으로 읽음",
+     "src": "DMs; L2 C12; L1 3차; `376A70`·`376FB0`·`376540` (2026-11-25 판독, 디컴파일 대조)",
+     "conf": "확정(코드)"
+    },
+    {
+     "off": "+0x162",
+     "width": "u16",
+     "name": "prev_lord",
+     "meaning": "옛 군주(무장 id). 등용 평가 `279DE0` 이 `+0x162 == 등용하는 군주 id` 이면 등용 불가로 처리하므로 \"옛 군주\"(L1 2차)가 맞다. 에디터의 \"사관금지\" 명칭은 해소",
+     "src": "DM; L1 2차; L3b 3차(`279DE0`)",
+     "conf": "확정"
+    },
+    {
+     "off": "+0x164",
+     "width": "u16",
+     "name": "ban_period",
+     "meaning": "금지기간(월 1일에만 -1)",
+     "src": "DM; DMs",
+     "conf": "확정"
+    },
+    {
+     "off": "+0x166",
+     "width": "u16",
+     "name": "join_year_lord",
+     "meaning": "현재 군주 임관 연도",
+     "src": "-",
+     "conf": "확정"
+    },
+    {
+     "off": "+0x168",
+     "width": "u8",
+     "name": "captive_months",
+     "meaning": "포로 보유 개월(포획 0, 월 1일마다 +1, 1 초과부터 탈출 판정 `2A1530`/`2694A0`)",
+     "src": "L1 2차(덤프 추적 + `2694A0`)",
+     "conf": "확정"
+    },
+    {
+     "off": "+0x16A..+0x180",
+     "width": "s16[12]",
+     "name": "aptitude",
+     "meaning": "적성·내면 값 12칸(-20..20; 시나리오 무장 표 +0x114 `aptitude i16x12` 와 같은 값). 판단표 무장정보 항목 13~20·31·32·34·35 가 읽는다(순서: +0x16A=13, +0x16C=14, +0x16E=15, +0x170=16 ... +0x178=20, +0x17A=31, +0x17C=32, +0x17E=34, +0x180=35). **이름 대응(L3b 3차)**: 정책 선택 비교자 `6B5980` 이 정책 분류 3/4/5/6 에 칸 {max(0, 9)} / 10 / 2 / 11 을 쓴다(분류 3 = 군사 정책 -> 칸 0 호전·칸 9 야망, 4 = 책략 정책 -> 칸 10 책략, 5 = 내정 정책 -> 칸 2 내정, 6 = 정령철저·태학 계열 -> 칸 11). 칸 1 의리, 칸 8 한조(`2FA7C0` 이탈 판정), 칸 7 외교(포로 처분 생존 확률 칸 7+80), 칸 3·4·5 물자(금·군량·병사 = 지역 개발 가중 상업·농업·병영), 칸 6(+0x176)은 **건설이 아님**(L3 5차: +0x176 읽는 코드는 `AD4E0`(군주 칸6+칸2 > 29 이면 이탈 임계 +1)·`2FA7C0`(대상 칸6+칸2 < 11 이면 50% 분기)·`2FAFD0`(칸 6 단독 비교)·판단표 등용 평가 수식뿐이고 건설·개발 경로는 읽지 않는다) -> 이름은 \"등용·충성 계열 성향\" 후보(낮음). 칸 3~5 만 개발성향(판단표 항목 16~18). 이름은 추정(칸 0·1·7·8·9·3~5 높음/중간, 2·10·11 중간, 6 낮음). `+0x16C/+0x17C` 는 충성 하락 몫(-20/-10/0/+10) 판정에도 쓰이는 공감값 2종",
+     "src": "DM; L3b",
+     "conf": "확정(위치)/추정(이름)"
+    },
+    {
+     "off": "+0x182",
+     "width": "u16",
+     "name": "policy_level",
+     "meaning": "정책 Lv(`25A730`·`232350`이 읽음)",
+     "src": "DM; `25A730`·`232350` (2026-11-25 판독, 디컴파일 대조)",
+     "conf": "확정"
+    },
+    {
+     "off": "+0x184",
+     "width": "bits",
+     "name": "trait_flags",
+     "meaning": "개성 비트 마스크(`26C070`이 사용)",
+     "src": "L1",
+     "conf": "추정"
+    },
+    {
+     "off": "+0x1C6/+0x1C7/+0x1C8",
+     "width": "u8 x3",
+     "name": "poach_mark",
+     "meaning": "인발 표식(시전 세력, 30, 60). `1FEF60`(계략 0x18)이 쓴다. **2026-11-08 보강**: `+0x1C7`은 **남은 일수**로 날짜 상태기계 case 2 `458520`이 매일 `141A4BDE0`(=1)씩 빼고, 0이 되면 `+0x1C6`을 0으로 지운 뒤 msggame_exce `0x34C5`/`0x34C6`(\"…비어가 해소되어 출진가능\")를 띄운다. 즉 이 표식의 게임 용어는 **비어(유언비어)**이며 효과는 출진 불가다(기간 상수 `141A4B6E4`=30)",
+     "src": "L2 2차; `458520`·메시지 표",
+     "conf": "확정(타이머)"
+    },
+    {
+     "off": "+0x1E8",
+     "width": "u32",
+     "name": "duty_limit",
+     "meaning": "담당 직무 한도(무장정보 항목 37). 현재 직무 수(`2ABF60(무장,2)`) + 1 <= 한도이면 직무 추가 가능(`43800`, 항목 38). 조건 32 와 같은 묶음. **2026-11-25 판독 다른 쓰임**: `268600`이 값 0·1/2/3을 배율 100/64/44로 바꾼다(「담당 중복 수」 등으로 보임, 뜻 추정; 위 u32 한도와 같은 칸이며 두 해석의 정합은 미대조, 6절 S21)",
+     "src": "L3b(`8F810` case 36~38; `43800`); `268600` (2026-11-25 판독, 디컴파일 대조)",
+     "conf": "확정(위치)/추정(의미)"
+    },
+    {
+     "off": "+0x1BC",
+     "width": "u8",
+     "name": "rank",
+     "meaning": "공적 등급(위계 0..6)",
+     "src": "DM",
+     "conf": "확정"
+    },
+    {
+     "off": "+0x1BE",
+     "width": "s16/u16",
+     "name": "merit",
+     "meaning": "공적(-1000..12000). 에디터 u16 vs 헤더 i16: 부호 미검증",
+     "src": "DM 정정·충돌",
+     "conf": "확정(범위)/미해결(부호)"
+    },
+    {
+     "off": "+0x1C0",
+     "width": "s16",
+     "name": "pending_score",
+     "meaning": "대기 점수(AddMerit `16A4E0`이 더함, /10 환산)",
+     "src": "CA 15절",
+     "conf": "확정"
+    },
+    {
+     "off": "+0x1C2/+0x1C3",
+     "width": "u8 x2",
+     "name": "rank_bonus",
+     "meaning": "위계 배분(지휘병사 500/500/1000; 담당 지역 +1/+1)",
+     "src": "CA 15절",
+     "conf": "확정"
+    },
+    {
+     "off": "+0x1EC/+0x1ED",
+     "width": "...",
+     "name": "ability_cap_fields",
+     "meaning": "능력 상한 필드(+0x1ED 매력, +0x1EC 그 외; 가상 getter +0x48로 평가)",
+     "src": "능력치.md",
+     "conf": "확정"
+    },
+    {
+     "off": "+0xF1",
+     "width": "u8",
+     "name": "duel_hp",
+     "meaning": "단기접전 체력(0..100). 2026-11-25 판독 목록은 「접전 체력(하드)」로 적음(「하드」의 뜻은 판독 목록에 설명 없음, 미확인); 읽는 곳 `376A70`·`376FB0`·`376540`",
+     "src": "L2 4차; `376A70`·`376FB0`·`376540` (2026-11-25 판독, 디컴파일 대조)",
+     "conf": "확정"
+    }
+   ],
+   "conflicts": [
+    [
+     "충돌",
+     "공적 +0x1BE 부호: 에디터 u16, 헤더 설명 i16, 엔진은 -1000..12000 사용. 명령어 기반 부호 검증 미완료.",
+     "REA_Analysis/data_model.md 정정·충돌"
+    ],
+    [
+     "충돌",
+     "무장 개성 칸 수: 에디터 `+0x118 u16[9]`(traits9) vs 옛 `+0x118[5]`(CA #23). 새 빌드 모드는 traits9 사용.",
+     "command_audit.md vs worldmap_spec_b.md §5.2"
+    ],
+    [
+     "충돌",
+     "무장 +0x162 u16: 에디터 \"사관금지\", L1 2차 \"옛 군주\". **해소(L3b 3차)**: `279DE0`(등용 평가)이 +0x162 를 등용하는 군주 id 와 비교해 같으면 불가로 하므로 옛 군주가 정답(금지 기간 +0x164 와 짝)",
+     "DM; L1 2차"
+    ],
+    [
+     "충돌",
+     "무장 +0x1E8: 본문 「담당 직무 한도 u32」(무장정보 항목 37, `43800`) vs 2026-11-25 판독 「담당 중복 수 등, 값 0·1/2/3 → 배율 100/64/44」(`268600`, 뜻 추정). 한도 값이 0..3 범위인지·같은 칸인지 미대조",
+     "L3b; `268600` (2026-11-25 판독)"
+    ]
+   ],
+   "status": "현재"
+  }
+ ]
+}

@@ -1,0 +1,12 @@
+{
+  "base": "s59-new.json (05cf06da)",
+  "new": "s60a.json (d10919a5: s60a diplomacy-intel, army-label and route-display in SAN14F_info)",
+  "allow": [
+    "string:domestic_shortcut",
+    "string:tactic_priority"
+  ],
+  "reason": {
+    "string:domestic_shortcut": "The tool counts the different texts that end with the word, over SAN14_Convenience.dll and its packages together. One of them was the word behind neighbouring bytes of the old layout and that spelling is gone; the word itself is still in SAN14_Convenience.dll (release: 1 whole text and 1 source path) and in SAN14F_info, quick, modpack and advisor (counted in the DLL bytes).",
+    "string:tactic_priority": "As above: the word is still twice in the release SAN14_Convenience.dll as a whole text and once in each of the four packages (counted in the DLL bytes)."
+  }
+}

@@ -29,6 +29,8 @@ static int injury_budget=1000;
 static unsigned __fastcall mock_injury_cost(Obj p,unsigned *same,int discount) {expect(discount==0);if(same)*same=0;return p?2u:0u;}
 static int __fastcall mock_injury_budget(Obj,int flag) {expect(flag==1);return injury_budget;}
 static int __fastcall mock_policy_bonus(Obj,int) {return 0;}
+static std::map<Obj,int> policy_wits;   // 231770(p,2,0xFFE): 지력 for the 군사 rule (ui1213-63)
+static int __fastcall mock_policy_wits(Obj p,unsigned i,unsigned) {expect(i==2);auto it=policy_wits.find(p);return it==policy_wits.end()?50:it->second;}
 static bool policy_cap_combat_yes() {return true;}
 static bool policy_naval_yes(Obj) {return true;}
 static bool policy_naval_no(Obj) {return false;}
@@ -63,12 +65,14 @@ static void test_policy_plan(Obj force) {
     }
     Obj s50=m[2300],p37=m[2301],p40=m[2302],m47=m[2303],d13a=m[2304],d13b=m[2305],g10=m[2306],x48=m[2307],f19=m[2308],h41=m[2309],n39=m[2310],c1=m[2311];
     const bool saved_cap=mod_features.ai_policy_cap,saved_herbal=mod_features.injury_herbal;
+    void *saved_wits=native_functions[0x231770];native_functions[0x231770]=reinterpret_cast<void *>(&mock_policy_wits);
     for(unsigned i=0;i<5*15;++i)put16(force,0x54+i*2,0);
+    Obj chosen=nullptr;   // the 군사 returned (ui1213-63: may differ from the original's)
     auto run=[&](std::initializer_list<Obj> r4,std::initializer_list<Obj> r1,std::initializer_list<Obj> r2,Obj advisor)->std::vector<std::vector<Obj>> {
         GameList rows[5];for(auto &row:rows)list_init(row);
         for(Obj p:r4)list_add(rows[4],p);for(Obj p:r1)list_add(rows[1],p);for(Obj p:r2)list_add(rows[2],p);
         injury_selected_advisor=advisor;
-        expect(injury_government_selection(force,force,rows)==advisor);
+        chosen=injury_government_selection(force,force,rows);
         std::vector<std::vector<Obj>> out(5);
         for(unsigned r=0;r<5;++r)for(Link *l=list_first(rows[r]);l;l=l->next)out[r].push_back(l->value);
         for(auto &row:rows)list_free(row);
@@ -95,9 +99,32 @@ static void test_policy_plan(Obj force) {
     expect(out[4]==(V{s50,p40}) && out[2]==(V{f19}));policy_busy_officer=nullptr;
     // 5. An officer already in the force's row wins a tie (no 명령서): 시설개발 1 sits in 지원 -> stays.
     put16(force,0x54+1*0x1E,2305);out=run({},{},{},nullptr);expect(out[1][1]==d13b);put16(force,0x54+1*0x1E,0);
-    // 6. Naval flag (original 263520 step 1): 선종외시 and 수군육성 fill 함선 first, before 정령철저.
+    // 6. Naval flag (original 263520 step 1): 선종외시 and 수군육성 fill 함선 first, before 정령철저 (ui1213-62: judged on 함선
+    //    alone, the higher level within the gap first: 수군육성 5, then 선종외시 3).
     policy_naval_flag=&policy_naval_yes;out=run({},{},{},nullptr);
-    expect(out[4]==(V{s50,n39,p37}));policy_naval_flag=&policy_naval_no;
+    expect(out[4]==(V{n39,s50,p37}));
+    // 14. ui1213-62: low 선종외시 officers no longer take the 인사 slots before 수군육성 (2 slots: old fill 선종외시 3 + 2 = 함선 5).
+    {
+        Obj s50b=object(2312);s50b[0xE0]=10;s50b[0xE6]=4;s50b[0x14D]=50;s50b[0x182]=2;slot(0x158,2312,s50b);owners[s50b]=force;
+        policy_slots[4]=2;out=run({},{},{},nullptr);
+        expect(out[4]==(V{n39,s50}));   // 함선 8
+        policy_slots[4]=-1;slot(0x158,2312,nullptr);owners.erase(s50b);free(s50b);
+    }
+    // 15. ui1213-63: 인사 alone short of 10 -> another 군사 (지력 >= 70, with 함선) that makes 10; else Lv5 only.
+    {
+        Obj n39b=object(2313);n39b[0xE0]=10;n39b[0xE6]=4;n39b[0x14D]=39;n39b[0x182]=4;slot(0x158,2313,n39b);owners[n39b]=force;
+        policy_slots[4]=2;
+        out=run({},{},{},nullptr);                       // 인사 only: 수군육성 5 + 4 = 9; nobody may be 군사
+        expect(out[4]==(V{n39,s50}) && chosen==nullptr);  // so Lv5: 수군육성 5, then 선종외시 by its list (not the second 수군육성)
+        policy_wits[n39b]=72;out=run({},{},{},nullptr);  // 수군육성 4 as 군사: 4 + 5 + 3 = 12
+        expect(out[4]==(V{n39,s50}) && chosen==n39b);
+        policy_wits[n39b]=69;out=run({},{},{},nullptr);  // under 70: not a 군사
+        expect(chosen==nullptr);
+        policy_slots[4]=3;policy_wits[n39b]=72;out=run({},{},{},nullptr);   // 인사 alone reaches 10 (5+4+3): 군사 kept
+        expect(chosen==nullptr && out[4]==(V{n39,n39b,s50}));
+        policy_slots[4]=-1;policy_wits.clear();slot(0x158,2313,nullptr);owners.erase(n39b);free(n39b);
+    }
+    policy_naval_flag=&policy_naval_no;
     // 7. A wounded officer: 본초학 right after 선종외시 (본초학 level 3 < 10), inside the budget and the slots.
     Obj hurt=m[2302];hurt[0x161]=1;   // 태학 officer wounded (already placed officers stay eligible)
     out=run({},{},{},nullptr);
@@ -105,6 +132,13 @@ static void test_policy_plan(Obj force) {
     // 8. Mod command off: only the herb officer first, the original's rows follow unchanged (시설개발 not capped).
     mod_features.ai_policy_cap=false;out=run({p40},{d13a},{f19},nullptr);
     expect(out[4]==(V{h41,p40}) && out[1]==(V{d13a}) && out[2]==(V{f19}));
+    // 13. ui1213-62: with the naval flag the 본초학 officer never pushes out a 함선 officer (인사 2 slots, both 함선 officers kept).
+    policy_naval_flag=&policy_naval_yes;policy_slots[4]=2;
+    out=run({s50,n39},{},{},nullptr);expect(out[4]==(V{s50,n39}));
+    policy_slots[4]=3;out=run({s50,n39},{},{},nullptr);expect(out[4]==(V{s50,n39,h41}));   // a free slot: 본초학 after them
+    policy_naval_flag=&policy_naval_no;policy_slots[4]=2;
+    out=run({s50,n39},{},{},nullptr);expect(out[4]==(V{h41,s50}));   // no flag: as before
+    policy_slots[4]=-1;
     hurt[0x161]=0;
     out=run({p40},{d13a},{f19},nullptr);   // nothing due: the original plan as it came
     expect(out[4]==(V{p40}) && out[1]==(V{d13a}) && out[2]==(V{f19}));
@@ -141,12 +175,13 @@ static void test_policy_plan(Obj force) {
         native_functions[0x32E3B0]=saved_city;native_functions[0x22E3E0]=saved_owner;
     }
     mod_features.ai_policy_cap=saved_cap;mod_features.injury_herbal=saved_herbal;policy_cap_combat=&policy_cap_combat_loaded;
-    policy_naval_flag=&policy_naval_flag_native;injury_selected_advisor=nullptr;
+    policy_naval_flag=&policy_naval_flag_native;injury_selected_advisor=nullptr;native_functions[0x231770]=saved_wits;
     for(auto &kv:m) {slot(0x158,kv.first,nullptr);owners.erase(kv.second);free(kv.second);}
     {unsigned k=0;for(const Def &d:defs)slot(0x78D50,d.id,previous[k++]);}
     for(Obj o:definitions)free(o);
 }
 static void test_injury() {
+    policy_naval_flag=&policy_naval_no;   // ui1213-62: the herb path asks for the flag too (the native one needs the city tables)
     native_functions[0x22ECF0]=reinterpret_cast<void *>(&mock_injury_capacity);
     native_functions[0x330B50]=reinterpret_cast<void *>(&mock_injury_controlled);
     native_functions[0x29DE10]=reinterpret_cast<void *>(&mock_injury_clear);

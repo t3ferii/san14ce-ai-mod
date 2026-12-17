@@ -304,6 +304,7 @@ static void campaign_saturated_departures(unsigned own) {
             const int range=distance(source_hex,hex);
             if(range<best) {best=range;target=g;}
         }
+        if(Obj tribe=compat_ijok::nearer_castle(own,id,source_hex,campaign::available(stock),best))target=tribe;   // only while sam14 이민족 모드 runs
         unsigned sent=0;
         while(target && military_layer_policy::another_column(campaign::available(dword(source,0x3C)),sent) &&
               sortie_departure_from(nullptr,target,{source},campaign::available(dword(source,0x3C)),true))++sent;

@@ -10,6 +10,8 @@
 // 복사돼 953AB0이 거절했다. 그래서 마지막이 아닌 조각 = 원본 262144바이트(크기 칸 262144), 마지막 조각 = u32 길이 + 저장 zlib.
 #include <stddef.h>
 #include <string.h>
+#include <vector>
+#include "advisor_face_files.h"   // 2026-12-14 band1214-1: zlib inflate and BC3 decode for the waiting flag disc
 namespace ccz_portrait {
 constexpr unsigned kFirstFace=6187,kLastFace=6214;   // 0005/002.bin의 끝 28명 = 무리 종류 1~28 (ccz_band_kinds.h)
 constexpr unsigned kHeader=56,kChunk=262144,kZpHead=2048,kAlign=128,kStored=65535,kAdler=65521;
@@ -131,5 +133,57 @@ inline bool build(const Picture &p,Size s,unsigned char *out,size_t cap) {
         k.put_n(block,16);
     }
     return k.ok && k.chunk==k.n && k.at==need;
+}
+
+// 2026-12-14 band1214-1 (user 「아직 생성중일때는 조조전 병종으로 뜨더라? 이것도 고쳐줄 수 있나 초상화 사진으로」): the waiting band flag disc
+// is the painted portrait. unpack_entry = the 30AB30 rule (a chunk before the last whose size entry >= its piece is raw, the last one
+// raw only with bit 2 of byte 3; the rest u32 length + zlib). disc_from_entry: the face kind 10 entry (GT1G0600, 512x512 BC3, linear
+// 4x4 blocks) -> kDisc x kDisc RGBA (one block = one disc pixel, alpha-weighted mean), the portrait over a dark ground inside a light
+// ring, clear outside the circle.
+constexpr unsigned kDisc=128;
+inline bool unpack_entry(const unsigned char *d,size_t n,std::vector<unsigned char> &out) {
+    out.clear();
+    if(!d || n<kZpHead || memcmp(d,"zp1",3) || (d[3]&~2u))return false;
+    const unsigned total=get32(d+4),chunk=get32(d+8),count=get32(d+12);
+    if(!total || total>(64u<<20) || !chunk || !count || 16ull+4ull*count>kZpHead || (total+static_cast<unsigned long long>(chunk)-1)/chunk!=count)return false;
+    out.reserve(total);
+    size_t at=kZpHead;
+    for(unsigned i=0;i<count;++i) {
+        const bool last=i+1==count;
+        const unsigned piece=last?(total%chunk?total%chunk:chunk):chunk,stored=get32(d+16+4*i);
+        if(at>n || stored>n-at)return false;
+        if((last && (d[3]&2)) || (!last && stored>=piece)) {
+            if(piece>n-at)return false;
+            out.insert(out.end(),d+at,d+at+piece);
+        } else {
+            const size_t before=out.size();
+            if(stored<4 || get32(d+at)!=stored-4 || !face_files::inflate_zlib(d+at+4,stored-4,out,total) || out.size()-before!=piece)return false;
+        }
+        at=(at+stored+kAlign-1)/kAlign*kAlign;
+    }
+    return out.size()==total;
+}
+inline bool disc_from_entry(const unsigned char *d,size_t n,std::vector<unsigned char> &rgba) {
+    rgba.clear();
+    std::vector<unsigned char> t;
+    if(!unpack_entry(d,n,t) || t.size()!=kHeader+512u*512u || memcmp(t.data(),"GT1G0600",8) || t[38]!=(9|(9<<4)))return false;
+    const unsigned char *bc=t.data()+kHeader;
+    rgba.assign(kDisc*kDisc*4,0);
+    const float r=kDisc*0.5f;
+    unsigned char px[16][4];
+    for(unsigned y=0;y<kDisc;++y)for(unsigned x=0;x<kDisc;++x) {
+        unsigned char *o=&rgba[(y*kDisc+x)*4];
+        const float dx=x+0.5f-r,dy=y+0.5f-r,dist=dx*dx+dy*dy;
+        if(dist>(r-0.5f)*(r-0.5f))continue;   // clear outside
+        if(dist>(r-4)*(r-4)){o[0]=232;o[1]=204;o[2]=128;o[3]=255;continue;}   // light ring
+        face_files::bc3_block(bc+(static_cast<size_t>(y)*kDisc+x)*16,px);
+        face_files::Sums s;
+        for(const auto &p:px){s.a+=p[3];s.ar+=p[0]*p[3];s.ag+=p[1]*p[3];s.ab+=p[2]*p[3];s.r+=p[0];s.g+=p[1];s.b+=p[2];}
+        unsigned char c[4];face_files::put_pixel(c,s,16);
+        const unsigned a=c[3],ground[3]={34,28,24};   // dark ground behind clear parts of the portrait
+        for(unsigned k=0;k<3;++k)o[k]=static_cast<unsigned char>((c[k]*a+ground[k]*(255-a)+127)/255);
+        o[3]=255;
+    }
+    return true;
 }
 }

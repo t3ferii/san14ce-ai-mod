@@ -15,10 +15,10 @@
     {"name": "jump_patch", "site_arg": 1, "len_arg": 2, "kind": "jmp5", "why": "drag_learn E9 + NOP padding over `length` bytes (native_drag_learn.inl)"}
   ],
   "bindings": [
-    {"file": "native_adapter.cpp", "call": "ROUTE_VT", "arg": "link.slot", "in_function": "publish_recruit_ui", "table": "recruit_ui_links", "field": "slot", "owner": "recruit_ui"},
-    {"file": "native_adapter.cpp", "call": "patch_pointer", "arg": "link.slot", "in_function": "publish_recruit_ai", "table": "recruit_ai_links", "field": "slot", "owner": "recruit_ai"},
+    {"file": "native_recruit_links.inl", "call": "ROUTE_VT", "arg": "link.slot", "in_function": "publish_recruit_ui", "table": "recruit_ui_links", "field": "slot", "owner": "recruit_ui"},
+    {"file": "native_recruit_links.inl", "call": "patch_pointer", "arg": "link.slot", "in_function": "publish_recruit_ai", "table": "recruit_ai_links", "field": "slot", "owner": "recruit_ai"},
     {"file": "native_adapter.cpp", "call": "patch_pointer", "arg": "link.slot", "in_function": "publish_personnel_nodes", "table": "personnel_links", "field": "slot", "owner": "personnel"},
-    {"file": "native_adapter.cpp", "call": "prepare_link", "arg": "recruit_alert_entries[i].rva", "table": "recruit_alert_entries", "field": "rva", "owner": "recruit_alert"},
+    {"file": "native_recruit_links.inl", "call": "prepare_link", "arg": "recruit_alert_entries[i].rva", "table": "recruit_alert_entries", "field": "rva", "owner": "recruit_alert"},
     {"file": "native_advisor_briefing.inl", "call": "call_prepare", "arg": "scene_sites[i].rva", "table": "scene_sites", "table_file": "advisor_briefing_profile.h", "field": "rva"},
     {"file": "native_advisor_briefing.inl", "call": "call_prepare", "arg": "rebuild_sites[n]", "table": "rebuild_sites", "field": 0, "why": "advice_refresh: the eight strategy-event E8 calls to 88F670 (local233)"},
     {"file": "native_advisor_briefing.inl", "call": "ROUTE_VT", "arg": "slots[n].rva", "table": "slots", "table_file": "advisor_briefing_profile.h", "field": "rva"},
@@ -32,6 +32,9 @@
     {"file": "native_expert_links.inl", "call": "patch_pointer", "arg": "e.slot", "table": "expert_pointers", "field": "slot"},
     {"file": "native_face_timing.inl", "call": "call_prepare", "arg": "kSites[i]", "table": "kSites", "field": 0},
     {"file": "native_injury_links.inl", "call": "patch_pointer", "arg": "l.slot", "table": "injury_links", "field": "slot"},
+    {"file": "native_personnel_stage.inl", "call": "patch_pointer", "arg": "l.slot", "table": "injury_links", "field": "slot", "owner": "injury", "why": "compat1211-25, s62b: the stage writes the injury slots in their own journal rows (publish_injury_parts)"},
+    {"file": "native_personnel_stage.inl", "call": "ROUTE_VT", "arg": "d.slot", "table": "domestic_slots", "field": "slot", "owner": "domestic_selection", "why": "s62b: the two AI node slots of balanced development, the former split_pointers rows"},
+    {"file": "native_terrain_edit_stage.inl", "call": "patch_pointer", "arg": "s.slot", "table": "terrain_screen_slots", "field": "slot", "original_field": "original", "owner": "terrain_edit", "why": "s63b: the six slots of the 부동산 개발 editing screen, the former split_pointers rows"},
     {"file": "native_merit_links.inl", "call": "prepare_link", "arg": "entry.rva", "table": "merit_entries", "field": "rva"},
     {"file": "native_modpack.inl", "call": "layout_client::bytes", "arg": "p.rva", "in_function": "register_stats200_code", "table": "modpack_bytes", "table_file": "modpack_tables.h", "field": 0, "kind": "bytes", "why": "stats200 cap rows; ModpackBytes is declared in native_modpack.inl, so the field is given by index (rva = 0)"},
     {"file": "native_modpack.inl", "call": "layout_client::bytes", "arg": "p.rva", "in_function": "register_stats200_data", "table": "modpack_data_bytes", "table_file": "modpack_tables.h", "field": 0, "kind": "bytes", "why": "stats200 data row (142FC70); field by index as above"},

@@ -23,7 +23,7 @@
   "src/native_crash_diagnostic.inl",
   "src/native_adjacency.inl",
   "src/native_progress.inl",
-  "src/native_merit_save.inl",
+  "src/native_save_host.inl",
   "src/log_append.h",
   "distribution/diagnostics.ini",
   "distribution/progress_native.ini"

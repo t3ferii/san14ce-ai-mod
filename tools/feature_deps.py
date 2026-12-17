@@ -714,6 +714,13 @@ def shared_files(tree):
         return set()
 
 
+def d7_outside(owner_dll, registered, relayed):
+    """True when a NEED_WHITELIST slot would point outside the DLLs the other mods accept by name."""
+    if relayed:
+        registered = {d for d in registered if not d.startswith('SAN14F_')}
+    return bool((owner_dll and owner_dll not in WHITELIST_DLLS) or not registered <= WHITELIST_DLLS)
+
+
 def analyse(root, hooks=True, use_cache=True, policy=None):
     t0 = time.time()
     root = os.path.abspath(root)
@@ -995,8 +1002,10 @@ def analyse(root, hooks=True, use_cache=True, policy=None):
         n = len([1 for _c, ln in sc['d6'] if ln in acts])
         if n:
             d6[m] += n
-    # D7: NEED_WHITELIST rows only from convenience / ccz / combat
+    # D7: NEED_WHITELIST rows only from convenience / ccz / combat (or a SAN14F_ package whose slot holds the convenience module's relay
+    # entry: package_boundary.json relay_entries, docs/PACKAGE_RULES.md 1.9)
     d7 = []
+    relay = {e.get('slot') for e in json.loads(read_text(root, 'development/package_boundary.json') or '{}').get('relay_entries', [])}
     if hooks and not hook_note.startswith('hook edges skipped'):
         regs = collections.defaultdict(list)
         for r in mp.registrations:
@@ -1007,7 +1016,7 @@ def analyse(root, hooks=True, use_cache=True, policy=None):
                 feat = ownmap.get(st['owner'], '')
                 od = man.dll(feat) if feat else ''
                 dl = {d for r in regs.get(st['key'], []) for d in r['dlls']}
-                if (od and od not in WHITELIST_DLLS) or (dl and not dl <= WHITELIST_DLLS):
+                if d7_outside(od, dl, '%s:%s' % (st['owner'], st['key']) in relay):
                     d7.append({'site': st['key'], 'owner': st['owner'], 'feature': feat, 'owner_dll': od, 'registered_in': sorted(dl)})
     # D10: SCCs over feature modules
     graph = collections.defaultdict(set)

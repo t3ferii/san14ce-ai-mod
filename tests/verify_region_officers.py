@@ -1,9 +1,10 @@
+import sys as _s14sys;_s14sys.path.insert(0,str(__import__('pathlib').Path(__file__).resolve().parents[1]/'tools'));from san14_paths import GAME,RUNTIME  # layout-sep 2026-12-11
 import sys as _s, os as _o; _s.path.insert(0, _o.path.dirname(_o.path.abspath(__file__))); import ga_expand  # user 2026-11-05 patch resilience: sources spell addresses as GA(GA_x)
 """Current-file ABI checks; optional bounded PROCESS_VM_READ observation only."""
 from pathlib import Path
 import argparse, ctypes as C, hashlib, json, re, struct, sys
 from ctypes import wintypes as W
-P=Path(__file__).resolve().parents[1]; GAME=P.parent
+P=Path(__file__).resolve().parents[1]; GAME=GAME
 sys.path.insert(0,str(P/'research/ui_atlas'))
 from build_catalog import PE
 SOURCE=P/'build/ui_native_analysis/editor83_b25953386/game.exe.unpacked.exe'   # decoded 1a4a447d image (build_catalog's own SOURCE is the former build)

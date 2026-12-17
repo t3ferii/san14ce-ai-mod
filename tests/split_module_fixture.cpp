@@ -299,15 +299,62 @@ int main(int argc,char **argv) {
         l.published=false;check(!ccz_combat::guards_match(),"the same bytes without our published link fail the guard");
         memcpy(image+l.block,saved,16);l={};check(ccz_combat::guards_match(),"restored entry matches again");
     }
+    {   // 2026-12-12 전법 발동률 균형 (user 「잘작동하네」 on local560; 「모드탭에서 바로적용으로」): the decision, and the CALL 16CC08 going in,
+        // out (original bytes) and in again with the same bytes, as the mod window's combat row kCombatTacticRate does.
+        Obj p=reinterpret_cast<Obj>(0x1000),c=reinterpret_cast<Obj>(0x2000);
+        using tactic_rate_hook::pick;
+        check(pick(true,1,p,p)==nullptr && pick(true,1,p,c)==p,"mode 1: the player reads the computer row, a computer stays there");
+        check(pick(true,2,p,c)==c && pick(true,2,p,p)==p,"mode 2: a computer reads the player row, the player stays there");
+        check(pick(false,1,p,p)==p && pick(false,2,p,c)==p && pick(true,0,p,c)==p && pick(true,3,p,c)==p,"off / no mode = original answer");
+        check(pick(true,1,nullptr,c)==nullptr && pick(true,2,nullptr,c)==nullptr && pick(true,2,p,nullptr)==p,"no player (observer) = original");
+        const unsigned site=0x16CC08u;
+        check(tactic_rate_hook::site_matches(),"tactic roll CALL 330B90 + cmp r13,rax match the captured text");
+        for(unsigned offset:{0u,1u,5u,7u}) {
+            image[site+offset]^=1;check(!tactic_rate_hook::site_matches(),"a changed CALL or compare refuses the tactic-rate hook");image[site+offset]^=1;
+        }
+        const unsigned print_site=0x16CD65u;   // the debug-print CALL 369030 (tactic_roll lines, 2026-12-12 「어느경로로 터졌는지」)
+        check(tactic_rate_hook::print_site_matches(),"tactic roll debug-print CALL 369030 matches the captured text");
+        unsigned char original[8],first[8],print_original[5],print_first[5];memcpy(original,image+site,8);memcpy(print_original,image+print_site,5);
+        const ModFeatures saved=mod_features;
+        mod_features.ai_tactic_order=mod_features.ai_tactic_rate=true;mod_features.ai_tactic_rate_mode=2;
+        check(tactic_rate_hook::prepare()==0 && tactic_rate_hook::publish(),"switched on: the tactic-rate hook goes in");
+        int delta=0;memcpy(&delta,image+site+1,4);
+        check(image[site]==0xE8 && image+site+5+delta!=image+0x330B90u && !memcmp(image+site+5,original+5,3),"the CALL now reaches the relay, the compare stays");
+        memcpy(&delta,image+print_site+1,4);
+        check(image[print_site]==0xE8 && image+print_site+5+delta!=image+0x369030u,"the debug-print CALL reaches the log relay");
+        memcpy(first,image+site,8);memcpy(print_first,image+print_site,5);
+        tactic_rate_hook::restore();
+        check(!memcmp(image+site,original,8) && !memcmp(image+print_site,print_original,5) && tactic_rate_hook::site_matches() &&
+              tactic_rate_hook::print_site_matches(),"switched off: the original bytes are back at both CALLs");
+        check(tactic_rate_hook::prepare()==0 && tactic_rate_hook::publish() && !memcmp(image+site,first,8) && !memcmp(image+print_site,print_first,5),
+              "switched on again: the same hook bytes at both CALLs");
+        tactic_rate_hook::restore();
+        check(!memcmp(image+site,original,8) && !memcmp(image+print_site,print_original,5),"off again: original");
+        image[print_site+2]^=1;
+        check(tactic_rate_hook::prepare()==0 && tactic_rate_hook::publish() && image[site]==0xE8 && !memcmp(image+site,first,8),
+              "a foreign debug-print CALL leaves the rate hook on (only the log lines go)");
+        tactic_rate_hook::restore();image[print_site+2]^=1;
+        check(!memcmp(image+site,original,8) && !memcmp(image+print_site,print_original,5),"and restores cleanly");
+        mod_features.ai_tactic_rate=false;
+        check(tactic_rate_hook::prepare()==0 && tactic_rate_hook::publish() && !memcmp(image+site,original,8) && !memcmp(image+print_site,print_original,5),
+              "switch off at start: nothing written");
+        mod_features=saved;
+    }
     // User 2026-11-02: headless report ABI and its caller must fail closed.
     for(const auto &g:advisor_briefing::guards)for(unsigned offset:{0u,g.size-1}) {
         image[g.rva+offset]^=1;
         bool yielded_scene=(offset==0 && (g.rva==0x6C6B10 || g.rva==0x6C6DD0));
-        check(advisor_briefing_guards_match()==yielded_scene,"only foreign scene-entry prologues yield; every other adviser guard remains strict");
+        // compat1210c: a row listed in guard_prefixes passes when only its tail (past the head) differs (IP StatusColor/Condition).
+        bool tail_tolerated=false;
+        for(const auto &p:advisor_briefing::guard_prefixes)if(p.rva==g.rva && offset>=p.size)tail_tolerated=true;
+        check(advisor_briefing_guards_match()==(yielded_scene || tail_tolerated),"only foreign scene-entry prologues and listed row tails yield; every other adviser guard remains strict");
         if(yielded_scene)check(advisor_briefing::scene_yield,"foreign scene prologue sets the scoped yield flag");
         image[g.rva+offset]^=1;
     }
     check(advisor_briefing_guards_match(),"scene guard mutation restores the original briefing guard state");
+    for(const auto &p:advisor_briefing::guard_prefixes) {   // compat1210c: a foreign byte inside the head still fails
+        image[p.rva+p.size-1]^=1;check(!advisor_briefing_guards_match(),"a byte inside a tolerated row head fails the adviser guard");image[p.rva+p.size-1]^=1;
+    }
     for(const auto &g:diplomacy_intel::guards)for(unsigned offset:{0u,g.size-1}) {
         image[g.rva+offset]^=1;
         check(!diplomacy_intel_guards_match(),"foreign diplomacy code rejects its feature");
@@ -435,7 +482,10 @@ int main(int argc,char **argv) {
         // Core failures stay whole-module rollbacks (--base-failure above: fail_after(3) fails core link 3).
         struct Optional {const char *mode;unsigned step,bit;};
         static const Optional optionals[]={{"--opt-merit",3,2},{"--opt-recruit",4,64},{"--opt-recruit-ai",6,1024},{"--opt-injury",7,128},
-            {"--opt-awards",8,512},{"--opt-loyalty",9,256},{"--opt-expert",10,16}};
+            {"--opt-awards",8,512},{"--opt-loyalty",9,256},{"--opt-expert",10,16},
+            // s53c (2026-12-15, refactor1214-11): merit's own links refused after they were written (step 17). Only merit goes
+            // off; the save host stays, so awards (warehouse sidecar) and the other sidecars keep working.
+            {"--opt-merit-gameplay",17,2}};
         int optional=-1;
         for(unsigned i=0;i<sizeof(optionals)/sizeof(optionals[0]);++i)if(!strcmp(mode,optionals[i].mode))optional=static_cast<int>(i);
         unsigned char loyalty_before[4];memcpy(loyalty_before,image+0x34CB96,sizeof(loyalty_before));
@@ -494,14 +544,18 @@ int main(int argc,char **argv) {
                 }
             };
             const unsigned flags=features();
+            const int failed=optional==7?0:optional;   // --opt-merit-gameplay fails the merit row
             check(base_owned && combat_owned && image[0x304D70]==0xE9,"optional feature failure keeps the shared core links and the combat module published");
             for(unsigned which=0;which<7;++which) {
-                // merit failure also takes the awards warehouse sidecar dependency off (awards need the merit save hosts)
-                const bool expect_off=which==static_cast<unsigned>(optional) || (optional==0 && which==4);
+                // merit failure also takes the awards warehouse sidecar dependency off (awards need the merit save hosts);
+                // a merit gameplay failure (s53c) keeps the save hosts and awards
+                const bool expect_off=which==static_cast<unsigned>(failed) || (optional==0 && which==4);
                 check(published(which)==!expect_off,expect_off?"failed optional feature is taken back":"other optional features stay published");
                 check(((flags&optionals[which].bit)!=0)==!expect_off,expect_off?"failed optional feature is switched off":"other optional features stay on");
             }
             if(optional==0)check(pointer(image,0x13E9A30)==image+0x50DD30,"failed merit takes its save sidecar host back");
+            if(optional==7)check(image[0x3FA342]==0xE8 && pointer(image,0x13E9A30)!=image+0x50DD30 && pointer(image,0x13E9188)!=image+0x50BD20,
+                                 "s53c: failed merit gameplay keeps the save link and the save/load sidecar hosts");
             if(optional==6)check(image[0x2B2A90]!=0xE9 && pointer(image,0x142C748)==image+0x660E20,"failed expert takes its core link and UI slots back");
         }
         check(combat_owned==!(combat_guard || combat_failure || both),"combat failure affects combat ownership only");

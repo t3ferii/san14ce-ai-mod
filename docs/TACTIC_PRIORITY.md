@@ -34,7 +34,7 @@
 | GA_145B8D8 | VT | GA_7E18E0 |
 | GA_145B8C0 | VT | GA_7DC200 |
 | GA_7EE1C4 | CALL | GA_1EDC30 |
-플래그 모두 `LF_C`. SAN14_Convenience.dll 소유, SAN14_Layout.dll 재빌드 불필요. 새 행 없음. ccz 대화창 포인터(13AC588 등)는 더 이상 쓰지 않는다(`split_pointer_enabled`는 `ccz_sprites`만).
+플래그 모두 `LF_C`. SAN14F_tactics.dll 소유(2026-12-16부터), SAN14_Layout.dll 재빌드 불필요. 새 행 없음. ccz 대화창 포인터(13AC588 등)는 더 이상 쓰지 않는다(`split_pointer_enabled`는 `ccz_sprites`만).
 
 ## 5. 세이브별 기억 사이드카 v2
 - 확장자 `.tactics`. 30040바이트: `"TPRM\2\0\0\0"` 8 + binding 32 + 6000인 × 5(진형 1 + 전법 3 + flags 1). flags bit0 = 출진 기억, 다른 비트는 범위 오류.

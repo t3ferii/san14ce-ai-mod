@@ -1,3 +1,4 @@
+import sys as _s14sys;_s14sys.path.insert(0,str(__import__('pathlib').Path(__file__).resolve().parents[1]/'tools'));from san14_paths import GAME,RUNTIME  # layout-sep 2026-12-11
 import sys as _s, os as _o; _s.path.insert(0, _o.path.dirname(_o.path.abspath(__file__))); import ga_expand  # user 2026-11-05 patch resilience: sources spell addresses as GA(GA_x)
 """Read-only Steam identity, decoded/captured bytes, ABI, hook and catalog checks.
 Steam .text is encrypted on disk; this explicitly distinguishes saved runtime
@@ -6,7 +7,7 @@ bytes from a fresh live-game verification. No game launch, live read or write.
 from pathlib import Path
 import hashlib,json,re,struct,sys
 P=Path(__file__).resolve().parents[1]
-steam=(P.parent/'SAN14CE_KO.exe').read_bytes()
+steam=(GAME/'SAN14CE_KO.exe').read_bytes()
 decoded=(P/'build/ui_native_analysis/editor83_b25953386/game.exe.unpacked.exe').read_bytes()
 captured=(P/'build/ui_native_analysis/fixture/1a4a447d_text.bin').read_bytes()
 def sections(data):
@@ -73,16 +74,27 @@ ok('thread_local path_count_core::Force force' in source and 'AcquireSRWLockExcl
 ok('~' not in source,'no loader-lock TLS destructor logger')
 progress=(P/'src/native_progress.inl').read_text(encoding='utf-8')
 ok(progress.count('services::run_progress_flush();')==1 and progress.index('services::run_progress_flush();')>progress.index('__finally {progress_sample=previous;}'),'flush after original root return and TLS scope restoration')
-ok('services::progress_flush.add("path_count",&path_count::flush,nullptr,10)' in (P/'src/module_table_convenience.inl').read_text(encoding='utf-8'),'path_count joins the progress-flush service (W6-D)')
+# Refactor s54d (2026-12-15, docs/PACKAGE_RULES.md 1.7): the module lives in SAN14F_perf.dll; its flush joins the same service as a Host entry.
+perf=(P/'src/package_perf.cpp').read_text(encoding='utf-8')
+table=(P/'src/module_table_convenience.inl').read_text(encoding='utf-8')
+ok('void __cdecl path_count_flush() {path_count::flush();}' in perf and '{sizeof(San14CoreTickV1),"path_count",10,nullptr,&path_count_flush}' in perf and
+   'host->ext_add("path_count",SAN14_EXT_CORE_PROGRESS_FLUSH,san14_core_ext_version,&path_count_tick,sizeof(path_count_tick))<=0)return false;' in perf and
+   '"progress_flush","path_count"' not in table and 'progress_flush.add("path_count"' not in table,'path_count joins the progress-flush service (W6-D)')
 from hub_text import hub_text   # 2026-11-16 multi-unit refactor: hub = native_core.inl + native_patch_core.inl + native_adapter.cpp
 adapter=hub_text(P)
 import registry_text as R   # W5: includes come from the generated per-DLL lists
-ok(R.unity().count('#include "native_path_count.inl"')==1 and R.unity_index('native_path_count.inl')<R.unity_index('native_progress.inl'),'one include before root wrapper')
+ok(R.unity().count('#include "native_path_count.inl"')==0 and R.hosts('native_path_count.inl')==[] and perf.count('#include "native_path_count.inl"')==1 and
+   perf.index('#include "native_path_fast.inl"')<perf.index('#include "native_path_count.inl"'),'one include, in the package, after path_fast (its active flag)')
 split=(P/'src/native_split_install.inl').read_text(encoding='utf-8')
 # User/Claude 2026-10-25: path_fast and path_count share 183A30; successful fast install owns it.
 import registry_text as R
-ok('static void split_path_count_install() {\n    if(path_fast::active)log_event("path_count_skipped_path_fast");\n    else path_count::install(progress_native_active && progress_native_profile,[]() {return progress_sample!=nullptr;});\n}' in split and
-   'split_path_count_install()' in R.row('path_count') and '!defined(NO_RUNTIME_LOG)' in R.cond('path_count'),'diagnostic install preserves root TLS identity and skips occupied 183A30')
+# s54d: the two convenience values (force-AI profile, the calling thread's timed root) come through core.runtime, read at install and at every search.
+ok('bool path_count_install() {\n    if(path_fast::active)log_event("path_count_skipped_path_fast");\n    else path_count::install(services::progress_profile_on(),[]() {return services::progress_scope_on();});\n    return true;\n}' in perf and
+   '"path-count","path_count",&package_core::run<&path_count_install>' in perf and 'static void split_path_count_install()' not in split and
+   'package_rows::install("path_count")' in R.row('path_count') and '!defined(NO_RUNTIME_LOG)' in R.cond('path_count'),'diagnostic install preserves root TLS identity and skips occupied 183A30')
+ok('static bool __cdecl progress_profile() {return progress_native_active && progress_native_profile;}' in split and
+   'static bool __cdecl progress_scope() {return progress_sample!=nullptr;}' in split and 'r.progress_profile=&progress_profile;r.progress_scope=&progress_scope;' in split,
+   'core.runtime lends the same profile flag and thread root the convenience install passed')
 # 2026-11-16: the three catalogs are generated from development/installer_map.json (v15.9+); the note text was rewritten there
 # (용도/필요/주의 form), so label and note come from that row. Group, section, key and default 0 stay exact.
 row=next(r for r in json.loads((P/'development/installer_map.json').read_text(encoding='utf-8-sig'))['items'] if r['key']=='path_count')

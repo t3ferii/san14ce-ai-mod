@@ -9,9 +9,10 @@ after us. Our bank number is chosen at install time from free numbers.
   python tools/traits9_layout.py extract   -> research/traits9/layout_patch/
   python tools/traits9_layout.py selftest  (no game files are written)
 """
+import sys as _s14sys;_s14sys.path.insert(0,str(__import__('pathlib').Path(__file__).resolve().parents[1]/'tools'));from san14_paths import GAME,RUNTIME  # layout-sep 2026-12-11
 from pathlib import Path
 import base64,hashlib,json,re,struct,sys
-P=Path(__file__).resolve().parents[1];G=P.parent
+P=Path(__file__).resolve().parents[1];G=GAME
 OUT=P/'research/traits9/layout_patch'
 BANK_CHOICES=list(range(30,23,-1))  # 30..24; 31 is the face editor default.
 

@@ -31,6 +31,10 @@
  ],
  "ini": [
   {
+   "section": "compat",
+   "key": "drag_learn"
+  },
+  {
    "section": "officer_ui",
    "key": "drag_learn"
   },
@@ -48,6 +52,11 @@
    {
     "section": "officer_ui",
     "key": "drag_learn_multi",
+    "retired": true
+   },
+   {
+    "section": "compat",
+    "key": "drag_learn",
     "retired": true
    }
   ]
@@ -70,7 +79,7 @@
    "key": "GA_7423B5",
    "kind": "call",
    "via": "direct",
-   "dll": "convenience",
+   "dll": "SAN14F_tactics",
    "owner": "drag_learn",
    "len": 5,
    "policy": "refuse_if_changed",
@@ -80,7 +89,7 @@
    "key": "GA_74A405",
    "kind": "jump",
    "via": "direct",
-   "dll": "convenience",
+   "dll": "SAN14F_tactics",
    "owner": "drag_learn",
    "len": 9,
    "policy": "refuse_if_changed",
@@ -90,7 +99,7 @@
    "key": "GA_74A574",
    "kind": "jump",
    "via": "direct",
-   "dll": "convenience",
+   "dll": "SAN14F_tactics",
    "owner": "drag_learn",
    "len": 12,
    "policy": "refuse_if_changed",
@@ -100,7 +109,7 @@
    "key": "GA_74A5E9",
    "kind": "jump",
    "via": "direct",
-   "dll": "convenience",
+   "dll": "SAN14F_tactics",
    "owner": "drag_learn",
    "len": 7,
    "policy": "refuse_if_changed",
@@ -110,7 +119,7 @@
    "key": "GA_74C5E8",
    "kind": "jump",
    "via": "direct",
-   "dll": "convenience",
+   "dll": "SAN14F_tactics",
    "owner": "drag_learn",
    "len": 5,
    "policy": "refuse_if_changed",
@@ -120,7 +129,7 @@
    "key": "GA_74C62A",
    "kind": "jump",
    "via": "direct",
-   "dll": "convenience",
+   "dll": "SAN14F_tactics",
    "owner": "drag_learn",
    "len": 6,
    "policy": "refuse_if_changed",
@@ -135,7 +144,7 @@
     "cond": "defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)",
     "off_id": 0,
     "wanted": "mod_features.drag_learn",
-    "install": "(drag_learn::install(),true)",
+    "install": "package_rows::install(\"drag_learn\")",
     "refused": "",
     "after": [],
     "seq": 240

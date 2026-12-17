@@ -157,6 +157,21 @@ function Get-GameBuildLayoutOff {
     } catch {}
     return @()
 }
+# compat1210 (user 2026-12-10, gallery mods): an integer key of another mod's ini (the Layout peer rules read the same files the same
+# way, GetPrivateProfileInt with a fallback); a missing file or key gives the fallback.
+function Get-ForeignIniInt([string]$Path,[string]$Section,[string]$Key,[int]$Fallback) {
+    if(-not [IO.File]::Exists($Path)){return $Fallback}
+    $taskIn=$false
+    foreach($taskLine in [IO.File]::ReadAllLines($Path)) {
+        $taskText=$taskLine.Trim()
+        if($taskText -match '^\[(.+)\]$'){$taskIn=($Matches[1].Trim() -ieq $Section);continue}
+        if($taskIn -and $taskText -match '^([^=;#]+)=(.*)$' -and $Matches[1].Trim() -ieq $Key) {
+            $taskValue=0;if([int]::TryParse((($Matches[2].Trim()) -split '[\s;]')[0],[ref]$taskValue)){return $taskValue}
+            return $Fallback
+        }
+    }
+    return $Fallback
+}
 function Get-TraitLayoutPlan($State,$Patch,[bool]$Install,$FeatureValues=$null) {
     # Returns the index/bank writes. Nothing is written here.
     $taskIndexPath=Join-Path $taskGame '0002\ScreenLayout.rdb'
@@ -195,6 +210,19 @@ function Get-TraitLayoutPlan($State,$Patch,[bool]$Install,$FeatureValues=$null) 
     $taskTraceOnly=$null -ne $FeatureValues
     foreach($taskKey in 'groups.diagnostics','diagnostics.ai_trace','diagnostics.ai_trace_original') {if(-not $taskTraceOnly){break};$taskTraceOnly=$FeatureValues.Contains($taskKey) -and $FeatureValues[$taskKey] -ne 0}
     $taskSpeedOn=$null -eq $FeatureValues -or (-not $taskTraceOnly -and $FeatureValues['groups.convenience'] -ne 0 -and (-not $FeatureValues.Contains('game_flow.speed_buttons') -or $FeatureValues['game_flow.speed_buttons'] -ne 0))
+    # compat1210: the integrated patch's progress-speed module (통합편의 ProgressSpeedModule, the Layout speed_buttons peer rule) ships its
+    # own record of the speed popup (301526D7). Detected on and [compat] speed_buttons not 1 (default 0 = theirs): our four speed records
+    # stay out so theirs keeps working; 1 = ours (Layout switches their key off at the next start).
+    $taskForeignSpeed=(Get-ForeignIniInt (Join-Path $taskGame 'SAN14Mods\modules\IntegratedConvenience_GreenlandCompat.ini') 'Mod' 'Enabled' 0) -ne 0 -and
+        (Get-ForeignIniInt (Join-Path $taskGame 'San14ModSettings.ini') 'Convenience' 'ProgressSpeedModule' 0) -ne 0
+    # compat1210h: a missing [compat] speed_buttons = the installer default 1 (ours), as Layout reads it (an ini not yet normalized by Apply).
+    $taskSpeedTheirs=$null -ne $FeatureValues -and $FeatureValues.Contains('compat.speed_buttons') -and $FeatureValues['compat.speed_buttons'] -eq 0
+    if($taskSpeedOn -and $taskForeignSpeed -and $taskSpeedTheirs){$taskSpeedOn=$false}
+    # compat1212-13 (user 2026-12-12 「더 쉬운길로 가자 … 글자는 안넣어도 돼」): 통합패치 31번 주메뉴 그래픽 swaps nine records, our speed
+    # atlas 301526D7 among them, and its installer puts none in while one belongs to another mod. The atlas and its sprite table
+    # FEA5F28C (our ×4·×8 pictures) are never applied now: the new buttons wear the native >>> art (native_speed_buttons.inl kFastRow).
+    # Only the popup (nodes 8..11) and HUD records stay ours; 31번 reads neither. An older install's two entries are put back.
+    $taskSpeedArtKeys=@([uint32]0x301526D7,[uint32]0xFEA5F28CL)
     # user 2026-11-09 (PW36b): the two auto-command toggles own the main-screen layout 00_02_00_mein_pk (both KTIDs).
     # local17: the keys default off, so a missing key keeps the records out (rule: off = original screen). No feature values at all
     # (fixtures, Restore) keeps the local16 meaning: every record of the bank.
@@ -208,13 +236,39 @@ function Get-TraitLayoutPlan($State,$Patch,[bool]$Install,$FeatureValues=$null) 
     # (12_01_01_help_offset_04_en, A8EDFDA8) belong to [officer_ui] officer_filter. Code default off: a missing key keeps them out.
     $taskOfficerKeys=@([uint32]0xA3B4A82EL,[uint32]0xA8EDFDA8L,[uint32]0x52337EC8L)
     $taskOfficerOn=$null -eq $FeatureValues -or (-not $taskTraceOnly -and $FeatureValues['groups.convenience'] -ne 0 -and $FeatureValues.Contains('officer_ui.officer_filter') -and $FeatureValues['officer_ui.officer_filter'] -ne 0)
-    # 2026-11-05 local3: the four nine-slot trait records follow the EXE build only (the ini / group switches keep their earlier
-    # behaviour for these records: they stay applied; a follow-up decision, see docs/HISTORY.md section 12).
+    # v18.1 (user 2026-12-10 pub1210-2 「개성이 5개 이하면 원작창처럼 보여주고 개성 6개 이상 9개 이하면 확장판처럼」, 「개성 6개
+    # 이상일때 이미 있는거 쓰면 좋잖아」): the four nine-slot detail-tab records (basic 9EA0EB77/F1D669AF, ability 49F89AB3/7C471B31)
+    # shrank the original five trait labels for every officer, also with the nine-slot code off. They are never applied now: the
+    # detail tabs keep the original layout and traits9_screens (local237) draws nine markers at run time only for an officer with
+    # six or more traits. The records stay in the patch so an older install's entries are still put back (docs/V18_1_FIX.md 2).
     $taskTraits9Keys=@([uint32]0x49F89AB3,[uint32]0x7C471B31,[uint32]0x9EA0EB77L,[uint32]0xF1D669AFL)
-    $taskBuildOff=@(Get-GameBuildLayoutOff)
-    $taskTraits9On=$taskBuildOff -notcontains 'traits9'
-    if($Install -and $taskBuildOff -contains 'traits9'){$taskPlan.Messages+='이 게임 빌드에서는 개성 9칸 기능이 꺼져 있어 개성 9칸 화면 자료(4개)를 적용하지 않습니다.'}
+    $taskTraits9On=$false
     if($null -ne $taskRecords) {
+        # v18.1 (docs/V18_1_FIX.md 1): an install whose record is gone (AI_TacticsMod folder deleted) left entries of an older release
+        # in a mod bank. A bank file whose hash is one of the eight bank files this mod ever published (every dist ZIP's
+        # traits9_layout.json bank_sha256, v11.32..v18) is ours: each patch KTID that points into it goes back to its original entry.
+        $taskPublishedBanks=@('9971ef99a075ceddb7fb0c5f73f3483128773aa2fd2676c6a020ae2fdbef4120','4340239ef44acb3b3ea949e58c89f9a9c1563248f0bae9d303bbe3970152adcb',
+            'd621db0ff519b5644d6c9fbee87d7272c7dd6d9ab2cab8a6f0eacf1163a47d98','8e222bf07a8e751e53748443c0bf4dcb1594ccf657414201903796ea25c8b33e',
+            'c33532ef92d01f976df5c8e3f44abead81191abbeb1e32665462b376c3fd642a','ee0b60bf9fbc108661298ccf8be3d27e4c348b49fa4d4c43c250fa027fc0725e',
+            'cfeaf0442ba39006fbdeb92c6541e69688c268dd1a22b1276e9c660bbfe7860c','82c0bba9e2a0c8309a15bb1bb69e250221f3cdeddb5976a8308bea32b2fb067e')
+        if($null -ne $Patch.bank_sha256){$taskPublishedBanks+=@($Patch.bank_sha256)}
+        foreach($taskCandidate in 24..31) {
+            $taskFile=Get-LayoutBankPath $taskCandidate
+            if(-not [IO.File]::Exists($taskFile)){continue}
+            $taskHash=Get-Digest $taskFile
+            if($taskPublishedBanks -notcontains $taskHash){continue}
+            $taskHit=$false
+            foreach($taskRecord in $taskRecords) {
+                $taskKtid=[uint32]$taskRecord.ktid
+                if(-not $taskIndex.ByKtid.ContainsKey($taskKtid) -or $taskIndex.ByKtid[$taskKtid] -lt 0){continue}
+                $taskAt=$taskIndex.ByKtid[$taskKtid];$taskCurrentLocator=Get-LayoutLocator $taskIndex.Entries[$taskAt]
+                if(-not $taskCurrentLocator -or [long]($taskCurrentLocator.Split(':')[2]) -ne $taskCandidate){continue}
+                $taskRestore=Get-LayoutRestoreEntry $taskRecord $taskPrevious $Patch
+                if($null -eq $taskRestore){continue}
+                $taskIndex.Entries[$taskAt]=$taskRestore;$taskHit=$true
+            }
+            if($taskHit -and -not (@($taskReleased | ForEach-Object { [long]$_.Bank }) -contains [long]$taskCandidate)){$taskReleased+=@{Bank=[long]$taskCandidate;Hash=$taskHash}}
+        }
         # Restore without (or with a stale) layout record: our entries are recognised by
         # their exact patch locator (offset:size) in any mod bank 24..31. Other mods'
         # entries never carry these locators, so they stay byte-for-byte.
@@ -274,7 +328,7 @@ function Get-TraitLayoutPlan($State,$Patch,[bool]$Install,$FeatureValues=$null) 
         if($null -eq $taskBank) {
             $taskPlan.Messages+='비어 있는 ScreenLayout 번호(24~30)가 없어 개성 9칸 화면 확장을 건너뜁니다.'
         } else {
-            $taskSelected=@($taskRecords | Where-Object {($taskCczOn -or $taskCczKeys -notcontains [uint32]$_.ktid) -and ($taskSpeedOn -or $taskSpeedKeys -notcontains [uint32]$_.ktid) -and ($taskAutoOn -or $taskAutoKeys -notcontains [uint32]$_.ktid) -and ($taskTraits9On -or $taskTraits9Keys -notcontains [uint32]$_.ktid) -and ($taskOfficerOn -or $taskOfficerKeys -notcontains [uint32]$_.ktid)})
+            $taskSelected=@($taskRecords | Where-Object {($taskCczOn -or $taskCczKeys -notcontains [uint32]$_.ktid) -and ($taskSpeedOn -or $taskSpeedKeys -notcontains [uint32]$_.ktid) -and $taskSpeedArtKeys -notcontains [uint32]$_.ktid -and ($taskAutoOn -or $taskAutoKeys -notcontains [uint32]$_.ktid) -and ($taskTraits9On -or $taskTraits9Keys -notcontains [uint32]$_.ktid) -and ($taskOfficerOn -or $taskOfficerKeys -notcontains [uint32]$_.ktid)})
             $taskResult=Set-TraitLayout $taskIndex $taskSelected $taskBank
             if($taskResult.Skipped.Count){$taskPlan.Messages+=('다른 모드가 바꾼 무장 화면 {0}개는 그대로 두었습니다. 해당 화면의 개성은 5칸으로 표시됩니다.' -f $taskResult.Skipped.Count)}
             if($taskResult.Applied.Count) {
@@ -294,6 +348,83 @@ function Get-TraitLayoutPlan($State,$Patch,[bool]$Install,$FeatureValues=$null) 
 # v15.18 (user 2026-11-14 "앞으론 용량커지니까 지우고 되돌릴때도 깃헙에서 받으면 되는거아냐"): the 4계절 data under AI_TacticsMod\data\season
 # (SAN14_ModPack.dll / season bake) goes with the mod. Restore removes it; Apply removes files the new package no longer lists.
 # A rollback runs Restore first, and the older package is downloaded from GitHub again. A development checkout (src or .git) is never touched.
+# Duel motion bind (2026-12-17 user 「자료 고쳐서 묶고」, 「모드 해제할때 정상으로 되돌아가기만하면 되지뭐」, 「그대로 색인 방식으로 설치까지
+# 진행해」; docs/MANUAL_DUEL.md 10-27 / 10-28): the package's duel_motion.json (tools/motion/duelbind.py) names, per index file of
+# 0002 (KIDSSystemResource: the person motion sets and their nodes; RRPreview: the retimed clips), a bank file of ours (bin30) and
+# index entries: one that replaces an original entry (original_entry = its exact bytes) or a new one (original_entry null, added
+# at the end). Original bank files are never written. Removal puts every original entry's bytes back, takes the added entries out
+# and deletes our bank files, with no install record. accept_entries / accept_bank_sha256 = an older bind of ours, replaced on
+# install and removed on removal. An entry or bank that is none of these (a game update, another mod) stops the whole bind on
+# install (the duel DLL then keeps to the motions every set has) and is left alone on removal. Nothing is written here.
+function Get-MotionBindPlan([bool]$Install) {
+    $taskPlan=@{Writes=@{};Deletes=@();Messages=@()}
+    $taskJson=Join-Path $taskPayload 'duel_motion.json'
+    if(-not [IO.File]::Exists($taskJson)){return $taskPlan}
+    $taskBind=Get-Content -LiteralPath $taskJson -Raw -Encoding UTF8 | ConvertFrom-Json
+    if($taskBind.format -eq 1){$taskGroups=@([pscustomobject]@{index=$taskBind.index;file='duel_motion.bin';bank=$taskBind.bank;bank_sha256=$taskBind.bank_sha256;records=$taskBind.records})}
+    elseif($taskBind.format -eq 2){$taskGroups=@($taskBind.indexes)}
+    else{throw '일기토 동작 자료의 형식을 모릅니다.'}
+    $taskWork=@();$taskForeign=$false;$taskChanged=$false
+    foreach($taskGroup in $taskGroups) {
+        if($taskGroup.index -cnotmatch '^[A-Za-z0-9]+$'){throw '일기토 동작 자료의 색인 이름이 올바르지 않습니다.'}
+        $taskFile=Join-Path $taskPayload $taskGroup.file
+        if((Get-Digest $taskFile) -ne $taskGroup.bank_sha256){throw '일기토 동작 자료의 검사가 실패했습니다.'}
+        $taskIndexPath=Join-Path $taskGame ('0002\'+$taskGroup.index+'.rdb')
+        $taskBankPath=Join-Path $taskGame ('0002\'+$taskGroup.index+'.rdb.bin'+[long]$taskGroup.bank)
+        if(-not [IO.File]::Exists($taskIndexPath)){if($Install){$taskForeign=$true};continue}
+        $taskIndex=Read-LayoutIndex ([IO.File]::ReadAllBytes($taskIndexPath))
+        $taskBankHash=Get-Digest $taskBankPath
+        $taskBankOurs=($taskBankHash -eq $taskGroup.bank_sha256) -or ($null -ne $taskBankHash -and @($taskGroup.accept_bank_sha256) -contains $taskBankHash)
+        if($Install -and $null -ne $taskBankHash -and -not $taskBankOurs){$taskForeign=$true}
+        $taskTouched=$false
+        foreach($taskRecord in $taskGroup.records) {
+            $taskKtid=[uint32]$taskRecord.ktid
+            $taskPatched=[Convert]::FromBase64String($taskRecord.patched_entry)
+            $taskOriginal=if($taskRecord.original_entry){[Convert]::FromBase64String($taskRecord.original_entry)}else{$null}
+            $taskAt=-1;$taskCount=0
+            for($taskI=0;$taskI -lt $taskIndex.Entries.Count;$taskI++){if((Get-LayoutKtid $taskIndex.Entries[$taskI]) -eq $taskKtid){$taskAt=$taskI;$taskCount++}}
+            if($taskCount -gt 1){if($Install){$taskForeign=$true};continue}
+            $taskNow=if($taskAt -ge 0){$taskIndex.Entries[$taskAt]}else{$null}
+            $taskIsPatched=$null -ne $taskNow -and (Test-SameBytes $taskNow $taskPatched)
+            $taskIsOld=$false
+            if($null -ne $taskNow -and -not $taskIsPatched){foreach($taskText in @($taskRecord.accept_entries)){if($taskText -and (Test-SameBytes $taskNow ([Convert]::FromBase64String($taskText)))){$taskIsOld=$true}}}
+            $taskIsOriginal=if($null -eq $taskOriginal){$null -eq $taskNow}else{$null -ne $taskNow -and (Test-SameBytes $taskNow $taskOriginal)}
+            if($Install) {
+                if($taskIsPatched){continue}
+                if(-not $taskIsOld -and -not $taskIsOriginal){$taskForeign=$true;continue}
+                if($null -eq $taskNow){$taskIndex.Entries.Add($taskPatched)}else{$taskIndex.Entries[$taskAt]=$taskPatched}
+                $taskTouched=$true
+            } elseif($taskIsPatched -or $taskIsOld) {
+                if($null -eq $taskOriginal){$taskIndex.Entries.RemoveAt($taskAt)}else{$taskIndex.Entries[$taskAt]=$taskOriginal}
+                $taskTouched=$true
+            }
+        }
+        $taskWork+=@{IndexPath=$taskIndexPath;BankPath=$taskBankPath;File=$taskFile;Index=$taskIndex;Touched=$taskTouched;BankHash=$taskBankHash;BankOurs=$taskBankOurs;Group=$taskGroup}
+    }
+    if($Install -and $taskForeign) {
+        $taskPlan.Messages+='일기토 동작 자료(0002의 색인 또는 bin30)가 알려진 원본과 달라 동작 묶기를 건너뜁니다.'
+        return $taskPlan
+    }
+    foreach($taskItem in $taskWork) {
+        if($taskItem.Touched){$taskPlan.Writes[$taskItem.IndexPath]=Build-LayoutIndex $taskItem.Index;$taskChanged=$true}
+        if($Install){if($taskItem.BankHash -ne $taskItem.Group.bank_sha256){$taskPlan.Writes[$taskItem.BankPath]=[IO.File]::ReadAllBytes($taskItem.File);$taskChanged=$true}}
+        elseif($taskItem.BankOurs){$taskPlan.Deletes+=$taskItem.BankPath;$taskChanged=$true}
+    }
+    if($taskChanged) {
+        if($Install){$taskPlan.Messages+='일기토 동작을 모든 무장에게 묶었습니다(0002의 색인 2개와 bin30, 해제하면 원본으로 돌아갑니다).'}
+        else{$taskPlan.Messages+='일기토 동작 자료(0002의 색인)를 원본으로 되돌렸습니다.'}
+    }
+    return $taskPlan
+}
+# The bind's writes ride the layout plan: the same backup, atomic writes and put-back on failure. A bind that cannot be read never
+# stops an install or a removal.
+function Add-MotionBindPlan($Plan,[bool]$Install) {
+    try {$taskMotion=Get-MotionBindPlan $Install}
+    catch {$Plan.Messages+=('일기토 동작 자료를 처리하지 못해 건너뜁니다: '+$_.Exception.Message);return}
+    foreach($taskPath in @($taskMotion.Writes.Keys)){$Plan.Writes[$taskPath]=$taskMotion.Writes[$taskPath]}
+    $Plan.Deletes=@($Plan.Deletes)+@($taskMotion.Deletes)
+    $Plan.Messages=@($Plan.Messages)+@($taskMotion.Messages)
+}
 function Remove-SeasonData($Keep) {
     $taskSeason=Join-Path $taskProject 'data\season'
     if(-not [IO.Directory]::Exists($taskSeason)){return}
@@ -308,14 +439,75 @@ function Remove-SeasonData($Keep) {
     if([IO.Directory]::GetFileSystemEntries($taskSeason).Length -eq 0){try{[IO.Directory]::Delete($taskSeason)}catch{}}
     if($taskRemoved){Write-Host ('4계절 자료 {0}개를 지웠습니다(AI_TacticsMod\data\season).' -f $taskRemoved)}
 }
+# v18.1 (user 2026-12-10 pub1210-1 「AI 모드 V18버전으로 업데이트 했는데 왜 설치/적용이 안되지? 그 전버전은 잘 됐었는데」,
+# docs/V18_1_FIX.md 1): another mod that replaced or deleted dinput8.dll, a changed or missing own module, or a deleted AI_TacticsMod
+# folder (no install record) used to stop both update and removal. Every loader this mod ever shipped carries the chain file name
+# as a UTF-16 string (all 129 released dinput8.dll checked; none of 1,024 DLLs under reference_mod does), so the manager finds its
+# own loader by content wherever another mod moved it, never chains its own loader (no load cycle), and backs up instead of refusing.
+$taskLoaderMarker=[Text.Encoding]::GetEncoding(28591).GetString([Text.Encoding]::Unicode.GetBytes('SAN14_AI_PreviousInput.dll'))
+function Test-AiLoaderBytes([byte[]]$Bytes){return $null -ne $Bytes -and [Text.Encoding]::GetEncoding(28591).GetString($Bytes).Contains($taskLoaderMarker)}
+function Test-AiLoader([string]$Path){if(-not [IO.File]::Exists($Path)){return $false};return Test-AiLoaderBytes ([IO.File]::ReadAllBytes($Path))}
+function Get-AiLoaderPlan([string[]]$OwnNames) {
+    # Kind: own = dinput8.dll is a loader of this mod (any version); missing = no dinput8.dll; nested = another mod's dinput8.dll
+    # loads our loader under another name (old fog loader: SAN14_Fog43_PreviousInput.dll), so only that file is updated;
+    # foreign = another mod's dinput8.dll replaced ours without keeping it, so it becomes the chained previous DLL.
+    $plan=[ordered]@{Kind='own';Path=$taskTarget;Name='dinput8.dll';ChainJunk=$false}
+    # A chain file that is itself our loader would load itself again: it is backed up and dropped.
+    if([IO.File]::Exists($taskChain) -and (Test-AiLoader $taskChain)){$plan.ChainJunk=$true}
+    if(Test-AiLoader $taskTarget){return [pscustomobject]$plan}
+    if(-not [IO.File]::Exists($taskTarget)){$plan.Kind='missing';return [pscustomobject]$plan}
+    $chainName=[IO.Path]::GetFileName($taskChain)
+    $alias=@(Get-ChildItem -LiteralPath $taskGame -Filter '*.dll' -File | Where-Object {
+        $_.Name -ne 'dinput8.dll' -and $_.Name -ne $chainName -and $OwnNames -notcontains $_.Name -and $_.Length -lt 16MB -and (Test-AiLoader $_.FullName) })
+    if($alias.Count -gt 1){throw ('다른 모드가 dinput8.dll을 바꾼 뒤 AI 모드 로더가 여러 이름('+(@($alias | ForEach-Object {$_.Name}) -join ', ')+')으로 남아 있어 자동으로 고치지 않습니다.')}
+    if($alias.Count -eq 1) {
+        $plan.Kind='nested';$plan.Path=$alias[0].FullName;$plan.Name=$alias[0].Name
+        # A chain file that is a copy of the other mod's dinput8.dll would load our loader again through it: dropped too.
+        if([IO.File]::Exists($taskChain) -and (Get-Digest $taskChain) -eq (Get-Digest $taskTarget)){$plan.ChainJunk=$true}
+        return [pscustomobject]$plan
+    }
+    $plan.Kind='foreign';return [pscustomobject]$plan
+}
+function New-ManagerBackup([string]$Prefix,$Files) {
+    $root=[IO.Path]::GetFullPath((Join-Path $taskProject 'backup'))
+    $dir=[IO.Path]::GetFullPath((Join-Path $root ($Prefix+[Guid]::NewGuid().ToString('N'))))
+    if(-not $dir.StartsWith($root+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){throw '백업 경로 오류입니다.'}
+    [void][IO.Directory]::CreateDirectory($dir)
+    foreach($f in $Files.Keys){if($null -ne $Files[$f]){[IO.File]::WriteAllBytes((Join-Path $dir ([IO.Path]::GetFileName($f))),$Files[$f])}}
+    return $dir
+}
+# 리팩토링 2단계 (2026-12-14): feature packages SAN14F_<id>.dll (src/package_api.h) are optional modules like SAN14_Host.dll, and
+# AI_TacticsMod\load_list.ini ([packages] name=1/0, src/load_list.h) names the installed ones for the loader. Apply writes it from the
+# package's SAN14F_ files, keeping a 0 (switched off) that the file already holds; Restore deletes it. No package = no file.
+$taskPackageModules=@('SAN14F_advisor.dll','SAN14F_caravan_stay.dll','SAN14F_duel.dll','SAN14F_hire.dll','SAN14F_info.dll','SAN14F_merit.dll','SAN14F_name_lookup.dll','SAN14F_modpack.dll','SAN14F_perf.dll','SAN14F_personnel.dll','SAN14F_quick.dll','SAN14F_tactics.dll')
+$taskLoadList=Join-Path $taskProject 'load_list.ini'
+function Get-LoadListBytes([string[]]$Names) {
+    $packages=@($taskPackageModules | Where-Object { $Names -contains $_ })
+    if($packages.Count -eq 0){return $null}
+    $old=@{}
+    if([IO.File]::Exists($taskLoadList)) {
+        $raw=[IO.File]::ReadAllBytes($taskLoadList)
+        $text=if($raw.Length -ge 2 -and $raw[0] -eq 0xFF -and $raw[1] -eq 0xFE){[Text.Encoding]::Unicode.GetString($raw,2,$raw.Length-2)}else{[Text.Encoding]::UTF8.GetString($raw).TrimStart([char]0xFEFF)}
+        foreach($line in ($text -split "`r?`n")){if($line -match '^\s*(SAN14F_[A-Za-z0-9_]+\.dll)\s*=\s*([01])\s*$' -and -not $old.ContainsKey($Matches[1])){$old[$Matches[1]]=$Matches[2]}}
+    }
+    $lines=@('[packages]')
+    foreach($name in $packages){$lines+=($name+'='+$(if($old.ContainsKey($name)){$old[$name]}else{'1'}))}
+    return [byte[]](@(0xFF,0xFE)+[Text.Encoding]::Unicode.GetBytes(($lines -join "`r`n")+"`r`n"))
+}
+function Test-SameBytes([byte[]]$A,[byte[]]$B) {
+    if($null -eq $A -or $null -eq $B){return $null -eq $A -and $null -eq $B}
+    if($A.Length -ne $B.Length){return $false}
+    for($i=0;$i -lt $A.Length;$i++){if($A[$i] -ne $B[$i]){return $false}}
+    return $true
+}
 function Invoke-SplitPackage {
     Assert-GameClosed
-    $taskAllowed=@('SAN14_CombatAI.dll','SAN14_Convenience.dll','SAN14_CCZ.dll','SAN14_Layout.dll','SAN14_ModPack.dll','SAN14_Multiplay.dll','SAN14_ScenarioEditor.dll','SAN14_전법설명.txt')+$taskLegacyLayout
+    $taskAllowed=@('SAN14_CombatAI.dll','SAN14_Convenience.dll','SAN14_CCZ.dll','SAN14_Layout.dll','SAN14_ModPack.dll','SAN14_Multiplay.dll','SAN14_ScenarioEditor.dll','SAN14_Host.dll','SAN14_전법설명.txt')+$taskLegacyLayout+$taskPackageModules
     # 2026-11-01 user: 조조전 탭 = SAN14_CCZ.dll (v15+). Optional in a package; older packages do not know the
     # name, so a restore drops it from the record it leaves (the file itself is deleted) for an older Apply.
     # 2026-11-05 user exception: SAN14_Layout.dll (5th DLL, loaded first by dinput8) is listed the same way, so packages from before
     # it existed still apply; a package that carries it is hash-checked, installed and restored like every other module.
-    $taskOptionalModules=@('SAN14_CCZ.dll','SAN14_Layout.dll','SAN14_ModPack.dll','SAN14_Multiplay.dll','SAN14_ScenarioEditor.dll')   # 2026-11-13 user: SAN14_ModPack.dll = other authors' patches
+    $taskOptionalModules=@('SAN14_CCZ.dll','SAN14_Layout.dll','SAN14_ModPack.dll','SAN14_Multiplay.dll','SAN14_ScenarioEditor.dll','SAN14_Host.dll')+$taskPackageModules   # 2026-11-13 user: SAN14_ModPack.dll = other authors' patches
     # 2026-12-04 user (멀티플레이·180 모드팩 탭 퇴역): SAN14_ModPack.dll / SAN14_Multiplay.dll are no longer shipped. An update whose
     # package omits one removes the owned copy (hash-checked, backed up, put back on failure); any other omitted module still blocks it.
     $taskRetiredModules=@('SAN14_ModPack.dll','SAN14_Multiplay.dll')
@@ -346,10 +538,11 @@ function Invoke-SplitPackage {
     if($Mode -eq 'Restore') {
         if($null -eq $taskState){Write-Host 'AI 모드 설치 기록이 없습니다. 파일을 변경하지 않았습니다.';return}
         if(-not $taskWasInstalled) {
-            if($taskCurrent -ne $taskState.previous_sha256){throw '해제 이후 입력 DLL이 변경되었습니다.'}
+            # v18.1: another mod may have installed its dinput8.dll after the removal; that file is not ours and stays as it is.
             # An earlier restore may have left our layout entries (missing layout record):
             # clean only entries that still carry this mod's exact patch locators.
             $taskLeft=Get-TraitLayoutPlan $taskState $taskPatch $false
+            Add-MotionBindPlan $taskLeft $false
             if($taskLeft.Writes.Count -or $taskLeft.Deletes.Count) {
                 Assert-GameClosed
                 $taskBackup=@{}
@@ -366,35 +559,52 @@ function Invoke-SplitPackage {
             }
             Write-Host 'AI 모드는 이미 해제되어 있습니다.';return
         }
-        if($taskCurrent -ne $taskState.installed_sha256 -or (Get-Digest $taskChain) -ne $taskState.previous_sha256){throw '설치된 입력 DLL 또는 보존 DLL이 변경되었습니다.'}
-        $taskOldFiles=@{$taskTarget=[IO.File]::ReadAllBytes($taskTarget);$taskStateFile=[IO.File]::ReadAllBytes($taskStateFile)}
+        # v18.1: our loader is found by content (Get-AiLoaderPlan); a changed own module or a foreign dinput8.dll no longer stops the
+        # removal. Changed files go to backup\split_restore_* first; a foreign dinput8.dll stays where it is.
+        $taskLoader=Get-AiLoaderPlan $taskAllowed
+        $taskOldFiles=@{$taskStateFile=[IO.File]::ReadAllBytes($taskStateFile)}
+        foreach($taskPath in @($taskTarget,$taskChain,$taskLoader.Path)){if(-not $taskOldFiles.ContainsKey($taskPath)){$taskOldFiles[$taskPath]=if([IO.File]::Exists($taskPath)){[IO.File]::ReadAllBytes($taskPath)}else{$null}}}
+        $taskKeep=@{}
         foreach($taskName in @($taskOwned.Keys)) {
             $taskPath=Join-Path $taskGame $taskName
-            if($taskOptionalAssets -contains $taskName -and (Get-Digest $taskPath) -ne $taskOwned[$taskName]) {
+            $taskHash=Get-Digest $taskPath
+            if($taskOptionalAssets -contains $taskName -and $taskHash -ne $taskOwned[$taskName]) {
                 $taskOwned.Remove($taskName);Write-Host ($taskName+'은(는) 바뀌었거나 없어서 그대로 둡니다.');continue
             }
-            if((Get-Digest $taskPath) -ne $taskOwned[$taskName]){throw ('설치된 '+$taskName+'이 변경되었습니다. 자동 삭제하지 않습니다.')}
+            if($null -eq $taskHash){continue}
             $taskOldFiles[$taskPath]=[IO.File]::ReadAllBytes($taskPath)
+            if($taskHash -ne $taskOwned[$taskName]){$taskKeep[$taskPath]=$taskOldFiles[$taskPath]}
         }
         $taskLayout=Get-TraitLayoutPlan $taskState $taskPatch $false
+        Add-MotionBindPlan $taskLayout $false
         foreach($taskPath in @($taskLayout.Writes.Keys)+$taskLayout.Deletes){if([IO.File]::Exists($taskPath)){$taskOldFiles[$taskPath]=[IO.File]::ReadAllBytes($taskPath)}}
-        $taskOriginal=if($null -ne $taskState.previous_sha256){[IO.File]::ReadAllBytes($taskChain)}else{$null}
+        if([IO.File]::Exists($taskLoadList)){$taskOldFiles[$taskLoadList]=[IO.File]::ReadAllBytes($taskLoadList)}
+        # The chained previous DLL goes back to where our loader sat; a chain file that is our own loader is only dropped.
+        $taskOriginal=if([IO.File]::Exists($taskChain) -and -not $taskLoader.ChainJunk){[IO.File]::ReadAllBytes($taskChain)}else{$null}
+        if($taskLoader.ChainJunk -or ($taskLoader.Kind -eq 'foreign' -and [IO.File]::Exists($taskChain))){$taskKeep[$taskChain]=$taskOldFiles[$taskChain]}
+        $taskRestoreBackup=if($taskKeep.Count){New-ManagerBackup 'split_restore_' $taskKeep}else{$null}
         Assert-GameClosed
         try {
-            if($null -eq $taskOriginal){[IO.File]::Delete($taskTarget)}else{Write-Atomic $taskTarget $taskOriginal}
-            foreach($taskName in $taskOwned.Keys){[IO.File]::Delete((Join-Path $taskGame $taskName))}
+            if($taskLoader.Kind -ne 'foreign') {
+                if($null -eq $taskOriginal){if([IO.File]::Exists($taskLoader.Path)){[IO.File]::Delete($taskLoader.Path)}}else{Write-Atomic $taskLoader.Path $taskOriginal}
+            }
+            if([IO.File]::Exists($taskChain)){[IO.File]::Delete($taskChain)}
+            foreach($taskName in $taskOwned.Keys){$taskPath=Join-Path $taskGame $taskName;if([IO.File]::Exists($taskPath)){[IO.File]::Delete($taskPath)}}
+            if([IO.File]::Exists($taskLoadList)){[IO.File]::Delete($taskLoadList)}
             foreach($taskPath in $taskLayout.Writes.Keys){Write-Atomic $taskPath $taskLayout.Writes[$taskPath]}
             foreach($taskPath in $taskLayout.Deletes){[IO.File]::Delete($taskPath)}
             $taskLeftModules=@{};foreach($taskName in $taskOwned.Keys){if($taskOptionalModules -notcontains $taskName){$taskLeftModules[$taskName]=$taskOwned[$taskName]}}
-            $taskNewState=@{installed=$false;installed_sha256=$taskState.installed_sha256;previous_sha256=$taskState.previous_sha256;exe_unchanged=$true;
+            $taskNewState=@{installed=$false;installed_sha256=$taskState.installed_sha256;previous_sha256=(Get-Digest $taskTarget);exe_unchanged=$true;
                 modules=$taskLeftModules;release_version=$null;install_backup=$taskState.install_backup}   # v16.3.1: no installed version once removed
             Write-State $taskNewState
         } catch {
-            foreach($taskPath in $taskOldFiles.Keys){Write-Atomic $taskPath $taskOldFiles[$taskPath]}
+            foreach($taskPath in $taskOldFiles.Keys){if($null -eq $taskOldFiles[$taskPath]){if([IO.File]::Exists($taskPath)){[IO.File]::Delete($taskPath)}}else{Write-Atomic $taskPath $taskOldFiles[$taskPath]}}
             throw
         }
-        if($null -ne $taskOriginal){[IO.File]::Delete($taskChain)}
         foreach($taskMessage in $taskLayout.Messages){Write-Host $taskMessage}
+        if($taskLoader.Kind -eq 'foreign'){Write-Host '다른 모드의 dinput8.dll은 그대로 둡니다.'}
+        if($taskLoader.Kind -eq 'nested'){Write-Host ('다른 모드가 불러오던 '+$taskLoader.Name+'을(를) AI 모드 설치 전 파일로 되돌렸습니다.')}
+        if($null -ne $taskRestoreBackup){Write-Host ('바뀌어 있던 파일('+(@($taskKeep.Keys | ForEach-Object {[IO.Path]::GetFileName($_)}) -join ', ')+')은 지우기 전에 '+$taskRestoreBackup+'에 백업했습니다.')}
         Remove-SeasonData $null
         # v16.3.1 (user 2026-11-15 "모드 해제 ... 배포판 v15.14 받아서 설치했는데 계속 이게 뜨는데"): the installer's update record
         # (updates\state.json: installed / previous version) goes with the mod, so after removal an older package installs from
@@ -454,50 +664,61 @@ function Invoke-SplitPackage {
             Write-Host ('기존 '+$taskName+'은(는) 그대로 두고 설치합니다(모드 동작에 필요 없는 안내 파일).')
         } elseif($null -eq $taskHash -and $taskOwned.ContainsKey($taskName)) {$taskOwned.Remove($taskName)}
     }
+    $taskRepaired=@()
     if($taskWasInstalled) {
-        if($taskCurrent -ne $taskState.installed_sha256 -or (Get-Digest $taskChain) -ne $taskState.previous_sha256){throw '설치된 입력 DLL 또는 보존 DLL이 변경되었습니다.'}
         foreach($taskName in @($taskOwned.Keys)) {
             $taskInstalledHash=Get-Digest (Join-Path $taskGame $taskName)
             if($taskRetiredModules -contains $taskName -and $taskNames -notcontains $taskName) {
-                if($null -ne $taskInstalledHash -and $taskInstalledHash -ne $taskOwned[$taskName]){throw ('설치된 '+$taskName+'이 변경되었습니다. 자동 삭제하지 않습니다.')}
+                # v18.1: a changed copy of a retired module is not deleted (it may be someone else's file now); it only leaves the record.
+                $taskSame=$taskInstalledHash -eq $taskOwned[$taskName]
                 $taskOwned.Remove($taskName)
-                if($null -ne $taskInstalledHash){$taskDropModules+=$taskName}
+                if($taskSame){$taskDropModules+=$taskName}
+                elseif($null -ne $taskInstalledHash){Write-Host ('더 이상 배포하지 않는 '+$taskName+'이(가) 바뀌어 있어 그대로 둡니다.')}
                 continue
-            }
-            if($taskInstalledHash -ne $taskOwned[$taskName]) {
-                # v15.1 migration: the user-tested local14 CCZ DLL was installed manually over
-                # v15, so the old state owns a different hash. Accept only that exact known DLL,
-                # only while upgrading a v15-family state to v15.1; arbitrary changes still fail.
-                $taskKnownLocal14=$taskName -eq 'SAN14_CCZ.dll' -and
-                    $taskInstalledHash -eq '553ae296eabe73cc911cb79de0bf9bf11e594dbb4f2a63515ca8e8eb5fecb937' -and
-                    $taskState.release_version -like 'v15*' -and $taskManifest.release_version -eq 'v15.1'
-                if(-not $taskKnownLocal14){throw ('설치된 '+$taskName+'이 변경되었습니다.')}
-                $taskOwned[$taskName]=$taskInstalledHash
-                Write-Host '확인된 조조전 local14 DLL을 백업하고 v15.1로 전환합니다.'
             }
             if($taskNames -notcontains $taskName){throw '현재 모듈을 누락한 패키지로 업데이트할 수 없습니다.'}
         }
-        $taskPrevious=$taskState.previous_sha256
-    } else {
-        if([IO.File]::Exists($taskChain)){throw '보존용 DLL 이름이 이미 사용 중입니다.'}
-        if($taskCurrent -eq $taskHashes['dinput8.dll']){throw 'AI DLL은 있으나 설치 기록이 없습니다.'}
-        if($null -ne $taskState -and $taskCurrent -ne $taskState.previous_sha256){throw '해제 후 입력 DLL이 변경되었습니다.'}
-        $taskPrevious=$taskCurrent
     }
-    $taskAllCurrent=$taskWasInstalled
+    # v18.1: where our loader sits and what it chains (docs/V18_1_FIX.md 1); replaces the old 「설치된 입력 DLL 또는 보존 DLL이
+    # 변경되었습니다」, 「보존용 DLL 이름이 이미 사용 중입니다」, 「AI DLL은 있으나 설치 기록이 없습니다」 and 「해제 후 입력 DLL이 변경되었습니다」 stops.
+    $taskLoader=Get-AiLoaderPlan $taskAllowed
+    $taskChainNow=Get-Digest $taskChain
+    $taskChainAction='keep'
+    if($taskLoader.Kind -eq 'foreign') {
+        # The other mod's dinput8.dll becomes the chained previous DLL; an older chain file goes to the backup folder.
+        $taskChainAction='write';$taskPrevious=$taskCurrent
+        if($taskChainNow -eq $taskCurrent){$taskChainAction='keep'}
+        Write-Host '다른 모드의 dinput8.dll을 백업하고, AI 모드 로더가 그 파일을 이어 불러오게 합니다.'
+    } elseif($taskLoader.ChainJunk) {
+        $taskChainAction='delete';$taskPrevious=$null
+        Write-Host '보존 DLL 자리에 AI 모드 로더가 들어 있어 백업하고 치웁니다.'
+    } else {
+        $taskPrevious=$taskChainNow
+        if($taskWasInstalled -and $taskChainNow -ne $taskState.previous_sha256 -and $null -ne $taskChainNow){Write-Host '보존 DLL이 설치 때와 달라 지금 파일을 그대로 이어 불러옵니다.'}
+    }
+    if($taskLoader.Kind -eq 'missing' -and $taskWasInstalled){Write-Host 'dinput8.dll이 없어 AI 모드 로더를 다시 놓습니다.'}
+    if($taskLoader.Kind -eq 'nested'){Write-Host ('다른 모드의 dinput8.dll이 AI 모드 로더를 '+$taskLoader.Name+' 이름으로 불러오고 있어 그 파일만 새 판으로 바꿉니다. 다른 모드 로더는 그대로 둡니다.')}
+    $taskAllCurrent=$taskWasInstalled -and $taskChainAction -eq 'keep' -and $taskPrevious -eq $taskState.previous_sha256 -and
+        ([string]$taskState.loader_name) -eq $(if($taskLoader.Kind -eq 'nested'){$taskLoader.Name}else{''})
     foreach($taskName in $taskNames) {
-        $taskPath=Join-Path $taskGame $taskName;$taskHash=Get-Digest $taskPath
-        if($taskName -ne 'dinput8.dll' -and (-not $taskWasInstalled -or -not $taskOwned.ContainsKey($taskName)) -and $null -ne $taskHash){throw ('기존 '+$taskName+' 이름이 사용 중입니다.')}
+        $taskPath=if($taskName -eq 'dinput8.dll'){$taskLoader.Path}else{Join-Path $taskGame $taskName};$taskHash=Get-Digest $taskPath
+        # v18.1: a changed own module or one left without a record (deleted AI_TacticsMod folder) is backed up and replaced.
+        if($taskName -ne 'dinput8.dll' -and $null -ne $taskHash -and (-not $taskWasInstalled -or -not $taskOwned.ContainsKey($taskName) -or $taskHash -ne $taskOwned[$taskName])){$taskRepaired+=$taskName}
         if($taskHash -ne $taskHashes[$taskName]){$taskAllCurrent=$false}
         $taskOldFiles[$taskPath]=if($null -ne $taskHash){[IO.File]::ReadAllBytes($taskPath)}else{$null}
     }
+    foreach($taskPath in @($taskTarget,$taskChain)){if(-not $taskOldFiles.ContainsKey($taskPath)){$taskOldFiles[$taskPath]=if([IO.File]::Exists($taskPath)){[IO.File]::ReadAllBytes($taskPath)}else{$null}}}
     foreach($taskName in $taskDropModules){$taskAllCurrent=$false;$taskPath=Join-Path $taskGame $taskName;$taskOldFiles[$taskPath]=[IO.File]::ReadAllBytes($taskPath)}
     # Feature switches are chosen before any file changes (menu unless -NonInteractive).
     $taskSettings=Join-Path $taskProject '기능설정.ini'
     [void](Invoke-FeatureSelection $taskSettings (-not $NonInteractive))
     $taskFeatures=Get-FeatureValues (Read-FeatureIni $taskSettings)
     $taskLayout=Get-TraitLayoutPlan $taskState $taskPatch $true $taskFeatures
+    Add-MotionBindPlan $taskLayout $true
     if($taskLayout.Changed -or $taskLayout.Writes.Count){$taskAllCurrent=$false}
+    $taskLoadBytes=Get-LoadListBytes $taskNames
+    $taskLoadNow=if([IO.File]::Exists($taskLoadList)){[IO.File]::ReadAllBytes($taskLoadList)}else{$null}
+    if(-not (Test-SameBytes $taskLoadBytes $taskLoadNow)){$taskAllCurrent=$false}
     if($taskAllCurrent) {
         # Files are current; still record a new release number or a released optional file.
         $taskRecorded=@{};foreach($taskName in $taskNames){if($taskName -ne 'dinput8.dll'){$taskRecorded[$taskName]=$taskHashes[$taskName]}}
@@ -520,6 +741,7 @@ function Invoke-SplitPackage {
         if(-not $taskOldFiles.ContainsKey($taskPath)){$taskOldFiles[$taskPath]=if([IO.File]::Exists($taskPath)){[IO.File]::ReadAllBytes($taskPath)}else{$null}}
     }
     $taskOldFiles[$taskStateFile]=if([IO.File]::Exists($taskStateFile)){[IO.File]::ReadAllBytes($taskStateFile)}else{$null}
+    $taskOldFiles[$taskLoadList]=$taskLoadNow
     $taskBackupRoot=[IO.Path]::GetFullPath((Join-Path $taskProject 'backup'))
     $taskBackup=[IO.Path]::GetFullPath((Join-Path $taskBackupRoot ('split_install_'+[Guid]::NewGuid().ToString('N'))))
     if(-not $taskBackup.StartsWith($taskBackupRoot+[IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase)){throw '백업 경로 오류입니다.'}
@@ -531,22 +753,26 @@ function Invoke-SplitPackage {
     foreach($taskName in $taskNames){if($taskName -ne 'dinput8.dll'){$taskNewModules[$taskName]=$taskHashes[$taskName]}}
     $taskNewState=@{installed=$true;installed_sha256=$taskHashes['dinput8.dll'];previous_sha256=$taskPrevious;exe_unchanged=$true;modules=$taskNewModules;release_version=$taskManifest.release_version;install_backup=$taskBackup}
     if($null -ne $taskLayout.State){$taskNewState.layout=$taskLayout.State}
+    if($taskLoader.Kind -eq 'nested'){$taskNewState.loader_name=$taskLoader.Name}
     Assert-GameClosed
     try {
-        if(-not $taskWasInstalled -and $null -ne $taskOldFiles[$taskTarget]){Write-Atomic $taskChain $taskOldFiles[$taskTarget]}
+        # Every touched path (loader, chain, modules, layout, state) is in $taskOldFiles: a failure puts all of them back.
+        if($taskChainAction -eq 'write'){Write-Atomic $taskChain $taskOldFiles[$taskTarget]}
+        elseif($taskChainAction -eq 'delete'){[IO.File]::Delete($taskChain)}
         foreach($taskName in $taskNames){if($taskName -ne 'dinput8.dll'){Write-Atomic (Join-Path $taskGame $taskName) $taskBytes[$taskName]}}
         foreach($taskName in $taskDropModules){[IO.File]::Delete((Join-Path $taskGame $taskName))}
         foreach($taskPath in $taskLayout.Writes.Keys){Write-Atomic $taskPath $taskLayout.Writes[$taskPath]}
         foreach($taskPath in $taskLayout.Deletes){[IO.File]::Delete($taskPath)}
-        Write-Atomic $taskTarget $taskBytes['dinput8.dll']
+        if($null -ne $taskLoadBytes){Write-Atomic $taskLoadList $taskLoadBytes}elseif([IO.File]::Exists($taskLoadList)){[IO.File]::Delete($taskLoadList)}
+        Write-Atomic $taskLoader.Path $taskBytes['dinput8.dll']
         Write-State $taskNewState
     } catch {
         foreach($taskPath in $taskOldFiles.Keys) {
-            if($null -eq $taskOldFiles[$taskPath]){[IO.File]::Delete($taskPath)}else{Write-Atomic $taskPath $taskOldFiles[$taskPath]}
+            if($null -eq $taskOldFiles[$taskPath]){if([IO.File]::Exists($taskPath)){[IO.File]::Delete($taskPath)}}else{Write-Atomic $taskPath $taskOldFiles[$taskPath]}
         }
-        if(-not $taskWasInstalled -and $null -ne $taskOldFiles[$taskTarget] -and (Get-Digest $taskChain) -eq $taskPrevious){[IO.File]::Delete($taskChain)}
         throw
     }
+    if($taskRepaired.Count){Write-Host ('바뀌었거나 설치 기록에 없던 '+($taskRepaired -join ', ')+'을(를) '+$taskBackup+'에 백업하고 새 판으로 바꿨습니다.')}
     foreach($taskMessage in $taskLayout.Messages){Write-Host $taskMessage}
     foreach($taskName in $taskDropModules){Write-Host ('더 이상 배포하지 않는 '+$taskName+'을(를) 지웠습니다.')}
     Remove-SeasonData @(if($taskManifest.PSObject.Properties.Name -contains 'season_assets'){$taskManifest.season_assets.PSObject.Properties.Name})

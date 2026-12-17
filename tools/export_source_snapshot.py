@@ -52,7 +52,7 @@ COMMENTS = {
   ('static bool campaign_edge(unsigned from,unsigned to) {', 'AI-CONTRACT [graph]: Adjacency is enabled Area edges, not geometric tile proximity. Preserve force hostility and valid-area filtering; an apparent route is not permission to issue a movement command.')],
  'src/native_sortie.inl': [
   ('using SortieMovement=float(__fastcall *)(Obj,Obj,int,int,Obj);', 'AI-CONTRACT [caller ABI]: The fifth argument is a tile pointer captured from the native stack contract. Preserve pointer width and nonvolatile state; a fixture matching a guessed signature is not independent native evidence.')],
- 'src/native_merit_save.inl': [
+ 'src/native_save_host.inl': [
   ('static merit::SaveCoordinator merit_jobs;', 'AI-CONTRACT [save epochs]: Native save/load worker callbacks may hash archive bytes only. Relation changes and native person access stay on host callbacks; retain epoch identity, binding and stale-job rejection when editing sidecar flow.')],
  'src/native_save_codec.inl': [
   ('static unsigned long long __fastcall encode(', 'AI-CONTRACT [save compatibility]: Keep decode-and-compare before committing replacement output and retain original-encoder fallback. Match the native allocator and ownership for returned buffers; a faster stream must remain readable by the unmodified decoder.')],

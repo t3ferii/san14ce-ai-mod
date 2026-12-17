@@ -6,6 +6,7 @@
 // spends the cost; 26AB00 (mva.cpp) = int(1A4BCA4 x 2B2550(army, 22CAD0(army), 1, 0, 0) / (2B7BC0(army, 0) + 100)), and returns 0
 // when 2B7450(army) (the target cell) is past the last cell; 22CAD0 (z_09.cpp) picks the water or land formation from the
 // terrain of +0x2A; 2B7BC0 with no target reads +0x2A too. 267D90 shows int(ticks / 12.0f) (DAT 1357784 = 12.0).
+// s60a: the convenience module compiles this unit for the leg_sink cell only (route_display walks in SAN14F_info.dll), hence maybe_unused.
 namespace move_days {
 static constexpr unsigned long long kMaxTicks=1200000;
 struct State {unsigned long long ticks=0;unsigned acc=0;};
@@ -13,7 +14,7 @@ struct Fail {unsigned why=0,step=0;int cost=0,points=0;};
 // copy: 0x400 bytes of ours. 9580 copies the army (267D90 does so without an alive check: the screen's army is a temporary one).
 // An army with no target yet would earn 0 in 26AB00, so the copy gets the route's last cell through the first relay +0x2C with
 // target kind -1 (2B7450 returns +0x2C then); only 26AB00's range check reads it. Returns true when that target was set.
-static bool begin(Obj copy,Obj army,unsigned last,State &s) {
+[[maybe_unused]] static bool begin(Obj copy,Obj army,unsigned last,State &s) {
     fn<Obj(__fastcall *)(Obj,Obj)>(GA(GA_9580))(copy,army);
     bool set=false;
     if(fn<unsigned(__fastcall *)(Obj)>(GA(GA_2B7450))(copy)>48399 && last<48400) {
@@ -22,10 +23,10 @@ static bool begin(Obj copy,Obj army,unsigned last,State &s) {
     s.ticks=0;s.acc=word(copy,0x14);if(s.acc>1000)s.acc=1000;
     return set;
 }
-static void end(Obj copy) {fn<void(__fastcall *)(Obj)>(GA(GA_223560))(copy);}
+[[maybe_unused]] static void end(Obj copy) {fn<void(__fastcall *)(Obj)>(GA(GA_223560))(copy);}
 // Walks cells[0] -> cells[n-1] from s; at (optional, n entries) = the ticks when each cell is entered (at[0] = s.ticks before).
 // Fail: why 1 cell / 2 cost / 3 no points / 4 tick cap, step = the cell index.
-static bool walk(Obj copy,const unsigned *cells,size_t n,State &s,unsigned long long *at,Fail &f) {
+[[maybe_unused]] static bool walk(Obj copy,const unsigned *cells,size_t n,State &s,unsigned long long *at,Fail &f) {
     if(at && n)at[0]=s.ticks;
     for(size_t i=1;i<n;++i) {
         const unsigned here=cells[i-1],next=cells[i];f.step=static_cast<unsigned>(i);
@@ -45,11 +46,21 @@ static bool walk(Obj copy,const unsigned *cells,size_t n,State &s,unsigned long 
     }
     return true;
 }
-static int days_of(unsigned long long ticks) {return static_cast<int>(static_cast<float>(ticks)/12.0f);}
-// The route editor's fresh leg (path_fast's site in 7C5000 -> route_display, both in the convenience DLL): route_display sets this
-// while its switch is on; null = the site only forwards the search.
+[[maybe_unused]] static int days_of(unsigned long long ticks) {return static_cast<int>(static_cast<float>(ticks)/12.0f);}
+// The route editor's fresh leg (path_fast's site in 7C5000 -> route_display): route_display sets this while its switch is on; null = the
+// site only forwards the search. s54d: path_fast lives in SAN14F_perf.dll and reads this cell of the convenience DLL (core.runtime leg_sink).
 using LegSink=void(*)(Obj result,Obj ctx,unsigned start,Obj goals);
+#ifndef SPLIT_PACKAGE
 inline LegSink leg_sink=nullptr;
+#else
+// s60a: route_display sets it from SAN14F_info.dll, so the cell stays the convenience module's (core.runtime leg_sink, package_core.h); unbound = no
+// sink. A copy of this DLL's own would never be read: path_fast (SAN14F_perf.dll) reads the convenience module's.
+struct LegSinkCell {
+    const LegSinkCell &operator=(LegSink f) const {if(services::package_leg_sink)*services::package_leg_sink=f;return *this;}
+    operator LegSink() const {return services::package_leg_sink?*services::package_leg_sink:nullptr;}
+};
+inline const LegSinkCell leg_sink{};
+#endif
 // 2026-12-10 hl1210-16/17 (user 「중계 찍을땐 중계 찍을때마다 1일 이렇게 되는게 아쉽네」, 「여러무장 진형 기동이 다를떈 어떻게 해야할까」;
 // counter-proposal confirmed hl1210-21): the sortie panel's own per-unit walk (sortie_days::days, combat DLL) for the route editor's
 // labels (route_display, convenience DLL), through SAN14CombatRoutePanel. One count of the panel = the units 7C7550 counts in one go

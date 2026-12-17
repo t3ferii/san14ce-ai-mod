@@ -1,0 +1,13 @@
+{
+  "base": "s54-base.json (capture on dev main 6ac5fe0, before s54)",
+  "new": "s54-new.json (capture on refactor/s54c-perf-path a4d26b1: s54a rank-fast and s54b appear-batch in SAN14F_perf, s54c row owners)",
+  "allow": [
+    "string:domestic_shortcut",
+    "string:tactic_priority"
+  ],
+  "reason": {
+    "string:domestic_shortcut": "diag Convenience run ending with 'domestic_shortcut' 2 -> 1 (install-result-8). Layout run: the literal is unchanged and still in SAN14_Convenience.dll; s54a..c do not touch native_domestic_shortcut.inl. install-result-8 (2026-12-15): two Convenience literals lost a second run that ended with them (diag 'domestic_shortcut' 2 -> 1, release 'tactic_priority' 2 -> 1). Neither literal changed or moved: s54a..c touch neither native_domestic_shortcut.inl, native_tactic_priority.inl, native_ambush.inl nor the table names of those rows, and each literal is still in SAN14_Convenience.dll (count 1, not lost). The run that went away carried a neighbouring printable byte in front of the literal, the same layout effect as s53's 'W:9Noto Sans KR' -> 'W:Noto Sans KR': the code that moved out (rank_fast, appear_batch) shifted the bytes around the string pool. The other gone/added runs of both builds end with no source literal (constants and unwind bytes) and are notes only.",
+    "string:tactic_priority": "release Convenience run ending with 'tactic_priority' 2 -> 1 (install-result-8). Layout run: the literal is unchanged and still in SAN14_Convenience.dll; s54a..c do not touch native_tactic_priority.inl or native_ambush.inl. install-result-8 (2026-12-15): two Convenience literals lost a second run that ended with them (diag 'domestic_shortcut' 2 -> 1, release 'tactic_priority' 2 -> 1). Neither literal changed or moved: s54a..c touch neither native_domestic_shortcut.inl, native_tactic_priority.inl, native_ambush.inl nor the table names of those rows, and each literal is still in SAN14_Convenience.dll (count 1, not lost). The run that went away carried a neighbouring printable byte in front of the literal, the same layout effect as s53's 'W:9Noto Sans KR' -> 'W:Noto Sans KR': the code that moved out (rank_fast, appear_batch) shifted the bytes around the string pool. The other gone/added runs of both builds end with no source literal (constants and unwind bytes) and are notes only."
+  },
+  "note": "install-result-9: package_equivalence needs one reason per allow key, so the reasons are keyed by entry."
+}

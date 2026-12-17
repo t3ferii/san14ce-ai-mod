@@ -40,7 +40,7 @@ static bool install()
     if(!recruit_ui_guards_match() || !recruit_ai_guards_match() || !recruit_alert_guards_match())return false;
 #endif
 #ifdef MERIT_CANDIDATE
-    if(!merit_guards_match())return false;
+    if(!merit_save_guards_match() || !merit_gameplay_guards_match())return false;
 #endif
 #ifdef PERSONNEL_CANDIDATE
     if(!personnel_guards_match())return false;
@@ -119,8 +119,8 @@ static bool install()
     }
 #endif
 #ifdef MERIT_CANDIDATE
-    MeritCode merit_code;
-    if(!prepare_merit(merit_code,combat_relay)) {
+    SaveHostCode save_host_code;MeritCode merit_code;
+    if(!prepare_save_host(save_host_code,combat_relay) || !prepare_merit(merit_code,combat_relay)) {
         VirtualFree(relay,0,MEM_RELEASE);VirtualFree(combat_relay,0,MEM_RELEASE);return false;
     }
 #endif
@@ -193,7 +193,7 @@ static bool install()
         !patch_pointer(GA(GA_1349E98), GA(GA_36E80), reinterpret_cast<void *>(&domestic_officer_node)) ||
         !patch_pointer(GA(GA_134F918), GA(GA_7B0B0), reinterpret_cast<void *>(&domestic_selection_node))
 #ifdef MERIT_CANDIDATE
-        || !publish_merit(merit_code)
+        || !publish_save_host(save_host_code) || (mod_features.merit && !publish_merit(merit_code,false))
 #endif
 #ifdef RECRUITMENT_UI_CANDIDATE
         || !publish_recruit_ui() || !publish_recruit_ai() || !publish_recruit_alert(recruit_alert_code)
@@ -229,7 +229,7 @@ static bool install()
         restore_recruit_ui();
 #endif
 #ifdef MERIT_CANDIDATE
-        restore_merit(merit_code);
+        restore_merit(merit_code);restore_save_host(save_host_code);
 #endif
 #ifdef PERSONNEL_CANDIDATE
         restore_personnel_nodes();

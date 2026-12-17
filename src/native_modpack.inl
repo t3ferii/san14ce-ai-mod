@@ -1,6 +1,8 @@
 // v1.6 evidence and exact source fingerprints: research/modpack_v16/INTEGRATION.md.
-// Only the convenience owner includes this unit. Battle deaths, the trait hover and traits9 are own source (native_battle_deaths.inl,
-// native_trait_hover.inl, native_traits9.inl) that native_split_install.inl includes after it: this unit names none of them.
+// s57 (2026-12-15): the body runs in SAN14F_modpack.dll (src/package_modpack.cpp, core.stage "modpack"); the convenience module compiles the
+// tables and modpack_guards_match only and calls the package through src/modpack_stage.h. The address guard fixture compiles all of it.
+// Battle deaths, the trait hover and traits9 are own source (native_battle_deaths.inl, native_trait_hover.inl, native_traits9.inl): this
+// unit names none of them.
 // Stats200 (F-03, docs/MODULARIZATION_PLAN.md section 6): the caps, the item-0x7B clamp relay and the growth relay are registered with the
 // Layout hook manager as owner "stats200" in one all-or-none transaction; this unit writes no image bytes itself. Without the manager (the guard
 // fixture builds this unit unrouted) the feature stays off.
@@ -8,6 +10,7 @@
 #include "stat_growth.h"
 struct ModpackBytes {unsigned rva,size;unsigned char before[16],after[16];};
 #include "modpack_tables.h"
+#if defined(SPLIT_PACKAGE) || defined(SPLIT_FIXTURE_MODPACK)
 static void modpack_extended_growth(Obj person,unsigned ability) { COST_SCOPE("modpack_extended_growth");
     if(!person || ability>=5)return;
     unsigned current=person[0xEC+ability];if(current<100 || current>=200)return;
@@ -16,10 +19,20 @@ static void modpack_extended_growth(Obj person,unsigned ability) { COST_SCOPE("m
     using Valid=int(__fastcall *)(Obj);
     auto valid=reinterpret_cast<Valid>(image+GA(GA_331750));
     if(!r99 || !r100 || !valid(r99) || !valid(r100))return;
-    unsigned experience=*reinterpret_cast<unsigned *>(person+0x104+ability*4);
+    unsigned &experience=*reinterpret_cast<unsigned *>(person+0x104+ability*4);
     unsigned a=*reinterpret_cast<unsigned *>(r99+0x10+ability*4);
     unsigned b=*reinterpret_cast<unsigned *>(r100+0x10+ability*4);
-    person[0xEC+ability]=static_cast<unsigned char>(statgrowth::advance(current,experience,a,b));
+    // s66 (refactor1214-42): the floor of the present value first, as 4C7E20 stores it for values up to 100; growth goes on from there.
+    const unsigned had=experience,floor=statgrowth::floor_of(current,had,a,b,ability);
+    if(floor!=had)experience=floor;
+    const unsigned next=statgrowth::advance(current,floor,a,b,ability);
+    person[0xEC+ability]=static_cast<unsigned char>(next);
+#ifndef NO_RUNTIME_LOG
+    // army = officer | ability << 16, value = old | new << 8 | 1 << 16 when the floor was stored, hex = experience now
+    static volatile LONG lines;
+    if((next!=current || floor!=had) && InterlockedIncrement(&lines)<=400)
+        log_event("stats200_growth",*reinterpret_cast<unsigned short *>(person+0x10)|ability<<16,current|next<<8|(floor!=had?1u<<16:0u),floor);
+#endif
 }
 static Obj modpack_relay;
 // Item-0x7B clamp (stats200, 22FCE0/231770 "stat 4 with item 0x7B = 100"). Long form (previous build, removed at the 1a4a447d re-base): JE rel8 + 6-byte NOP, patched in
@@ -29,12 +42,14 @@ static Obj modpack_relay;
 static Obj modpack_clamp_relay;
 static unsigned modpack_clamp_rva;                                      // the MOV ESI,100 the clamp relay replaces; 0 = not prepared
 static unsigned char modpack_clamp_expect[5],modpack_growth_expect[5];  // image bytes under the two relay spans, copied once the guards passed
+#endif
 static unsigned modpack_clamp_short() {   // RVA of the MOV ESI,100 in the short form, else 0
     unsigned r=GA(GA_231AFB);const unsigned char nop3[]={0x0F,0x1F,0x00},mov[]={0xBE,0x64,0x00,0x00,0x00};
     if(!r || image[r]!=0x74 || ga::mcmp_at(image,r+2,nop3,3))return 0;
     unsigned t=r+2+static_cast<unsigned>(static_cast<int>(static_cast<signed char>(image[r+1])));
     return t>r+5 && t<r+0x80 && !ga::mcmp_at(image,t,mov,5)?t:0;
 }
+#if defined(SPLIT_PACKAGE) || defined(SPLIT_FIXTURE_MODPACK)
 static bool prepare_modpack_clamp() {
     unsigned t=modpack_clamp_short();if(!t)return false;
     if(!modpack_clamp_relay)modpack_clamp_relay=allocate_near(image+t);
@@ -97,8 +112,6 @@ extern "C" void SAN14ModpackCollabBootstrap() { COST_SCOPE("SAN14ModpackCollabBo
 }
 // Layout manager chain of the four record/scenery slots (design 8.0 G1; null: original game function).
 static void *next_collab_trait,*next_collab_tactic,*next_scenery_tick,*next_scenery_discovery;
-// Same-function peers (design 8.2, decided at guard time by split_layout_yield): set = do not apply that part.
-static bool modpack_yield_collab;   // trait_hover_yield lives in native_trait_hover.inl
 static uint64_t __fastcall collab_trait_read(Obj a,Obj b,Obj c,Obj d) { COST_SCOPE("modpack_collab_trait_read");
     auto result=next_or<CollabRead>(next_collab_trait,GA(GA_2404F0))(a,b,c,d);
     if(static_cast<unsigned>(result) && b && *reinterpret_cast<int *>(b+0x20)==1)collab_unlock(a,true);
@@ -170,7 +183,8 @@ static const SplitPointer modpack_pointers[]={
     {GA(GA_13D5F90),GA(GA_423D00),reinterpret_cast<void *>(&scenery_tick),kPointerShared,&next_scenery_tick},
     {GA(GA_144A278),GA(GA_724E40),reinterpret_cast<void *>(&scenery_discovery),kPointerShared,&next_scenery_discovery}
 };
-// Feature-specific checks. Battle deaths (native_battle_deaths.inl) and the tooltip hover (native_trait_hover.inl: trait_hover_off /
+#endif
+// Feature-specific checks. Battle deaths (native_battle_deaths.inl) and the tooltip hover (trait_hover_stage.h: trait_hover_off /
 // trait_hover_yield / trait_hover_wanted()) are own source with their own guards; the collab record slots and scenery are our
 // own code and stay on with tooltip_collab.
 static bool modpack_guards_match(bool stats=true,bool growth=true,bool collab=true,bool scenery=true) {
@@ -197,6 +211,7 @@ static bool modpack_guards_match(bool stats=true,bool growth=true,bool collab=tr
     return (!growth || growth_ok()) &&
         (!scenery || !ga::mcmp(image,GA_424CE4,0,scenery_wait,sizeof(scenery_wait)));
 }
+#if defined(SPLIT_PACKAGE) || defined(SPLIT_FIXTURE_MODPACK)
 // Runtime copies of the stats200 byte rows (code rows and the data row): the manager compares `expect` literally, while the guards (ga::mcmp_at)
 // judged the pristine bytes of the running build (a known build against its own original bytes, an unknown one with wildcards). So once the guards
 // have passed, `before` is taken from the image (the same step as traits9_copy_before); `after` is unchanged.
@@ -276,4 +291,5 @@ static unsigned publish_modpack(bool stats,bool growth,bool collab,bool scenery)
 #else
 // No Layout manager (only the address guard fixture builds this unit unrouted, and it never publishes): nothing is applied.
 static unsigned publish_modpack(bool stats,bool,bool collab,bool scenery) {return (stats?1u:0u)|(collab?2u:0u)|(scenery?4u:0u);}
+#endif
 #endif

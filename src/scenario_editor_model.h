@@ -9,6 +9,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <algorithm>
+#include <map>
 #include <string>
 #include <vector>
 namespace sedit {
@@ -218,6 +219,20 @@ constexpr int OpKindLast=39;
 // ui1210-36 TreasureTrait (user 2026-12-10 「시나리오편집기에서 명품에 개성도 넣을 수 있게 일단 바꿔주고」): treasure a (1..MaxTreasure), b 0,
 // trait c (0 = none), the same way as PostTrait: whoever holds the treasure (state 1, owner +0x4A) reads the trait in his next empty trait
 // slot after the post trait. A DLL table (no world bytes), load level, keyed by the treasure.
+// s66 (2026-12-16, refactor1214-41 「부장개성으로 주장개성을 교체하면 … 주장의 개성이 하나 더나오고 있어」): which stored-0 slot shows the k-th
+// extra trait. The deputy mod (SAN14_Deputy.dll) empties and replaces slots 1-5 of a leader, so with it loaded and nine slots the extras
+// take slots 6-9 first and 1-5 only when those are full; otherwise the order is 1.. as before. The set of extras is the same either way.
+inline unsigned extra_first_slot(unsigned limit,bool deputy) {return deputy && limit>5?5u:0u;}
+inline uint16_t extra_trait_at(const uint16_t *stored,unsigned limit,unsigned first,const uint16_t *extra,unsigned n,int slot) {
+    unsigned k=0;
+    for(unsigned i=0;i<limit && k<n;++i) {
+        const unsigned j=(first+i)%limit;
+        if(stored[j])continue;
+        if(static_cast<int>(j)==slot)return extra[k];
+        ++k;
+    }
+    return 0;
+}
 // PersonRelation slots (relation_offset below): 0..7 친애, 8..15 혐오, v11 16 부친, 17 모친, 18 배우자, 19 의형제.
 constexpr unsigned RelFather=16,RelMother=17,RelSpouse=18,RelSworn=19,RelSlots=20;
 constexpr unsigned MaxCorpsPerForce=8;   // v11 군단 편제: the original's yearly corps split B2D30 stops at 8 corps of a force
@@ -398,7 +413,7 @@ inline bool person_number_ok(uint32_t n) {return n>=1 && n<=MaxPersonNumber;}
 inline int32_t as_signed(uint32_t v) {int32_t s;memcpy(&s,&v,4);return s;}
 inline uint32_t as_word(int32_t v) {uint32_t u;memcpy(&u,&v,4);return u;}
 // v10 (user 2026-12-04 「높이를 따로 지정할 수 있게」): a Terrain op's c = the cell's own height on top of what the edit gets by itself
-// (heightmap units, signed; 0 = none; old files have 0). Drawn by Convenience's terrain renderer (SAN14TerrainEditorMarks).
+// (heightmap units, signed; 0 = none; old files have 0). Drawn by Convenience's terrain renderer (terrain.marks).
 constexpr int HeightMax=2000,HeightStep=10;   // v11 (user 2026-12-04 「높이 붓이 뭔가 50단위로 움직여서 좀그러네」): 10, Shift 100
 inline int op_height(const Op &o) {return o.kind==OpKind::Terrain?as_signed(o.c):0;}
 // Value ranges of the definition fields (the runtime widths: u8 condition / effect id / tactic bytes, i32 condition value, s16 values).
@@ -469,6 +484,7 @@ struct EditSet {
     std::wstring name;
     int base=-1;   // scenario id the set was made on (world +0xDC1C); -1 unknown
     std::vector<Op> ops;
+    std::wstring file;   // s68: save markers only - the scenario file (.s14scn) the game was started from; empty in older markers
     bool legacy_slots=false;   // v5: read from a version 1 file, officer ids are slot indexes (convert_legacy with a world)
     // A field edit replaces only the last op when that one is the same officer and field (pressing + several times); otherwise it is
     // appended, so it replays after the moves / releases made before it (those write 충성 too).
@@ -544,6 +560,7 @@ inline std::string serialize(const EditSet &s) {
     std::wstring name=s.name;for(wchar_t &c:name)if(c==L'\n' || c==L'\r')c=L' ';
     out+="name "+utf8(name)+"\n";
     out+="base "+std::to_string(s.base)+"\n";
+    if(!s.file.empty() && s.file.find_first_of(L"\r\n")==std::wstring::npos)out+="file "+utf8(s.file)+"\n";   // s68: an older build skips the line
     for(const Op &o:s.ops)out+=std::string(op_word(o.kind))+" "+std::to_string(o.a)+" "+std::to_string(o.b)+" "+std::to_string(o.c)+"\n";
     return out;
 }
@@ -562,6 +579,7 @@ inline bool parse(const std::string &text,EditSet &out,unsigned *skipped=nullptr
         size_t sp=line.find(' ');std::string word=line.substr(0,sp),rest=sp==std::string::npos?"":line.substr(sp+1);
         if(word=="name") {out.name=widen(rest);continue;}
         if(word=="base") {out.base=atoi(rest.c_str());continue;}
+        if(word=="file") {out.file=widen(rest);continue;}
         Op o{};
         if(!parse_op_line(word,rest,o) || !out.put(o))++bad;
         if(end==text.size())break;
@@ -1574,6 +1592,72 @@ inline unsigned convert_legacy(const World &w,EditSet &s) {
     }
     s.legacy_slots=false;
     return changed;
+}
+// ---- s68 (refactor1214-46, user 2026-12-16 「편집이 같은 시나리오라면 동일하게 적용되면 좋겠는데」): a scenario's later edits reach the saves
+// made from it. A save keeps the edit list it was made with (its marker); at a load that list is compared with the scenario file of now
+// and only what differs is written. Followed: what an officer, a trait, a treasure IS. Left to the save: what the game goes on changing
+// (allegiance, place, life, bases, forces, corps, soldiers, gold, loyalty, post, merit, diplomacy, population, treasure owners,
+// relations) and the map (an army or a facility may stand on the cell). The common data (load_level) is written again from the whole
+// new list at every load anyway, so there an edit that was taken out goes back to the original value too.
+inline bool person_field_follows(unsigned f) {
+    return f<FieldLoyalty || f==FieldAffinity || (f>=FieldTrait && f<FieldTrait+TraitSlots) || (f>=FieldTactic && f<FieldTactic+TacticSlots) ||
+        f==FieldYear+1 || f==FieldYear+2 || f==FieldFormation || f==FieldPrinciple || f==FieldPolicy || f==FieldPolicyLevel ||
+        (f>=FieldInner && f<FieldInner+InnerFields);
+}
+inline bool follows_save(const Op &o) {
+    if(map_level(o.kind) || load_level(o))return false;
+    return o.kind==OpKind::PersonFieldSet?person_field_follows(o.b):o.kind==OpKind::TraitDef || o.kind==OpKind::TraitName || o.kind==OpKind::TreasureSet || o.kind==OpKind::TreasureName;
+}
+// The value to write for an officer field the save already has an edit of (`old`): an ability keeps what it grew in the game (now + new -
+// old), 진형 keeps the formations learned since (only the bits the edit changed), every other field is the new value.
+inline uint32_t followed_value(const PersonField &f,uint32_t now,uint32_t old,uint32_t next) {
+    if(f.id==FieldFormation)return (now&~(old&~next))|(next&~old);
+    if(f.id>=FieldLoyalty)return next;
+    const long long cap=person_field_max(f),v=static_cast<long long>(now)+std::min<long long>(next,cap)-std::min<long long>(old,cap);
+    return static_cast<uint32_t>(std::max<long long>(f.min,std::min(v,cap)));
+}
+struct Followed {Counts officers,things;unsigned common=0;bool any() const {return officers.applied || officers.refused || things.applied || things.refused || common;}};
+// `mark` = the save's list, changed to what the world holds afterwards (the next save's marker); `now` = the scenario file's list. A refused op
+// (an officer who died, a treasure the save does not have) leaves the old entry, so the next load asks again.
+inline Followed follow_scenario(const World &w,EditSet &mark,const EditSet &now) {
+    Followed r;
+    const auto key=[](const Op &o){return (static_cast<uint64_t>(o.kind)<<56)|(static_cast<uint64_t>(o.a)<<24)|o.b;};
+    std::map<uint64_t,size_t> had,want;   // the last op of a target is its value (field edits are kept in order)
+    for(size_t i=0;i<mark.ops.size();++i)if(follows_save(mark.ops[i]))had[key(mark.ops[i])]=i;
+    for(size_t i=0;i<now.ops.size();++i)if(follows_save(now.ops[i]))want[key(now.ops[i])]=i;
+    for(size_t i=0;i<now.ops.size();++i) {
+        const Op &o=now.ops[i];if(!follows_save(o) || want[key(o)]!=i)continue;
+        const auto old=had.find(key(o));
+        if(old!=had.end() && mark.ops[old->second].c==o.c)continue;
+        Op put=o;bool ok=true;
+        if(o.kind==OpKind::PersonFieldSet) {
+            uint8_t *p=person_num(w,o.a);const PersonField *f=person_field(o.b);ok=p && f;
+            if(ok && old!=had.end())put.c=followed_value(*f,read_person_field(p,*f),mark.ops[old->second].c,o.c);
+        } else if(o.kind==OpKind::TreasureSet || o.kind==OpKind::TreasureName)ok=treasure_kind(treasure_at(w,o.a))!=0;   // a treasure made after the save has no owner there
+        ok=ok && apply_structure_op(w,put);
+        Counts &c=o.kind==OpKind::PersonFieldSet?r.officers:r.things;
+        if(!ok) {++c.refused;continue;}
+        ++c.applied;
+        if(old!=had.end())mark.ops[old->second]=o;else mark.ops.push_back(o);
+    }
+    std::vector<Op> before,after;
+    for(const Op &o:mark.ops)if(load_level(o))before.push_back(o);
+    for(const Op &o:now.ops)if(load_level(o))after.push_back(o);
+    const auto has=[](const std::vector<Op> &v,const Op &o){for(const Op &e:v)if(e.kind==o.kind && e.a==o.a && e.b==o.b && e.c==o.c)return true;return false;};
+    for(const Op &o:after)if(!has(before,o))++r.common;
+    for(const Op &o:before)if(!has(after,o))++r.common;
+    if(r.common) {
+        mark.ops.erase(std::remove_if(mark.ops.begin(),mark.ops.end(),[](const Op &o){return load_level(o);}),mark.ops.end());
+        mark.ops.insert(mark.ops.end(),after.begin(),after.end());
+    }
+    return r;
+}
+// The editor renames a scenario's file when its name changes, so the markers of its saves must name the new file. A marker from before the
+// file line is told by the old name and the original scenario (`only` = no other entry has that name). Slot-id markers are left alone:
+// serialize writes the number format.
+inline bool marker_renamed(EditSet &mark,const std::wstring &from,const std::wstring &name,bool only,int base,const std::wstring &to) {
+    if(mark.legacy_slots || mark.base!=base || to.empty() || (mark.file.empty()?!only || name.empty() || mark.name!=name:mark.file!=from))return false;
+    mark.file=to;return true;
 }
 // 「빈 성으로」 (v5): 0 = can be emptied now, 1 = already empty, 2 = a tribe city held by its tribe (이민족 없애기 instead), 3 = the force's
 // last base (멸망 instead), 4 = the ruler's home: `ruler_to` = the force's other base the ruler moves to first (his corps first).

@@ -15,7 +15,8 @@
   "src/native_stat_exp.inl"
  ],
  "sources": [
-  "src/native_stat_exp.inl"
+  "src/native_stat_exp.inl",
+  "src/stat_growth.h"
  ],
  "tests": [
   "layout-registry",

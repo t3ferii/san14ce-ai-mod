@@ -11,7 +11,10 @@ enum : uint32_t {
     LAYOUT_LATE_INSTALL=4,       // install after every normal registration of the same publish
     LAYOUT_REFUSE_IF_FOREIGN=8,  // never chain; wins over CHAIN_OK
     LAYOUT_ALL_OR_NONE=32,       // G4: hooks of one owner carrying this flag stand or fall together (a refused/yielded one rolls back the rest)
-    LAYOUT_NEED_WHITELIST=16     // vtable replacement must live in SAN14_Convenience/CombatAI/CCZ (design C-1, fog/yuga contested slots)
+    LAYOUT_NEED_WHITELIST=16,    // vtable replacement must live in SAN14_Convenience/CombatAI/CCZ (design C-1, fog/yuga contested slots)
+    LAYOUT_CHAIN_RELAY=64        // compat1210h: with CHAIN_OK, a CALL/span whose target is another mod's 14-byte FF 25 relay into a foreign module
+                                 // chains (CALL: next = that relay); a span may overwrite a foreign E9 when expect = those exact bytes (unhook
+                                 // writes them back). The caller checks whose relay it is; C-4 stays for every hook without this flag.
 };
 // hook_state values
 enum : int {
@@ -26,6 +29,9 @@ enum : uint32_t {
 };
 // unhook results
 enum : int {LAYOUT_UNHOOK_REMOVED=0,LAYOUT_UNHOOK_BYPASSED=1,LAYOUT_UNHOOK_STUCK=2,LAYOUT_UNHOOK_INVALID=-1,LAYOUT_UNHOOK_INACTIVE=-2};
+// rehook results (compat1211-21): 0 written again, 1 already active, 2 pending again, -1 invalid handle, -2 not removable state (refused,
+// yielded, stuck), -3 the site changed since unhook (another writer) - left as it is.
+enum : int {LAYOUT_REHOOK_DONE=0,LAYOUT_REHOOK_ACTIVE=1,LAYOUT_REHOOK_PENDING=2,LAYOUT_REHOOK_INVALID=-1,LAYOUT_REHOOK_STATE=-2,LAYOUT_REHOOK_CHANGED=-3};
 // overlay_subscribe: draw(swapchain,ctx) runs before the next Present in the chain on the render
 // thread; DXGI_PRESENT_TEST presents are skipped. wndproc_subscribe: return nonzero to consume
 // the message (the subclass then returns 0 without calling later subscribers or the previous proc).
@@ -160,6 +166,20 @@ struct San14LayoutApiV1 {
     int (*ui_cells)(void *control,const int *spec,int n);
     int (*ui_cell_text)(void *control,int index,const wchar_t *text,int colour);
     int (*ui_node_image)(void *pane,int node,int kind,int art);
+    // Appended by the live settings (compat1211-21, user 2026-12-11 「기존코드를 고쳐서라도 실시간으로 훅을 걸고 끄는 방법을 찾아줘」; size-gated,
+    // any thread). rehook(handle): a hook that unhook() took back is written again exactly as it was - REMOVED: the slot / rel32 / bytes
+    // go back from the restored value to ours with the same CAS (the pool relay is reused, nothing is allocated); BYPASSED: the relay or
+    // thunk cell points at the replacement again. The site must still hold what unhook left there, otherwise nothing is written.
+    // A hook removed while still PENDING goes back to PENDING (installed at once when Layout is published).
+    int (*rehook)(int handle);
+    // Appended by v18.3.3 (user report 2026-12-14: the 256-entry UI ledger filled with officer_filter entries, the 도시 내정 창 then
+    // failed; size-gated, game UI thread inside the owner's ui_begin scope). ui_forget(pane): drop the ledger entries of a pane the game
+    // keeps but the owner no longer uses (the pane itself and the controls made inside it); nothing is destroyed or hidden. A pick dialog
+    // is made once and kept (45D850): every open reloads its table and the filter loads a new pane, the old one stays a child of the dialog.
+    int (*ui_forget)(void *pane);   // pane null (v18.3.5): every entry of the scope owner
+    // Appended by refactor stage 4.7 (2026-12-14; size-gated, any thread). save_write_slot(): the target slot of Layout's early 3FA342
+    // claim (compat1212-31; nullptr when not claimed), where Convenience stores merit_file_write.
+    void **(*save_write_slot)();
 };
 // destroy() results: 0 destroyed now, 1 hidden and left to its owner layout (freed when the owner dies), -1 rejected (not created by us / outside an event).
 enum : int {LAYOUT_DESTROY_DONE=0,LAYOUT_DESTROY_DEFERRED=1,LAYOUT_DESTROY_REJECTED=-1};

@@ -1,10 +1,9 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include "../src/advisor_briefing.h"
+#include "../src/advisor_overlay_model.h"
 namespace briefing_overlay {
 using advisor_briefing_core::Rect;using advisor_briefing_core::ReportRow;
-struct Model {std::wstring adviser=L"군사",title=L"열흘 보고",body,note;unsigned unread=0,page=0,pages=0,generation=0,tickets=0,offers=0,offer_kind=0;bool collecting=false,open=false,city_list=false,offer=false,advice=false,settings=false;std::vector<std::wstring> names,cities;
-    bool report=false,kinds=false;unsigned selected=0;std::vector<std::wstring> tabs,facts,records;std::vector<ReportRow> rows;std::wstring detail_title,detail_caption,detail_body;int every_tab=-1;bool log_view=false;};
 static bool gpu_ready=true,shown=false;static unsigned action=0,ticket=0;static Model displayed;
 static bool available(){return gpu_ready;}
 static bool is_visible(){return gpu_ready && shown;}
@@ -130,6 +129,8 @@ static Obj manager_stack[4];
 static std::array<unsigned char,0x162F0> action_mem;
 static void *force_vt[32];
 static void check(bool b,const char *why){++checks;if(!b){fprintf(stderr,"%s\n",why);exit(1);}}
+// compat1212-32: [수집 설정] rows = the list order without 일기토 and the strategy-turn topics
+static unsigned listed_now(){unsigned n=0;for(Topic t:topic_order)if(t!=Topic::Duel && !never_collected(t))++n;return n;}
 static void point(Obj p,unsigned offset,void *value){*reinterpret_cast<void **>(p+offset)=value;}
 static void number(Obj p,unsigned offset,unsigned value){*reinterpret_cast<unsigned *>(p+offset)=value;}
 struct Node {Node *next,*previous;const wchar_t *value;};
@@ -250,8 +251,14 @@ static Obj __fastcall mock_pick_adviser(Obj force,Obj,int,Obj){return force==for
 // local235: the camera move 453570 (a 로그 row with a place, as the original line click 671260)
 static unsigned camera_hex=~0u,camera_calls;
 static unsigned long long __fastcall mock_camera(unsigned hex,int,int,double,double,int){camera_hex=hex;++camera_calls;return 0;}
+// refactor1214-28: the city a person belongs to (+0xE2 -> 32E3B0 -> 22F190), one city 11 on tile 4321
+static std::array<unsigned char,0x100> home_city{};
+static Obj __fastcall mock_city(Obj,unsigned id){return id==11?home_city.data():nullptr;}
+static unsigned short __fastcall mock_city_tile(Obj city){return static_cast<unsigned short>(city==home_city.data()?4321:48400);}
 static void *fixture_function(unsigned rva) {
     switch(rva) {
+    case 0x32E3B0:return reinterpret_cast<void *>(&mock_city);
+    case 0x22F190:return reinterpret_cast<void *>(&mock_city_tile);
     case 0x453570:return reinterpret_cast<void *>(&mock_camera);
     case 0x88F670:return reinterpret_cast<void *>(&mock_advice_rebuild);
     case 0x230270:return reinterpret_cast<void *>(&mock_lord_force);
@@ -559,6 +566,12 @@ static void scene_collection_checks() {
         }
         cycle();reset_pages(state_a.data());scene_calls[2+branch*2].published=true;push(branch,state_a.data()+0x478);yields=entry_yields;
         yield(branch,state_b.data());check(entry_yields==yields+1 && !disaster_pending[branch].caller,"different caller consumes no suppression and clears stale flag");
+        // refactor1214-61: chained over SceneSkip - the report is kept and its push AND wait both still run (they count each other)
+        cycle();reset_pages(state_a.data(),L"진류에 역병이 발생했습니다.",L"진류의 군량 피해를 입었습니다.");scene_calls[2+branch*2].published=true;scene_next_theirs[1+branch*2]=true;pushes=entry_pushes;yields=entry_yields;
+        push(branch,state_a.data()+0x478);yield(branch,state_a.data());
+        check(inbox.events.size()==2 && inbox.events[0].kind==Kind::Disaster && entry_pushes==pushes+1 && entry_yields==yields+1 && !disaster_pending[branch].caller,
+              "over SceneSkip: the disaster is recorded and its own push/wait pair runs unbroken");
+        scene_next_theirs[1+branch*2]=false;
     }
     for(unsigned gate=0;gate<9;++gate) {
         cycle();reset_pages(state_a.data());scene_calls[2].published=scene_calls[4].published=true;
@@ -739,7 +752,7 @@ static void native_scene_checks() {
     const bool saved16=mod_features.briefing16;mod_features.briefing16=true;
     // local243 (user 2026-11-19 "일기토/등용성공/포박 은 항상 보임이고 설정으로 on off 할 수 없어"): a stale off bit is ignored
     cycle();only_off(Topic::Employ);
-    check(collects(Topic::Employ) && collects(Topic::Duel) && collects(Topic::Captive) && collect_labels().size()==kTopicListed-3+1,"등용 성공·일기토·포로 cannot be set to 원작대로 and are not in the 수집 설정 list (+1 native HUD row, 2026-12-07)");
+    check(collects(Topic::Employ) && collects(Topic::Duel) && collects(Topic::Captive) && collect_labels().size()==listed_now()+1 && ends_with(collect_labels()[3],L"고정"),"등용 성공·일기토·포로 cannot be set to 원작대로; compat1212-32: 인재 발견·등용 성공·포로 are fixed rows (+1 native HUD row, 2026-12-07)");
     {   // 2026-12-07: one native HUD row after the topics toggles the original bottom-left advice and log together
         const unsigned n=static_cast<unsigned>(settable_topics().size());const LONG was_advice=show_native_advice;
         collect_toggle(n);check(show_native_advice!=was_advice && show_native_log==show_native_advice,"[수집 설정] row after the topics shows/hides the original advice and log together");
@@ -773,8 +786,12 @@ static void native_scene_checks() {
     // parent switched off does not touch it.
     struct Split{Topic topic;const wchar_t *text;};
     static const Split splits[]={{Topic::Gold,L"최림님이 양양 탐색 중에\n100의 자금을 발견했습니다."},{Topic::SearchFail,L"양양에서 실행된 정욱의 탐색은\n성과를 거두지 못 했습니다."},
-        {Topic::Intel,L"보고드립니다.\n원소군 측이 우리 군을 정찰하고\n군정을 입수했다고 합니다."},{Topic::Envoy,L"보고드립니다.\n김선군의 사자가\n조조님께 알현을 요청하였습니다."}};
+        {Topic::Intel,L"보고드립니다.\n원소군 측이 우리 군을 정찰하고\n군정을 입수했다고 합니다."},{Topic::Envoy,L"보고드립니다.\n김선군의 사자가\n조조님께 알현을 요청하였습니다."}};   // compat1212-32: Envoy is never collected (checked below)
     for(const auto &s:splits) {
+        if(never_collected(s.topic)) {   // compat1212-32: a strategy-turn topic always shows the original window, nothing stored
+            cycle();events=inbox.events.size();messages=entry_relays[0];message_call(s.text,1);
+            check(entry_relays[0]==messages+1 && inbox.events.size()==events,"compat1212-32: 사자 방문 always plays natively");continue;
+        }
         cycle();only_off(s.topic);events=inbox.events.size();messages=entry_relays[0];message_call(s.text,1);
         check(entry_relays[0]==messages+1 && relayed_text==s.text && inbox.events.size()==events,"split topic off: its notice shows the original window once, nothing stored");
         cycle();only_off(topic_parent(s.topic));events=inbox.events.size();messages=entry_relays[0];message_call(s.text,1);
@@ -808,9 +825,17 @@ static void scene_entry_checks() {
         check(saved_employ==employ_params && saved_discovery==discovery_params && saved_actor==own_person && saved_target==other_person,"scene summary never writes params or either game person");
     };
     cycle();
+    {   // refactor1214-27 (user: 「등용성공이 아닌데 방문이 성공으로 뜸」): the visit of a recruiter is taken without its own row; the outcome line is stored
+        const void *recruit=image+::ga::rva(GA_1DBD80)+0x10;const auto events=inbox.events.size();
+        check(capture_message(0,0,L"오의, 장로에게 방문",recruit) && inbox.events.size()==events,"a visit is no success: nothing is stored, and no original window plays");
+        check(capture_message(0,0,L"오의, 장로의 등용에 실패",recruit) && inbox.events.size()==events+1 && topic_of_event(inbox.events.back())==Topic::EmployFail,"its failed outcome is stored as 등용 실패");
+        check(capture_message(0,0,L"오의, 장로의 등용에 성공",recruit) && inbox.events.size()==events+2 && topic_of_event(inbox.events.back())==Topic::Employ,"its success as 등용 성공");
+    }
     for(unsigned success:{0u,1u}) {
         number(employ_params.data(),0x10,success);
         captured(0,success?L"조조가 유도 등용에 성공했습니다.":L"조조가 유도 등용에 실패했습니다.");
+        check(inbox.events.back().hex==(success?4321u:48400u),"refactor1214-28: the row keeps the tile of the asked person's city (none when the person has no city)");
+        *reinterpret_cast<unsigned short *>(other_person.data()+0xE2)=static_cast<unsigned short>(success?0:11);
         check(inbox.events.back().row==recruitment_scene_row(L"조조",L"유도",success!=0) && valid_row(inbox.events.back().row) && has(inbox.events.back().row,success?L"성공":L"실패"),"recruitment scene stores a structured row next to its sentence (user 2026-11-07 table)");
         unsigned applied=0;Obj applied_target=nullptr;
         // A minimal caller retains its predetermined result and applies it once.
@@ -819,12 +844,15 @@ static void scene_entry_checks() {
     }
     const wchar_t *found[]={L"적토마",L"유도",L"고서",L"형주",L"형주",L"태산"};
     for(unsigned type=0;type<=5;++type) {
-        number(discovery_params.data(),0,type);captured(1,discovery_scene_summary(type,L"조조",found[type],L"",true));
+        number(discovery_params.data(),0,type);
+        if(type==1) {   // compat1212-32: 인재 발견 is never collected - the original scene plays, nothing is stored
+            const auto before=inbox.events.size();invoke(1);check(inbox.events.size()==before,"compat1212-32: 인재 발견 plays natively");continue;
+        }
+        captured(1,discovery_scene_summary(type,L"조조",found[type],L"",true));
         check(inbox.events.back().kind==(type==0 || type==2?Kind::Treasure:type==1?Kind::Recruitment:Kind::News),"each discovery type has the correct independent summary group");
         check(inbox.events.back().row==discovery_scene_row(type,L"조조",found[type],L"",true) && valid_row(inbox.events.back().row) && inbox.events.back().row[0]==(type==1?L'R':L'D'),"each discovery type stores a valid table row (person discoveries as recruitment rows)");
     }
     number(discovery_params.data(),0,1);number(discovery_params.data(),0x38,0);
-    captured(1,L"조조가 유도를 발견했으며, 등용에 실패했습니다.");
     captured(2,L"조조가 명승 태산을 발견했습니다.");
     check(recruitment_scene_summary(L"부손",L"조루",true)==L"부손이 조루 등용에 성공했습니다." && discovery_scene_summary(0,L"부손",L"청룡언월도",L"",true)==L"부손이 명품 청룡언월도를 발견했습니다.","summary particles follow Korean name endings");
     auto passed=[&](unsigned path,MessageReason reason) {
@@ -906,8 +934,9 @@ int main(int argc,char **argv) {
     for(const auto &s:slots)point(image,s.rva,image+s.original);
     check(guards_match(),"native original code and slots accepted");
     scene_site_checks();
-    for(const auto &g:guards)for(unsigned offset:{0u,g.size-1}){image[g.rva+offset]^=1;bool yielded_scene=(offset==0 && (g.rva==0x6C6B10 || g.rva==0x6C6DD0));check(guards_match()==yielded_scene,"only changed scene entry prologues yield; other briefing dependencies remain strict");if(yielded_scene)check(scene_yield,"scene prologue mismatch sets yield mode");image[g.rva+offset]^=1;}
+    for(const auto &g:guards)for(unsigned offset:{0u,g.size-1}){image[g.rva+offset]^=1;bool yielded_scene=(offset==0 && (g.rva==0x6C6B10 || g.rva==0x6C6DD0));bool tail_tolerated=false;for(const auto &p:guard_prefixes)if(p.rva==g.rva && offset>=p.size)tail_tolerated=true;   /* compat1210c: IP tail rewrite */check(guards_match()==(yielded_scene || tail_tolerated),"only changed scene entry prologues and listed row tails yield; other briefing dependencies remain strict");if(yielded_scene)check(scene_yield,"scene prologue mismatch sets yield mode");image[g.rva+offset]^=1;}
     for(const auto &s:slots){image[s.rva]^=1;check(!guards_match(),"foreign slot rejects briefing");image[s.rva]^=1;}
+    for(const auto &p:guard_prefixes){image[p.rva+p.size-1]^=1;check(!guards_match(),"compat1210c: a byte inside a tolerated row head rejects briefing");image[p.rva+p.size-1]^=1;}
     image[0x813A6D]^=1;check(!guards_match(),"foreign opcode at diplomacy-owned phase call rejects briefing");image[0x813A6D]^=1;
     image[0x813A6E]^=1;check(!guards_match(),"unknown phase-call redirection is not accepted as a local counterturn");image[0x813A6E]^=1;
     // Entry fingerprints fail closed before either hook is posted.
@@ -982,6 +1011,71 @@ int main(int argc,char **argv) {
     call_restore(report_results_call);restore_link(speech_link);restore_link(text_link);
     memcpy(image+0x6C6B10,saved_employ,sizeof(saved_employ));memcpy(image+0x6C6DD0,saved_discovery,sizeof(saved_discovery));scene_yield=false;
     check(guards_match(),"scene-yield fixture restores both native prologues and original guards");
+    {   // compat1210: SceneSkip detected -> the six sites wait; taken ones chain over SceneSkip, untouched ones get our hook after the grace time
+        static Obj fake;fake=allocate_near(image+0x6C6B10);check(fake!=nullptr,"SceneSkip stand-in code allocated near the image");
+        static bool loaded;loaded=false;
+        scene_skip_probe=[]{return true;};
+        scene_chain::fixture_code=[](const void *p){return p>=fake && p<fake+4096;};
+        scene_chain::fixture_loaded=[]{return loaded;};
+        unsigned char saved_rows[scene_site_count][5],saved_entries[2][16];
+        for(unsigned i=0;i<scene_site_count;++i)memcpy(saved_rows[i],image+scene_sites[i].rva,5);
+        memcpy(saved_entries[0],image+0x6C6B10,16);memcpy(saved_entries[1],image+0x6C6DD0,16);
+        for(unsigned i=0;i<scene_site_count;++i){int native=static_cast<int>((image+scene_sites[i].original)-(image+scene_sites[i].rva+5));memcpy(image+scene_sites[i].rva+1,&native,4);}   // earlier cases left their hooks
+        for(auto &call:scene_calls)call={};
+        scene_yield=false;scene_links[0].published=scene_links[1].published=false;
+        check(advisor_briefing::install() && scene_yield && scene_chain_wanted,"SceneSkip detected: the briefing installs in scene-yield mode with the chain wanted");
+        check(!scene_links[0].published && !scene_links[1].published && scene_links[2].published,"both SceneSkip entries wait, the scenery entry installs");
+        check(scene_calls[0].published && !scene_calls[1].published && !scene_calls[2].published && !scene_calls[3].published && !scene_calls[4].published,"the four disaster calls wait, the destiny call installs");
+        scene_chain::started=0;
+        check(scene_chain::step(10) && !scene_links[0].published,"SceneSkip not loaded: everything keeps waiting");
+        auto rel=[](unsigned site,Obj to){return static_cast<int>(to-(image+site+5));};
+        int d=rel(0x6C6B10,fake);image[0x6C6B10]=0xE9;memcpy(image+0x6C6B11,&d,4);image[0x6C6B15]=0x90;   // its 6-byte entry jump
+        d=rel(scene_sites[1].rva,fake+16);memcpy(image+scene_sites[1].rva+1,&d,4);   // its push call
+        d=rel(scene_sites[2].rva,fake+32);memcpy(image+scene_sites[2].rva+1,&d,4);   // its wait call
+        loaded=true;
+        check(scene_chain::step(20),"loaded: 6C6DD0 and the second pair still original, keep waiting");
+        int now_rel;memcpy(&now_rel,image+0x6C6B11,4);
+        check(scene_links[0].published && original_employ_scene==reinterpret_cast<SceneCall>(fake) && image+0x6C6B15+now_rel==scene_chain::relay+512 && image[0x6C6B15]==0x90,
+              "employ entry chained: our jump first, SceneSkip's bridge is the original, its 6th byte kept");
+        check(scene_calls[1].published && scene_next[1]==fake+16 && scene_calls[2].published && scene_next[2]==fake+32,"push/wait pair chained over SceneSkip's targets");
+        check(!scene_links[1].published && !scene_calls[3].published && !scene_calls[4].published,"sites SceneSkip left alone still wait");
+        check(!scene_chain::step(20+scene_chain::kGraceMs),"grace time over: nothing waits");
+        check(scene_links[1].published && original_discovery_scene==reinterpret_cast<SceneCall>(scene_chain::relay+576+32),"6C6DD0 untouched: our normal entry hook with the displaced prologue");
+        check(scene_calls[3].published && scene_next[3]==image+scene_sites[3].original && scene_calls[4].published && scene_next[4]==image+scene_sites[4].original,"second pair untouched: our normal call hooks");
+        // a site some other module took (not SceneSkip) stays yielded
+        restore_link(scene_links[1]);memcpy(image+0x6C6DD0,saved_entries[1],16);scene_links[1]={};
+        d=rel(0x6C6DD0,scene_chain::relay+3000);image[0x6C6DD0]=0xE9;memcpy(image+0x6C6DD1,&d,4);
+        scene_chain::entry_done[1]=false;
+        check(!scene_chain::step(40+scene_chain::kGraceMs) && !scene_links[1].published,"entry taken by an unknown module: left alone");
+        // refactor1214-61: the shape of the real game - ModCore points each site at a 14-byte relay `FF 25 00000000 imm64` near the game, and only
+        // its far address lies in SceneSkip.
+        restore_scene_calls();for(unsigned i=0;i<scene_site_count;++i)memcpy(image+scene_sites[i].rva,saved_rows[i],5);
+        restore_link(scene_links[0]);memcpy(image+0x6C6B10,saved_entries[0],16);scene_links[0]={};memcpy(image+0x6C6DD0,saved_entries[1],16);
+        static Obj relays;relays=allocate_near(image+0x6C6B10);check(relays!=nullptr,"ModCore relay page allocated near the image");
+        auto relay_to=[](unsigned n,const void *far_target){Obj r=relays+n*16;r[0]=0xFF;r[1]=0x25;memset(r+2,0,4);memcpy(r+6,&far_target,8);return r;};
+        Obj stranger=relay_to(7,image+0x4000);   // a relay of some other module
+        d=rel(0x6C6B10,relay_to(0,fake));image[0x6C6B10]=0xE9;memcpy(image+0x6C6B11,&d,4);image[0x6C6B15]=0x90;
+        d=rel(0x6C6DD0,stranger);image[0x6C6DD0]=0xE9;memcpy(image+0x6C6DD1,&d,4);image[0x6C6DD5]=0x90;
+        for(unsigned i=1;i<=4;++i){d=rel(scene_sites[i].rva,relay_to(i,fake+16*i));memcpy(image+scene_sites[i].rva+1,&d,4);scene_chain::call_done[i]=false;scene_next[i]=nullptr;}
+        scene_chain::entry_done[0]=scene_chain::entry_done[1]=false;
+        check(!scene_chain::step(60+scene_chain::kGraceMs),"relays: every site is decided in one step");
+        check(scene_links[0].published && original_employ_scene==reinterpret_cast<SceneCall>(relays),"relay entry: chained, the relay stays our original");
+        check(!scene_links[1].published,"relay into another module: left alone");
+        bool four=true;for(unsigned i=1;i<=4;++i)four=four && scene_calls[i].published && scene_next[i]==relays+16*i && scene_next_theirs[i];
+        check(four && !scene_next_theirs[0],"relay calls: all four chained and marked as SceneSkip's");
+        memcpy(image+0x6C6DD0,saved_entries[1],16);
+        // clean up
+        restore_scene_calls();for(unsigned i=0;i<scene_site_count;++i)memcpy(image+scene_sites[i].rva,saved_rows[i],5);
+        for(auto &t:scene_next_theirs)t=false;
+        restore_link(time_wait_link);for(unsigned i=2;i;)restore_link(picture_links[--i]);for(unsigned i=3;i;)restore_link(scene_links[--i]);restore_link(event_link);for(unsigned i=3;i;)restore_link(message_links[--i]);
+        for(unsigned i=0;i<sizeof(slots)/sizeof(*slots);++i)restore_pointer(slots[i].rva,slots[i].original,replacements[i]);
+        call_restore(report_results_call);restore_link(speech_link);restore_link(text_link);
+        memcpy(image+0x6C6B10,saved_entries[0],16);memcpy(image+0x6C6DD0,saved_entries[1],16);
+        scene_skip_probe=nullptr;scene_chain::fixture_code=nullptr;scene_chain::fixture_loaded=nullptr;scene_yield=scene_chain_wanted=false;
+        for(auto &call:scene_calls)call={};for(auto &next:scene_next)next=nullptr;
+        check(guards_match() && !scene_yield,"SceneSkip chain fixture restores every native byte");
+        VirtualFree(fake,0,MEM_RELEASE);
+    }
     VirtualFree(entry_relay,0,MEM_RELEASE);
     point(image,0x2780F60,root.data());point(root.data(),0x871E8,context.data());point(root.data(),0xE0D0+8,district_mem.data());
     // User 2026-10-26: normal live game has 15/16 orders at context+454.
@@ -1247,6 +1341,16 @@ int main(int argc,char **argv) {
             check(city_in_text(L"량 부대가 우리의 영토인 광릉 방면으로 오고 있다고 합니다.",places)==0,"map jump: the first city named as a word");
             check(city_in_text(L"광릉, 혼란에서 회복",places)==0 && city_in_text(L"현재, 건업에서는 전투가 벌어진 모양입니다.",places)==1,"map jump: a name before a comma or particle");
             check(city_in_text(L"적이 다가오고 있습니다",places)==-1 && city_in_text(L"오에서 반란",places)==2,"map jump: a one-syllable name only as a word");
+            {   // refactor1214-28 (user: 「오의」's failed recruit moved the map to 오): an officer's name is no city
+                const std::vector<std::wstring> people{L"오의",L"장로",L"광릉왕"};
+                auto jump=[&](const std::wstring &text){return city_in_text(text,places,[&](size_t at,size_t longer){
+                    for(const auto &p:people)if(p.size()>longer && text.compare(at,p.size(),p)==0 && name_ends_at(text,at+p.size()))return true;return false;});};
+                check(jump(L"오의, 장로의 등용에 실패")==-1 && jump(L"오의가 돌아왔습니다.")==-1 && jump(L"오의\n다녀왔습니다.")==-1 && jump(L"오의 부대가 출진했습니다.")==-1,"map jump: the officer 오의 is not the city 오");
+                check(jump(L"오에서 반란")==2 && jump(L"오의 치안 저하")==2 && jump(L"오, 혼란에서 회복")==2,"map jump: the city 오 is still found");
+                check(jump(L"오의, 건업에서 발견")==1 && jump(L"광릉왕의 사자")==-1 && jump(L"^02오^00, 사망")==-1 && jump(L"^05오^00에서 반란")==2,"map jump: the next city after a person's name, and the colour of a person");
+                check(visit_line(L"오의, 장로에게 방문") && !visit_line(L"오의, 장로의 등용에 실패") && !visit_line(L"조조의 사자가 방문했습니다."),"the visit line 50101 only");
+                check(recruit_target(L"오의, 장로의 등용에 실패")==L"장로" && recruit_target(L"오의, 장로의 등용에 성공")==L"장로" && recruit_target(L"오의, 장로에게 방문").empty(),"the person asked, from an outcome line");
+            }
             // local243: the [지도 이동] button lies inside its row, left of the day column, from the same row-local x the drawing uses
             const Rect panel{100,30,1160,1000};const Rect row=row_rect(panel,2,30.0),button=map_button_rect(panel,2,30.0),rows=rows_rect(panel);
             check(button.x==rows.x+static_cast<float>(map_button_x(static_cast<int>(rows.w))) && button.y>=row.y && button.y+button.h<=row.y+row.h && button.x+button.w<=row.x+row.w-kColDayPad-kColDayWidth,"map button: inside its row, left of the day column");
@@ -1322,7 +1426,20 @@ int main(int argc,char **argv) {
         check(news_topic(L"원소군, 조조군에 공격요청")==Topic::AttackRequest && news_topic(L"반동탁 연합 결성")==Topic::Coalition && news_topic(L"헌제, 허창으로 이동")==Topic::Emperor && news_topic(L"낙양에 흉조")==Topic::Omen &&
               news_topic(L"업, 봉록 부족")==Topic::Shortage && news_topic(L"장합, 충성이 저하")==Topic::Loyalty && news_topic(L"여남에 도적 출현")==Topic::Bandit && news_topic(L"조조군 사절단 출발")==Topic::Journey &&
               news_topic(L"순욱의 제안이었던 계략 실행")==Topic::Proposal && news_topic(L"허창, 순시")==Topic::Intel && news_topic(L"허창, 치안 저하")==Topic::City,"local273 topics for lines without a known sending function");
-        check(topic_of_text(L"구호탄랑 성공")==Topic::Plot && topic_of_text(L"^02정욱^00, 화계")==Topic::Plot && topic_of_text(L"매복기동 개시")!=Topic::Plot,"the other plots of the original log; the mod's own 매복기동 is not a plot");
+        check(topic_of_text(L"구호탄랑 성공")==Topic::PlotRevolt && topic_of_text(L"^02정욱^00, 화계")==Topic::Plot && !plot_topic(topic_of_text(L"매복기동 개시")),"the other plots of the original log; the mod's own 매복기동 is not a plot");
+        // compat1212-29: the five groups split by the sending functions' wording; plot rows fall into success / failure / the other side's plot
+        check(topic_of_text(L"^02조조^00, 완에서 매복공작 성공")==Topic::PlotAmbush && topic_of_text(L"여포, 이간공작 실패")==Topic::PlotDiscord &&
+              split_topic(Topic::Rise,L"원소 멸망")==Topic::RiseFall && split_topic(Topic::Officer,L"가후, 허창에 사관")==Topic::OfficerJoin &&
+              split_topic(Topic::Coalition,L"반동탁 연합 해산")==Topic::CoalitionEnd && split_topic(Topic::Proposal,L"순욱의 제안이었던 화계는 실패로 끝났습니다.")==Topic::ProposalFail &&
+              split_topic(Topic::Proposal,L"허창에서 군량 500 구입 (자금 300 소비)")==Topic::ProposalTrade && split_topic(Topic::Army,L"멸망")==Topic::Army,
+              "compat1212-29: group topics narrow by wording, other topics stay");
+        check(plot_section(L"조조, 완에 이호경식지계 성공")==0 && plot_section(L"조조, 완에 이호경식지계 실패")==1 && plot_section(L"여포, 이호경식지계에 걸림")==2 &&
+              plot_section(L"누군가 완의 영토에서 우리 군의 악담을 퍼뜨리는 듯합니다.")==2 && topic_group(Topic::PlotRumor)==Topic::Plot &&
+              topic_parent(Topic::CoalitionWin)==Topic::Coalition && section_title(static_cast<unsigned>(Topic::Employ),1,2)==L"등용 시도 실패  ·  2건",
+              "compat1212-29: plot sections and section lines");
+        check(city_pitch(52,true)==kSettingsPitch && city_pitch(34,true)==kSettingsPitch && city_pitch(51)==36 && city_pitch(60)==kCityPitch &&
+              city_cell(Rect{0,0,1160,1000},51,52,true).y==250+17*kSettingsPitch,
+              "compat1212-31: [수집 설정] cards keep 48px and scroll; the city list still fits 51 cities");
         // one tab per topic, in the [수집 설정] order with 포상 last; past 17 the least used fold into 기타
         auto ev=[](Kind k,const wchar_t *t){Event e;e.kind=k;e.text=t;return e;};
         std::vector<Event> many{ev(Kind::News,L"알 수 없는 일이 있었습니다."),ev(Kind::News,L"^02장비^00, 사망"),ev(Kind::News,L"^02가후^00, 하야"),ev(Kind::News,L"^02원소^00, 멸망"),
@@ -1755,8 +1872,18 @@ int main(int argc,char **argv) {
     check(native_moves==moves && !old_log.moved && !old_advice.moved,"native advice/log stay in place for 100 frames");
     number(advice_mem.data(),0x20,0);number(advice_mem.data(),0x24,0);advice_frame(advice_mem.data());
     check(native_moves==moves && dword(advice_mem.data(),0x20)==0 && dword(advice_mem.data(),0x24)==0,"native advice refresh position is left as is");
-    number(other_person.data(),0xA6,word(other_person.data(),0xA6)+1);unsigned requests=briefing_overlay::portrait_requests;advice_frame(advice_mem.data());
-    check(native_moves==moves && briefing_overlay::requested_serial==portrait_serial && briefing_overlay::portrait_requests>requests,"changed adviser art still requests portrait without moves");
+    {   // refactor1214-25 (user: 「군사보고 창의 초상화가 이상한 사진으로 바뀌었어」): the face file first; the screen capture only for a face neither the files nor the game has
+        const LONG saved_state=face_file_state;const auto saved_index=face_file_index;const auto saved_heads=face_file_heads;const bool saved_rich=mod_features.briefing16;
+        const unsigned short art=static_cast<unsigned short>(word(other_person.data(),0xA6)+1);unsigned requests=briefing_overlay::portrait_requests,offers=briefing_overlay::face_pixel_offers;
+        face_file_state=2;face_file_index[art]=FaceSpot{};face_file_heads.emplace_back(art,std::vector<std::uint8_t>(16,9));
+        *reinterpret_cast<unsigned short *>(other_person.data()+0xA6)=art;advice_frame(advice_mem.data());advice_frame(advice_mem.data());
+        check(briefing_overlay::face_pixel_offers==offers+1 && briefing_overlay::face_pixel_serial==portrait_serial && briefing_overlay::portrait_requests==requests,"a face in the files is handed over once and never captured from the screen");
+        face_file_index.erase(static_cast<unsigned short>(art+1));*reinterpret_cast<unsigned short *>(other_person.data()+0xA6)=static_cast<unsigned short>(art+1);mod_features.briefing16=true;advice_frame(advice_mem.data());
+        check(briefing_overlay::face_pixel_offers==offers+1 && briefing_overlay::portrait_requests==requests,"a face in neither place: the game's own texture is looked for first");
+        mod_features.briefing16=false;advice_frame(advice_mem.data());
+        check(native_moves==moves && briefing_overlay::requested_serial==portrait_serial && briefing_overlay::portrait_requests>requests,"... and the capture is asked last, without moves");
+        mod_features.briefing16=saved_rich;face_file_state=saved_state;face_file_index=saved_index;face_file_heads=saved_heads;
+    }
     fallback();for(unsigned i=0;i<10;++i){log_frame(dialog_mem.data());advice_frame(advice_mem.data());}
     check(native_moves==moves,"fallback frames never move native layouts");
     inbox.fallback=false;enabled=0;log_frame(dialog_mem.data());advice_frame(advice_mem.data());enabled=1;
@@ -1854,7 +1981,7 @@ int main(int argc,char **argv) {
                   !(collect_from_ini(old_off(Topic::Other))&(topic_bit(Topic::SearchFail)|topic_bit(Topic::Intel))) && collect_from_ini(old_off(Topic::Goods))==(kTopicAll&~(topic_bit(Topic::Goods)|topic_bit(Topic::Gold))),"a topic switched off before local220 keeps its split parts off, every other topic stays on");
             const LONG saved_mask=collect_mask;collect_mask=static_cast<LONG>(kTopicAll);
             const auto labels=collect_labels();
-            check(labels.size()==kTopicListed-3+1 && starts_with(labels[kTopicListed-3],L"좌하단 숨김") && ends_with(labels[kTopicListed-3],L"켬") && std::find(std::begin(topic_order),std::end(topic_order),Topic::Season)==std::end(topic_order) && starts_with(labels[0],L"명품 발견") && starts_with(labels[1],L"금 발견") && starts_with(labels[2],L"물품 발견") && ends_with(labels[1],L"알림함"),"the settings list follows topic_order");
+            check(labels.size()==listed_now()+1 && starts_with(labels[listed_now()],L"좌하단 숨김") && ends_with(labels[listed_now()],L"켬") && std::find(std::begin(topic_order),std::end(topic_order),Topic::Season)==std::end(topic_order) && starts_with(labels[0],L"명품 발견") && starts_with(labels[1],L"금 발견") && starts_with(labels[2],L"물품 발견") && ends_with(labels[1],L"알림함"),"the settings list follows topic_order");
             collect_toggle(1);check(!collects(Topic::Gold) && collects(Topic::Goods) && ends_with(collect_labels()[1],L"원작대로"),"a row toggles its own topic, not the bit with the row's number");
             collect_toggle(1);check(collect_mask==static_cast<LONG>(kTopicAll),"toggling the row twice restores the value");
             collect_mask=saved_mask;
@@ -1862,6 +1989,12 @@ int main(int argc,char **argv) {
             auto bit2=[](Topic t){return 1u<<(static_cast<unsigned>(t)-kTopicFirst);};
             check(collect2_from_ini(collect2_to_ini(kTopicAll2),kTopicAll)==kTopicAll2 && collect2_from_ini(collect2_to_ini(0),kTopicAll)==0 &&
                   collect2_from_ini(collect2_to_ini(bit2(Topic::Omen)|bit2(Topic::Proposal)),0)==(bit2(Topic::Omen)|bit2(Topic::Proposal)),"collect2: the marked value round trip, apart from collect");
+            {   // compat1212-29: a collect2 saved before the split (kTopicFormat only) gives each split topic its group's setting
+                const unsigned old_value=kTopicFormat|(kTopicAll2&~bit2(Topic::Proposal)&~bit2(Topic::Coalition));
+                const unsigned now=collect2_from_ini(old_value,kTopicAll&~topic_bit(Topic::Plot));
+                check(!(now&bit2(Topic::ProposalFail)) && !(now&bit2(Topic::CoalitionWin)) && !(now&bit2(Topic::PlotTiger)) && (now&bit2(Topic::RiseFall)) &&
+                      (now&bit2(Topic::OfficerJoin)) && collect2_from_ini(collect2_to_ini(now),0)==now,"compat1212-29: split topics inherit their group's saved setting");
+            }
             const unsigned inherit_other=collect2_from_ini(0,kTopicAll&~topic_bit(Topic::Other));
             check(collect2_from_ini(0,kTopicAll)==kTopicAll2 && !(inherit_other&(bit2(Topic::MissionStop)|bit2(Topic::Journey)|bit2(Topic::Loyalty)|bit2(Topic::Bandit)|bit2(Topic::Proposal))) &&
                   (inherit_other&bit2(Topic::Coalition)) && (inherit_other&bit2(Topic::Shortage)),"no collect2 yet: 그 밖의 소식 off keeps 임무 중지·사절 여정·충성·도적·제안 off, the others on");
@@ -1869,10 +2002,10 @@ int main(int argc,char **argv) {
                   !(collect2_from_ini(0,kTopicAll&~topic_bit(Topic::Diplomacy))&bit2(Topic::AttackRequest)) && !(collect2_from_ini(0,kTopicAll&~topic_bit(Topic::Weather))&bit2(Topic::Omen)),"parents: 도시 -> 봉록, 세력 흥망 -> 연합·황제, 외교 -> 공격요청, 천시 -> 징조");
             const LONG saved_mask2=collect_mask2;collect_mask=static_cast<LONG>(kTopicAll);collect_mask2=static_cast<LONG>(kTopicAll2);
             const std::vector<Topic> rows=settable_topics();
-            const unsigned proposal_row=static_cast<unsigned>(std::find(rows.begin(),rows.end(),Topic::Proposal)-rows.begin());
-            check(proposal_row<rows.size() && collects(Topic::Proposal) && rows.size()==kTopicListed-3,"군사 제안 결과 has its own settings row");
+            const unsigned proposal_row=static_cast<unsigned>(std::find(rows.begin(),rows.end(),Topic::Omen)-rows.begin());   // compat1212-32: 제안 is no longer listed
+            check(proposal_row<rows.size() && collects(Topic::Omen) && !collects(Topic::Proposal) && rows.size()==listed_now(),"인망·징조 has its own settings row; compat1212-32: 제안 is never collected");
             collect_toggle(proposal_row);
-            check(!collects(Topic::Proposal) && collects(Topic::Omen) && collects(Topic::Gold) && collect_mask==static_cast<LONG>(kTopicAll) && ends_with(collect_labels()[proposal_row],L"원작대로"),"a new topic's row flips collect2 only");
+            check(!collects(Topic::Omen) && collects(Topic::Journey) && collects(Topic::Gold) && collect_mask==static_cast<LONG>(kTopicAll) && ends_with(collect_labels()[proposal_row],L"원작대로"),"a new topic's row flips collect2 only");
             collect_toggle(proposal_row);check(collect_mask2==static_cast<LONG>(kTopicAll2),"toggling it twice restores collect2");
             Event typed;typed.text=L"알 수 없는 일";const Topic untyped=topic_of_event(typed);
             typed.topic=static_cast<unsigned char>(Topic::Shortage);

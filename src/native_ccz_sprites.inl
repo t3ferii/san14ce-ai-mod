@@ -14,6 +14,7 @@
 #include "ccz_catalog.h"
 #include "ccz_sprites_vs.h"
 #include "ccz_sprites_ps.h"
+namespace ccz_bands {static bool portrait_bytes(unsigned kind,unsigned size,Obj &out,size_t &length);}   // ccz_bands.inl (band1214-1)
 namespace ccz_sprites {
 const unsigned kDisplayVtable=GA(GA_13A33E8),kSubmitSlot=GA(GA_13A3410),kSubmit=GA(GA_1C8240),kSubmitSize=0x60;
 const unsigned long long kSubmitHash=GH(0x0BC927F835180669ull);   // FNV-1a of 1C6EC0..+60 (exe = running .text)
@@ -132,9 +133,12 @@ struct Unit {
     // to grow (rows lo..hi, top, drawn pale with the 0x200 bit).
     unsigned badge=0,lo=0,hi=0;
 };
-// Idle band flag cells: kBadgeTag | the source picture cell (a disc built from its standing frame, ghost::badge_atlas).
-constexpr unsigned kBadgeTag=0xB0000000u,kBadgeMask=0xFFFF0000u,kBadgeSize=64;
+// Idle band flag cells: kBadgeTag | band kind << 16 | the source picture cell (a disc built from its standing frame, ghost::badge_atlas;
+// since 2026-12-14 band1214-1 the kind's painted portrait disc when the asset reads, disc_view).
+constexpr unsigned kBadgeTag=0xB0000000u,kBadgeMask=0xFF000000u,kBadgeSize=64;
 static bool badge_cell(unsigned cell) {return (cell&kBadgeMask)==kBadgeTag;}
+static unsigned badge_kind(unsigned cell) {return badge_cell(cell)?(cell>>16)&0xFFu:0u;}
+constexpr unsigned kPaintedDisc=1u<<12;   // ccz_sprites.hlsl team 0x1000: t2 = the painted portrait disc
 static unsigned source_cell(unsigned cell) {return badge_cell(cell)?cell&0xFFFFu:cell;}
 static volatile LONG idle_only;   // 2026-11-19: renderer installed for the idle band flags alone (조조전 병종 그림 off)
 constexpr ULONGLONG kProofMs=1000,kTrialMs=700;
@@ -371,7 +375,7 @@ static unsigned collect(Unit *out,unsigned room,ULONGLONG now) {
         if(pictures)out[n++]=g;
         LONG fill=InterlockedCompareExchange(&ccz_idle::site_fill[k],0,0);fill=fill<0?0:fill>1000?1000:fill;
         const unsigned line=kBadgeSize-static_cast<unsigned>((fill*static_cast<LONG>(kBadgeSize)+500)/1000);   // first grown texel row
-        g.cell=kBadgeTag|cell;
+        g.cell=kBadgeTag|((static_cast<unsigned>(InterlockedCompareExchange(&ccz_idle::site_kinds[k],0,0))&0xFFu)<<16)|cell;
         if(line<kBadgeSize){Unit b=g;b.badge=1;b.lo=line;b.hi=kBadgeSize;out[n++]=b;}
         if(line>0){Unit b=g;b.badge=2;b.lo=0;b.hi=line;out[n++]=b;}
 #ifndef NO_RUNTIME_LOG
@@ -666,7 +670,34 @@ using SetTargets=void(STDMETHODCALLTYPE *)(ID3D11DeviceContext *,UINT,ID3D11Rend
 constexpr unsigned kSetTargetsSlot=33;   // ID3D11DeviceContext::OMSetRenderTargets
 static SetTargets original_set;static void **set_table;
 template<class T> static void drop(T *&p){if(p){p->Release();p=nullptr;}}
+// 2026-12-14 band1214-1 (user 「아직 생성중일때는 조조전 병종으로 뜨더라? 이것도 고쳐줄 수 있나 초상화 사진으로」): the waiting band flag disc
+// shows the kind's painted portrait (face kind 10 entry of assets/ccz/band_portraits.bin -> ccz_portrait::disc_from_entry, 128x128
+// RGBA, shader bit 0x1000 on t2). Built once per kind on the render thread; a kind that fails keeps the old pixel disc (badge_atlas).
+static ID3D11ShaderResourceView *disc_views[32];
+static unsigned char disc_state[32];   // 0 not tried, 1 made, 2 failed
+static void release_discs() {for(unsigned k=0;k<32;++k){drop(disc_views[k]);disc_state[k]=0;}}
+static ID3D11ShaderResourceView *disc_view(unsigned kind) {
+    if(!kind || kind>=32 || !device)return nullptr;
+    if(disc_state[kind])return disc_views[kind];
+    disc_state[kind]=2;
+    Obj bytes=nullptr;size_t length=0;std::vector<unsigned char> rgba;
+    const bool read=ccz_bands::portrait_bytes(kind,10,bytes,length);
+    const bool built=read && ccz_portrait::disc_from_entry(bytes,length,rgba);
+    if(bytes)HeapFree(GetProcessHeap(),0,bytes);
+    HRESULT made=E_FAIL;
+    if(built) {
+        D3D11_TEXTURE2D_DESC t{};t.Width=t.Height=ccz_portrait::kDisc;t.MipLevels=t.ArraySize=1;t.Format=DXGI_FORMAT_R8G8B8A8_UNORM;t.SampleDesc.Count=1;
+        t.Usage=D3D11_USAGE_IMMUTABLE;t.BindFlags=D3D11_BIND_SHADER_RESOURCE;
+        D3D11_SUBRESOURCE_DATA init{rgba.data(),ccz_portrait::kDisc*4,0};ID3D11Texture2D *texture=nullptr;
+        made=device->CreateTexture2D(&t,&init,&texture);
+        if(SUCCEEDED(made)){made=device->CreateShaderResourceView(texture,nullptr,&disc_views[kind]);texture->Release();}
+        if(SUCCEEDED(made))disc_state[kind]=1;
+    }
+    log_event("band_flag_disc",kind,(read?1u:0u)|(built?2u:0u)|(disc_state[kind]==1?4u:0u),static_cast<unsigned>(made));
+    return disc_views[kind];
+}
 static void release_resources() {
+    release_discs();
     drop(vs);drop(ps);drop(layout);drop(vertices);drop(palette_view);drop(original_palette_view);drop(label_view);drop(depth_on[0]);drop(depth_on[1]);drop(depth_off);drop(raster);
 #ifndef NO_RUNTIME_LOG
     drop(depth_never);
@@ -1340,7 +1371,8 @@ static unsigned build(ID3D11DeviceContext *c,float height,bool linear,bool scene
             if(q[0].w<=1 || q[1].w<=1 || q[2].w<=1 || q[3].w<=1)continue;
             const float v0=static_cast<float>(u.lo),v1=static_cast<float>(u.hi),u1=static_cast<float>(kBadgeSize);
             q[0].u=0;q[0].v=v1;q[1].u=0;q[1].v=v0;q[2].u=u1;q[2].v=v0;q[3].u=u1;q[3].v=v1;
-            for(auto &x:q)x.team=u.team|(linear?0x100u:0u)|(u.badge==2?0x200u:0u);
+            const unsigned painted=disc_view(badge_kind(u.cell))?kPaintedDisc:0u;   // band1214-1: the painted portrait disc (shader bit)
+            for(auto &x:q)x.team=u.team|(linear?0x100u:0u)|(u.badge==2?0x200u:0u)|painted;
             Vertex *o=out+written*6;o[0]=q[0];o[1]=q[1];o[2]=q[2];o[3]=q[0];o[4]=q[2];o[5]=q[3];owners[written]=kNoOwner;armies[written]=nullptr;cells[written++]=u.cell;
             continue;
         }
@@ -1472,8 +1504,9 @@ static bool draw(ID3D11DeviceContext *c,ID3D11RenderTargetView *rtv,ID3D11DepthS
                 // labels and idle band flags (sorted after the bodies) do not prove a body is visible
                 if(query_open && (cells[i]==kLabelCell || badge_cell(cells[i]))){c->End(query);query_open=false;}
                 const unsigned source=source_cell(cells[i]);   // a flag disc keeps the palette of the picture it was built from
-                ID3D11ShaderResourceView *views[2]={cells[i]==kLabelCell?label_view:cell_view(cells[i]),source>=4096 && source<5596?original_palette_view:palette_view};
-                if(views[0]){c->PSSetShaderResources(0,2,views);c->Draw((j-i)*6,i*6);submitted=true;if(cells[i]!=kLabelCell && !badge_cell(cells[i]))bodies=true;}
+                ID3D11ShaderResourceView *disc=badge_cell(cells[i])?disc_view(badge_kind(cells[i])):nullptr;   // band1214-1
+                ID3D11ShaderResourceView *views[3]={cells[i]==kLabelCell || disc?label_view:cell_view(cells[i]),source>=4096 && source<5596?original_palette_view:palette_view,disc};
+                if(views[0]){c->PSSetShaderResources(0,disc?3:2,views);c->Draw((j-i)*6,i*6);submitted=true;if(cells[i]!=kLabelCell && !badge_cell(cells[i]))bodies=true;}
                 for(unsigned k=i;k<j;++k)emitted[k]=views[0]!=nullptr;
                 i=j;
             }

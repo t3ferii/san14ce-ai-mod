@@ -1,0 +1,10 @@
+{
+  "base": "s55-new.json (9c8255c3)",
+  "new": "s56b-new.json (99d4cf37: s56a frame, s56b speed-buttons in SAN14F_quick)",
+  "allow": [
+    "string:W:Local\\SAN14CostLedger_%lu"
+  ],
+  "reason": {
+    "string:W:Local\\SAN14CostLedger_%lu": "s56a: a feature package keeps no cost profile of its own any more (native_cost_profile.h package branch; core.runtime cost), so the diagnostic packages no longer hold the shared ledger's mapping name. The base count joined SAN14_Convenience.dll with its packages, where all four packages held the name behind the same neighbouring byte; SAN14_Convenience.dll itself holds it once in both builds (checked in the DLL bytes)."
+  }
+}

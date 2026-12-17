@@ -2,11 +2,16 @@
 // Shared core of every native_adapter.cpp translation unit (2026-11-16 refactor, docs/REFACTOR_EQUIVALENCE.md section 4):
 // settings, log, address helpers and the state every module reads. Namespace-scope definitions are `inline` (C++17), so a
 // split build (SAN14_MULTI_TU) shares one copy of each across its translation units; the unity build is unchanged in meaning.
+// SPLIT_PACKAGE (refactor stage 2, docs/PACKAGE_RULES.md 1.6): a feature package (SAN14F_<id>.dll) compiles this core too, but its
+// switches, log and patch journal are the convenience module's (core.runtime, bound by package_core.h before each install), so a moved
+// module's text stays the same: mod_features reads the convenience module's ModFeatures, log_event goes to its log, and
+// patch_journal::note to its journal. No terrain engine and no settings_live in a package (the convenience module applies the window).
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <algorithm>
 #include <initializer_list>
 #include "game_addresses.h"
+#include "game_view.h"   // generated read-only views of officer/city/world fields (docs/GAME_VIEW.md)
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -17,7 +22,9 @@
 #if defined(RUNTIME_COST_PROFILE) && !defined(NO_RUNTIME_LOG)
 #include <new>
 namespace costprofile {
+#ifndef SPLIT_PACKAGE   // a package reads the convenience module's (native_cost_profile.h)
 inline bool call_trace_enabled=false;
+#endif
 struct HotScope {
     alignas(Scope) unsigned char storage[sizeof(Scope)];
     Scope *scope;
@@ -51,7 +58,15 @@ using Obj = unsigned char *;
 using Execute = uint64_t(__fastcall *)(Obj, Obj, Obj);
 inline Obj image;
 inline HMODULE self_module;
+#ifdef SPLIT_PACKAGE
+// s56a (2026-12-15): the convenience module's flag (core.runtime enabled_flag, bound by package_core.h), read only. Unbound = 0. An object
+// and not a macro: some moved modules have an `enabled` of their own.
+inline const volatile LONG *package_enabled;
+struct EnabledView {operator LONG() const {return package_enabled?*package_enabled:0;}};
+inline constexpr EnabledView enabled{};
+#else
 inline volatile LONG enabled;
+#endif
 // 2026-11-20 의용병 무리: SAN14_CCZ.dll's bands->power (morale/kind factor on 2AAF30), set by native_ccz_bands.inl after the band
 // links publish, read by the battle_rules 2AAF30 hook (native_adjacency.inl, another translation unit). Null = no bands = original.
 inline float (__cdecl *volatile band_power_fn)(Obj army) = nullptr;
@@ -65,7 +80,9 @@ inline __declspec(thread) unsigned native_search_depth;
 // (기타(개발용) tab for diagnostics). A key missing there falls back to its former file, then default.
 // local99: the scenery skip is one topic of the advisor briefing now ("명승지 발견"); the briefing keeps this in step with
 // its in-game setting and the scenery state hooks (native_modpack.inl) read it.
+#ifndef SPLIT_PACKAGE   // s57: a package reads the convenience module's cell (modpack_bridge.h)
 inline volatile LONG scenery_collect_live=1;
+#endif
 inline bool mod_ini_path(wchar_t *out,const wchar_t *file)
 {
     if(!GetModuleFileNameW(self_module,out,MAX_PATH))return false;
@@ -82,11 +99,20 @@ inline int mod_setting(const wchar_t *section,const wchar_t *key,int fallback,co
 }
 // [groups] diagnostics: master of the 기타(개발용) tab; absent = 1 so older settings keep working.
 inline bool dev_group() {return mod_setting(L"groups",L"diagnostics",1)!=0;}
+#include "compat_ijok.h"   // s68: is sam14 이민족 모드 running (no_tribe_target_on, compat_ijok.inl); release builds too
 #ifndef NO_RUNTIME_LOG
 inline wchar_t log_path[MAX_PATH];
 #include "log_append.h"
 inline diagnostics::AppendFile log_append;
+inline diagnostics::QueuedLog log_queue;   // compat1212-06: log lines leave the calling thread (render thread included)
 inline volatile LONG reuse_log_handle=1;
+#ifdef SPLIT_PACKAGE
+// s52a (2026-12-15): [diagnostics] enabled is the convenience module's (core.runtime diagnostic_flag, bound by package_core.h); a
+// package never reads the settings itself. Unbound = off, as before the binding.
+inline const volatile LONG package_diagnostic_off=0;
+inline const volatile LONG *package_diagnostic_logging;
+#define diagnostic_logging (*(package_diagnostic_logging?package_diagnostic_logging:&package_diagnostic_off))
+#else
 inline volatile LONG diagnostic_logging;
 [[maybe_unused]] inline void load_diagnostic_settings(const wchar_t *config) {
     InterlockedExchange(&diagnostic_logging,GetPrivateProfileIntW(L"diagnostics",L"enabled",0,config)!=0?1:0);
@@ -99,12 +125,25 @@ inline void initialize_log_settings() {
 #endif
     InterlockedExchange(&reuse_log_handle,mod_setting(L"diagnostics",L"reuse_handle",1,L"diagnostics.ini")!=0?1:0);
 }
+#endif   // SPLIT_PACKAGE
 #else
 inline constexpr LONG diagnostic_logging=0,reuse_log_handle=0;
 inline void initialize_log_settings() {}
 template<class... T> inline void runtime_log_discard(T...) {}
 #endif
+#ifndef SPLIT_PACKAGE   // the crash handler and its crumb rings are the convenience module's (s56a)
 #include "native_crash_diagnostic.inl"
+#else
+// s62b: NativePhase of native_crash_diagnostic.inl on the convenience module's cell of the calling thread (core.runtime phase_slot, bound by
+// package_core.h), so its crash record names the moved callbacks too.
+inline const char **(__cdecl *package_phase_slot)();
+struct NativePhase {
+    const char **cell;const char *previous;
+    explicit NativePhase(const char *name):cell(package_phase_slot?package_phase_slot():nullptr),previous(cell?*cell:nullptr) {if(cell)*cell=name;}
+    ~NativePhase() {if(cell)*cell=previous;}
+    NativePhase(const NativePhase &)=delete;NativePhase &operator=(const NativePhase &)=delete;
+};
+#endif
 #ifdef INJURY_PROTECTION
 static void injury_synchronize_city(Obj city);
 static bool injury_auto_district(Obj district);
@@ -150,6 +189,8 @@ unsigned merit_troops_level = 4;                                       // [perso
     bool domestic = true, population = true, region_officers = true;         // [domestic]
     unsigned population_rate = 4;                                           // [domestic] 1..4 (user 2026-11-03), 1 = original
     bool domestic_free = true, region_officer_traits = true;                 // [domestic] v12.8 split (dependent)
+    bool region_officer_trait_text = true;   // [domestic] v18.1 (user 2026-12-10 pub1210-3): related-trait text beside the region officer, own switch again
+    bool area_direct = false, officer_quick = false;   // [domestic] 내정 단축 (user 2026-12-13 ui1213-1/2): native_domestic_shortcut.inl
     bool ai_trace_seed = false;   // [diagnostics] local371: fixed RNG seeds for the replay record
     unsigned ai_trace_seed_value = 0;   // the key's number: 0 = off, 1 = built-in seed, any other number = that seed
     // [scenario_editor] enabled with SAN14_ScenarioEditor.dll loaded (2026-12-04 standalone editor): a terrain engine user, not under the
@@ -179,6 +220,7 @@ unsigned merit_troops_level = 4;                                       // [perso
     bool stats200_growth = true;                     // [extensions] v12.8 split
     bool speed_buttons = true, occupy_fast = true, fast_save = true;        // [game_flow]
     bool caravan_stay = false, fast_menu = false;                           // [game_flow] 2026-10-23
+    bool hire_editor = false;                                              // [game_flow] 2026-12-17 고용무장 편집기 (SAN14F_hire.dll)
     bool advisor_briefing = false;                                         // [game_flow], one-cycle adviser inbox
     bool appear_batch = false, area_index = false, path_fast = false, face_keep = false, face_prefetch = false;    // [performance] 2026-10-25
     bool path_alt = false;    // [performance] 2026-12-08 path_core landmark bound in computer-force path searches (child of path_fast)
@@ -242,6 +284,9 @@ unsigned merit_troops_level = 4;                                       // [perso
     bool ai_search2 = true, officer_first = true;                           // [personnel] local56 computer corps (native_corps_domestic.inl)
     bool ai_learn = true;                                                   // [personnel] local150 computer corps learn a tactic instead of the 2nd search
     bool ai_tactic_order = false;   // [combat] local150 computer departures carry tactics in the computer order
+    bool tribe_full_sortie = false;   // [combat] s68: a tribe army sent against an intruder leaves with up to 20,000 (tribe_sortie_policy.h)
+    bool ai_tactic_rate = false;    // [combat] 2026-12-12 child of ai_tactic_order: tactic roll P (16C830) equal for player and computer
+    unsigned ai_tactic_rate_mode = 0;   // 1 = everyone at the computer rate, 2 = everyone at the player rate (key value, 0 = off)
     bool officer_rotation = false;                                          // [combat] 10.9 (was [personnel] local57): native_officer_rotation.inl, combat DLL
     bool governor_lead = false;   // [personnel] local362 computer cities: 【태수우선】 on the idle highest 통솔 daily, no search for governors (native_corps_domestic.inl)
     bool awards_horse = false, awards_v16 = false;                          // [personnel] under awards_ai
@@ -258,8 +303,18 @@ unsigned merit_troops_level = 4;                                       // [perso
     bool ambush = false;                                                    // [game_flow] under advisor_briefing (ambush tickets)
     bool destruction_ticket = false;                                        // [game_flow] under ambush: sure-success building destruction tickets
 };
+#ifdef SPLIT_PACKAGE
+inline ModFeatures *package_features;   // the convenience module's (package_core.h); never null while a moved install or hook runs
+#define mod_features (*package_features)
+#else
 inline ModFeatures mod_features;
-#ifndef SPLIT_COMBAT   // 2026-11-16: the terrain engine and the season rules are convenience-DLL units only (feature_deps D3)
+#endif
+// s53e (2026-12-15, refactor1214-11, switch independence): backends that serve switches of other modules ask the hub, not the other
+// module's flag (feature_deps D1/D5). The sortie days walk (combat DLL, native_sortie_links.inl) fills the screen's days for
+// [officer_ui] move_estimate and the route panel for [officer_ui] route_display (convenience DLL, through combat.links route_panel).
+// Read live (both keys switch in the mod window), so no derived field rides in settings_live.
+inline bool sortie_days_wanted() {return mod_features.move_estimate || mod_features.route_display;}
+#if !defined(SPLIT_COMBAT) && !defined(SPLIT_PACKAGE)   // 2026-11-16: the terrain engine and the season rules are convenience-DLL units only (feature_deps D3)
 // The terrain engine is a service (src/terrain_core.h): on while 부동산 개발 is on, or while the 4계절 disaster tiles are on AND the
 // season rules can run (season_rules::can_run at the first feature guard pass, before any terrain hook; cleared again when the rules
 // fail to install). Without the rules (SAN14_ModPack.dll absent, the time-step CALL taken by another season mod) the tiles have no
@@ -276,14 +331,25 @@ inline bool feature_key(const wchar_t *config, const wchar_t *section, const wch
     const int legacy = static_cast<int>(GetPrivateProfileIntW(L"features", key, fallback ? 1 : 0, config));
     return GetPrivateProfileIntW(section, key, legacy, config) != 0;
 }
-inline void load_mod_features()
+// compat1211-13: settings_live.h reads the file into a second copy (the mod window changed it at the title screen).
+// compat1211-25: [groups] convenience / ccz / combat load modules and gate their keys at the start, and the mod window says
+// 「다음 실행」 for them. settings_live::begin arms the pins once; every later parse (the window's save) reads them as the start did,
+// so a changed master no longer switches its keys in the running game. [groups] performance stays a live key.
+inline bool group_pin_armed=false;
+inline int group_pin_convenience=-1,group_pin_ccz=-1,group_pin_combat=-1;
+inline int group_value(int &pin,const wchar_t *key,const wchar_t *config) {
+    if(pin>=0)return pin;
+    const int v=static_cast<int>(GetPrivateProfileIntW(L"groups",key,1,config));
+    if(group_pin_armed)pin=v;
+    return v;
+}
+inline void load_mod_features_into(ModFeatures &f)
 {
     wchar_t config[MAX_PATH];
     if (!GetModuleFileNameW(self_module, config, MAX_PATH)) return;
     wchar_t *slash = wcsrchr(config, L'\\'); if (!slash) return; *slash = 0;
     if (wcscat_s(config, L"\\AI_TacticsMod\\기능설정.ini")) return;
-    auto &f = mod_features;
-    f.convenience = GetPrivateProfileIntW(L"groups", L"convenience", 1, config) != 0;
+    f.convenience = group_value(group_pin_convenience, L"convenience", config) != 0;
     // Analysis: ai_trace=1 observes native behaviour-tree nodes (chained over mod hooks);
     // ai_trace_original=1 additionally publishes no mod hook at all (pure original AI).
     f.ai_trace = dev_group() && GetPrivateProfileIntW(L"diagnostics", L"ai_trace", 0, config) != 0;
@@ -298,6 +364,8 @@ inline void load_mod_features()
     // The loader loads the editor before this module (module_loader.cpp). Its readiness (Layout hook states) is known only after the
     // loader's Layout publish, later than this read, so the loaded module stands for it: a failed editor initialize leaves the engine on
     // with no marks, which draws the original map (as 부동산 개발 with no edit).
+    // Known exception to "editor <-> Convenience only through SAN14_Host.dll" (review M-7, service_contracts.h): only "is the DLL loaded",
+    // read before the editor could register anything on the broker; no call goes through it.
     f.scenario_editor = !f.trace_original && GetPrivateProfileIntW(L"scenario_editor", L"enabled", 0, config) != 0 &&
         GetModuleHandleW(L"SAN14_ScenarioEditor.dll") != nullptr;
     f.performance = GetPrivateProfileIntW(L"groups", L"performance", 1, config) != 0;
@@ -306,7 +374,9 @@ inline void load_mod_features()
     // 스위치에서바로」): one key holds both the switch and its choice; 0 = off, 1 = the former default (so an older 1 keeps it).
     //   [personnel] merit      0 off, 1..4 = stage 1/2 troops 3000 / 2500 / 2000 / 1500 (merit_troops_level 4..1)
     //   [domestic] population  0 off, 1..3 = x4 / x3 / x2 (population_rate 4..2)
-    //   [extensions] duel_relay 0 off, 1 = join 50 %, 2..12 = join 0..100 % (duel_relay_gap fixed to none)
+    //   [extensions] duel_relay 0 off, 1 = join 50 %, 2..6 = join 0..40 %, 7..11 = join 60..100 % (duel_relay_gap fixed to none).
+    //   compat1211-21: the installer list has no second 50 %, so 7 is its 「난입 60%」 (before: 7 read as 50 %, every label above 40 % was
+    //   one step high); an older 12 reads as 100 %.
     const unsigned merit_choice = (std::min)(4u, GetPrivateProfileIntW(L"personnel", L"merit", 1, config));
     f.merit = on && merit_choice != 0;
     f.merit_friendship = false;   // 2026-12-07 retired (user 「논공에 군주친애 군주가족은 퇴역하자. 아무도 안써」); key not read
@@ -320,9 +390,10 @@ inline void load_mod_features()
     // keeps the warehouse bookkeeping for computer forces only (native_awards.inl award_managed_force).
     f.awards_ai = on && feature_key(config, L"personnel", L"awards_ai", true);
     f.injury_herbal = f.injury;   // 2026-12-07 (user 「그거 두개 합쳐서」): part of 부상 무장 보호 (key retired)
-    f.ai_search2 = on && feature_key(config, L"personnel", L"ai_search2", true);
+    // s65 (refactor1214-35/36, user 「모드 전투지휘 dll에 합치고 스위치 없애야함」): both run with the mod command [groups] combat; their own keys are retired, not read.
+    f.ai_search2 = on && group_value(group_pin_combat, L"combat", config) != 0;
     f.ai_learn = f.ai_search2;   // local150; 2026-12-07 folded into ai_search2 (key retired)
-    f.officer_first = on && feature_key(config, L"personnel", L"officer_first", true);
+    f.officer_first = f.ai_search2;
     // 2026-12-06 combat unification stage 3 (COMBAT_REDESIGN 10.9): moved to the combat DLL as [combat] officer_rotation ([personnel] retired).
     f.officer_rotation = feature_key(config, L"combat", L"officer_rotation", false);
     f.governor_lead = on && feature_key(config, L"personnel", L"governor_lead", false);   // local362
@@ -332,7 +403,12 @@ inline void load_mod_features()
     f.population_rate = population_choice ? 5u - population_choice : 4u;
     f.region_officers = on && feature_key(config, L"domestic", L"region_officers", true);
     f.domestic_free = f.domestic;   // 2026-12-07 folded into domestic (key retired)
-    f.region_officer_traits = f.region_officers;   // 2026-12-07 folded into region_officers (key retired)
+    // v18.1 (user 2026-12-10 pub1210-3 「지역 내정 초상화와 옆에 관련 개성 뜨는 부분도 전처럼 따로 선택」): new key, because v18 wrote the
+    // retired region_officer_traits as 0 into every settings file; a missing key keeps the text on like v18 did.
+    f.region_officer_trait_text = f.region_officers && feature_key(config, L"domestic", L"region_officer_trait_text", true);
+    f.region_officer_traits = f.region_officer_trait_text;
+    f.area_direct = on && feature_key(config, L"domestic", L"area_direct", false);       // ui1213-1 거점 → 지역내정 바로 열기
+    f.officer_quick = on && feature_key(config, L"domestic", L"officer_quick", false);   // ui1213-2 모병·훈련담당 바로 임명·해임
     f.battle_rules = on && feature_key(config, L"battle_rules", L"battle_rules", true);
     f.loyalty = on && feature_key(config, L"officer_ui", L"loyalty", true);
     const int terrain_diag = dev_group() ? mod_setting(L"diagnostics", L"terrain_diag_mode", 0) : 0;
@@ -352,8 +428,8 @@ inline void load_mod_features()
     f.duel_relay_gap = f.duel_relay ? 6u : 0u;   // 2026-12-07 (user 「릴레이 일기토 대기도 없애 그냥 없음기본으로」): none, key retired
     // local313 (user 「릴레이일기토 참여율에 확률을 뒀으면 좋겠어 … 최대 두명까지만 물어봐야해 … 확률은 설치기에서 조절할 수 있게하자」,
     // 「릴레이 일기토에종속기능으로 연결되어야해」): the two strongest same-force commanders within 2 hexes are each asked once at
-    // value * 10 %; a refusal leaves that place empty. A child of duel_relay: read only with the relay on (installer default 5 = 50 %).
-    f.duel_relay_join = f.duel_relay ? (duel_choice == 1 ? 5u : duel_choice - 2u) : 0u;
+    // value * 10 %; a refusal leaves that place empty. A child of duel_relay: read only with the relay on (2026-12-17 user 「난입 확률 기본값 100%로 배포해」: the list's default is 11 = 100 %).
+    f.duel_relay_join = f.duel_relay ? (duel_choice == 1 ? 5u : duel_choice <= 6 ? duel_choice - 2u : (std::min)(10u, duel_choice - 1u)) : 0u;
     // local447 (user 2026-12-08 「1단계 바로 구현」, MANUAL_DUEL 10-20): one side tracking camera from the first hold to the duel end and
     // the hit feel (hit-stop, shake, punch zoom). Off = the relay's earlier cameras exactly.
     f.duel_relay_cam = f.duel_relay && feature_key(config, L"extensions", L"duel_relay_cam", false);
@@ -379,6 +455,7 @@ inline void load_mod_features()
     f.occupy_fast = on && feature_key(config, L"game_flow", L"occupy_fast", true);
     f.fast_save = fast;   // 2026-12-09 게임 렉 제거 (see below): moved from the convenience group, [game_flow] fast_save retired
     f.caravan_stay = on && feature_key(config, L"game_flow", L"caravan_stay", false);
+    f.hire_editor = on && feature_key(config, L"game_flow", L"hire_editor", false);
     f.auto_search = on && feature_key(config, L"game_flow", L"auto_search", false);
     f.auto_reward = on && feature_key(config, L"game_flow", L"auto_reward", false);
     f.hotseat = false;   // retired 2026-12-04 with the 멀티플레이 tab (SAN14_Multiplay.dll out of the package); key no longer read, code kept
@@ -411,7 +488,7 @@ inline void load_mod_features()
     f.officer_filter = on && feature_key(config, L"officer_ui", L"officer_filter", false);
     f.native_panel_test = dev_group() && feature_key(config, L"diagnostics", L"native_panel_test", false);
     f.tactic_priority = on && feature_key(config, L"officer_ui", L"tactic_priority", false);
-    const bool ccz = GetPrivateProfileIntW(L"groups", L"ccz", 1, config) != 0;
+    const bool ccz = group_value(group_pin_ccz, L"ccz", config) != 0;
     f.ccz_sprites = on && ccz && feature_key(config, L"ccz", L"ccz_sprites", false);   // draw 조조전 unit sprites
     f.ccz_hide_model = f.ccz_sprites;
     f.ccz_depth = f.ccz_sprites;
@@ -440,7 +517,10 @@ inline void load_mod_features()
     // local367 (user 2026-12-02 「공성군세 출발하면 1000명 봉시/장사/추행진 … 3부대정도 나가서 공성목표 인접거점을 … 점령」): code default off.
     f.siege_detachments = feature_key(config, L"combat", L"siege_detachments", false);   // 10.9: no parent key (the layer is always on)
     f.saturated_departures = true;
-    f.district_intercept_block = GetPrivateProfileIntW(L"groups", L"combat", 1, config) != 0;   // with the mod command (convenience DLL hook)
+    // s65 (refactor1214-34, user 「그거 설치기에 스위치 생겨야함 편의성탭으로」): a switch of its own again, under a new key because older files hold the retired
+    // [combat] district_intercept_block as 0. A missing key keeps the limit on, as it was with the mod command. Read by both modules: the
+    // departure gate 1EC890 (combat DLL, or this one without it) and the transport condition ask the switch on every use.
+    f.district_intercept_block = f.convenience && feature_key(config, L"game_flow", L"district_policy", true);
     // 2026-12-07 (user 「플레이어 병참선 차단은 이미 전투지휘모드에 … 굳이 따로 나와 있어야하나」, 「피격대응은 … 모드지휘에 자동으로 합쳐진거지?」):
     // both are part of the mod command, always on - every computer army's cut try (the retake cutter too) and the hit records that
     // neutral_wall (hit_wanted, facility hits) relies on.
@@ -461,7 +541,7 @@ inline void load_mod_features()
     f.siege_no_watchtower = false;   // local54; 2026-12-07 retired: 망루·투석대 are always banned (build_kind_banned)
     // local156/158 capped 지세연구 (effect 24) under siege_no_catapult; 투석대 is opened by effect 13, so the cap never kept it
     // closed. Stage 1 retires siege_no_catapult and keeps the cap off; stage 6 (ai_policy_siege) removes its code.
-    f.ai_policy_cap = GetPrivateProfileIntW(L"groups", L"combat", 1, config) != 0;   // 2026-12-09: effect 13 (시설개발) cap, no own key: part of the mod command (user 「새키 만들지 말고 전투 dll 모드군단지휘인가 거기에 그냥 합쳐」, COMBAT_REDESIGN 10.22)
+    f.ai_policy_cap = group_value(group_pin_combat, L"combat", config) != 0;   // 2026-12-09: effect 13 (시설개발) cap, no own key: part of the mod command (user 「새키 만들지 말고 전투 dll 모드군단지휘인가 거기에 그냥 합쳐」, COMBAT_REDESIGN 10.22)
     f.retake_adjacent = feature_key(config, L"combat", L"retake_adjacent", true);   // local84
     f.gate_intercept = feature_key(config, L"combat", L"gate_intercept", true);   // user 2026-11-13: 안행 2,000 behind an attacked gate
     f.garrison_recall = true;   // local148: soldiers above durability while attacked
@@ -481,8 +561,13 @@ inline void load_mod_features()
     f.siege_guard_range = 2;   // 2026-12-07: fixed at the user's value (key retired)
     f.supply_relay = true;
     f.no_tribe_target = feature_key(config, L"combat", L"no_tribe_target", true);
+    f.tribe_full_sortie = feature_key(config, L"combat", L"tribe_full_sortie", false);   // s68 refactor1214-50 (off = the original number)
     f.tribe_terrain_path = true;   // local149
     f.ai_tactic_order = feature_key(config, L"combat", L"ai_tactic_order", true);   // local150
+    // 2026-12-12 (user 「1안은 플레이어 전법발동률을 컴퓨터군단 수준으로 … 2안은 컴퓨터 군단 전법발동률을 난이도 무관하게 플레이어수준으로」):
+    // a switch with a value list, 0 off, 1 / 2 the two plans; read only under the parent (native_tactic_rate.inl).
+    f.ai_tactic_rate = f.ai_tactic_order && feature_key(config, L"combat", L"ai_tactic_rate", false);
+    f.ai_tactic_rate_mode = f.ai_tactic_rate ? (std::min)(2u, GetPrivateProfileIntW(L"combat", L"ai_tactic_rate", 0, config)) : 0u;
     // local94 (user 2026-11-12 "이건 선택사항이 아니잖아 ... 항상 제외로 고정"): no longer an option. A delegated corps of
     // the player force never takes the computer sortie/campaign rules; the key is not read.
     f.delegated_exclude = true;
@@ -509,6 +594,7 @@ inline void load_mod_features()
     // retired 2026-10-28 (mission_v2 conflict); keys no longer read
     f.departures = f.group_advance = f.support = false;
 }
+inline void load_mod_features() {load_mod_features_into(mod_features);}
 inline int game_day();
 #ifdef AWARD_WAREHOUSE
 static void award_ai_city(Obj city);
@@ -545,7 +631,21 @@ struct Sample {
     }
 };
 }
+#ifdef SPLIT_PACKAGE
+// s52a (2026-12-15): the log day is the convenience module's (core.runtime log_day_cell), so a moved module's per-day buckets and
+// game_day() see and write the same day as before the move. Unbound = this package's own cell.
+inline volatile LONG package_own_log_day = -1;
+inline volatile LONG *package_log_day = &package_own_log_day;
+#define log_day (*package_log_day)
+#else
 inline volatile LONG log_day = -1;
+#endif
+#ifdef SPLIT_PACKAGE
+// The convenience module's writer (core.runtime log; it checks [diagnostics] enabled and records mod_step itself). nullptr = not bound.
+inline void (__cdecl *package_log)(const char *kind,unsigned army,unsigned value,unsigned hex);
+inline void write_log_event(const char *kind, unsigned army = 0, unsigned value = 0, unsigned hex = 0) {if(package_log)package_log(kind,army,value,hex);}
+#define log_event(...) do {if(package_log)write_log_event(__VA_ARGS__);}while(0)
+#else
 inline void write_log_event(const char *kind, unsigned army = 0, unsigned value = 0, unsigned hex = 0)
 {
     log_perf::Sample perf_sample;
@@ -560,16 +660,36 @@ inline void write_log_event(const char *kind, unsigned army = 0, unsigned value 
         int n = sprintf_s(line, "%04u-%02u-%02u %02u:%02u:%02u day=%d thread=%lu %s army=%u value=%u hex=%u\r\n",
                           t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond,
                           day, GetCurrentThreadId(), kind, army, value, hex);
-        if (n > 0) log_append.write(log_path,line,static_cast<DWORD>(n),reuse_log_handle!=0);
+        if (n > 0) log_queue.push(log_path,line,static_cast<DWORD>(n),reuse_log_handle!=0);
     }
     ReleaseSRWLockExclusive(&log_lock);
+    // The game's exit tears the effects down (foam_destroy, the log readers' orderly-exit mark) shortly before the process ends.
+    if(!strcmp(kind,"foam_destroy") || !strncmp(kind,"exception",9))log_queue.flush();
 }
 // Skip formatting, locks, IO and log-only argument evaluation in normal play.
 #define log_event(...) do {if(diagnostic_logging)write_log_event(__VA_ARGS__);}while(0)
+#endif   // SPLIT_PACKAGE
 #else
 // No logger, log paths, locks, formatting or argument evaluation in release.
 #define log_event(...) do {if constexpr(false)runtime_log_discard(__VA_ARGS__);}while(0)
 #endif
+// compat1210g-19 (user 2026-12-11 「이민족 모드 깔리면 우리 모드의 이민족공격금지는 자동으로 해제되어야해」, 「호환 훅코드는 게임켜서 상대코드를
+// 감지하면 우리가 작동시키는거야」): while sam14 이민족 모드 runs and lets the computer attack the tribes (compat_ijok.h), [combat]
+// no_tribe_target is off. The user's key is left as it is; without the running mod the ban stands. s68: asked live (that mod decides some
+// seconds after the start), no longer kept from the first use.
+inline bool no_tribe_target_on()
+{
+    if (!mod_features.no_tribe_target) return false;
+    const compat_ijok::Seen seen = compat_ijok::see();
+    if (!seen.loaded) return true;
+    const unsigned mode = compat_ijok::mode_of(seen);
+#ifndef NO_RUNTIME_LOG
+    static volatile LONG logged;   // state + 1 | mode << 8: one line per change
+    const LONG now = static_cast<LONG>((compat_ijok::state_of(seen) + 1u) | (mode << 8));
+    if (InterlockedExchange(&logged, now) != now) log_event(mode ? "compat_ijok_tribe_release" : "compat_ijok_tribe_ban", mode, static_cast<unsigned>(seen.status), static_cast<unsigned>(seen.ai));
+#endif
+    return mode == 0;
+}
 
 // game-day service (W4-6): the calendar day, read on the calling game thread; it also feeds the log's day= column.
 inline int game_day() {
@@ -663,3 +783,6 @@ inline Link *list_first(GameList &list)
 }
 
 #include "native_patch_core.inl"   // stateless patch helpers shared by every unit (2026-11-16 refactor)
+#ifndef SPLIT_PACKAGE
+#include "settings_live.h"   // compat1211-13: mod window changes reach the running game (needs ModFeatures and log_event above)
+#endif

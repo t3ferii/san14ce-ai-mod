@@ -30,12 +30,21 @@
  ],
  "ini": [
   {
+   "section": "compat",
+   "key": "fast_menu"
+  },
+  {
    "section": "performance",
    "key": "fast_menu"
   }
  ],
  "installer": {
   "items": [
+   {
+    "section": "compat",
+    "key": "fast_menu",
+    "retired": true
+   },
    {
     "section": "performance",
     "key": "fast_menu",

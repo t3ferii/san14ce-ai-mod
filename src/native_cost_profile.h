@@ -6,7 +6,29 @@
 namespace appear_probe {
 struct Step {unsigned textures=0,targets=0,layouts=0,names=0;long long texture_ticks=0,layout_ticks=0,name_ticks=0;
     unsigned widths[8]={};unsigned width_count=0;};
+#ifdef SPLIT_PACKAGE
+// s52a (2026-12-15): in a feature package the step is the convenience module's (core.runtime appear_slot, bound by package_core.h):
+// current reads that module's cell of the calling thread (looked up once per thread), so a moved hook's text stays the same.
+// s54b (2026-12-15): the moved appearance frame (appear_batch's probe_step) also sets and clears it, so the convenience module's hooks
+// add to the step it measures. Unbound = no step (nothing is written).
+inline void **(__cdecl *package_appear_slot)();
+inline thread_local Step **package_current_cell;
+struct CurrentCell {
+    static Step **cell() {
+        Step **cell=package_current_cell;
+        if(!cell) {
+            if(!package_appear_slot)return nullptr;
+            cell=package_current_cell=reinterpret_cast<Step **>(package_appear_slot());
+        }
+        return cell;
+    }
+    operator Step *() const {Step **c=cell();return c?*c:nullptr;}
+    const CurrentCell &operator=(Step *s) const {if(Step **c=cell())*c=s;return *this;}
+};
+inline constexpr CurrentCell current{};
+#else
 inline thread_local Step *current=nullptr;
+#endif
 inline void texture(unsigned width,unsigned height,unsigned bind,long long ticks) {
     Step *s=current;if(!s)return;
     ++s->textures;s->texture_ticks+=ticks;
@@ -17,7 +39,36 @@ inline void name(long long ticks) {if(Step *s=current) {++s->names;s->name_ticks
 }
 // Local investigation only. No game calls, memory probes or per-call file I/O.
 // Release builds do not define RUNTIME_COST_PROFILE and omit this entire writer.
-#ifdef RUNTIME_COST_PROFILE
+#if defined(RUNTIME_COST_PROFILE) && defined(SPLIT_PACKAGE)
+// s56a (2026-12-15): a feature package keeps no profile. Its keys, scopes and crumbs are the convenience module's (core.runtime cost,
+// San14CostProfileV1, bound by package_core.h), so a moved hook keeps its row in function_cost / function_stall, its place in that
+// module's scope stack and its ledger bucket. Unbound = nothing is recorded.
+#include <windows.h>
+#include <stdint.h>
+#include "service_contracts.h"
+namespace costprofile {
+inline const San14CostProfileV1 *bridge;
+enum CrumbDirection { Leave=0, Enter=1, Call=2 };
+inline void crumb(const char *name,long direction,uintptr_t value=0) {if(bridge)bridge->crumb(name,direction,value);}
+struct CallTraceView {operator bool() const {return bridge && bridge->call_trace && *bridge->call_trace;}};
+inline constexpr CallTraceView call_trace_enabled{};
+namespace ledger {
+enum Kind : unsigned char {Mod=0,OrigPass=1,OrigExtra=2,Probe=3};
+inline void set_logic_day(int day) {if(bridge)bridge->logic_day(day);}
+}
+struct Key {
+    void *handle;
+    explicit Key(const char *name,ledger::Kind kind=ledger::Mod):handle(bridge?bridge->key(name,kind):nullptr) {}
+};
+struct Scope {
+    alignas(8) unsigned char frame[san14_cost_frame_size];bool active;
+    explicit Scope(const Key &key):active(bridge && key.handle) {if(active)bridge->enter(key.handle,frame);}
+    void retarget(const Key &key) {if(active && key.handle)bridge->retarget(frame,key.handle);}
+    ~Scope() {if(active)bridge->leave(frame);}
+    Scope(const Scope &)=delete;Scope &operator=(const Scope &)=delete;
+};
+}
+#elif defined(RUNTIME_COST_PROFILE)
 #include <windows.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -377,6 +428,8 @@ inline void calibrate() {
      if(ns>ledger::block->pair_ns)ledger::block->pair_ns=ns;}   // the slower DLL's figure
 }
 }
+#endif
+#ifdef RUNTIME_COST_PROFILE   // the macros: both sides
 #define COST_JOIN_INNER(a,b) a##b
 #define COST_JOIN(a,b) COST_JOIN_INNER(a,b)
 #define COST_SCOPE_INDEX(name,n) static const costprofile::Key COST_JOIN(cost_key_,n)(name); costprofile::Scope COST_JOIN(cost_scope_,n)(COST_JOIN(cost_key_,n))

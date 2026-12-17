@@ -1,4 +1,4 @@
-// [combat] district_intercept_block (installer: 게임성 tab, convenience group).
+// [game_flow] district_policy (installer: 편의성 tab, convenience group; s65, until then the retired [combat] district_intercept_block).
 // Player corps policy for NEW departures of a player-delegated corps (not the
 // ruler's direct corps). Evidence: research/ai_trace/지원내정군단_요격출진경로_20261020.md
 // and v12.17 re-check of bt_exce.bin: a player corps always takes the shared

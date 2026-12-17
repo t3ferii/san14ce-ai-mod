@@ -24,6 +24,12 @@
   "src/traits9_sites.h",
   "src/native_traits9_screens.inl",
   "src/traits9_screens.h",
+  "src/person_list_tables.h",
+  "src/package_modpack.cpp",
+  "src/modpack_stage.h",
+  "src/modpack_bridge.h",
+  "src/package_core.h",
+  "src/service_contracts.h",
   "src/native_trait_hover.inl",
   "src/layout_registry.h",
   "src/native_layout_core.inl",
@@ -899,6 +905,16 @@
    "src": "src/layout_registry.h"
   },
   {
+   "key": "GA_7D791F",
+   "kind": "call",
+   "via": "layout",
+   "dll": "layout",
+   "owner": "traits9",
+   "len": 5,
+   "policy": "chain",
+   "src": "src/layout_registry.h"
+  },
+  {
    "key": "GA_809C37",
    "kind": "call",
    "via": "layout",
@@ -1037,7 +1053,7 @@
     "cond": "defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE) && defined(SPLIT_MODPACK)",
     "off_id": 0,
     "wanted": "mod_features.traits9",
-    "install": "traits9_screens_install()",
+    "install": "package_rows::install(\"traits9_screens\")",
     "refused": "log_event(\"traits9_screens_off\",5,0)",
     "after": [
      "trait_hover"

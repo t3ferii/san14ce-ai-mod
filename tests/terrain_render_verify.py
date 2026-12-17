@@ -32,6 +32,11 @@ overlay = re.sub(rb'(?m)^[ \t]*COST_ORIG\("[^"\n]*"\);\n', b'', overlay)
 _bound = b'HWND bound_window(){return window;}   // officer_filter search field: the game window the overlay subclassed (swap chain OutputWindow)\n'
 ok(overlay.count(_bound) == 1, 'overlay bound_window accessor present once')
 overlay = overlay.replace(_bound, b'')
+# 2026-12-14 refactor stage 1.5: overlay_gate's used[] is sized from services::overlay.rows (the overlay list grew with the
+# Host extension points); the old fixed size is put back here so the pin below still proves nothing else changed.
+_gate = b'    bool used[sizeof(services::overlay.rows)/sizeof(services::overlay.rows[0])]={};   // one per row (was 8 = the old capacity)\n'
+ok(overlay.count(_gate) == 1, 'overlay gate used[] sized from the overlay rows')
+overlay = overlay.replace(_gate, b'    bool used[8]={};\n')
 # W4-3 (2026-11-07): the terrain observer is a subscription of the overlay service (development/module_registry.json); the generic
 # draw loop replaced the hard-coded device/upload/dirty-gate lines, so the shared overlay is pinned again without any terrain name.
 terrain_subs = [s['expr'] for s in json.loads(read('development/module_registry.json'))['subscriptions'] if s['service'] == 'overlay' and s['owner'] == 'terrain_render']

@@ -20,14 +20,14 @@ compare fails on any lost or changed item; a check count may grow, never shrink.
 (new surface must be intended). --same-code also requires identical .text bytes (tooling-only changes).
 Standard library only. Writes only development/fingerprint/.
 """
-import argparse, copy, hashlib, json, os, re, struct, sys
+import argparse, collections, copy, hashlib, json, os, re, struct, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 from pe_image import PEImage  # noqa: E402
 
-DLLS = ('dinput8.dll', 'SAN14_Layout.dll', 'SAN14_Convenience.dll', 'SAN14_CombatAI.dll', 'SAN14_CCZ.dll', 'SAN14_ModPack.dll', 'SAN14_Multiplay.dll', 'SAN14_ScenarioEditor.dll')
+DLLS = ('dinput8.dll', 'SAN14_Layout.dll', 'SAN14_Host.dll', 'SAN14_Convenience.dll', 'SAN14_CombatAI.dll', 'SAN14_CCZ.dll', 'SAN14_ModPack.dll', 'SAN14_Multiplay.dll', 'SAN14_ScenarioEditor.dll')
 VARIANTS = {'diag': 'build/development/loader_split_diagnostic', 'release': 'build/development/loader_split'}
 SITE_KEYS = ('kind', 'ga', 'add', 'key', 'rva', 'len', 'owner', 'feature', 'dll', 'via', 'original', 'flags', 'guard', 'method', 'snap', 'variant')
 TIMING = re.compile(r'(^|_)(ms|s|secs?|seconds|ratio|wall|elapsed|time|bench\w*|benchmarks?|us|per_sec|speedup)$|_ms$|_ratio$|benchmark', re.I)
@@ -341,8 +341,10 @@ def capture(a):
     fp = {'schema': 1, 'dlls': {}, 'hooks': [], 'settings': [], 'features': {}, 'routes': {}}
     dirs = {'diag': a.diag or VARIANTS['diag'], 'release': a.release or VARIANTS['release']}
     for var, d in dirs.items():
-        for n in DLLS:
-            p = os.path.join(ROOT, d, n) if not os.path.isabs(d) else os.path.join(d, n)
+        base = os.path.join(ROOT, d) if not os.path.isabs(d) else d
+        packages = sorted(n for n in os.listdir(base) if n.upper().startswith('SAN14F_') and n.lower().endswith('.dll'))   # Windows names ignore case if os.path.isdir(base) else []
+        for n in DLLS + tuple(packages):   # feature packages (docs/PACKAGE_RULES.md) are captured like the fixed DLLs
+            p = os.path.join(base, n)
             if os.path.exists(p):
                 fp['dlls'][var + '/' + n] = dll_surface(p)
     hm = a.hook_map or os.path.join(ROOT, 'build', 'development', 'hook_map.json')
@@ -439,7 +441,7 @@ def diff(base, new, allow=(), same_code=False, literals=None, info=None):
             (fails if same_code else notes).append('%s code bytes changed (%d -> %d)' % (k, b['text_bytes'], n['text_bytes']))
     for k in sorted(set(new['dlls']) - set(base['dlls'])):
         notes.append('dll added: ' + k)
-    bh, nh = set(base['hooks']), set(new['hooks'])
+    bh, nh = collections.Counter(base['hooks']), collections.Counter(new['hooks'])   # a multiset: hook_map holds equal rows
     for s in sorted(bh - nh):
         fail('hook site lost or changed: ' + s, 'hook:' + s)
     for s in sorted(nh - bh):

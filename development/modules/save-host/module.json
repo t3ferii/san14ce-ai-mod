@@ -1,0 +1,103 @@
+{
+ "schema": 2,
+ "id": "save-host",
+ "title": "save-host",
+ "host": "convenience",
+ "build": "split",
+ "status": "active",
+ "hub": false,
+ "alias_of": "",
+ "depends": [],
+ "conflicts": [],
+ "owns": [
+  "src/merit_bond.h",
+  "src/native_save_host.inl",
+  "src/native_save_host_links.inl"
+ ],
+ "sources": [
+  "src/native_save_host.inl",
+  "src/native_save_host_links.inl",
+  "src/merit_bond.h",
+  "src/save_binding.h",
+  "src/save_host.h",
+  "src/core_ext_save.h"
+ ],
+ "tests": [
+  "merit",
+  "split-module"
+ ],
+ "hook_owners": [
+  "merit_save",
+  "start_guard"
+ ],
+ "checks": [
+  "merit",
+  "split-module"
+ ],
+ "ini": [],
+ "installer": {
+  "items": []
+ },
+ "ui": [],
+ "provides": [],
+ "uses": [],
+ "hooks": [
+  {
+   "key": "GA_13E9188",
+   "kind": "vt",
+   "via": "layout",
+   "dll": "layout",
+   "owner": "merit_save",
+   "len": 8,
+   "policy": "chain",
+   "src": "src/layout_registry.h"
+  },
+  {
+   "key": "GA_13E9A30",
+   "kind": "vt",
+   "via": "layout",
+   "dll": "layout",
+   "owner": "merit_save",
+   "len": 8,
+   "policy": "chain",
+   "src": "src/layout_registry.h"
+  },
+  {
+   "key": "GA_13EA960",
+   "kind": "vt",
+   "via": "layout",
+   "dll": "layout",
+   "owner": "start_guard",
+   "len": 8,
+   "policy": "chain",
+   "src": "src/layout_registry.h"
+  },
+  {
+   "key": "GA_3FA342",
+   "kind": "call",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "save_host",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_save_host_links.inl"
+  },
+  {
+   "key": "GA_3FCAC4",
+   "kind": "call",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "save_host",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_save_host_links.inl"
+  }
+ ],
+ "registry": {
+  "rows": [],
+  "subscriptions": [],
+  "unity": [],
+  "flags": []
+ },
+ "notes": ""
+}

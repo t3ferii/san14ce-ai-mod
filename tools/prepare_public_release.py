@@ -36,22 +36,31 @@ def enrich_layout(layout):
 def main():
     a=argparse.ArgumentParser()
     a.add_argument('version');a.add_argument('--layout',required=True)
+    # 2026-12-17 (v18.6): the duel motion bind (tools/motion/duelbind.py). Required: without it the relay duel silently shows only the
+    # motions every weapon set has.
+    a.add_argument('--motion',default='build/duel_motion',help='folder with duel_motion.json and its banks')
     args=a.parse_args()
     assert args.version.replace('.','').replace('-','').isalnum()
     stage=P/'build'/('public_'+args.version.replace('.','_').replace('-','_')+'_package')
     assert not stage.exists(),'Existing stage is protected'
+    # v18.5 (2026-12-17): the hire editor opened only in our diagnostic build, its open call stood in a log_event argument.
+    __import__('subprocess').run([__import__('sys').executable,'-X','utf8',str(P/'tools/check_log_side_effects.py')],check=True)
     binary=P/'build/development/loader_split'
     original=read(P/'build/input_package/manifest.json')
     m=read(P/'build/input_package/manifest.json')
     inputs=sources()
     newest=max((P/n).stat().st_mtime for n in inputs if n.startswith('src/'))
-    expected={'dinput8.dll':['DirectInput8Create'],'SAN14_CombatAI.dll':['AIInitialize','SAN14CombatAmbush','SAN14CombatDescribeArmy','SAN14CombatGetApi','SAN14CombatRoutePanel','SAN14CombatSeasonMobility','SAN14CombatWallAge'],
-              'SAN14_Convenience.dll':['AIInitialize','SAN14ConvenienceInitialize','SAN14ConvenienceOverlayInstall','SAN14TerrainEditorMark','SAN14TerrainEditorMarks','SAN14TerrainEditorSync'],'SAN14_CCZ.dll':['SAN14CczGetApi'],
+    expected={'dinput8.dll':['DirectInput8Create'],'SAN14_CombatAI.dll':['AIInitialize','SAN14CombatGetApi'],
+              'SAN14_Convenience.dll':['AIInitialize','SAN14ConvenienceInitialize'],'SAN14_CCZ.dll':['SAN14CczGetApi'],
               # 2026-11-05 user exception: 5th DLL, loaded first by dinput8; without it the Layout-managed features stay off.
               'SAN14_Layout.dll':['SAN14LayoutGetApi','SAN14LayoutInitialize','SAN14LayoutPublish'],
               # 2026-12-04 user 「멀티플레이 180 탭 퇴역」: SAN14_ModPack.dll (4계절) and SAN14_Multiplay.dll (2P) are still built
               # (code kept for a later upgrade) but no longer shipped; their keys are retired and never read.
-              'SAN14_ScenarioEditor.dll':['SAN14EditorExtraTrait','SAN14EditorInitialize','SAN14EditorReady','SAN14EditorSessionActive','SAN14EditorTitleIdle','SAN14EditorTitleRequest']}
+              'SAN14_ScenarioEditor.dll':['SAN14EditorInitialize'],
+              # 2026-12-12: service broker between our DLLs, loaded by dinput8 right after Layout.
+              'SAN14_Host.dll':['SAN14HostGetApi','SAN14HostInitialize']}
+    # 리팩토링 2단계 (2026-12-14): feature packages SAN14F_<id>.dll (src/package_<id>.cpp) export only SAN14FeatureDescribe.
+    expected.update({'SAN14F_'+q.stem[len('package_'):]+'.dll':['SAN14FeatureDescribe'] for q in sorted((P/'src').glob('package_*.cpp'))})
     for n,e in expected.items():
         assert exports(binary/n)==e,n
         if n!='dinput8.dll':
@@ -65,7 +74,11 @@ def main():
     enrich_layout(j)
     old_layout=read(P/'build/input_package/traits9_layout.json')
     assert all(r in j['records'] for r in old_layout['records'])
+    motion=(P/args.motion).resolve()
+    bind=read(motion/'duel_motion.json')
+    assert bind['format']==2 and all(sha(motion/g['file'])==g['bank_sha256'] for g in bind['indexes']),'Motion bank hash mismatch'
     stage.mkdir()
+    for n in ['duel_motion.json']+[g['file'] for g in bind['indexes']]:shutil.copyfile(motion/n,stage/n)
     for n in expected:shutil.copyfile(binary/n,stage/n)
     gui='AI모드_설치관리자.exe'
     shutil.copyfile(P/'build/development/installer'/gui,stage/gui)

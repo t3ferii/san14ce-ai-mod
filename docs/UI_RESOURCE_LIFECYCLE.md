@@ -15,6 +15,8 @@
    - 설치 때: 설치기는 현재 EXE 빌드에서 꺼지는 기능(빌드 게이트·expected_disabled)의 RDB 레코드를 적용하지 않는다.
    - 최종: 추가 UI는 런타임 생성(Layout P5)으로 옮겨 디스크 RDB 의존을 없앤다. 내용을 바꾼 레코드(조조전 지면 부착 등)는 런타임 생성 전까지 설치 때 판정으로만 막을 수 있다.
    - **구현 상태 (local3, 2026-11-05, 모의·파일 검사까지):** 설치 때 부분은 `distribution/SplitManage.ps1`의 `Get-GameBuildLayoutOff`/`Get-TraitLayoutPlan`이 맡는다(EXE TimeDateStamp 표. 지금은 1a4a447d에서 traits9 레코드 4개를 적용하지 않는다. 표의 근거는 `expected_disabled.json`). 실행 중 숨김은 **구현하지 않았다**: 생성 관찰점에 컨트롤이 없고, 컨트롤 생성 뒤 숨기는 원작 경로를 원작 코드로 확인하지 못했다. 시점 탐색 로그(`layout_p4_node_timing`)만 넣었다(HISTORY.md 12절).
+   - **compat1211-13 (2026-12-11, 실게임 미확인):** 실행 중 되돌리기를 넣었다. 컨트롤을 숨기지 않고, 기능이 이번 실행에서 설치되지 않으면(스위치 꺼짐·Layout 거절/양보) 우리 뱅크를 가리키는 ScreenLayout 색인 항목(offset/size/bank)을 `backup/input_state.json`의 previous_entries 값으로 메모리에서만 바꾼다. 화면이 만들어지기 전(split_activate·늦은 줄 뒤)에 한 번씩. 모드 창에서 끄고 켤 때는 게임이 그 자료를 쥐고 있지 않을 때 묶음 단위로 바꾼다(refactor1214-18, SETTINGS_LIVE 2-2-7절). `src/native_layout_residue.inl`, `docs/SETTINGS_LIVE.md` 3절.
+   - **refactor1214-19 (2026-12-16, 실게임 미확인):** 위 「실행 중」 항목을 배속 막대와 주 화면 위임 단추에 구현했다. 화면 준비 칸(vtable `+0x140`)에서 꺼진 기능의 추가 노드를 원작 `931DA0`으로 숨긴다. 컨트롤이 없어도 된다. 근거와 표는 [SETTINGS_LIVE](SETTINGS_LIVE.md) 2-2-8절.
 9. 관련 최소 검사는 ON→OFF→ON, 상위 그룹 OFF, 전체 해제, 관계없는 참조 보존이다. 파일·모의 검사와 실게임 화면 확인을 구분하며 무관한 전체 검사를 반복하지 않는다.
 
 ## 이번에 확인한 소유 범위

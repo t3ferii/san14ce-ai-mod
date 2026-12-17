@@ -18,6 +18,7 @@ day = year*360 + (month-1)*30 + (day-1); -1 before a game is loaded. The day
 column goes stale once the AI stops. The logs never print 멸망/통일 text.
 """
 from __future__ import annotations
+import sys as _s14sys;_s14sys.path.insert(0,str(__import__('pathlib').Path(__file__).resolve().parents[1]/'tools'));from san14_paths import GAME,RUNTIME  # layout-sep 2026-12-11
 
 import argparse
 import collections
@@ -27,7 +28,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-GAME_CANDIDATES = (ROOT.parent, ROOT.parent.parent)
+GAME_CANDIDATES = (GAME, ROOT.parent, ROOT.parent.parent)  # layout-sep 2026-12-11
 LOGS = {"tactics": "SAN14_AITactics.log", "combat": "SAN14_CombatAI.log"}
 LINE = re.compile(r"^(\S+ \S+) day=(-?\d+) thread=(\d+) (\S+)(?: army=(-?\d+))?(?: value=(-?\d+))?(?: hex=(\S+))?")
 START_EVENTS = {"exception_diagnostic_ready"}

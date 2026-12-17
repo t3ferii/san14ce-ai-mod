@@ -102,7 +102,7 @@ static const unsigned kQuatTries=10;
 static const int kActStill=0x15;
 // the plain button window (the overlay off): two text rows, the list (three rows of two), the strip (four rows of two)
 static const int kColW=200,kGap=6,kTextH=30,kBtnH=44,kPaneW=2*kColW+kGap;
-static const int kListTop=2*kTextH+kGap,kStripTop=kListTop+3*(kBtnH+kGap),kPaneH=kStripTop+4*(kBtnH+kGap)-kGap,kPaneX=16,kPaneY=1080-16-kPaneH,kImageId=0x2BA;
+static const int kListTop=2*kTextH+kGap,kStripTop=kListTop+3*(kBtnH+kGap),kPaneH=kStripTop+5*(kBtnH+kGap)-kGap,kPaneX=16,kPaneY=1080-16-kPaneH,kImageId=0x2BA;
 static const int kCapW=640,kCapH=40,kCapX=(1920-kCapW)/2,kCapY=236;
 // own round number: the gauge's round markers 0x1B-0x1F (827D70 shows the current round's) and its digit nodes 0x36 / 0x37 (827D70
 // sets 07_num_(n-1) / 07_num_n on them through 931AB0; local299, the local298 screen showed the original digit), the medallion's
@@ -115,12 +115,14 @@ static const int kHpFrame[2]={0x17,0x31},kHpFrameAt[2][4]={{390,92,484,20},{1046
 static const unsigned kNodePos=GA(GA_92F050);
 struct Desc {int type,x,y,w,h,r14,id,r1c;const wchar_t *text;int minus1,r2c;};
 static_assert(sizeof(Desc)==0x30,"descriptor entry is 0x30 bytes");
-// nodes (local305): two text cells, the strip (four stances, 필살, 교대, 자동, 「확정」: duel_digits strip_rect order), the list's six
+// nodes (local305; rps 2026-12-11 six actions): two text cells, the strip (six actions, 필살, 교대, 자동, 「확정」: duel_digits strip_rect order), the list's six
 // places (list_rect order: duel_digits kListSpc for the 필살 list, the members on places 0-1 for the 교대 list, 「돌아가기」 on 5)
-enum Node:int {NInfo=0,NGauge,NSt0,NSpcBtn=NSt0+4,NSwapBtn,NAutoBtn,NOk,NList,NCount=NList+6};
+enum Node:int {NInfo=0,NGauge,NSt0,NSpcBtn=NSt0+sc::kActs,NSwapBtn,NAutoBtn,NOk,NList,NCount=NList+6};
 static_assert(NCount<=31,"one native click bit per node");
-static_assert(NOk-NSt0==7,"the strip has eight places");
-static const wchar_t *const kCmdName[sc::kPlanCommands]={L"공격중시",L"방어중시",L"투지중시",L"일발중시",L"필살기",L"기합",L"견수",L"급소",L"무쌍",L"교대",L"퇴각"};
+static_assert(NOk-NSt0==8 && duel_digits::kStripPlaces==9,"the strip has nine places");
+static const wchar_t *const kCmdName[sc::kPlanCommands]={L"공격중시",L"방어중시",L"투지중시",L"일발중시",L"필살기",L"기합",L"견수",L"급소",L"무쌍",L"교대",L"퇴각",
+                                                          L"빠른 공격",L"강한 공격",L"수비",L"반격",L"기세",L"-"};
+static const wchar_t *act_name(int a) {return a>=0 && a<sc::kActs?kCmdName[sc::kCmdAct0+a]:L"-";}
 static const wchar_t *const kActionName[6]={L"필살기",L"기합",L"견수",L"퇴각",L"급소",L"무쌍"};   // by engine action (3 퇴각: local306)
 static const int kActionSticker[6]={duel_digits::SSpecial,duel_digits::SKiai,duel_digits::SGuard,duel_digits::SRetreat,duel_digits::SCrit,duel_digits::SMusou};   // local303 / 306
 // local306: the critical moves of the attacking side (engine SideResult::move 5 / 6 / 7: San11 0x509480) as stickers and captions
@@ -151,18 +153,42 @@ static unsigned reshow_frames,reshow_mask;    // local299: frames a hidden digit
 static bool reshow_logged;
 static int blk_morale[2],disp_morale[2];  // 투지 before the block on stage / as the stage shows now (with disp_hp)
 static int seated[2],block_n;
+static unsigned kind_seen[2];   // duel_manual_kind: officer id + 1 already logged for the seat
+// stance poses (pose_step)
+struct PoseSeen {Obj entry;float timer;};
+static PoseSeen pose_seen[2];   // per seat side (rps: both seats play their action's pose)
+struct PoseHit {Obj q,e;int id,to,act;bool hurt;};   // the attack / reaction request of a seat that fired on this tick, and what its action gives
+struct PoseWait {bool on;Obj seat,entry;int id;float at;alignas(16) unsigned char req[32];};   // a clip of a planned 합 that starts late: a copy of its request, its seat and slot entry, the id, its frame
+static PoseWait pose_wait[2];
+// one play a clip (local621, sc::pose_len): the clip a seat shows now ends at `at` (pose_clock); then its rider goes back to the
+// riding stance through a copy of the request that started it. A new request of the seat replaces it.
+struct PoseOnce {bool on;Obj seat,entry;int id;float at;alignas(16) unsigned char req[32];};
+static PoseOnce pose_once[2];
+static PoseWait pose_late[2];         // local624: the strike of a 급소 scene (state 0xE, sc::kPoseLateHeavy), `at` on pose_clock
+static bool start_hp_shown;          // local624: the seats got the relay's start HP before the gauge showed them
+static float pose_clock;             // frames (60 a second) the scene ticked, by the wall clock
+static LARGE_INTEGER pose_qpc;
+static sc::RoundPlan pose_plan{false,{0,0},sc::kPoseHit,sc::kPoseEnd};
+static float pose_elapsed,pose_last;                // the planned 합's own frames (the state timer's steps added up); the timer as the last tick left it
+static bool pose_planned;                           // one plan a 합
+static unsigned pose_waits;                         // ticks the state timer was kept in this 합
+static Obj pose_back_seat;           // read-back of the last fire on the next tick (diagnostics)
+static int pose_back_id;
+static unsigned pose_fired,pose_logs,req_logs;
+static const unsigned kPoseLogs=400,kReqLogs=120;
 static unsigned blocks,holds,clicks,polls,natives,autos,swaps,joins,rebuilds,state_logs,last_state,records,combos;
 // flow (local305)
 static bool vis[NCount],en[NCount];
 static bool flow_on;                 // a 합 was played from a hold: the strip takes clicks between holds too
-static int cmd_stance;               // the stance kept for every 합 (0..3)
+static int cmd_act;                  // rps: the action kept for every 합 (s11::Act 0..5) until the player picks another
 static int pend,pend_who;            // a 필살 (4..8) or 교대 (9) for the next 합 (-1 none; a join hold's pick), the 교대's member
 static bool auto_on;                 // 자동: the engine plays the player's side
 static int want_hold;                // sc::HoldSpecial / HoldSwap pressed during a 합 (HoldGap none)
 static int hold_kind;                // this hold's sc::HoldKind
 static int list_open,pick,pm_n,pm[2];   // the list up (0 none, 1 필살, 2 교대 members), the picked place (-1), the members listed
 static bool join_hold,hold_clicked;  // this hold is a join's / a click in this hold
-static int join_cmd,join_who,join_peeked[2];   // the command the look-ahead ran with, its member; the joiner seated per side (-1)
+static int join_peeked[2];   // the joiner seated per side (-1)
+static bool join_own;          // local626: this join hold's joiner is (also) the player's
 static ULONGLONG t_round_start,t_round_end;   // the 합 on stage started / the last one ended (0 none)
 static unsigned setup_ms,round_ms,gap_holds,full_holds,join_holds,join_misses;
 static unsigned auto_flows;   // local308: 합 played straight on under 자동 (no gap); local312 also the installer's 「없음」 gap
@@ -321,7 +347,7 @@ static void reshow_log() {
 }
 static void number_forget() {   // the scene (and its gauge) is gone
     const int none[2]={0,0};
-    duel_digits::publish(0,0.0f,0.0f);duel_digits::publish_bars(false,none,none);duel_digits::clear_sticker();duel_digits::clear_badge();number_hidden=false;
+    duel_digits::publish(0,0.0f,0.0f);duel_digits::publish_bars(false,none,none);duel_digits::clear_sticker();duel_digits::clear_cells();duel_digits::clear_badge();number_hidden=false;
     reshow_log();
 }
 // duel_manual_number: army 1 = first number of the scene | place << 4 (1 node, 2 fixed) | digit nodes hidden << 8, value the number,
@@ -344,7 +370,7 @@ static void number_restore(Obj m,unsigned why) {
     log_event("duel_manual_number",2,why,(number_frames&0xFFFF)|(back<<16));
 }
 static int red_cost() {   // local305: the 필살 picked in the hold's list, else the one pending for the next 합 (local306: or 퇴각)
-    if(list_open==1 && pick>=0 && pick<5)return sc::kPlanCost[duel_digits::kListSpc[pick]];
+    if(list_open==1 && pick>=0 && pick<5 && duel_digits::kListSpc[pick]>=0)return sc::kPlanCost[duel_digits::kListSpc[pick]];
     if(list_open==3 && pick==0)return sc::kPlanCost[sc::kCmdRetreat];
     return sc::plan_special(pend) || sc::plan_retreat(pend)?sc::kPlanCost[pend]:0;
 }
@@ -446,7 +472,8 @@ static void reset() {   // per scene; the entry snapshot (orig, arg_person, save
     memset(member,0,sizeof member);memset(member_f1,0,sizeof member_f1);memset(fin_person,0,sizeof fin_person);
     memset(shown,0,sizeof shown);memset(pre_hp,0,sizeof pre_hp);memset(disp_hp,0,sizeof disp_hp);memset(combo,0,sizeof combo);
     seated[0]=seated[1]=block_n=0;
-    flow_on=auto_on=join_hold=hold_clicked=false;cmd_stance=s11::CmdStance2;pend=pend_who=join_cmd=join_who=-1;
+    pose_seen[0]=pose_seen[1]={nullptr,0.0f};pose_back_seat=nullptr;pose_back_id=0;pose_fired=pose_logs=req_logs=0;kind_seen[0]=kind_seen[1]=0;pose_planned=false;start_hp_shown=false;pose_late[0].on=pose_late[1].on=false;pose_once[0].on=pose_once[1].on=false;pose_clock=0.0f;pose_qpc.QuadPart=0;pose_plan.on=false;pose_wait[0].on=pose_wait[1].on=false;pose_waits=0;pose_elapsed=pose_last=0.0f;
+    flow_on=auto_on=join_hold=hold_clicked=false;cmd_act=s11::ActGuard;pend=pend_who=-1;join_own=false;
     want_hold=sc::HoldGap;hold_kind=sc::HoldStart;list_open=pm_n=0;pick=-1;pm[0]=pm[1]=join_peeked[0]=join_peeked[1]=-1;
     t_round_start=t_round_end=0;setup_ms=round_ms=gap_holds=full_holds=join_holds=join_misses=auto_flows=0;
     blocks=holds=clicks=polls=natives=autos=swaps=joins=rebuilds=state_logs=records=combos=snaps=0;last_state=~0u;
@@ -491,7 +518,8 @@ static bool eng_start(Obj m) {
             const int hp=clamp_hp(i?static_cast<int>(static_cast<unsigned char>(p[0xF1])):orig[sc::row_base(static_cast<int>(row_of_side[s]))+2]);
             const unsigned injury=static_cast<unsigned char>(p[0x161]);
             s11::Fighter &f=sd.f[i];
-            f.id=static_cast<int>(dm::id_of(p));f.str=stat(p,1);f.hp=hp;f.injury=injury>3?3:static_cast<int>(injury);f.personality=personality(p);
+            f.id=static_cast<int>(dm::id_of(p));f.str=stat(p,1);f.hp=sc::start_hp(hp);   // member_f1 keeps the original +0xF1
+            f.injury=injury>3?3:static_cast<int>(injury);f.personality=personality(p);
             f.power=duel_power(p);
             member_f1[s][i]=static_cast<unsigned char>(hp);
             ++sd.count;
@@ -517,6 +545,7 @@ static bool eng_start(Obj m) {
     duel.cfg.swap_limit=1;   // local305 (user 「교체는 1회로 제한하자」, 1A): one switch per side a duel, the computer's too; joins do not count
     duel.cfg.dmg_num=duel.cfg.dmg_den=1;   // local305 (3A): non-special damage as San11 (local298-304: 2/3)
     duel.cfg.retreat=true;   // local306 (「1B 2A 3A 4A」): San11's retreat for both sides (투지 100), end HP by retreat_end
+    duel.cfg.rps=true;       // user 2026-12-11 (「일기토는 가위 바위 보구조」, 「6개 한번에 가자」): the six-action exchange, no stances
     {   // local312: the 합 cap by the scene's fighters and its one extension from 4 (duel_manual_script relay_round_cap; local298-311: 30).
         // duel_manual_cap: army fighters, value cap, hex extension 합 | percent << 8
         const int fighters=duel.side[0].count+duel.side[1].count;
@@ -525,7 +554,7 @@ static bool eng_start(Obj m) {
                   static_cast<unsigned>(duel.cfg.round_ext)|(static_cast<unsigned>(duel.cfg.round_ext_pct)<<8));
     }
     s11::start(duel,static_cast<std::uint32_t>(GetTickCount64())^(dm::scene_serial*0x9E3779B9u));
-    cmd_stance=duel.side[player_side].stance&3;   // local305: the stance kept from the start (the engine's start stance)
+    cmd_act=s11::ActGuard;   // rps: 수비 lit at the start (local305-545: the engine's start stance)
     for(unsigned s=0;s<2;++s)for(unsigned i=0;i<kMembers;++i)disp_hp[s][i]=duel.side[s].f[i].hp;
     engine_on=true;
     return true;
@@ -551,12 +580,17 @@ static void eng_round(const int cmd[2],Round &o) {
         }
     }
 }
-// duel_manual_cmd (per 합): army engine round | player command << 8 (0xF computer) | special side 0 << 12 | side 1 << 16 (0xF none) |
-// failed side 0 << 20 | side 1 << 21 | swap side 0 << 22 | side 1 << 23 | join side 0 << 24 | side 1 << 25 | finished << 26, value
-// damage side 0 | side 1 << 8 | stance side 0 << 16 | side 1 << 20 | fighter side 0 << 24 | side 1 << 28, hex HP side 0 | side 1 << 8 |
-// 투지 side 0 / 2 << 16 | side 1 / 2 << 24.
+// duel_manual_cmd (per 합): army engine round | player command << 8 (5 bits since rps, 31 computer) | special side 0 << 13 | side 1 << 17
+// (0xF none) | failed side 0 << 21 | side 1 << 22 | swap side 0 << 23 | side 1 << 24 | join side 0 << 25 | side 1 << 26 | finished << 27,
+// value damage side 0 | side 1 << 8 | action + 1 side 0 << 16 | side 1 << 20 (0 none; local305-545 the stances) | fighter side 0 << 24 |
+// side 1 << 28, hex HP side 0 | side 1 << 8 | 투지 side 0 / 2 << 16 | side 1 / 2 << 24.
+// duel_manual_rps (a 합 with the rps exchange): army engine round | action side 0 << 8 | side 1 << 12 | crit side 0 << 16 | side 1 << 17 |
+// code side 0 << 18 | side 1 << 20 | player side << 22 | played by the computer side 0 << 23 | side 1 << 24, value damage side 0 | side
+// 1 << 8 | 투지 gained side 0 << 16 | side 1 << 24 (0..255), hex the engine's memory of the player's actions (read[] of the computer side,
+// 5 bits each).
 static int play_round(int cmd,int who) {   // local305: the engine's next 합 into rounds[0] (cmd -1 = the computer); 1, or 0 after the end
     for(unsigned s=0;s<2;++s)for(unsigned i=0;i<kMembers;++i)pre_hp[s][i]=duel.side[s].f[i].hp;
+    const int pre_morale[2]={duel.side[0].morale,duel.side[1].morale};
     if(duel.finished)return 0;
     int c[2]={s11::CmdAi,s11::CmdAi};
     c[player_side]=cmd;
@@ -565,12 +599,22 @@ static int play_round(int cmd,int who) {   // local305: the engine's next 합 in
     eng_round(c,R);
     const s11::SideResult &a=R.r.side[0],&b=R.r.side[1];
     auto sp=[](int v){return v<0?0xFu:static_cast<unsigned>(v)&0xFu;};
-    log_event("duel_manual_cmd",(static_cast<unsigned>(duel.round)&0xFF)|((cmd<0?0xFu:static_cast<unsigned>(cmd)&0xFu)<<8)|(sp(a.special)<<12)|(sp(b.special)<<16)|
-                  (a.special_failed?1u<<20:0u)|(b.special_failed?1u<<21:0u)|(a.swap_in>=0?1u<<22:0u)|(b.swap_in>=0?1u<<23:0u)|
-                  (a.join_in>=0?1u<<24:0u)|(b.join_in>=0?1u<<25:0u)|(R.r.finished?1u<<26:0u),
-              (static_cast<unsigned>(a.damage)&0xFF)|((static_cast<unsigned>(b.damage)&0xFF)<<8)|((static_cast<unsigned>(a.stance)&0xF)<<16)|
-                  ((static_cast<unsigned>(b.stance)&0xF)<<20)|((static_cast<unsigned>(a.active)&0xF)<<24)|((static_cast<unsigned>(b.active)&0xF)<<28),
+    log_event("duel_manual_cmd",(static_cast<unsigned>(duel.round)&0xFF)|((cmd<0?31u:static_cast<unsigned>(cmd)&31u)<<8)|(sp(a.special)<<13)|(sp(b.special)<<17)|
+                  (a.special_failed?1u<<21:0u)|(b.special_failed?1u<<22:0u)|(a.swap_in>=0?1u<<23:0u)|(b.swap_in>=0?1u<<24:0u)|
+                  (a.join_in>=0?1u<<25:0u)|(b.join_in>=0?1u<<26:0u)|(R.r.finished?1u<<27:0u),
+              (static_cast<unsigned>(a.damage)&0xFF)|((static_cast<unsigned>(b.damage)&0xFF)<<8)|((static_cast<unsigned>(a.act+1)&0xF)<<16)|
+                  ((static_cast<unsigned>(b.act+1)&0xF)<<20)|((static_cast<unsigned>(a.active)&0xF)<<24)|((static_cast<unsigned>(b.active)&0xF)<<28),
               (static_cast<unsigned>(a.hp)&0xFF)|((static_cast<unsigned>(b.hp)&0xFF)<<8)|((static_cast<unsigned>(a.morale/2)&0xFF)<<16)|((static_cast<unsigned>(b.morale/2)&0xFF)<<24));
+    if(a.act>=0 || b.act>=0) {
+        const int other=static_cast<int>(player_side^1u);
+        unsigned mem=0;
+        for(int k=0;k<s11::ActCount;++k)mem|=(static_cast<unsigned>(duel.side[other].read[k])&31u)<<(5*k);
+        auto gained=[&](unsigned s){const int g=R.r.side[s].morale-pre_morale[s];return static_cast<unsigned>(g<0?0:g>255?255:g);};
+        log_event("duel_manual_rps",(static_cast<unsigned>(duel.round)&0xFF)|((static_cast<unsigned>(a.act)&0xF)<<8)|((static_cast<unsigned>(b.act)&0xF)<<12)|
+                      (a.crit?1u<<16:0u)|(b.crit?1u<<17:0u)|((static_cast<unsigned>(a.code)&3)<<18)|((static_cast<unsigned>(b.code)&3)<<20)|(player_side<<22)|
+                      (c[0]==s11::CmdAi?1u<<23:0u)|(c[1]==s11::CmdAi?1u<<24:0u),
+                  (static_cast<unsigned>(a.damage)&0xFF)|((static_cast<unsigned>(b.damage)&0xFF)<<8)|(gained(0)<<16)|(gained(1)<<24),mem);
+    }
     // local306 duel_manual_crit (a critical move, San11 0x509480): army side | move << 4 (5 연속 공격, 6 자동 견수, 7 투지 상승) | engine
     // round << 8, value damage dealt | hits << 8 | landed << 12, hex guard side 0 | side 1 << 8 | the side's 투지 / 2 << 16.
     // duel_manual_retreat: army side | played by the computer << 4 | winner << 8 (2 draw) | engine round << 12, value HP before | HP
@@ -631,7 +675,7 @@ static void build_block(int n) {
 }
 
 // ---- settlement ----
-// Every +0xF1 the duel changes is written by the original 3747A0 (SESSION_RULES 2: no direct writes for effects); the mod only puts
+// The result +0xF1 is written by the original 3747A0 (after_duel then lifts it, local624, user 2026-12-17); the mod only puts
 // back the pre-duel value 3747A0 reads as its start HP (the value 376020's own call replaced, as bail() does) and forces the damage
 // columns of its own buffer `fin` (374A22 hook, force_damage). One adjusted call: rows p0 / p1, all damage forced so the call ends on
 // t0 / t1; raise: a row whose start HP is below its target starts at the target (the bench draw's partner). False on a fault.
@@ -682,7 +726,21 @@ static bool settle(Obj m) {
         p[0xF1]=member_f1[s][a];
         if(duel.winner==0 || duel.winner==1)want_wl[row]=static_cast<int>(s)==duel.winner?0:1;
     }
-    const bool fault=!calc_pair(m,fin_person[0],fin_person[1],target[0],target[1],false);
+    if(duel.winner==0 || duel.winner==1) {
+        // local622 (sc::spare_loser): a loser not finished by a 필살 settles at 1 HP, so the original rolls no death or capture for it.
+        // duel_manual_spare: army loser side | finished by a 필살 << 4 | spared << 5 | the winner's 필살 + 1 << 8, value loser HP |
+        // winner HP << 8 | the winner's damage in the last 합 << 16
+        const unsigned w=static_cast<unsigned>(duel.winner),l=w^1u;
+        const s11::SideResult &ws=rounds[0].r.side[w];
+        const int lhp=clamp_hp(duel.side[l].f[duel.side[l].active].hp),whp=clamp_hp(duel.side[w].f[duel.side[w].active].hp);
+        const bool special=ws.special>=0 && ws.damage>0,spare=sc::spare_loser(lhp,whp,special);
+        if(spare)target[row_of_side[l]]=1;
+        log_event("duel_manual_spare",l|(special?1u<<4:0u)|(spare?1u<<5:0u)|((static_cast<unsigned>(ws.special+1)&0xFu)<<8),
+                  static_cast<unsigned>(lhp)|(static_cast<unsigned>(whp)<<8)|((static_cast<unsigned>(ws.damage)&0xFFu)<<16),0);
+    }
+    // local624: raise, as for the bench: the engine starts at start_hp, so a fighter may end above the +0xF1 that 3747A0 starts
+    // from; unraised, the HP check below would fail and the settled duel bail.
+    const bool fault=!calc_pair(m,fin_person[0],fin_person[1],target[0],target[1],true);
     const unsigned f0=static_cast<unsigned char>(fin_person[0][0xF1]),f1=static_cast<unsigned char>(fin_person[1][0xF1]);
     const bool wl=fin[b0]==want_wl[0] && fin[b1]==want_wl[1];
     const bool hp=fin[b0+3]==force_target[0] && fin[b1+3]==force_target[1];
@@ -733,13 +791,35 @@ static int swp_state() {
 // (duel_manual_script retreat_button: 0 the 교대 plate, 1 on, 2 pending, 3 short of 투지).
 static bool retreat_ok() {return s11::legal(duel,static_cast<int>(player_side),3);}
 static int ret_state() {return sc::retreat_button(swp_state(),retreat_ok(),want_hold==sc::HoldRetreat?sc::kCmdRetreat:pend);}
+// local625: the press itself decides (sc::press_plan): the command goes on the next 합 now; the list only refines it.
+// Returns the choices (0: nothing the engine allows, the plan stays).
+static int press_set(int which) {
+    if(which==3) {if(!retreat_ok())return 0;pend=sc::kCmdRetreat;pend_who=-1;return 1;}
+    if(which==1) {
+        int n=0,first=-1;
+        for(int k=0;k<5;++k){const int c=duel_digits::kListSpc[k];if(c>=0 && special_ok(c)){if(first<0 || c==pend)first=c;++n;}}
+        if(n){pend=first;pend_who=-1;}
+        return n;
+    }
+    int c[3];
+    const int n=swap_cands(c);
+    if(!n)return 0;
+    int best=c[0];   // the engine's own pick (the most HP) until another member is chosen
+    for(int j=1;j<n;++j)if(duel.side[player_side].f[c[j]].hp>duel.side[player_side].f[best].hp)best=c[j];
+    if(pend==s11::CmdSwap)for(int j=0;j<n;++j)if(c[j]==pend_who)best=pend_who;
+    pend=s11::CmdSwap;pend_who=best;
+    return n;
+}
+// What the 합 about to play shows (sc::plan_view); in a join hold a plan that waits for the 합 after it is only lit on its button.
+static int plan_now() {return join_hold && !auto_on && !sc::join_plays(pend,join_own)?0:sc::plan_view(pend,auto_on);}
+static void plan_clear() {pend=pend_who=-1;want_hold=sc::HoldGap;list_open=0;pick=-1;}
 static bool full_hold() {return holding && hold_kind!=sc::HoldGap;}
 // This hold's list: 1 the 필살 list (a pending 필살 picked), 2 the 교대 members (a lone member, or the pending one, picked), 3 퇴각
 // (picked when the engine allows it: the hold was opened for it).
 static void open_list(int which) {
     list_open=which;pick=-1;pm_n=0;pm[0]=pm[1]=-1;
     if(which==3) {if(retreat_ok())pick=0;return;}
-    if(which==1) {for(int k=0;k<5;++k)if(duel_digits::kListSpc[k]==pend && special_ok(pend))pick=k;return;}
+    if(which==1) {for(int k=0;k<5;++k)if(duel_digits::kListSpc[k]>=0 && duel_digits::kListSpc[k]==pend && special_ok(pend))pick=k;return;}
     int c[3];
     const int n=swap_cands(c);
     for(int j=0;j<n && pm_n<2;++j)pm[pm_n++]=c[j];
@@ -749,27 +829,27 @@ static void open_list(int which) {
 static void view_state() {   // every node's label (the plain window), visible and enabled
     const s11::Side &me=duel.side[player_side];
     const bool full=full_hold();
-    const int spc=spc_state(),swp=swp_state(),ret=ret_state();
+    const int spc=spc_state(),swp=swp_state(),ret=ret_state(),plan=plan_now();
+    const wchar_t *const next=plan==5?L"자동":plan?kCmdName[pend]:act_name(cmd_act);
     // local298 (user 「투지 … 글자만 지워주고 노란색바로 하자」): the 투지 is the yellow bar under the HP bar (duel_digits); the text cells
     // come back only when that overlay is off for the process.
     // local306: the drawn window's status line as text (the plain window): the critical's charge, both guard timers
     wchar_t stat[64],part[24];
-    const int crit=sc::crit_view(me.stance,me.charge),guard=sc::guard_view(me.guard),foe=sc::guard_view(duel.side[player_side^1u].guard);
-    if(crit>=6)swprintf_s(stat,L" · 크리티컬 가능");
-    else swprintf_s(stat,L" · 크리티컬 %d/6",crit);
+    const int guard=sc::guard_view(me.guard),foe=sc::guard_view(duel.side[player_side^1u].guard);
+    stat[0]=0;   // rps: no stance critical charge
     if(guard>0){swprintf_s(part,L" · 견수 %d합",guard);wcsncat_s(stat,part,_TRUNCATE);}
     if(foe>0){swprintf_s(part,L" · 적 견수 %d합",foe);wcsncat_s(stat,part,_TRUNCATE);}
     if(duel_digits::broken()) {
-        if(full)swprintf_s(label[NInfo],L"%d합 · 지금 %ls%ls",duel.round+1,kCmdName[me.stance&3],stat);
-        else swprintf_s(label[NInfo],L"지금 %ls%ls",kCmdName[me.stance&3],stat);
+        if(full)swprintf_s(label[NInfo],L"%d합 · 다음 %ls%ls",duel.round+1,next,stat);
+        else swprintf_s(label[NInfo],L"다음 %ls%ls",next,stat);
         sc::morale_cells(me.morale,red_cost(),label[NGauge],64);
     }
     else {
         if(full)swprintf_s(label[NInfo],L"%d합",duel.round+1);
         else swprintf_s(label[NInfo],L" ");
-        swprintf_s(label[NGauge],L"지금 %ls%ls",kCmdName[me.stance&3],stat);
+        swprintf_s(label[NGauge],L"다음 %ls%ls",next,stat);
     }
-    for(int i=0;i<4;++i){const int n=NSt0+i;const bool on_now=i==cmd_stance;swprintf_s(label[n],L"%ls%ls%ls",on_now?L"[":L"",kCmdName[i],on_now?L"]":L"");vis[n]=en[n]=true;}
+    for(int i=0;i<sc::kActs;++i){const int n=NSt0+i;const bool on_now=i==cmd_act && !plan;swprintf_s(label[n],L"%ls%ls%ls",on_now?L"[":L"",act_name(i),on_now?L"]":L"");vis[n]=en[n]=true;}
     swprintf_s(label[NSpcBtn],L"%ls",spc==2?L"필살 (대기)":L"필살");vis[NSpcBtn]=true;en[NSpcBtn]=spc!=0;
     if(ret) {swprintf_s(label[NSwapBtn],L"%ls",ret==2?L"퇴각 (대기)":ret==3?L"퇴각 (투지 부족)":L"퇴각");vis[NSwapBtn]=true;en[NSwapBtn]=ret!=3;}
     else {
@@ -785,8 +865,8 @@ static void view_state() {   // every node's label (the plain window), visible a
         if(full && list_open==1) {
             const int c=duel_digits::kListSpc[k];
             if(k==5)swprintf_s(label[n],L"돌아가기");
-            else swprintf_s(label[n],L"%ls%ls%ls",pick==k?L"[":L"",kCmdName[c],pick==k?L"]":L"");
-            v=true;e=k==5 || special_ok(c);
+            else if(c>=0)swprintf_s(label[n],L"%ls%ls%ls",pick==k?L"[":L"",kCmdName[c],pick==k?L"]":L"");
+            v=k==5 || c>=0;e=k==5 || (c>=0 && special_ok(c));
         }
         else if(full && list_open==3) {   // local306 the 퇴각 hold
             if(k==0){swprintf_s(label[n],L"%ls퇴각%ls",pick==0?L"[":L"",pick==0?L"]":L"");v=true;e=retreat_ok();}
@@ -835,11 +915,11 @@ static void publish_view() {   // the drawn window's state (local305 WinView: th
     dd::WinView v;
     const bool full=full_hold();
     v.mode=full?hold_kind:0;v.list=full?list_open:0;v.next=full?duel.round+1:0;
-    v.now=me.stance&3;v.stance=cmd_stance&3;v.spc=spc_state();v.swp=swp_state();v.autoplay=auto_on;v.ok=full;
-    for(int k=0;k<5;++k)v.item[k]=v.list==1?special_ok(dd::kListSpc[k]):v.list==2?k<pm_n:v.list==3?k==0 && retreat_ok():false;
+    v.now=cmd_act;v.stance=cmd_act;v.plan=plan_now();v.spc=spc_state();v.swp=swp_state();v.autoplay=auto_on;v.ok=full;
+    for(int k=0;k<5;++k)v.item[k]=v.list==1?dd::kListSpc[k]>=0 && special_ok(dd::kListSpc[k]):v.list==2?k<pm_n:v.list==3?k==0 && retreat_ok():false;
     // local306: 퇴각 on the 교대 place; the status line (the critical's charge, both guard timers)
     v.ret=ret_state();
-    v.stat=true;v.crit=sc::crit_view(me.stance,me.charge);v.guard=sc::guard_view(me.guard);v.foe=sc::guard_view(duel.side[player_side^1u].guard);
+    v.stat=true;v.crit=sc::kCritHidden;v.guard=sc::guard_view(me.guard);v.foe=sc::guard_view(duel.side[player_side^1u].guard);
     v.pick=v.list?pick:-1;
     for(int j=0;j<2;++j)v.member[j]=v.list==2 && j<pm_n?pm[j]:-1;
     dd::publish_window(dd::window_state(v));
@@ -917,7 +997,10 @@ static unsigned build_window() {
             d[NInfo]=make_desc(NInfo,1,0,0,kPaneW,kTextH,0,L" ");
             d[NGauge]=make_desc(NGauge,1,0,kTextH,kPaneW,kTextH,0,L" ");
             for(int k=0;k<6;++k)d[NList+k]=make_desc(NList+k,2,(k/3)*(kColW+kGap),kListTop+(k%3)*(kBtnH+kGap),kColW,kBtnH,kImageId);
-            for(int i=0;i<8;++i)d[NSt0+i]=make_desc(NSt0+i,2,(i/4)*(kColW+kGap),kStripTop+(i%4)*(kBtnH+kGap),kColW,kBtnH,kImageId);
+            for(int i=0;i<duel_digits::kStripPlaces;++i) {
+                const int place=i>=duel_digits::kStripPlaces-1?9:i,row=place/2,col=place%2;   // the fallback pane keeps its two columns
+                d[NSt0+i]=make_desc(NSt0+i,2,col*(kColW+kGap),kStripTop+row*(kBtnH+kGap),kColW,kBtnH,kImageId);
+            }
         }
         pane=static_cast<Obj>(layout_client::ui_window(nullptr,pane_x,pane_y,ov_mode?dd::kWinW:kPaneW,ov_mode?dd::kWinH:kPaneH,d,NCount));
         if(!pane)why=3;
@@ -1646,13 +1729,14 @@ static float cc_fovy=-1.0f;static void rec_reset();   // local466 duel_rec
 static unsigned cc_circle_logs,cc_circle_ticks,cc_mirrors;static sc::FlowState cc_fs;   // local467 round flow (sc::flow_step)
 static Obj oh_scene;static unsigned oh_serial=~0u,oh_player;
 static unsigned cc_dir_r,cc_dir_l,cc_inner,cc_outer,cc_flips;
+static bool cc_swap_shot;   // local622: the 교대 list shot is on (duel_cam_swap logs the change)
 static float cc_freeze_ms,cc_freeze_timer,cc_freeze_pos[2][4],cc_freeze_drift;
 static unsigned cc_freeze_state,cc_freeze_round,cc_freeze_frames;
 static void cc_reset() {
     cc_on=cc_verified=cc_out=cc_have=cc_hold_prev=cc_punch=cc_pre_ok=false;
     cc_vtries=cc_last_state=cc_frames=cc_snaps=cc_widens=cc_hits=cc_bigs=cc_stops=cc_outs=cc_logs=cc_fighters=0;
     cc_hit_t=-1.0f;cc_freeze_ms=0.0f;cc_freeze_drift=0.0f;cc_freeze_frames=0;
-    cc_dir_r=cc_dir_l=cc_inner=cc_outer=cc_flips=0;cc_mode=cc_cut_logs=0;
+    cc_dir_r=cc_dir_l=cc_inner=cc_outer=cc_flips=0;cc_mode=cc_cut_logs=0;cc_swap_shot=false;
     cc_mv_x=cc_mv_z=0.0f;cc_mlast_ok=cc_flow_ok=false;cc_fs=sc::FlowState{};cc_mirrors=0;rec_reset();cc_geo_logs=cc_flow_moves=cc_flow_logs=cc_circle_logs=cc_circle_ticks=0;cc_form=~0u;cc_wide=1.0f;cc_fov_k=1.0f;cc_shake_now=sc::kCcCam.shake;
 }
 static bool cc_oh(Obj m) {return mod_features.duel_relay_cam && m && m==oh_scene && oh_serial==dm::scene_serial;}
@@ -1897,6 +1981,14 @@ static void cc_frame_raw(Obj m) {
         const float n=std::sqrt(cc_ux*cc_ux+cc_uz*cc_uz);
         if(n>1e-3f){cc_ux/=n;cc_uz/=n;}else{cc_ux=fx;cc_uz=fz;}
     }
+    {   // local622: the 교대 list is up -> farther, the aim back towards the player's waiting riders (the springs below glide it)
+        const bool swap_shot=holding && list_open==2 && np>1u;
+        if(swap_shot) {cc_D*=sc::kCcSwapWide;const float back=sc::cc_swap_back(np,ne);Td.x+=cc_ux*back;Td.z+=cc_uz*back;}
+        if(swap_shot!=cc_swap_shot) {
+            cc_swap_shot=swap_shot;
+            if(cc_cut_logs<20){++cc_cut_logs;log_event("duel_cam_swap",(swap_shot?1u:0u)|(np<<4)|(ne<<8),enc_u16(cc_D),0);}
+        }
+    }
     Td.x+=cc_ux*view.ahead;Td.z+=cc_uz*view.ahead;   // local452: the aim along the travel (sc::CcView ahead)
     float o3[3];sc::cc_offset(cc_ux,cc_uz,cc_side,view.azim_deg*kPi/180.0f,view.pitch_deg*kPi/180.0f,o3);
     const V3 o{o3[0],o3[1],o3[2]};
@@ -2096,9 +2188,12 @@ static void show_round(Obj m,int k) {
     // and the criticals 「연속 공격! / 자동 견수! / 투지 상승!」. A side mostly has one event a round (a special round has no joins,
     // swaps or exchange, a join drops that round's swap; a joiner in 일격 중시 may roll a critical at once); a second one, or a kind Present has not
     // made yet on this device, or a scene whose overlay never drew (ov_dead), keeps its caption (「X 난입!」, 「교대! A → B」, 「X 필살기!」).
-    // duel_manual_sticker: army left kind + 1 | right kind + 1 << 4 | left side << 8 | caption kept << 9, value round | block << 8.
+    // duel_manual_sticker: army left kind + 1 | right kind + 1 << 5 | left side << 10 | caption kept << 11 (5-bit kinds since rps; local303-545:
+    // << 4 / << 8 / << 9), value round | block << 8.
     const bool overlay=!duel_digits::broken() && !ov_dead;
     int on_half[2]={-1,-1};   // the sticker kind on the left / right half
+    int cell_kind[2][2]={{-1,-1},{-1,-1}},half_act[2]={-1,-1};
+    bool cell_won[2][2]={},cell_lost[2][2]={},half_crit[2]={},half_special[2]={},cells_any=false;
     const unsigned left_side=gauge_left_side(m);
     for(unsigned s=0;s<2;++s) {
         const s11::SideResult &sr=R.r.side[s];
@@ -2132,6 +2227,28 @@ static void show_round(Obj m,int k) {
             name_of(a>=0 && a<kMembers?member[s][a]:nullptr,name,40);
             swprintf_s(part,L"%ls %ls!",name,kMoveName[sr.move-5]);add(part);
         }
+        // local623 duel_manual_drain: army side | round << 4, value 투지 the other side's 급소 took, hex 투지 left
+        if(sr.special_drain>0)log_event("duel_manual_drain",s|(static_cast<unsigned>(k)<<4),static_cast<unsigned>(sr.special_drain),static_cast<unsigned>(sr.morale));
+        // rps 2026-12-11: the side's action of the 합 on its half (both sides every 합, so the pick reads at once), a critical hit as
+        // 「크리티컬!」; an action without its sticker made yet shows nothing (a caption every 합 would cover the scene), a critical keeps
+        // its caption
+        if(sr.act>=0 && sr.act<sc::kActs) {
+            if(sr.crit) {
+                if(!take(duel_digits::SCritHit)) {name_of(a>=0 && a<kMembers?member[s][a]:nullptr,name,40);swprintf_s(part,L"%ls 크리티컬!",name);add(part);}
+            }
+            // 2026-12-17 (user 「새로만든 아이콘으로 보여줘서 상성에서 이기면 그 아이콘을 크게 강조」): the action's two cells on its half
+            const s11::SideResult &foe=R.r.side[s^1u];
+            for(int i=0;i<2;++i){cell_kind[half][i]=sr.cell[i];cell_won[half][i]=sr.cell_won[i];cell_lost[half][i]=foe.act>=0 && foe.cell_won[i];}
+            half_act[half]=sr.act;half_crit[half]=sr.crit;
+            cells_any=true;
+        }
+        else if(sr.special_foe_act>=0 && sr.special_foe_act<sc::kActs) {
+            // local623 / 624 (user 「상대가 필살기 쓸때 내 행동에 수비표시가 안들어오는거같아」): the action this side had picked when the other
+            // side's special ran: 수비 plain (it halves the damage), the others dark (the special broke them)
+            for(int i=0;i<2;++i){cell_kind[half][i]=s11::kActCell[sr.special_foe_act][i];cell_lost[half][i]=!sr.special_guarded;}
+            half_act[half]=sr.special_foe_act;cells_any=true;
+        }
+        else if(sr.special>=0 && sr.special<6 && sr.special!=3){half_special[half]=true;cells_any=true;}   // a special: the red burst in its slot
         // local303: a seated fighter the join cut hit (the other side's stronger joiner) drops as the round starts — the incoming
         // fighter's writes (the round's HP-before cell of the live block and blk, the seat's HP and its copy) — so the cut shows apart
         // from the round's damage. duel_manual_join_cut_show: army side | round << 4 | block << 8, value HP before | after << 8.
@@ -2167,8 +2284,18 @@ static void show_round(Obj m,int k) {
     if(any){gauge_refresh(m);dm::bar_dirty=true;}
     else if(cut_shown)gauge_refresh(m);   // the seat's HP changed, the bench did not
     if(on_half[0]>=0 || on_half[1]>=0)duel_digits::publish_sticker(on_half[0],on_half[1],-1);
+    if(cells_any && overlay) {
+        duel_digits::publish_cells(half_act,cell_won,cell_lost,half_crit,half_special,player_side==left_side?0:1);
+        // duel_manual_cells: army left half cell 0 + 1 | cell 1 + 1 << 4 | won bits << 8 | right half the same << 12, value round | block << 8,
+        // hex side 0 damage of cell 0 | cell 1 << 8 | side 1's << 16 / << 24
+        log_event("duel_manual_cells",static_cast<unsigned>(cell_kind[0][0]+1)|(static_cast<unsigned>(cell_kind[0][1]+1)<<4)|(cell_won[0][0]?1u<<8:0u)|(cell_won[0][1]?1u<<9:0u)|
+                  (static_cast<unsigned>(cell_kind[1][0]+1)<<12)|(static_cast<unsigned>(cell_kind[1][1]+1)<<16)|(cell_won[1][0]?1u<<20:0u)|(cell_won[1][1]?1u<<21:0u),
+                  static_cast<unsigned>(k)|((blocks&0xFF)<<8),
+                  (static_cast<unsigned>(R.r.side[0].cell_damage[0])&255u)|((static_cast<unsigned>(R.r.side[0].cell_damage[1])&255u)<<8)|
+                  ((static_cast<unsigned>(R.r.side[1].cell_damage[0])&255u)<<16)|((static_cast<unsigned>(R.r.side[1].cell_damage[1])&255u)<<24));
+    }
     if(on_half[0]>=0 || on_half[1]>=0 || text[0])
-        log_event("duel_manual_sticker",static_cast<unsigned>(on_half[0]+1)|(static_cast<unsigned>(on_half[1]+1)<<4)|(left_side<<8)|(text[0]?1u<<9:0u),
+        log_event("duel_manual_sticker",static_cast<unsigned>(on_half[0]+1)|(static_cast<unsigned>(on_half[1]+1)<<5)|(left_side<<10)|(text[0]?1u<<11:0u),
                   static_cast<unsigned>(k)|((blocks&0xFF)<<8),0);
     if(text[0])caption(text);
 }
@@ -2226,7 +2353,9 @@ static void original_scene(Obj m) {   // the engine did not start: the original 
 // 1 << 12 | caption << 16 | engine round << 20 (the 합 done), value joiner id side 0 | side 1 << 16 (0xFFFF none), hex command + 1 |
 // seat HP side 0 << 8 | side 1 << 16.
 static void enter_join_hold(Obj m,const s11::RoundResult &rr,int cmd,int who) {
-    join_hold=true;join_cmd=cmd;join_who=who;hold_kind=sc::HoldJoin;++join_holds;
+    join_hold=true;hold_kind=sc::HoldJoin;++join_holds;
+    join_own=rr.side[player_side].join_in>=0;want_hold=sc::HoldGap;
+    if(sc::join_plays(cmd,join_own)){pend=cmd;pend_who=who;}   // local626: shown as chosen, still free to change in the hold
     list_open=0;pick=-1;pm_n=0;
     const bool overlay=!duel_digits::broken() && !ov_dead;
     const unsigned left_side=gauge_left_side(m);
@@ -2271,12 +2400,12 @@ static void enter_join_hold(Obj m,const s11::RoundResult &rr,int cmd,int who) {
                   ((static_cast<unsigned>(duel.round)&0xFF)<<20),ids[0]|(ids[1]<<16),(static_cast<unsigned>(cmd+1)&0xFF)|((hps[0]&0xFF)<<8)|((hps[1]&0xFF)<<16));
 }
 // The hold ends and its 합 plays (local305). duel_manual_release: army cause (1 확정, 3 자동 turned on in a full hold, 4 no click in a
-// full hold within kAutoMs: the stance plays, the pick dropped, 5 kHoldCapMs: the pick plays, 6 the engine did not start, 7 the hold
+// full hold within kAutoMs: what is on the next 합 plays, 5 kHoldCapMs: the pick plays, 6 the engine did not start, 7 the hold
 // left by the round logic (hold_step), 8 the gap's end, 9 자동: no gap, local308, 10 the 「없음」 gap: no gap, local312) | kind << 4 | join hold << 7 | side camera mode << 8 | turned around << 10 |
 // window << 11 | engine round << 12 (the 합 done) | look-ahead << 20 (0 none, 1 no join, 2 join: the join hold begins) | 자동 << 22,
-// value frames held | clicks << 16, hex command + 1 | member + 1 << 4 | pending + 1 << 8 | hold ms / 10 << 12 (cap 0xFFFFF).
-// duel_manual_flow (each 합 played from a hold): army engine round of the 합 | kind << 8 | cause << 12 | command + 1 << 16 | 자동 << 20 |
-// join hold << 21, value hold ms | setup ms << 16 (the last 합's end to this hold), hex the last 합's play ms (each capped at 65535).
+// value frames held | clicks << 16, hex command + 1 (5 bits since rps) | member + 1 << 5 | pending + 1 << 9 | hold ms / 10 << 13 (cap 524287).
+// duel_manual_flow (each 합 played from a hold): army engine round of the 합 | kind << 8 | cause << 12 | command + 1 << 16 (5 bits) | 자동
+// << 21 | join hold << 22, value hold ms | setup ms << 16 (the last 합's end to this hold), hex the last 합's play ms (each capped at 65535).
 // duel_manual_pend_drop: army the pending command, value engine round (a 필살 the engine no longer allows, a 교대 with no member left).
 static void release(Obj m,unsigned cause) {
     if(cause==6) {   // the engine did not start (no hold began): the original scene
@@ -2288,7 +2417,7 @@ static void release(Obj m,unsigned cause) {
     const bool was_full=full_hold(),was_join=join_hold;
     const int kind=hold_kind;
     if((cause==1 || cause==5) && pick>=0) {   // the pick goes in (cause 4: dropped)
-        if(list_open==1 && pick<5){pend=duel_digits::kListSpc[pick];pend_who=-1;}
+        if(list_open==1 && pick<5 && duel_digits::kListSpc[pick]>=0){pend=duel_digits::kListSpc[pick];pend_who=-1;}
         else if(list_open==2 && pick<pm_n){pend=s11::CmdSwap;pend_who=pm[pick];}
         else if(list_open==3 && pick==0){pend=sc::kCmdRetreat;pend_who=-1;}   // local306
     }
@@ -2302,16 +2431,19 @@ static void release(Obj m,unsigned cause) {
     }
     int who=-1,cmd=-1;
     auto log_release=[&](unsigned look) {
-        const unsigned ms10=held_ms/10<1048575u?held_ms/10:1048575u;
+        const unsigned ms10=held_ms/10<524287u?held_ms/10:524287u;
         log_event("duel_manual_release",(cause&0xF)|((static_cast<unsigned>(kind)&7)<<4)|(was_join?1u<<7:0u)|((side_mode&3)<<8)|(flipped?1u<<10:0u)|(pane?1u<<11:0u)|
                       ((static_cast<unsigned>(duel.round)&0xFF)<<12)|((look&3)<<20)|(auto_on?1u<<22:0u),
                   (hold_frames&0xFFFF)|(clicks<<16),
-                  (static_cast<unsigned>(cmd+1)&0xF)|((static_cast<unsigned>(who+1)&0xF)<<4)|((static_cast<unsigned>(pend+1)&0xF)<<8)|(ms10<<12));
+                  (static_cast<unsigned>(cmd+1)&31u)|((static_cast<unsigned>(who+1)&0xF)<<5)|((static_cast<unsigned>(pend+1)&0xF)<<9)|(ms10<<13));
     };
     unsigned look=0;
-    if(was_join) {cmd=sc::join_command(join_cmd,cmd_stance);who=cmd==s11::CmdSwap?join_who:-1;}
+    if(was_join) {
+        cmd=sc::join_command(pend,join_own,cmd_act);
+        if(cmd==s11::CmdSwap){who=pend_who;pend=pend_who=-1;}   // goes in once; any other plan waits for the next 합
+    }
     else {
-        sc::FlowInput in;in.stance=cmd_stance;in.pend=pend;in.who=pend_who;in.autoplay=auto_on;
+        sc::FlowInput in;in.act=cmd_act;in.pend=pend;in.who=pend_who;in.autoplay=auto_on;
         cmd=sc::flow_command(in,who);
         if(cmd>=0 && cmd==pend)pend=pend_who=-1;   // a pending 필살 / 교대 goes in once
         if(sc::flow_peeks(cmd,false)) {   // the 합 looked ahead on a copy: a join gets its hold first
@@ -2331,10 +2463,11 @@ static void release(Obj m,unsigned cause) {
     if(bailed)return;
     pages(m);
     set_state(m,kind_of(blk));
+    pose_planned=false;pose_plan.on=false;pose_wait[0].on=pose_wait[1].on=false;pose_once[0].on=pose_once[1].on=false;   // the 합 that starts here is planned by its own requests (pose_step)
     flow_on=!duel.finished;t_round_start=now;
     auto cap16=[](unsigned v){return v<65535u?v:65535u;};
-    log_event("duel_manual_flow",(static_cast<unsigned>(duel.round)&0xFF)|((static_cast<unsigned>(kind)&7)<<8)|((cause&0xF)<<12)|((static_cast<unsigned>(cmd+1)&0xF)<<16)|
-                  (auto_on?1u<<20:0u)|(was_join?1u<<21:0u),cap16(held_ms)|(cap16(setup_ms)<<16),cap16(round_ms));
+    log_event("duel_manual_flow",(static_cast<unsigned>(duel.round)&0xFF)|((static_cast<unsigned>(kind)&7)<<8)|((cause&0xF)<<12)|((static_cast<unsigned>(cmd+1)&31u)<<16)|
+                  (auto_on?1u<<21:0u)|(was_join?1u<<22:0u),cap16(held_ms)|(cap16(setup_ms)<<16),cap16(round_ms));
     if(!flow_on) {hide_window(1);return;}   // the duel's last 합: no strip over its end (the scene end releases the window)
     if(was_full)poll_arm();   // the list's plates go away under the cursor
     push_view();
@@ -2347,7 +2480,7 @@ static void ride(Obj m) {   // both duelists gallop in place (0x15); the mod mov
 static bool join_ahead() {
     int p=pend,pw=pend_who,cand[3];
     if((sc::plan_special(p) && !special_ok(p)) || (p==s11::CmdSwap && !swap_cands(cand)) || (sc::plan_retreat(p) && !retreat_ok()))p=pw=-1;
-    sc::FlowInput in;in.stance=cmd_stance;in.pend=p;in.who=pw;in.autoplay=auto_on;
+    sc::FlowInput in;in.act=cmd_act;in.pend=p;in.who=pw;in.autoplay=auto_on;
     int who=-1;
     const int cmd=sc::flow_command(in,who);
     if(!sc::flow_peeks(cmd,false))return false;
@@ -2431,44 +2564,41 @@ static void hold_full(int kind) {
     hold_start=GetTickCount64();hold_clicked=false;++full_holds;
     hold_refocus();
 }
-// duel_manual_click: army node (2-5 stances, 6 필살, 7 교대, 8 자동, 9 확정, 10-15 list places) | path << 8 (1 native, 2 poll on the
-// control rectangle, 3 poll on our geometry) | kind << 12 (7 between holds) | list << 15, value frames held, hex stance | pending + 1
+// duel_manual_click: army node (2-7 actions, 8 필살, 9 교대, 10 자동, 11 확정, 12-17 list places) | path << 8 (1 native, 2 poll on the
+// control rectangle, 3 poll on our geometry; nodes here: 2-6 actions, 7 필살, 8 교대 / 퇴각, 9 자동, 10 확정, 11-16 the list) | kind << 12 (7 between holds) | list << 15, value frames held, hex action | pending + 1
 // << 4 | wanted hold << 8 | 자동 << 11 | pick + 1 << 12 | clicks << 16.
 static void on_click(Obj m,int n,unsigned path) {
     hold_clicked=true;++clicks;
     const bool full=full_hold();
     bool rearm=false;
     const int ret=n==NSwapBtn?ret_state():0;   // local306: the 교대 place pressed as 퇴각
-    if(n>=NSt0 && n<NSt0+4){cmd_stance=n-NSt0;auto_on=false;}
+    if(n>=NSt0 && n<NSt0+sc::kActs){rearm=full && list_open;cmd_act=n-NSt0;auto_on=false;plan_clear();}   // local625: the last press is the next 합
     else if(n==NSwapBtn && ret==3) {}   // 퇴각 short of 투지 (a disabled button takes no click; a poll on its plate might)
     else if(n==NSpcBtn || n==NSwapBtn) {
         const int want=n==NSpcBtn?sc::HoldSpecial:ret?sc::HoldRetreat:sc::HoldSwap,which=n==NSpcBtn?1:ret?3:2;
-        auto_on=false;
-        if(full) {   // this hold's list: opened, switched, or closed again
-            if(list_open==which){list_open=0;pick=-1;}
-            else open_list(which);
-            rearm=true;
-        }
-        else if(holding){hold_full(want);rearm=true;}   // a gap: the full hold now
-        else {   // during a 합: the hold after it; pressed again (or over a pending one of its kind) cancels
-            const bool mine=which==1?sc::plan_special(pend):which==3?sc::plan_retreat(pend):pend==s11::CmdSwap;
-            if(want_hold==want || mine){want_hold=sc::HoldGap;if(mine)pend=pend_who=-1;}
-            else want_hold=want;
+        const sc::Press press=sc::press_plan(press_set(which));
+        if(press.set) {
+            auto_on=false;want_hold=sc::HoldGap;
+            if(join_hold && join_own && which==2){rearm=list_open!=0;list_open=0;pick=-1;want_hold=want;}   // the 합 after the joiner's: its list then, with the members of then
+            else if(!press.list){rearm=full && list_open;list_open=0;pick=-1;}   // nothing to choose: it plays next
+            else if(full){open_list(which);rearm=true;}
+            else if(holding){hold_full(want);rearm=true;}   // a gap: the full hold now
+            else want_hold=want;   // during a 합: the list at the hold after it
         }
     }
     else if(n==NAutoBtn) {
         auto_on=!auto_on;
-        if(auto_on){want_hold=sc::HoldGap;pend=pend_who=-1;}   // the computer plays: nothing waits
+        if(auto_on)plan_clear();   // the computer plays: nothing waits
     }
     else if(n>=NList && n<NList+6 && full) {
         const int k=n-NList;
-        if(k==5){list_open=0;pick=-1;rearm=true;}
-        else if(list_open==1 && special_ok(duel_digits::kListSpc[k]))pick=pick==k?-1:k;
-        else if(list_open==2 && k<pm_n)pick=pick==k?-1:k;
-        else if(list_open==3 && k==0 && retreat_ok())pick=pick==0?-1:0;
+        if(k==5){plan_clear();rearm=true;}   // 「돌아가기」: the action again
+        else if(list_open==1 && duel_digits::kListSpc[k]>=0 && special_ok(duel_digits::kListSpc[k])){pick=k;pend=duel_digits::kListSpc[k];pend_who=-1;}
+        else if(list_open==2 && k<pm_n){pick=k;pend=s11::CmdSwap;pend_who=pm[k];}
+        else if(list_open==3 && k==0 && retreat_ok()){pick=0;pend=sc::kCmdRetreat;pend_who=-1;}
     }
     log_event("duel_manual_click",static_cast<unsigned>(n)|(path<<8)|((holding?static_cast<unsigned>(hold_kind)&7:7u)<<12)|((static_cast<unsigned>(list_open)&3)<<15),hold_frames,
-              (static_cast<unsigned>(cmd_stance)&0xF)|((static_cast<unsigned>(pend+1)&0xF)<<4)|((static_cast<unsigned>(want_hold)&7)<<8)|(auto_on?1u<<11:0u)|
+              (static_cast<unsigned>(cmd_act)&0xF)|((static_cast<unsigned>(pend+1)&0xF)<<4)|((static_cast<unsigned>(want_hold)&7)<<8)|(auto_on?1u<<11:0u)|
                   ((static_cast<unsigned>(pick+1)&0xF)<<12)|(clicks<<16));
     if(n==NOk && full){release(m,1);return;}
     if(n==NAutoBtn && auto_on && full){release(m,3);return;}
@@ -2553,9 +2683,8 @@ static void decide(Obj m) {
     log_event("duel_manual_begin",why|((static_cast<unsigned>(prow)&0xF)<<8),(dm::id_of(arg_person[0])<<16)|dm::id_of(arg_person[1]),
               (static_cast<unsigned>(orig[sc::row_base(0)+2])&0xFF)|((static_cast<unsigned>(orig[sc::row_base(1)+2])&0xFF)<<8)|
               ((static_cast<unsigned>(orig[sc::row_base(0)+3])&0xFF)<<16)|((static_cast<unsigned>(orig[sc::row_base(1)+3])&0xFF)<<24));
-    if(why==0x12 && mod_features.duel_relay_cam) {   // local452: the original 일격 scene gets the combat camera (visuals only)
-        for(unsigned s=0;s<2;++s)if(static_cast<int>(dword(seat(m,s),0xA4))==prow){oh_scene=m;oh_serial=dm::scene_serial;oh_player=s;}
-    }
+    // local621 (user 「첫합에 일격에 낙마하면 카메라 구도가 … 이상해져버려 이럴떄는 원작 재생으로 가자」): the original 일격 scene keeps the
+    // original camera. The combat camera of local452 for it (oh_scene) is no longer set, so cc_oh is false for every scene.
     if(why)return;
     scene=m;on=true;hold_due=true;player_side=side_of_row[prow];
     const int hp[2]={orig[sc::row_base(static_cast<int>(row_of_side[0]))+2],orig[sc::row_base(static_cast<int>(row_of_side[1]))+2]};
@@ -2575,7 +2704,7 @@ static void end_sync(Obj m) {
     const unsigned state=dword(m,0x4A0);
     bool restart=false;
     unsigned extra=0;
-    if(on && !bailed && !auto_original && !final_ready) {   // a skip: the computer plays the rest at once
+    if(on && !bailed && !auto_original && !final_ready) {   // a skip: the rest at once as 자동 plays it (CmdAi for both, joins / 교대 / 필살 in step(); user: the original buttons stay)
         if(!engine_on && !eng_start(m))bail(m,0x31);
         else {
             for(unsigned s=0;s<2;++s)for(unsigned i=0;i<kMembers;++i)pre_hp[s][i]=duel.side[s].f[i].hp;
@@ -2602,6 +2731,290 @@ static void end_sync(Obj m) {
 // ---- dispatch (duel_multi hooks) ----
 // duel_manual_state: army state | round << 8 | holding << 12 | hold kind << 13 | engine round << 16, value frames held, hex 합 played
 // from holds. Up to kStateLogs per scene.
+// The duel motion bind (local618, sc::kBindIds; tools/motion/duelbind.py, put in by the installer: SplitManage Get-MotionBindPlan):
+// the index 0002\KIDSSystemResource.rdb entry of the person motion sets points to our bank file, where every set has the ids act_pose's
+// bound table asks for. Read once a process from the game's own files (the game is closed while the installer changes them). Not
+// bound (a game update put the index back, another mod's index, a package without the bind): act_pose keeps to the ids every set has.
+// duel_manual_bind: army bound | reason << 4 (0 bound, 1 no index file, 2 not an index, 3 no entry, 4 another bank or size, 5 no bank
+// file), value index entries read, hex bank | record size << 8.
+static int bind_state=-1;
+static bool motion_bound() {
+    if(bind_state>=0)return bind_state==1;
+    bind_state=0;
+    constexpr unsigned kTail=48;
+    unsigned reason=1,entries=0,bank=0,size=0;
+    wchar_t path[MAX_PATH+kTail];
+    const DWORD n=GetModuleFileNameW(nullptr,path,MAX_PATH);
+    wchar_t *cut=n && n<MAX_PATH?wcsrchr(path,L'\\'):nullptr;
+    if(cut) {
+        wcscpy_s(cut+1,kTail,L"0002\\KIDSSystemResource.rdb");
+        HANDLE f=CreateFileW(path,GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
+        if(f!=INVALID_HANDLE_VALUE) {
+            LARGE_INTEGER len{};
+            reason=2;
+            if(GetFileSizeEx(f,&len) && len.QuadPart>=0x40 && len.QuadPart<=(32ll<<20)) {
+                const DWORD want=static_cast<DWORD>(len.QuadPart);
+                unsigned char *d=static_cast<unsigned char *>(HeapAlloc(GetProcessHeap(),0,want));
+                DWORD got=0;
+                if(d && ReadFile(f,d,want,&got,nullptr) && got==want && !memcmp(d,"_DRK0000",8)) {
+                    reason=3;
+                    unsigned at=0;
+                    memcpy(&at,d+8,4);
+                    while(at<got && got-at>=40 && !memcmp(d+at,"IDRK0000",8)) {
+                        unsigned esize=0,ktid=0;
+                        memcpy(&esize,d+at+8,4);
+                        if(esize<40 || esize>got-at)break;
+                        ++entries;
+                        memcpy(&ktid,d+at+36,4);
+                        if(ktid==sc::kBindKtid) {   // its locator text at the entry's end: offset@size#bank (hex)
+                            unsigned long long loc=0;
+                            memcpy(&loc,d+at+16,8);
+                            reason=4;
+                            if(loc && loc<=esize-40) {
+                                const unsigned char *t=d+at+esize-static_cast<unsigned>(loc),*end=d+at+esize;
+                                unsigned v[3]={0,0,0},k=0;
+                                bool ok=true;
+                                for(;t<end && *t;++t) {
+                                    const unsigned char c=*t;
+                                    if(c=='@' || c=='#'){if(++k>2){ok=false;break;}continue;}
+                                    const unsigned digit=c>='0' && c<='9'?c-'0':c>='a' && c<='f'?c-'a'+10u:16u;
+                                    if(digit>15u){ok=false;break;}
+                                    v[k]=v[k]*16u+digit;
+                                }
+                                size=v[1];bank=v[2];
+                                if(ok && k==2 && v[0]==0 && size==sc::kBindRecord && bank==sc::kBindBank)reason=5;
+                            }
+                            break;
+                        }
+                        at+=(esize+3u)&~3u;
+                    }
+                }
+                if(d)HeapFree(GetProcessHeap(),0,d);
+            }
+            CloseHandle(f);
+        }
+        if(reason==5) {
+            wcscpy_s(cut+1,kTail,L"0002\\KIDSSystemResource.rdb.bin30");
+            WIN32_FILE_ATTRIBUTE_DATA info{};
+            if(GetFileAttributesExW(path,GetFileExInfoStandard,&info) && !(info.dwFileAttributes&FILE_ATTRIBUTE_DIRECTORY) && !info.nFileSizeHigh &&
+               info.nFileSizeLow>=sc::kBindRecord) {
+                wcscpy_s(cut+1,kTail,L"0002\\RRPreview.rdb.bin30");   // the retimed clips (local619)
+                if(GetFileAttributesExW(path,GetFileExInfoStandard,&info) && !(info.dwFileAttributes&FILE_ATTRIBUTE_DIRECTORY)) {reason=0;bind_state=1;}
+            }
+        }
+    }
+    log_event("duel_manual_bind",(bind_state==1?1u:0u)|(reason<<4),entries,bank|(size<<8));
+    return bind_state==1;
+}
+// The clip the seat shows from now on (a request of its slot fired, the original's or ours): pose_step ends it after one play.
+static void once_note(unsigned s,Obj x,Obj e,const void *req,int id) {
+    PoseOnce &o=pose_once[s&1u];
+    const int len=sc::pose_len(id);
+    o.on=len>0;
+    if(!o.on)return;
+    o.seat=x;o.entry=e;o.id=id;o.at=pose_clock+static_cast<float>(len-sc::kPoseOnceLead);
+    memcpy(o.req,req,sizeof o.req);
+}
+// ---- action poses (user 2026-12-11 「원작일기토 -> 새로운자세추가 -> 릴레이일기토에 연결」, rps 「가위 바위 보구조」; sc::act_pose) ----
+// The original's slot (seat +0x138: slot id, request list +8, count +0x10) runs its requests in 37D810 on the seat timer +0x128: a
+// request (vtable, kind +8, start frame +12, loop +16, period +20, value +24) fires on the tick whose timer before the step lies in
+// [start, start + step). A person request (kind 1) only stores its id: 375B20 writes seat +0x28 = id, +0x30 = 1.0. This step runs
+// after the scene tick, sees which person request of each seat fired on it in a 합 (states 0xB..0xE) and, when that side's action
+// gives another id, fires a copy of that same request with the other id through the request's own vtable slot, the way 37D810 calls
+// it (argument seat +0x140): the original writes the field. local545 did this for the player's seat only (막기 seen in game); rps
+// does both seats so the computer's pick reads on screen too.
+static bool pose_seat(Obj m,unsigned s,unsigned state,unsigned round,PoseHit &hit) {
+    Obj x=seat(m,s);
+    PoseSeen &seen=pose_seen[s&1u];
+    if(state<11 || state>14 || round<1 || round>static_cast<unsigned>(block_n) || !x) {seen={nullptr,0.0f};return false;}
+    Obj e=pointer(x,0x138);
+    const float t=*reinterpret_cast<const float *>(x+0x128);
+    const bool fresh=e!=seen.entry || t<seen.timer;
+    const float before=fresh?0.0f:seen.timer;
+    seen={e,t};
+    if(!e)return false;
+#ifndef NO_RUNTIME_LOG
+    {   // duel_manual_kind (local617, user 「일기토가 어느무장에게 어떻게 자료를 묶어주는지 함수를 불러서 확인하면」): which of the 25 person
+        // motion sets this fighter's model has. 1C9B70 reads the number at model +0x40 -> +0x14 (0..24); the sets are the KIDS lists of
+        // object 2082ad97 (12 of them hold the 21 duel ids only, 13 hold 42 or more; docs/MANUAL_DUEL.md 10-26). Once per seated fighter:
+        // army side | member slot << 4 | set number << 8 | person channel flag (model +0x88 +0x2C) << 16 | player side << 24,
+        // value officer id | person channel id (model +0x88 +0x24) << 16, hex model +0x40 -> +0x10
+        Obj model=pointer(x,dm::kModel),info=model?pointer(model,0x40):nullptr;
+        const int a=seated[s&1u];
+        const unsigned who=a>=0 && a<kMembers?dm::id_of(member[s&1u][a]):0u;
+        if(info && kind_seen[s&1u]!=who+1u) {
+            kind_seen[s&1u]=who+1u;
+            log_event("duel_manual_kind",s|((static_cast<unsigned>(a)&15u)<<4)|((dword(info,0x14)&255u)<<8)|((dword(model,0x88+0x2C)&255u)<<16)|(player_side<<24),
+                      who|((dword(model,0x88+0x24)&0xFFFFu)<<16),dword(info,0x10));
+        }
+    }
+#endif
+    const unsigned count=dword(e,0x10);
+    Obj list=pointer(e,8);
+    if(!list || count>8)return false;
+    const Round &now=rounds[round-1];
+    const bool hurt=now.r.side[s^1u].damage>0;
+    const int act=now.r.side[s].act;   // -1: a 필살 합 (the original 회심 scene's own requests)
+    for(unsigned i=0;i<count;++i) {
+        Obj q=pointer(list,i*8u);
+        if(!q || dword(q,8)!=1 || dword(q,16)!=0)continue;
+        const float start=static_cast<float>(dword(q,12));
+        if(!(start<=before && before<start+(t-before)))continue;   // 37D810 fired it on this tick
+        const int id=static_cast<int>(dword(q,24)),to=act<0?-1:sc::act_pose(act,id,hurt,now.r.side[s].dodged,motion_bound(),now.r.side[s^1u].act,now.r.side[s].cut);
+        once_note(s,x,e,q,id);
+        if(act<0 && state==0xE && (id==sc::kPoseHeavy0 || id==sc::kPoseHeavy1) && motion_bound()) {   // pose_step shows the stance until then
+            PoseWait &w=pose_late[s];
+            w.on=true;w.seat=x;w.entry=e;w.id=id==sc::kPoseHeavy0?sc::kPoseHeavyB0:sc::kPoseHeavyB1;w.at=pose_clock+sc::kPoseLateHeavy;
+            memcpy(w.req,q,sizeof w.req);
+            pose_once[s].at=pose_clock;   // the stance on this tick
+        }
+#ifndef NO_RUNTIME_LOG
+        // duel_manual_req (local615, the scenes whose requests act_pose does not know): army as duel_manual_pose, value original id |
+        // slot id << 16 | start frame << 24, hex the block
+        if(to<0 && id!=sc::kPoseStance0 && id!=sc::kPoseStance1 && req_logs<kReqLogs) {   // local621: the stance requests are known (9 / 11)
+            ++req_logs;
+            log_event("duel_manual_req",(static_cast<unsigned>(act)&15u)|(s<<4)|(hurt?32u:0u)|(player_side<<6)|((state&255u)<<8)|((round&255u)<<16),
+                      (static_cast<unsigned>(id)&255u)|((dword(e,0)&255u)<<16)|((dword(q,12)&255u)<<24),blocks);
+        }
+#endif
+        if(act<0 || !sc::pose_known(id) || hit.q)continue;   // the attack / reaction request: one a seat a tick
+        hit={q,e,id,to,act,hurt};
+    }
+    return hit.q!=nullptr;
+}
+// Fires a copy of an original request with another id through the request's own vtable slot, the way 37D810 calls it (argument
+// seat +0x140): the original writes the seat's motion field.
+static void pose_fire(Obj x,const void *req,int id) {
+    alignas(16) unsigned char copy[32];
+    memcpy(copy,req,sizeof copy);
+    *reinterpret_cast<unsigned *>(copy+24)=static_cast<unsigned>(id);
+    using Fire=void(__fastcall *)(void *,void *);
+    const Fire fire=*reinterpret_cast<const Fire *>(*reinterpret_cast<unsigned char *const *>(copy)+8);
+    fire(copy,x+0x140);
+    ++pose_fired;pose_back_seat=x;pose_back_id=id;
+}
+// One step after the scene tick. A 합 with a long clip is planned once (sc::pose_plan, local618): a clip that must start late is
+// fired when its frame comes (until then its rider shows sc::pose_meanwhile); the state timer +0x4B0 waits the way a hold keeps it
+// (at 0 there, at sc::kPoseHoldPre / kPoseHoldPost here: 377350 has no timer mark but the hit at 30 and the end) so the scene's
+// hit lands on the strike and the 합 ends after the clip. Left at once when the state leaves 0xB or a hold is on.
+// duel_manual_plan: army delay side 0 | delay side 1 << 8 | planned << 16 | bound << 17 | engine round << 20, value hit frame | end
+// frame << 16, hex id side 0 | id side 1 << 8. duel_manual_plan_end: army frames the planned 합 took, value ticks the timer was kept,
+// hex the state after it.
+static void pose_step(Obj m,unsigned state,unsigned round) {
+#ifndef NO_RUNTIME_LOG
+    if(pose_back_seat && pose_logs<kPoseLogs) {
+        // duel_manual_pose_back: army wanted id | seat +0x24 << 8 (low byte) | seat +0x28 << 16 (low byte), value state | round << 8
+        ++pose_logs;
+        log_event("duel_manual_pose_back",(static_cast<unsigned>(pose_back_id)&255u)|((dword(pose_back_seat,0x24)&255u)<<8)|((dword(pose_back_seat,0x28)&255u)<<16),
+                  (state&255u)|((round&255u)<<8),0);
+    }
+#endif
+    pose_back_seat=nullptr;
+    {   // the clock of the clips: wall time in frames (a pause counts one frame)
+        LARGE_INTEGER t;QueryPerformanceCounter(&t);
+        if(!qpc_freq.QuadPart)QueryPerformanceFrequency(&qpc_freq);
+        float dt=1.0f/60.0f;
+        if(pose_qpc.QuadPart && qpc_freq.QuadPart)dt=static_cast<float>(static_cast<double>(t.QuadPart-pose_qpc.QuadPart)/static_cast<double>(qpc_freq.QuadPart));
+        pose_qpc=t;
+        if(dt<0.0f || dt>0.25f)dt=1.0f/60.0f;
+        pose_clock+=dt*60.0f;
+    }
+    if(state<9 || state>14)pose_once[0].on=pose_once[1].on=false;   // local624: a clip that outlasts its 합 ends in the gap too
+    if(state!=0xE)pose_late[0].on=pose_late[1].on=false;
+    if(state!=0xB || holding) {
+#ifndef NO_RUNTIME_LOG
+        if(pose_plan.on && pose_logs<kPoseLogs){++pose_logs;log_event("duel_manual_plan_end",static_cast<unsigned>(pose_elapsed),pose_waits,state);}
+#endif
+        pose_planned=false;pose_plan.on=false;pose_wait[0].on=pose_wait[1].on=false;
+    }
+    PoseHit hit[2]{};
+    const bool a0=pose_seat(m,0,state,round,hit[0]),a1=pose_seat(m,1,state,round,hit[1]);
+    const bool bound=motion_bound();
+    float &timer=dm::flt(m,0x4B0);
+    if((a0 || a1) && state==0xB && !holding && !pose_planned && round>=1 && round<=static_cast<unsigned>(block_n)) {
+        pose_planned=true;pose_waits=0;
+        const Round &r=rounds[round-1];
+        int ids[2];
+        for(unsigned s=0;s<2;++s) {
+            if(hit[s].q){ids[s]=hit[s].to>=0?hit[s].to:hit[s].id;continue;}
+            // no request of this seat on this tick: what its action gives on its side's attack request
+            const int own=sc::pose_side(hit[s^1u].id)?sc::kPoseAttack0:sc::kPoseAttack1;
+            const int to=r.r.side[s].act<0?-1:sc::act_pose(r.r.side[s].act,own,r.r.side[s^1u].damage>0,r.r.side[s].dodged,bound,r.r.side[s^1u].act,r.r.side[s].cut);
+            ids[s]=to>=0?to:own;
+        }
+        pose_plan=sc::pose_plan(ids);pose_elapsed=pose_last=timer;
+#ifndef NO_RUNTIME_LOG
+        if(pose_logs<kPoseLogs) {
+            ++pose_logs;
+            log_event("duel_manual_plan",(static_cast<unsigned>(pose_plan.delay[0])&255u)|((static_cast<unsigned>(pose_plan.delay[1])&255u)<<8)|(pose_plan.on?1u<<16:0u)|
+                          (bound?1u<<17:0u)|((static_cast<unsigned>(duel.round)&255u)<<20),
+                      static_cast<unsigned>(pose_plan.hit)|(static_cast<unsigned>(pose_plan.end)<<16),(static_cast<unsigned>(ids[0])&255u)|((static_cast<unsigned>(ids[1])&255u)<<8));
+        }
+#endif
+    }
+    const bool planned=pose_plan.on && state==0xB;
+    for(unsigned s=0;s<2;++s) {
+        const PoseHit &h=hit[s];
+        if(!h.q)continue;
+        Obj x=seat(m,s);
+        const int delay=planned?pose_plan.delay[s]:0,late=h.to>=0?h.to:h.id;
+        int fired=-1;
+        if(delay>0) {
+            PoseWait &w=pose_wait[s];
+            w.on=true;w.seat=x;w.entry=h.e;w.id=late;w.at=static_cast<float>(delay);
+            memcpy(w.req,h.q,sizeof w.req);
+            fired=sc::pose_meanwhile(h.act,h.id,bound);
+            pose_fire(x,h.q,fired);
+        } else if(h.to>=0){fired=h.to;pose_fire(x,h.q,fired);}
+        if(fired>=0)once_note(s,x,h.e,h.q,fired);
+#ifndef NO_RUNTIME_LOG
+        // duel_manual_pose: army action | side << 4 | hurt << 5 | player side << 6 | state << 8 | round << 16, value original id | id
+        // fired now << 8 | slot id << 16 | the id fired late << 24 (0 none), hex fires so far | frames it waits << 16
+        if(fired>=0 && pose_logs<kPoseLogs) {
+            ++pose_logs;
+            log_event("duel_manual_pose",static_cast<unsigned>(h.act)|(s<<4)|(h.hurt?32u:0u)|(player_side<<6)|((state&255u)<<8)|((round&255u)<<16),
+                      (static_cast<unsigned>(h.id)&255u)|((static_cast<unsigned>(fired)&255u)<<8)|((dword(h.e,0)&255u)<<16)|(delay>0?(static_cast<unsigned>(late)&255u)<<24:0u),
+                      pose_fired|(static_cast<unsigned>(delay)<<16));
+        }
+#endif
+    }
+    if(planned) {
+        const float step=timer-pose_last;
+        if(step>0.0f && step<static_cast<float>(sc::kPoseHit))pose_elapsed+=step;
+        for(unsigned s=0;s<2;++s) {   // a clip that starts late (before the one-play check: it replaces the waiting pose)
+            PoseWait &w=pose_wait[s];
+            if(!w.on || pose_elapsed<w.at)continue;
+            w.on=false;
+            if(pointer(w.seat,0x138)==w.entry){pose_fire(w.seat,w.req,w.id);once_note(s,w.seat,w.entry,w.req,w.id);}   // its slot is still the 합's (a fall at the hit takes the seat)
+        }
+    }
+    for(unsigned s=0;s<2;++s) {   // local624: the strike of a 급소 scene
+        PoseWait &w=pose_late[s];
+        if(!w.on || pose_clock<w.at)continue;
+        w.on=false;
+        if(pointer(w.seat,0x138)==w.entry){pose_fire(w.seat,w.req,w.id);once_note(s,w.seat,w.entry,w.req,w.id);}
+    }
+    for(unsigned s=0;s<2;++s) {   // one play: the clip is over, back to the riding stance (duel_manual_once: army the clip | side << 8 |
+        PoseOnce &o=pose_once[s];   // state << 12, value the seat's slot timer, hex the clock)
+        if(!o.on || pose_clock<o.at)continue;
+        o.on=false;
+        if(pointer(o.seat,0x138)!=o.entry) {   // another slot entry: only when it asked for no person clip of its own
+            const unsigned asked=dword(o.seat,0x28);
+            if((state==11 && !holding) || state>=12 || (asked<64u && asked!=static_cast<unsigned>(o.id)))continue;
+        }
+        pose_fire(o.seat,o.req,s?sc::kPoseStance1:sc::kPoseStance0);
+#ifndef NO_RUNTIME_LOG
+        if(pose_logs<kPoseLogs) {
+            ++pose_logs;
+            log_event("duel_manual_once",(static_cast<unsigned>(o.id)&255u)|(s<<8)|((state&255u)<<12),static_cast<unsigned>(dm::flt(o.seat,0x128)),static_cast<unsigned>(pose_clock));
+        }
+#endif
+    }
+    if(!planned)return;
+    const float keep=sc::pose_timer(pose_plan,pose_elapsed,timer);
+    if(keep!=timer){timer=keep;++pose_waits;}
+    pose_last=timer;
+}
 static void frame_raw(Obj m) {
     if(seen_serial!=dm::scene_serial) {   // a new scene entered through 376020
         seen_serial=dm::scene_serial;
@@ -2639,10 +3052,19 @@ static void frame_raw(Obj m) {
                       hold_frames,blocks);
         }
     }
-    if(state>=0x11) {end_sync(m);number_step(m,state,round);if(!bailed)caption_step(m);return;}
+    if(on && !bailed && !start_hp_shown && state<0xB && entry_ok && seat(m,0) && seat(m,1)) {
+        // local624 (user 「바로 체력이 저만큼 달아버려」): 37CBD0 makes both seats with 100 HP and the first 합 drops them to their real HP;
+        // the relay shows its start HP from the first frame
+        start_hp_shown=true;
+        for(unsigned s=0;s<2;++s)dm::put32(seat(m,s),0x3C,static_cast<unsigned>(sc::start_hp(orig[sc::row_base(static_cast<int>(row_of_side[s]))+2])));
+        gauge_refresh(m);
+        log_event("duel_manual_start_hp",state,dword(seat(m,0),0x3C),dword(seat(m,1),0x3C));
+    }
+    if(state>=0x11) {duel_digits::clear_cells();end_sync(m);number_step(m,state,round);if(!bailed)caption_step(m);return;}
     number_step(m,state,round);   // also gives the digits back after a bail / the original scene
     if(bailed || !on)return;
     caption_step(m);
+    pose_step(m,state,round);
     if(holding) {hold_step(m,state,round);return;}
     if(hold_due && state==0xB && round==1) {hold_begin(m);return;}
     if(flow_on)flow_step(m);
@@ -2821,6 +3243,21 @@ static unsigned team_effects(const int *block) {
     }
     return done;
 }
+// local624: after the original results (injury, death and capture read the HP the duel ended on) everyone who fought keeps
+// sc::after_hp in +0xF1. The final loser of a death or capture (block[3]) keeps the original's value. duel_manual_after (per person):
+// army side | slot << 4, value id, hex +0xF1 before the duel | the original's after << 8 | ours << 16.
+static void after_duel(const int *block) {
+    const int w=block[4];
+    for(unsigned s=0;s<2;++s)for(unsigned i=0;i<kMembers;++i) {
+        Obj p=member[s][i];
+        const bool last=static_cast<int>(i)==duel.side[s].active;
+        if(!p || (!last && duel.side[s].f[i].state!=1))continue;
+        if(last && block[3] && (w==0 || w==1) && static_cast<int>(row_of_side[s])!=w)continue;
+        const int left=static_cast<unsigned char>(p[0xF1]),keep=sc::after_hp(member_f1[s][i],left);
+        p[0xF1]=static_cast<unsigned char>(keep);
+        log_event("duel_manual_after",s|(i<<4),dm::id_of(p),static_cast<unsigned>(member_f1[s][i])|(static_cast<unsigned>(left)<<8)|(static_cast<unsigned>(keep)<<16));
+    }
+}
 // 378890 (state 0x15): the members' effects, then 37AA90 with the final pair; a second pass on the same block is left out.
 // duel_manual_apply: army 1 applied | 2 second pass left out | fault << 4 | members' fault << 5 | members applied << 8 | loser injury
 // rolls let through << 12 | left out << 16, value ids final row 0 << 16 | row 1, hex W/L row 0 | row 1 << 4 | fate << 8.
@@ -2846,6 +3283,8 @@ static bool apply(Obj,int *block) {
     log_event("duel_manual_apply",1|(fault?0x10u:0u)|(team_fault?0x20u:0u)|((members&0xF)<<8)|((fx_rolls&0xF)<<12)|((fx_skips&0xF)<<16),
               (dm::id_of(fin_person[0])<<16)|dm::id_of(fin_person[1]),
               (static_cast<unsigned>(block[4])&0xF)|((static_cast<unsigned>(block[0x1A])&0xF)<<4)|((static_cast<unsigned>(block[3])&0xFF)<<8));
+    __try {after_duel(block);}
+    __except(EXCEPTION_EXECUTE_HANDLER) {log_event("duel_manual_after",0x8000,0,0);}
     return true;
 }
 // The 378890 records (37BA10) of a settled relay scene name the final pair (an original duelist maps to the final fighter of its row);
@@ -2858,6 +3297,12 @@ static bool record(Obj a,Obj b,unsigned kind,int fate) {
     log_event("duel_manual_record",(kind&0xF)|(applied_twice?0x10u:0u),(dm::id_of(x)<<16)|dm::id_of(y),static_cast<unsigned>(fate));
     if(!applied_twice)fn<void(__fastcall *)(Obj,Obj,unsigned,int)>(dm::kRecord)(x,y,kind,fate);
     return true;
+}
+// duel_multi riders (local622): the seat side that won a settled relay duel (-1: not over, a draw, not a relay scene); its waiting
+// riders close in beside it in the end scene (sc::end_spot).
+static int end_winner() {
+    if(!mod_features.duel_relay || !scene || bailed || !final_ready || !duel.finished)return -1;
+    return duel.winner==0 || duel.winner==1?duel.winner:-1;
 }
 // duel_multi riders: an extra of a relay scene stays under the ground until the engine brought it in (before the engine starts:
 // every pick of the scene).

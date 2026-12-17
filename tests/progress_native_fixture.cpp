@@ -57,15 +57,17 @@ static void verify_logging_policy() {
     load_diagnostic_settings(config);check(diagnostic_logging==1);
     log_event("development_on",++argument);check(argument==1);
     log_bonus("development_bonus_on",1,2,30,1.0f,1.0f);
+    log_queue.flush();   // compat1212-06: lines are queued for the writer thread; the fixture writes them now
     HANDLE file=CreateFileW(log_path,GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
     check(file!=INVALID_HANDLE_VALUE);LARGE_INTEGER before={},after={};check(GetFileSizeEx(file,&before)!=0 && before.QuadPart>0);
     char content[1024]={};DWORD read=0;check(ReadFile(file,content,sizeof(content)-1,&read,nullptr)!=0);
     check(strstr(content,"development_on") && strstr(content,"development_bonus_on") && !strstr(content,"normal_off"));
+    check(strstr(content,"development_on")<strstr(content,"development_bonus_on"));   // queue keeps the order
     check(WritePrivateProfileStringW(L"diagnostics",L"enabled",L"0",config)!=0);
     load_diagnostic_settings(config);check(!diagnostic_logging);
-    log_event("disabled_again",++argument);log_bonus("disabled_bonus",1,2,30,1.0f,1.0f);
+    log_event("disabled_again",++argument);log_bonus("disabled_bonus",1,2,30,1.0f,1.0f);log_queue.flush();
     check(argument==1 && GetFileSizeEx(file,&after)!=0 && before.QuadPart==after.QuadPart);
-    CloseHandle(file);log_append.close();check(DeleteFileW(log_path)!=0);check(DeleteFileW(config)!=0);log_path[0]=0;
+    CloseHandle(file);log_append.close();log_queue.file.close();check(DeleteFileW(log_path)!=0);check(DeleteFileW(config)!=0);log_path[0]=0;
 }
 int main() {
     verify_logging_policy();

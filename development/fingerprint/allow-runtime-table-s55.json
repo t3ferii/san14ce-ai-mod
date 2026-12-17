@@ -1,0 +1,3 @@
+{"allow": ["layout:3F62D0:E28C6901", "layout:3F6704:0668A0C4"],
+ "reason": {"layout:3F62D0:E28C6901": "layout_input is registered at the first text input; this run it was the officer filter at 21:25:23 day=68790, not the title mod window (day=-1), so it is after the start block. Installed, slots 474/475 as in the base run",
+            "layout:3F6704:0668A0C4": "same registration (native_layout_input.inl register_input_hooks)"}}

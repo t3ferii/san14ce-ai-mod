@@ -168,6 +168,9 @@ def main():
     fake = dict(res)
     fake['d7'] = [{'site': 'GA_X', 'owner': 'o', 'feature': 'f', 'owner_dll': 'layout', 'registered_in': ['layout']}]
     check(any(e.startswith('D7') for e in F.violations(fake, base)[0]), 'D7 fails immediately regardless of baseline')
+    check(F.d7_outside('convenience', {'SAN14F_q'}, False) and not F.d7_outside('convenience', {'SAN14F_q'}, True)
+          and F.d7_outside('convenience', {'SAN14F_q', 'layout'}, True) and not F.d7_outside('convenience', set(), False),
+          'D7: a package registration passes only for a slot named in relay_entries')
     FEATURES['modules']['g'] = {'status': 'active', 'dll': 'convenience', 'depends': [], 'owns': ['src/native_g.inl']}
     root2 = make_tree(extra={'src/native_g.inl': 'static int g_fn() { return a::ping(1); }\n',
                              'src/native_adapter.cpp': FILES['src/native_adapter.cpp'] + '#include "native_g.inl"\n',

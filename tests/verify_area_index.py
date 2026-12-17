@@ -1,3 +1,4 @@
+import sys as _s14sys;_s14sys.path.insert(0,str(__import__('pathlib').Path(__file__).resolve().parents[1]/'tools'));from san14_paths import GAME,RUNTIME  # layout-sep 2026-12-11
 import sys as _s, os as _o; _s.path.insert(0, _o.path.dirname(_o.path.abspath(__file__))); import ga_expand  # user 2026-11-05 patch resilience: sources spell addresses as GA(GA_x)
 """Offline identity/byte/ABI evidence. Steam .text is encrypted: decoded bytes are
 checked against the cached unpacked EXE and the existing running-code capture.
@@ -6,7 +7,7 @@ No live process, EXE execution, memory writes or new reverse-engineering session
 from pathlib import Path
 import hashlib,json,re,struct,sys
 P=Path(__file__).resolve().parents[1]
-original=(P.parent/'SAN14CE_KO.exe').read_bytes()
+original=(GAME/'SAN14CE_KO.exe').read_bytes()
 decoded=(P/'build/ui_native_analysis/editor83_b25953386/game.exe.unpacked.exe').read_bytes()
 captured=(P/'build/ui_native_analysis/fixture/1a4a447d_text.bin').read_bytes()
 def reader(data):

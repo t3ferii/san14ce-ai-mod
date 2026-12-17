@@ -1,6 +1,11 @@
 // Shared-overlay part of the mod (development/features.json shared-overlay): included once by native_auto_commands.inl in the
 // Convenience unity build, before namespace auto_commands; officer_filter (무장 찾기) and pick_native (제외 고르기 창) publish to it.
 #pragma once
+#include <d3d11.h>
+#include <algorithm>
+#include <cmath>
+#include <string>
+#include <vector>
 // ---- local480: the code-drawn white search field (user 2026-12-09 「원작 ui에 검색창만 코드로」「제외무장 제외소속도시도 이것만 하얀색
 // 검색창으로」「우리가 무장일람 창을 닫거나 출진에서 무장목록 고르는거 닫으면 같이 닫으면 되잖아」) ----
 // Only the search field is drawn (GDI -> texture -> back buffer, the overlay row "delegate_panel"); every other part stays original.

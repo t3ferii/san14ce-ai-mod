@@ -24,33 +24,41 @@ static const unsigned char injury_policy_capacity_entry[]={0x48,0x89,0x5C,0x24,0
 static const unsigned char injury_assignment_clear_entry[]={0x40,0x55,0x41,0x56,0x41,0x57,0x48,0x83,0xEC,0x20,0x45,0x8B,0xF0,0x44,0x8B,0xFA};
 static const unsigned char injury_policy_selection_entry[]={0x40,0x55,0x56,0x57,0x41,0x54,0x41,0x55,0x41,0x56,0x41,0x57,0x48,0x8D,0xAC,0x24};
 struct InjuryCode {CodeLink government,rumor;};
-static bool injury_guards_match(bool protection=true,bool herbal=true) {
+// compat1211-25: corps_domestic wraps these two slots with the same functions (ai_search2 / governor_lead, officer_first); each has
+// its own journal row so either owner can switch at the title without taking the other's wrapper out.
+static bool injury_link_shared(const InjuryNodeLink &l) {return l.slot==GA(GA_134C580) || l.slot==GA(GA_1355B18);}
+static bool injury_slot_guards_match(const InjuryNodeLink &l) {return slot_value(l.slot)==image+l.original && !ga::mcmp_at(image,l.original,l.bytes,16);}
+static bool injury_guards_match(bool protection=true,bool herbal=true,bool skip_shared=false) {
     if(protection)for(const auto &l:injury_links)
-        if(pointer(image,l.slot)!=image+l.original || ga::mcmp_at(image,l.original,l.bytes,16))return false;
+        if(!(skip_shared && injury_link_shared(l)) && !injury_slot_guards_match(l))return false;
     return (!protection || (!ga::mcmp(image,GA_2F849,0,injury_rumor_call,9) &&
         !ga::mcmp(image,GA_29DE10,0,injury_assignment_clear_entry,16))) && (!herbal ||
         (!ga::mcmp(image,GA_53CB2,0,injury_government_call,5) &&
         !ga::mcmp(image,GA_2EFA70,0,injury_policy_apply_entry,16) && !ga::mcmp(image,GA_22ECF0,0,injury_policy_capacity_entry,16) &&
         !ga::mcmp(image,GA_263520,0,injury_policy_selection_entry,16)));
 }
-static bool prepare_injury(InjuryCode &code,Obj relay) {
-    bool protection=true,herbal=true;
-#ifdef SPLIT_BASE
-    protection=mod_features.injury;herbal=mod_features.injury_herbal || mod_features.ai_policy_cap;   // local156: the policy cap shares the call
-#endif
-    if(!injury_guards_match(protection,herbal))return false;
-    absolute_jump(relay+1600,reinterpret_cast<void *>(&injury_government_selection));
+// compat1211-25: the parts separately (a late install at the title prepares only the part that was off at start).
+static bool prepare_injury_parts(InjuryCode &code,Obj relay,bool protection,bool herbal,bool skip_shared=false) {
+    if(!injury_guards_match(protection,herbal,skip_shared))return false;
+    // compat1211-25: only the stub of the part asked for (a late part never rewrites the live stub of the other one)
+    if(herbal)absolute_jump(relay+1600,reinterpret_cast<void *>(&injury_government_selection));
     // Replay MOV RCX,[RBP-60] before the replacement CALL. The original
     // CALL crosses a 16-byte boundary: atomically replace its MOV prefix and
     // skip the untouched two-byte tail with JMP +2 on return.
-    memcpy(relay+1632,injury_rumor_call,4);
-    absolute_jump(relay+1636,reinterpret_cast<void *>(&injury_rumor_actors));
+    if(protection) {memcpy(relay+1632,injury_rumor_call,4);absolute_jump(relay+1636,reinterpret_cast<void *>(&injury_rumor_actors));}
     if((herbal && !prepare_link(code.government,GA(GA_53CB2),0xE8,relay+1600)) || (protection && !prepare_link(code.rumor,GA(GA_2F849),0xE8,relay+1632)))return false;
     if(protection) {code.rumor.modified[14]=0xEB;code.rumor.modified[15]=2;}
     return true;
 }
+[[maybe_unused]] static bool prepare_injury(InjuryCode &code,Obj relay) {   // fixtures; the stage prepares the parts itself
+    bool protection=true,herbal=true;
+#ifdef SPLIT_BASE
+    protection=mod_features.injury;herbal=mod_features.injury_herbal || mod_features.ai_policy_cap;   // local156: the policy cap shares the call
+#endif
+    return prepare_injury_parts(code,relay,protection,herbal);
+}
 // v12.8: protection = AI/actor nodes + rumor filter; herbal = government planning call.
-static bool publish_injury(InjuryCode &code,bool protection,bool herbal) {
+[[maybe_unused]] static bool publish_injury(InjuryCode &code,bool protection,bool herbal) {   // split_publish writes the parts itself (compat1211-25)
     if(protection) {
         for(const auto &l:injury_links)
             if(!patch_pointer(l.slot,l.original,reinterpret_cast<void *>(l.replacement)))return false;

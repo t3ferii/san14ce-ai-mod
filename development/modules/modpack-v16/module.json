@@ -12,9 +12,12 @@
  ],
  "conflicts": [],
  "owns": [
+  "src/modpack_bridge.h",
+  "src/modpack_parts.h",
+  "src/modpack_stage.h",
   "src/modpack_tables.h",
   "src/native_modpack.inl",
-  "src/stat_growth.h",
+  "src/package_modpack.cpp",
   "tests/modpack_fixture.cpp",
   "tests/verify_modpack_static.py"
  ],
@@ -22,6 +25,15 @@
   "src/native_modpack.inl",
   "src/modpack_tables.h",
   "src/stat_growth.h",
+  "src/package_modpack.cpp",
+  "src/modpack_stage.h",
+  "src/modpack_parts.h",
+  "src/modpack_bridge.h",
+  "src/package_core.h",
+  "src/package_rows.h",
+  "src/native_layout_client.inl",
+  "src/service_contracts.h",
+  "src/core_services.h",
   "src/native_split_install.inl",
   "tests/modpack_fixture.cpp",
   "tests/verify_modpack_static.py",
@@ -108,7 +120,7 @@
    "dll": "layout",
    "owner": "scenery",
    "len": 8,
-   "policy": "yield",
+   "policy": "chain",
    "src": "src/layout_registry.h"
   },
   {
@@ -128,7 +140,7 @@
    "dll": "layout",
    "owner": "scenery",
    "len": 8,
-   "policy": "yield",
+   "policy": "chain",
    "src": "src/layout_registry.h"
   },
   {

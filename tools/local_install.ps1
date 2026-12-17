@@ -4,6 +4,7 @@
     [switch]$Gui,
     [string]$Note='',
     [string]$Layout='',   # 2026-11-24: folder with a rebuilt ScreenLayout bank, passed to install_local.py prepare --layout
+    [string]$Motion='',   # 2026-12-17: folder with duel_motion.bin/.json (tools/motion/duelbind.py), passed to install_local.py prepare --motion
     [switch]$CheckOnly
 )
 # One command for the owner's local install from a worktree (2026-11-16 user: 검사·설치를 빨리빨리). Replaces the hand-run
@@ -19,6 +20,8 @@
 #   committed worktree, untracked source files, the same consistency routes, check_feature dll-split, build_split -Both
 #   (+ installer with -Gui), then a handoff draft. The game may be running; the main checkout is not touched.
 $ErrorActionPreference='Stop'
+# unquoted a,b,c given to & .\tools\local_install.ps1 is an array that PowerShell joins with spaces (2026-12-16 s63: prepare stopped on it)
+$Modules=@($Modules -split '[\s,]+' | Where-Object {$_}) -join ','
 if(-not $CheckOnly -and (-not $Version -or -not $Modules)){throw '-Version and -Modules are required (or run -CheckOnly).'}
 $taskProject=Split-Path -Parent $PSScriptRoot
 $taskMain=Join-Path (Split-Path -Parent $taskProject) 'AI_TacticsMod'
@@ -67,6 +70,13 @@ if($CheckOnly) {
     $subject=(Invoke-Git $taskProject log '-1' '--format=%h %s' | Select-Object -Last 1).Trim()
     $extra=if($taskUntracked.Count){" / 미추적 파일 $($taskUntracked.Count)개 있음"}else{''}
     Write-Output ('check-only: passed in {0:N0}s, nothing installed' -f $taskAll.Elapsed.TotalSeconds)
+    # 2026-12-16 (docs/NEW_FEATURE_GUIDE.md section 7): every DLL includes ModFeatures, so a new switch shifts the fields behind it; an old DLL
+    # left beside new ones reads the wrong switch. List each module whose build holds other code than the
+    # installed file (link times and the PDB record do not count); the install names them all.
+    $differ='import sys;sys.path.insert(0,sys.argv[1]);import install_local as i;print(",".join(i.changed_modules()))'.Replace('"',"'")
+    $modules=@(& python -B -X utf8 -c $differ $PSScriptRoot | Select-Object -Last 1)
+    if($LASTEXITCODE -ne 0){throw 'Listing the changed modules failed.'}
+    Write-Output ('modules to install: '+$(if("$modules"){"$modules"}else{'none (every built DLL holds the installed code)'}))
     Write-Output ("handoff draft: 준비 완료 - {0} (워크트리 {1}). 정합성 경로·dll-split·build_split -Both{2} 통과{3}. 미서명, 실게임 미확인." -f $subject,(Split-Path -Leaf $taskProject),$(if($Gui){'·설치기'}else{''}),$extra)
     return
 }
@@ -90,7 +100,7 @@ if(-not $taskSame) {
 $taskPy=@('-B','-X','utf8')
 Step 'prepare' {
     $a=$taskPy+@((Join-Path $taskMain 'tools\install_local.py'),'prepare',$Version,'--modules',$Modules)
-    if($Gui){$a+='--gui'};if($Note){$a+=@('--note',$Note)};if($Layout){$a+=@('--layout',$Layout)}
+    if($Gui){$a+='--gui'};if($Note){$a+=@('--note',$Note)};if($Layout){$a+=@('--layout',$Layout)};if($Motion){$a+=@('--motion',$Motion)}
     Push-Location -LiteralPath $taskMain;try {& python @a;if($LASTEXITCODE -ne 0){throw 'install_local.py prepare failed.'}} finally {Pop-Location}
 }
 Step 'install (guarded Apply + verification)' {
@@ -104,7 +114,11 @@ Step 'handoff (CURRENT.md)' {
         $msg="docs: CURRENT.md after the $Version install`n`nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`n"
         $f=Join-Path ([IO.Path]::GetTempPath()) ('san14_install_msg_{0}.txt' -f $PID)
         [IO.File]::WriteAllText($f,$msg,(New-Object Text.UTF8Encoding($false)))
-        try {Invoke-Git $taskProject '-c' user.name=t3ferii '-c' user.email=188655834+t3ferii@users.noreply.github.com commit '-q' '-F' $f | Out-Null} finally {Remove-Item -LiteralPath $f -Force}
+        # 2026-12-13 local587: generate_handoff can leave CURRENT.md unchanged; `git commit` then fails with "nothing to commit" after a good install.
+        & git -C $taskProject diff --cached --quiet -- development/CURRENT.md
+        if($LASTEXITCODE -ne 0) {
+            try {Invoke-Git $taskProject '-c' user.name=t3ferii '-c' user.email=188655834+t3ferii@users.noreply.github.com commit '-q' '-F' $f | Out-Null} finally {Remove-Item -LiteralPath $f -Force}
+        } else {Remove-Item -LiteralPath $f -Force;Write-Output 'CURRENT.md unchanged: no commit'}
         $newHead=(Invoke-Git $taskProject rev-parse HEAD | Select-Object -Last 1).Trim()
         Invoke-Git $taskMain checkout '-q' '--' SplitManage.ps1 development/CURRENT.md | Out-Null
         Invoke-Git $taskMain checkout '-q' '--detach' $newHead | Out-Null

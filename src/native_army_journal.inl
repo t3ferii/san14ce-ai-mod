@@ -184,7 +184,7 @@ static unsigned describe(unsigned id, wchar_t *out, unsigned cap) {
     return static_cast<unsigned>(n);
 }
 }   // namespace army_journal
-extern "C" __declspec(dllexport) unsigned __cdecl SAN14CombatDescribeArmy(unsigned version, unsigned army, wchar_t *out, unsigned capacity) {
+static unsigned __cdecl SAN14CombatDescribeArmy(unsigned version, unsigned army, wchar_t *out, unsigned capacity) {
     COST_SCOPE("SAN14CombatDescribeArmy");
     if (version != kArmyJournalVersion || !enabled) return 0;
     return army_journal::describe(army, out, capacity);

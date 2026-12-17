@@ -36,7 +36,7 @@
    - `addr_promote.py converge --exe …`: `ga_equiv_dump`를 돌려 기대 바이트가 이미지와 다른 실행 가드가 없을 때까지 반복해 고친다(앞 가드가 뒤 가드를 가리므로 여러 번 돈다).
    - `addr_promote.py literals --old-table … [--suffixed-only | --interior]`: 테스트 리터럴을 따로 다시 고친다(`u`/`ull` 접미사, id + 작은 오프셋). 한 번 바꾼 값은 다시 바꾸지 않는다(새 RVA 값은 건너뜀).
 6. 증명: `tools/build_ga_equiv_dump.ps1`로 덤프를 뜨고 `tools/ga_equiv_compare.py <승격 전 덤프> <승격 후 덤프> --nonaux …`가 `EQUIVALENT`여야 한다(순번 없이 RVA·기대 바이트·해시 범위·읽은 값·거부 파일이 같다). `addr_promote.py check --exe … --dump …`가 GH를 현재 EXE에서 직접 계산한 FNV와 대조한다. 덤프에 안 나오는 가드는 `sweep`이 정적으로 덮는다.
-7. 필수 검사 `tools/check_feature.ps1 -Feature dll-split -Build`, 실게임 확인(`addr_build`·`addr_unresolved 0`·기능 꺼짐 목록 동일) 뒤 커밋.
+7. 필수 검사 `tools/local_install.ps1 -CheckOnly`(주소표가 바뀌면 모든 DLL을 설치), 실게임 확인(`addr_build`·`addr_unresolved 0`·기능 꺼짐 목록 동일) 뒤 커밋.
 
 ## 이번 재기준 결과 (2026-11-07, W1-E — 실게임 미확인)
 - id 2,071개 → 2,057개(삭제 14, 거부 유지 2, 병합 0). id 토큰 3,785곳, 해시 236곳, 테스트 리터럴(정확 1,778 + 접미사 78 + 인접 19), 가드 바이트 리스트(덤프 경로 + 스윕)를 고쳤다. 전법 우선순위 파일 6개는 W1-E에서 제외했고 W8에서 새 id로 직접 고쳤다(별칭 20개 삭제).

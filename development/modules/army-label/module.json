@@ -7,16 +7,18 @@
  "status": "active",
  "hub": false,
  "alias_of": "",
- "depends": [
-  "ai"
- ],
+ "depends": [],
  "conflicts": [],
  "owns": [
   "src/native_army_label.inl"
  ],
  "sources": [
   "src/native_army_label.inl",
-  "src/army_journal_shared.h"
+  "src/army_journal_shared.h",
+  "src/package_info.cpp",
+  "src/package_core.h",
+  "src/host_links.h",
+  "src/service_contracts.h"
  ],
  "tests": [
   "split-module"

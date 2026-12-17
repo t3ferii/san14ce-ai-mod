@@ -1,4 +1,4 @@
-// 개성 9칸 범위 B: 모든 화면 9칸 (owner "traits9_screens", SAN14_Convenience.dll, 2026-11-18 local236).
+// 개성 9칸 범위 B: 모든 화면 9칸 (owner "traits9_screens", 2026-11-18 local236, s57부터 SAN14F_modpack.dll).
 // 출처: 통합패치(san14ce-integrated-patch) SAN14_Traits9_UI.dll v2.6. 그 DLL은 실행하지 않고 읽기 전용으로 조사해
 // (research/traits9_v2/ui_dll_inventory.md, 디컴파일 research/ghidra_refs/SAN14_Traits9_UI_49fb15b4e757d7a4, 현재 빌드 주소는 같은
 // DLL 새 판 7A82493F의 표) 같은 동작을 소스로 다시 썼다. 배치 계산은 traits9_screens.h(게임 함수 없음, 주소 가드 검사가 검사).
@@ -386,15 +386,170 @@ template<unsigned... I> static constexpr std::array<Slot,sizeof...(I)> make_hook
 static constexpr std::array<Slot,kMaxRows> kHooks=make_hooks(std::make_integer_sequence<unsigned,kMaxRows>{});
 
 // ---- 유닛 편성 탭 (통합패치 39C0). 탭 객체 +Off의 표식 배열에서 이 표식의 위치 u를 찾고, 이미 놓은 배열[0]·배열[2]로 2열×5행 자리를 계산.
+// v18.1(사용자 2026-12-11 「출진탭 … 개성6개든 5개이하든 9개창으로 보이는거같음」): 만들 때는 지금처럼 2열×5행으로 두고(동적 경로가
+// 실패해도 6~9번째가 겹치지 않는 쪽), 원작 자리(u<5)와 2열 자리를 기록한다. 갱신 함수(P 탭 7F7C70, AU 탭 7F9170)가 개성 글자를
+// 표식 0번부터 차례로 쓰므로(85ED10 호출), 0번을 쓰기 전에 원작 자리로, 5번(여섯째 개성)을 쓰기 전에 2열 자리로 옮긴다. 화면에 그리기
+// 전에 끝나므로 5개 이하 = 원작 1열, 6~9개 = 2열×5행. 폭을 바꾸면 앞 글자가 되돌아오므로 다시 쓴다(t9s::unit_before_text, s67).
+struct UnitRec {Obj parent;unsigned off;int mode;Obj label[9];uint64_t text[9];t9s::Rect orig[5],grid[9];bool has_orig[5],has_grid[9];};
+static UnitRec unit_recs[8];
+static unsigned unit_rec_next;
+static bool unit_text_logged[2];
+static UnitRec *unit_rec_for(Obj parent,unsigned off,bool reset) {
+    for(auto &r:unit_recs)if(r.parent==parent && r.off==off) {if(reset)r={parent,off,2};return &r;}
+    if(!reset)return nullptr;
+    UnitRec &r=unit_recs[unit_rec_next++%8];
+    r={parent,off,2};
+    return &r;
+}
+static void unit_remember(Obj label,Obj parent,unsigned off,unsigned u,int x,int y,int w,int h,bool grid,int gx,int gy,int gw) {
+    for(auto &r:unit_recs)for(Obj &l:r.label)if(l==label)l=nullptr;   // 같은 주소의 옛 표식(해제된 탭)은 지운다
+    UnitRec *r=unit_rec_for(parent,off,u==0);
+    if(!r)return;
+    r->label[u]=label;
+    if(u<5) {r->orig[u]={x,y,w,h};r->has_orig[u]=true;}
+    if(grid) {r->grid[u]={gx,gy,gw,h};r->has_grid[u]=true;}
+}
+// 표식 폭은 숫자가 아니라 그림 배율이다. 원작 init(8534E0)은 그림(가상 +0x108)을 932A20(그림, 새폭/지금폭, 1.0, 1)로 늘리고
+// 그 크기(92F4D0)를 +0x28에 둔다. 8782B0만 부르면 +0x28 숫자만 바뀌고 그림은 그대로라 화면이 안 바뀐다(local538 실게임
+// 「여전히 6개랑 5개이하랑 구분못해」). 932A20은 지금 크기에 곱하므로 매번 지금 그림 폭에서 목표 폭으로 계산한다(+0.5 = 버림 오차 방지).
+static unsigned unit_apply_logged;
+static void unit_resize(Obj l,int w) {
+    Obj sprite=virt<Obj(__fastcall *)(Obj)>(l,0x108)(l);
+    if(!sprite)return;
+    const int cur=static_cast<int>(static_cast<uint32_t>(fn<uint64_t(__fastcall *)(Obj)>(GA(GA_92F4D0))(sprite)));
+    if(cur<=0 || cur==w)return;
+    fn<void(__fastcall *)(Obj,float,float,int)>(GA(GA_932A20))(sprite,(static_cast<float>(w)+0.5f)/static_cast<float>(cur),1.0f,1);
+    const int now=static_cast<int>(static_cast<uint32_t>(fn<uint64_t(__fastcall *)(Obj)>(GA(GA_92F4D0))(sprite)));
+    fn<void(__fastcall *)(Obj,int)>(GA(GA_8782B0))(l,now);
+#ifndef NO_RUNTIME_LOG
+    if(unit_apply_logged<12) {++unit_apply_logged;log_event("traits9_unit_resize",static_cast<unsigned>(cur),static_cast<unsigned>(w),static_cast<unsigned>(now));}
+#endif
+}
+static bool unit_apply(UnitRec &r,int mode) {   // true = 폭을 바꿨음
+    if(r.mode==mode)return false;
+    for(unsigned u=0;u<5;++u) {
+        Obj l=r.label[u];
+        if(!l || !r.has_orig[u] || !r.has_grid[u])continue;
+        const t9s::Rect &to=mode==1?r.orig[u]:r.grid[u];
+        const int ox=i32(l,0x20),oy=i32(l,0x24);
+        if(ox!=to.x || oy!=to.y)fn<void(__fastcall *)(Obj,int,int)>(GA(GA_876AD0))(l,to.x,to.y);
+        unit_resize(l,to.w);
+#ifndef NO_RUNTIME_LOG
+        if(unit_apply_logged<12) {++unit_apply_logged;log_event("traits9_unit_move",mode*16+u,static_cast<unsigned>(ox)<<16|static_cast<unsigned>(oy&0xFFFF),
+            static_cast<unsigned>(i32(l,0x20))<<16|static_cast<unsigned>(i32(l,0x24)&0xFFFF));}
+#endif
+    }
+    r.mode=mode;
+    return true;
+}
+static void unit_text_impl(unsigned k,Obj label,uint64_t text) {   // 글자를 쓰기 직전
+    for(auto &r:unit_recs)for(unsigned u=0;u<9;++u) {
+        if(r.label[u]!=label)continue;
+        if(u==0)memset(r.text,0,sizeof r.text);
+        t9s::unit_before_text(u,[&](int mode) {return unit_apply(r,mode);},[&](unsigned i) {
+            if(r.label[i] && r.text[i])fn<void(__fastcall *)(Obj,uint64_t)>(GA(GA_85ED10))(r.label[i],r.text[i]);
+        });
+        r.text[u]=text;
+        if(!unit_text_logged[k]) {unit_text_logged[k]=true;log_event("traits9_unit_dynamic",k,r.off,u);}
+        return;
+    }
+}
+#ifndef NO_RUNTIME_LOG
+// s66 진단(refactor1214-41, 부장모드가 있을 때만): 출진창 AU 탭 개성 칸을 한 번 채울 때마다 기록한다. 읽기만 한다.
+//   traits9_deputy_fill  army = 주장 번호, value = 자료 칸 1 | 칸 2 << 16, hex = 칸 3 | 칸 4 << 16  (무장 +0x118)
+//   traits9_deputy_fill2 army = 칸 5 | 칸 6 << 16, value = 칸 7 | 칸 8 << 16, hex = 칸 9
+//   traits9_deputy_read  같은 순서의 232030 값 세 개씩 세 줄(army = 첫 칸 번호 | 개성 << 16, value/hex = 다음 두 칸)
+//   traits9_deputy_cell  army = 화면 칸 | 개성 << 16, value = x << 16 | y, hex = 폭
+//   traits9_deputy_after 다음 채우기 때 앞 채우기의 화면 값이 바뀌어 있음: army = 화면 칸 | 쓴 개성 << 16, value = 지금 개성, hex = x << 16 | y
+static unsigned deputy_lines;static Obj deputy_tab;static unsigned deputy_wrote[9];
+static void deputy_note(Obj label,uint64_t text) {
+    if(deputy_lines>=900 || !GetModuleHandleW(L"SAN14_Deputy.dll"))return;
+    UnitRec *r=nullptr;unsigned u=0;
+    for(auto &x:unit_recs)for(unsigned k=0;k<9;++k)if(x.off==0x220 && x.label[k]==label) {r=&x;u=k;}
+    Obj root=pointer(image,GA(GA_2780F60));
+    if(!r || !root)return;
+    Obj tab=r->parent;
+    auto place=[](Obj l) {return static_cast<unsigned>(i32(l,0x20))<<16|static_cast<unsigned>(i32(l,0x24)&0xFFFF);};
+    if(u==0) {
+        if(deputy_tab==tab)for(unsigned k=0;k<9;++k)
+            if(deputy_wrote[k] && r->label[k] && static_cast<unsigned>(i32(r->label[k],0x80))!=deputy_wrote[k]) {
+                ++deputy_lines;log_event("traits9_deputy_after",k|deputy_wrote[k]<<16,static_cast<unsigned>(i32(r->label[k],0x80)),place(r->label[k]));
+            }
+        deputy_tab=tab;memset(deputy_wrote,0,sizeof deputy_wrote);
+        const int id=i32(tab,0x178);Obj p=id>0 && id<0x1771?pointer(root,0x158+static_cast<unsigned>(id)*8):nullptr;
+        if(p) {
+            const uint16_t *s=reinterpret_cast<const uint16_t *>(p+0x118);
+            log_event("traits9_deputy_fill",static_cast<unsigned>(id),s[0]|static_cast<unsigned>(s[1])<<16,s[2]|static_cast<unsigned>(s[3])<<16);
+            log_event("traits9_deputy_fill2",s[4]|static_cast<unsigned>(s[5])<<16,s[6]|static_cast<unsigned>(s[7])<<16,s[8]);
+            auto at=[&](int k) {return static_cast<unsigned>(fn<int(__fastcall *)(Obj,int)>(GA(GA_232030))(p,k));};
+            for(int k=0;k<9;k+=3)log_event("traits9_deputy_read",static_cast<unsigned>(k)|at(k)<<16,at(k+1),at(k+2));
+            deputy_lines+=5;
+        }
+    }
+    unsigned trait=0;
+    for(unsigned k=1;k<0x164 && !trait;++k)if(reinterpret_cast<uint64_t>(pointer(root,0x7DD18+k*8))+0x10==text)trait=k;
+    deputy_wrote[u]=trait;++deputy_lines;
+    log_event("traits9_deputy_cell",u|trait<<16,place(label),static_cast<unsigned>(i32(label,0x28)));
+}
+// s67 확인 기록(refactor1214-45): 여섯째 칸까지 쓴 직후 앞 다섯 칸의 글자 노드(표식 +0x178). 읽기만 한다. 앞 60번.
+//   traits9_unit_node    army = 첫 칸 노드 표시 +0x104, value = 뜬 글자 번호 | 다음 글자 번호 << 8 | 벌 수 << 16,
+//                        hex = 칸마다 1비트: 다음 글자가 이번에 쓴 글자와 같음(0~4) | 뜬 글자가 다름(8~12). 아래 다섯 비트가 1F가 아니면 실패
+static unsigned unit_node_lines;
+static const wchar_t *unit_node_text(Obj node,int index) {
+    if(index<0 || index>=i32(node,0x2C8))return nullptr;
+    Obj slot=virt<Obj(__fastcall *)(Obj,int)>(node+0x290,8)(node+0x290,index);
+    return slot?reinterpret_cast<const wchar_t *>(pointer(slot,0x30)):nullptr;
+}
+static void unit_node_note(Obj label) {
+    if(unit_node_lines>=60)return;
+    for(auto &r:unit_recs) {
+        if(r.label[5]!=label)continue;
+        unsigned bits=0,flags=0,index=0;
+        for(unsigned k=0;k<5;++k) {
+            Obj node=r.label[k]?pointer(r.label[k],0x178):nullptr;
+            if(!node || !r.text[k])continue;
+            const wchar_t *want=reinterpret_cast<const wchar_t *>(r.text[k]),*next=unit_node_text(node,i32(node,0x2D0)),*shown=unit_node_text(node,i32(node,0x2CC));
+            if(next && !wcsncmp(next,want,8))bits|=1u<<k;
+            if(!shown || wcsncmp(shown,want,8))bits|=0x100u<<k;
+            if(!index) {flags=static_cast<unsigned>(i32(node,0x104));index=(static_cast<unsigned>(i32(node,0x2CC))&0xFFu)|(static_cast<unsigned>(i32(node,0x2D0))&0xFFu)<<8|static_cast<unsigned>(i32(node,0x2C8))<<16;}
+        }
+        ++unit_node_lines;log_event("traits9_unit_node",flags,index,bits);
+        return;
+    }
+}
+#endif
+template<unsigned K> static uint64_t __fastcall unit_text(Obj label,uint64_t text,uint64_t c,uint64_t d) {
+    if(label && !screen_off[SC_UNIT_TAB]) {
+        __try {unit_text_impl(K,label,text);}
+        __except(EXCEPTION_EXECUTE_HANDLER) {screen_off[SC_UNIT_TAB]=true;skip(SC_UNIT_TAB,WHY_FAULT,GetExceptionCode());}
+    }
+    const uint64_t v=fn<uint64_t(__fastcall *)(Obj,uint64_t,uint64_t,uint64_t)>(GA(GA_85ED10))(label,text,c,d);
+#ifndef NO_RUNTIME_LOG
+    if(label) {
+        __try {unit_node_note(label);}
+        __except(EXCEPTION_EXECUTE_HANDLER) {unit_node_lines=60;log_event("traits9_unit_node_fault",GetExceptionCode(),0,0);}
+    }
+    if(K==1 && label) {   // 칸을 옮긴 뒤의 자리를 적는다
+        __try {deputy_note(label,text);}
+        __except(EXCEPTION_EXECUTE_HANDLER) {deputy_lines=900;log_event("traits9_deputy_note_fault",GetExceptionCode(),0,0);}
+    }
+#endif
+    return v;
+}
 static void unit_adjust_impl(Obj label,Obj parent,unsigned off,int &x,int &y,int &w,int h) {
     for(unsigned u=0;u<9;++u) {
         if(pointer(parent,off+u*8)!=label)continue;
-        Obj first=pointer(parent,off),second=pointer(parent,off+0x10);
+        // 원작 루프는 u번째 칸에 새 표식을 쓴 뒤 init을 부른다. u보다 뒤 칸은 아직 쓰레기 값이다
+        // (local537 실게임: u=0에서 배열[2]=0x30을 읽어 접근 위반 → 그 판 내내 이 화면 꺼짐). 배열[0]은 u≥1, 배열[2]는 u=5에서만 쓴다.
+        Obj first=u?pointer(parent,off):nullptr,second=u==5?pointer(parent,off+0x10):nullptr;
         t9s::Rect rf{},rs{};
         if(first)rf=rect_of(first);
         if(second)rs=rect_of(second);
         int nx=x,ny=y,nw=w;
-        if(!t9s::unit_tab(u,first?&rf:nullptr,second?&rs:nullptr,nx,ny,nw,h)) {skip(SC_UNIT_TAB,WHY_MEASURE,u);return;}
+        if(!t9s::unit_tab(u,first?&rf:nullptr,second?&rs:nullptr,nx,ny,nw,h)) {
+            skip(SC_UNIT_TAB,WHY_MEASURE,u);unit_remember(label,parent,off,u,x,y,w,h,false,0,0,0);return;
+        }
+        unit_remember(label,parent,off,u,x,y,w,h,true,nx,ny,nw);
         x=nx;y=ny;w=nw;
         if(!unit_logged) {unit_logged=true;log_event("traits9_screen_grid",SC_UNIT_TAB,off,static_cast<unsigned>(w));}
         return;
@@ -412,22 +567,116 @@ template<unsigned Off> static uint64_t __fastcall unit_label_init(Obj label,int 
 // 7D5815(+0x220 배열, 앞에 lea rsi,[rdi+220h]).
 static const unsigned char kUnitCall[7]={0x41,0xFF,0x92,0x38,0x01,0x00,0x00};
 // 중계 32바이트: call [rip+5] ; jmp 자리+7 ; dq C++ 함수. rsp는 원래 호출 자리와 같으므로 스택 인자(높이·부모·0)도 그대로 보인다.
-static bool emit_unit_relays(const unsigned sites[2]) {
-    unit_mem=traits9_allocate(64);
+// 중계 0·1 = 표식 init(7바이트 자리), 2·3 = 개성 글자 쓰기 call 85ED10(5바이트 자리, 자리가 0이면 비워 둠).
+static bool emit_unit_relays(const unsigned sites[2],const unsigned text_sites[2]) {
+    unit_mem=traits9_allocate(128);
     if(!unit_mem)return false;
-    void *const target[2]={reinterpret_cast<void *>(&unit_label_init<0x178>),reinterpret_cast<void *>(&unit_label_init<0x220>)};
-    for(unsigned k=0;k<2;++k) {
+    void *const target[4]={reinterpret_cast<void *>(&unit_label_init<0x178>),reinterpret_cast<void *>(&unit_label_init<0x220>),
+        reinterpret_cast<void *>(&unit_text<0>),reinterpret_cast<void *>(&unit_text<1>)};
+    for(unsigned k=0;k<4;++k) {
         unsigned char *p=unit_mem+k*32;
         memset(p,0xCC,32);
+        const unsigned site=k<2?sites[k]:text_sites[k-2];
+        if(!site)continue;
         p[0]=0xFF;p[1]=0x15;const int d=5;memcpy(p+2,&d,4);
-        const intptr_t back=(image+sites[k]+7)-(p+11);
+        const intptr_t back=(image+site+(k<2?7:5))-(p+11);
         if(back<INT32_MIN || back>INT32_MAX)return false;
         p[6]=0xE9;const int rel=static_cast<int>(back);memcpy(p+7,&rel,4);
         memcpy(p+11,&target[k],8);
     }
     DWORD old=0;
-    return VirtualProtect(unit_mem,64,PAGE_EXECUTE_READ,&old) && FlushInstructionCache(GetCurrentProcess(),unit_mem,64);
+    return VirtualProtect(unit_mem,128,PAGE_EXECUTE_READ,&old) && FlushInstructionCache(GetCurrentProcess(),unit_mem,128);
 }
+// 갱신 함수 안의 개성 글자 쓰기 호출: P 탭 7F7C70+0x405, AU 탭 7F9170+0x24F (E8 → 85ED10, 기드라 1a4a447d 확인).
+// 바이트가 다르면(패치·다른 모드) 그 탭만 동적 전환 없이 지금처럼 항상 2열.
+static const unsigned kUnitTextOff[2]={0x405,0x24F};
+static unsigned unit_text_site(unsigned k,unsigned char expect[5]) {
+    const unsigned fn_rva=k?GA(GA_7F9170):GA(GA_7F7C70),callee=GA(GA_85ED10);
+    if(!fn_rva || !callee)return 0;
+    const unsigned site=fn_rva+kUnitTextOff[k];
+    expect[0]=0xE8;const int rel=static_cast<int>(callee)-static_cast<int>(site+5);memcpy(expect+1,&rel,4);
+    return ga::mcmp_at(image,site,expect,5)?0:site;
+}
+
+// ---- deputy1212 부장모드(기능확장 v11 SAN14_Deputy.dll v2.5)와 함께 쓰기 (사용자 2026-12-12 「호환코드로 작업해줄 수있어?」,
+// 갤 제보 「18.1로 버전업 … 그 다음부터 부장모드가 호환이 안되서요 부장모드에서 개성 바꾸는 버튼도 없어지고」).
+// 부장모드는 설치 때 한 번 COLR 패턴(AU 탭 개성 글자 자리 - 7, 30바이트)을 찾고, 그 +7 호출(= 위 AU 탭 자리 7F93BF)이 게임 코드를
+// 가리킬 때만 칸 글자 함수를 얻어 [부장개성] 단추를 만든다(그쪽 deputy_s4.inc s4_color_install: in_text(rel(pc+8))). 18.1의 중계가
+// 그 자리에 있으면 단추가 안 생긴다. 그쪽은 같은 함수에서 바로 +0x19 호출(7F93D1 -> 859660)을 자기 중계로 바꾼다.
+// 그래서(교훈 BI 「한 번만 보는 상대에게는 본 뒤에 건다」) 부장 DLL이 읽히는 순간(로더 알림, 그쪽 DllMain 전) AU 탭 자리만 원래
+// 호출로 풀고, 7F93D1이 859660 밖을 가리키면(= 그쪽이 읽고 바꿈) 또는 200초가 지나면 같은 자리를 다시 건다(Layout rehook).
+// 우리가 걸기 전에 부장 DLL이 이미 있고 아직 안 읽었으면 걸지 않고 기다렸다 건다. 우리 훅 자리는 옮기지 않는다. 7F93D1은 읽기만 하고,
+// 부장 DLL 안은 읽지 않는다. 기다리는 동안 AU 탭은 18.0처럼 늘 2열이다. P 탭 자리(7F7C70+0x405)는 그쪽이 보지 않아 그대로 둔다.
+// 로더 알림 안에서 부르는 unhook은 Layout 표 잠금 아래 그 자리 5바이트만 되돌린다(모듈 찾기 없음). 그쪽 로더(v4.8)는 늘 타이틀 뒤에
+// 읽으므로 우리 install(활성화 때 한 번)과 겹치지 않는다.
+namespace deputy {
+constexpr unsigned kColrOff=0x12;              // AU 탭 개성 글자 자리 -> 그쪽이 바꾸는 다음 호출
+static const unsigned char kBetween[13]={0x0F,0xB6,0x96,0xBE,0x00,0x00,0x00,0x44,0x8B,0xC7,0x49,0x8B,0x0F};
+constexpr ULONGLONG kWaitMs=200000;            // 그쪽 타이틀 기다림 최대 3분 + 여유
+static unsigned site,colr;                     // 0 = 이 판에서 안 씀
+static unsigned char expect[5];
+static Obj relay;
+static volatile LONG handle;                   // AU 탭 묶음 Layout 번호 (0 = 아직 안 걺)
+static volatile LONG waiting;                  // 기다리는 스레드가 있음 (한 판에 한 번)
+static void *cookie;
+static bool colr_shape(const unsigned char *at,unsigned at_rva,unsigned target) {   // at = AU 탭 자리, 그 뒤 COLR 모양
+    if(memcmp(at+5,kBetween,sizeof kBetween) || at[kColrOff]!=0xE8)return false;
+    int rel;memcpy(&rel,at+kColrOff+1,4);
+    return at_rva+kColrOff+5+static_cast<unsigned>(rel)==target;
+}
+static bool read_by_deputy() {return colr && !colr_shape(image+site,site,GA(GA_859660));}
+static bool deputy_loaded() {return GetModuleHandleW(L"SAN14_Deputy.dll")!=nullptr;}
+static void hook_back(bool seen,unsigned waited) {
+    const int h=static_cast<int>(InterlockedCompareExchange(&handle,0,0));
+    int r;
+    if(h>0) {auto rehook=layout_client::rehook_api();r=rehook?rehook(h):-10;}
+    else {r=layout_client::span("traits9_screens",site,expect,5,relay,LF_Y);if(r>0)InterlockedExchange(&handle,r);}
+    log_event("traits9_deputy_rehook",seen?1u:0u,static_cast<unsigned>(r),waited);
+}
+static DWORD WINAPI wait_then_hook(void *) {
+    const ULONGLONG start=GetTickCount64();
+    bool seen=false;
+    while(GetTickCount64()-start<kWaitMs) {if(read_by_deputy()) {seen=true;break;}Sleep(100);}
+    hook_back(seen,static_cast<unsigned>(GetTickCount64()-start));
+    return 0;
+}
+static bool start_wait() {
+    HANDLE t=CreateThread(nullptr,0,wait_then_hook,nullptr,0,nullptr);
+    if(!t)return false;
+    CloseHandle(t);return true;
+}
+struct Ustr {USHORT length,maximum;PWSTR buffer;};
+struct DllNote {ULONG flags;const Ustr *full,*base;void *dll;ULONG size;};
+static VOID CALLBACK on_dll(ULONG reason,const DllNote *d,void *) {
+    static const wchar_t kName[]=L"SAN14_Deputy.dll";
+    if(reason!=1 || !d || !d->base || !d->base->buffer || d->base->length!=sizeof(kName)-sizeof(wchar_t))return;
+    if(_wcsnicmp(d->base->buffer,kName,d->base->length/sizeof(wchar_t)))return;
+    const int h=static_cast<int>(InterlockedCompareExchange(&handle,0,0));
+    if(h<=0 || read_by_deputy() || InterlockedCompareExchange(&waiting,1,0))return;
+    const San14LayoutApiV1 *api=layout_client::get();
+    const int r=api?api->unhook(h):-10;
+    log_event("traits9_deputy_unhook",static_cast<unsigned>(r),0,0);
+    if(r!=LAYOUT_UNHOOK_REMOVED) {if(r==LAYOUT_UNHOOK_BYPASSED)hook_back(false,0);return;}   // 자리가 그대로면 그쪽은 어차피 단추를 못 만든다
+    if(!start_wait())hook_back(false,0);
+}
+// AU 탭 자리를 걸기 직전. true = 지금 걸지 말 것(부장 DLL이 먼저 와 있고 아직 안 읽음: 기다렸다 건다).
+static bool prepare(unsigned s,const unsigned char e[5],Obj r) {
+    site=s;memcpy(expect,e,5);relay=r;
+    colr=colr_shape(image+s,s,GA(GA_859660))?s+kColrOff:0;
+    if(!colr) {log_event("traits9_deputy_off",1,0,0);return false;}
+    typedef LONG (NTAPI *Register)(ULONG,VOID (CALLBACK *)(ULONG,const DllNote *,void *),void *,void **);
+    HMODULE nt=GetModuleHandleW(L"ntdll.dll");
+    auto reg=nt?reinterpret_cast<Register>(reinterpret_cast<void *>(GetProcAddress(nt,"LdrRegisterDllNotification"))):nullptr;
+    if(!cookie && reg && reg(0,&on_dll,nullptr,&cookie)<0)cookie=nullptr;
+    if(!cookie)log_event("traits9_deputy_off",2,0,0);
+    if(deputy_loaded() && !read_by_deputy() && !InterlockedCompareExchange(&waiting,1,0)) {
+        log_event("traits9_deputy_defer",0,0,0);
+        return start_wait();
+    }
+    return false;
+}
+static void armed(int h) {InterlockedExchange(&handle,h);}
+}   // namespace deputy
 
 // ---- 자리 표 (layout_registry.h owner "traits9_screens" 82행과 같은 순서·같은 수). 화면 번호는 묶음별 건너뛰기에 쓴다.
 static unsigned build_sites(Site *s) {
@@ -519,11 +768,22 @@ static bool install() {
         ++row_count;mask|=1u<<s[i].screen;
     }
     if(group_ok[SC_UNIT_TAB]) {
-        if(!emit_unit_relays(unit)) {log_event("traits9_screens_off",3,0,0);return false;}
+        unsigned char text_expect[2][5]={};
+        const unsigned text[2]={unit_text_site(0,text_expect[0]),unit_text_site(1,text_expect[1])};
+        if(!emit_unit_relays(unit,text)) {log_event("traits9_screens_off",3,0,0);return false;}
         for(unsigned k=0;k<2;++k) {
             if(layout_client::span("traits9_screens",unit[k],kUnitCall,7,unit_mem+k*32,LF_Y)<=0) {
                 log_event("traits9_screens_register_rejected",kMaxRows+k,0,unit[k]);return false;
             }
+            ++span_count;
+        }
+        // 동적 전환(선택): 등록이 안 되면 그 탭은 항상 2열로 남고 나머지 화면은 그대로.
+        for(unsigned k=0;k<2;++k) {
+            if(!text[k]) {log_event("traits9_unit_dynamic_off",k,1,0);continue;}
+            if(k==1 && deputy::prepare(text[k],text_expect[k],unit_mem+(2+k)*32))continue;   // deputy1212: 부장모드가 읽은 뒤 건다
+            const int h=layout_client::span("traits9_screens",text[k],text_expect[k],5,unit_mem+(2+k)*32,LF_Y);
+            if(h<=0) {log_event("traits9_unit_dynamic_off",k,2,text[k]);continue;}
+            if(k==1)deputy::armed(h);
             ++span_count;
         }
         mask|=1u<<SC_UNIT_TAB;

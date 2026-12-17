@@ -1,5 +1,6 @@
 // Shares the existing Present/WndProc owner. Never dereferences a game object.
 #include "advisor_briefing.h"
+#include "advisor_overlay_model.h"   // Model, shared with the report's DLL (s63c)
 #include "advisor_face_files.h"   // local224: face-file heads (kPixelBytes, kLarge, kSmall)
 #include "advisor_vs.h"
 #include "advisor_ps.h"
@@ -295,13 +296,6 @@ static void restore_mouse_filter() {
 }
 struct MouseFilterLifetime {~MouseFilterLifetime(){restore_mouse_filter();}};
 static MouseFilterLifetime mouse_filter_lifetime;
-struct Model {std::wstring adviser=L"군사",title=L"열흘 보고",body,note;unsigned unread=0,page=0,pages=0,generation=0,tickets=0,offers=0,offer_kind=0;bool collecting=false,open=false,city_list=false,offer=false,advice=false,settings=false;std::vector<std::wstring> names,cities;
-    // local222 report view: tabs (one per kind, 전체 last; page = the open tab), one row per message, the selected row, the info bar
-    // ("label\tvalue") and the detail panel (title, whole text, the same name's other messages "day\ttopic\tsummary").
-    // local228: kinds = the 구분 column is shown (report_kinds); detail_caption = "topic, day" after the detail title.
-    bool report=false,kinds=false;unsigned selected=0;std::vector<std::wstring> tabs,facts,records;std::vector<ReportRow> rows;std::wstring detail_title,detail_caption,detail_body;
-    int every_tab=-1;   // local232: the 전체 tab's index (-2 none); -1 = the last of several tabs, as before the 로그 tab came after it
-    bool log_view=false;};   // local235: the 로그 tab is open: no detail panel, the rows run to its bottom edge (rows_rect tall)
 static bool report_view(const Model &m){return m.report && !m.city_list && !m.offer && !m.advice && !m.settings && !m.rows.empty();}
 static bool report_tall(const Model &m){return report_view(m) && m.log_view;}
 static bool detail_shown(const Model &m){return report_view(m) && !m.log_view;}
@@ -552,7 +546,7 @@ static void request_portrait(Rect r,int revision) {
 }
 static bool captured(int revision){return flag(&portrait_captured) && flag(&portrait_revision)==revision;}
 // user 2026-11-09 (U6): the advisor portrait comes straight from the original face texture (512x512 BC3 of the face
-// manager entry, advisor_briefing::face_texture_for) instead of a back-buffer capture that picked up other screens on
+// manager entry, advisor_briefing::resident_face) instead of a back-buffer capture that picked up other screens on
 // load. The UI thread hands over one AddRef'd texture (face_offer, declared with portrait_texture); draw() copies the
 // head area into its own texture.
 static void offer_face(ID3D11Texture2D *texture,int revision) {
@@ -724,9 +718,11 @@ static int widget(float x,float y,bool open) {
         if(!button_shown(model,id))continue;
         if(panel_transform(control(id,panel,info_drop(model)),head.x,head.y,zoom).contains(x,y))return static_cast<int>(id);
     }
-    if(model.city_list && !model.cities.empty())
-        for(unsigned i=0;i<model.cities.size();++i)
-            if(panel_transform(city_cell(panel,i,static_cast<unsigned>(model.cities.size())),head.x,head.y,zoom).contains(x,y))return 100+static_cast<int>(i);
+    if(model.city_list && !model.cities.empty() && panel_transform(body_rect(panel),head.x,head.y,zoom).contains(x,y))   // compat1212-31: scrolled
+        for(unsigned i=0;i<model.cities.size();++i) {
+            Rect cell=city_cell(panel,i,static_cast<unsigned>(model.cities.size()),model.settings);cell.y-=static_cast<float>(scrolling.shown);
+            if(panel_transform(cell,head.x,head.y,zoom).contains(x,y))return 100+static_cast<int>(i);
+        }
     // local222 report view: 40+i = tab i, 1000+i = row i (fixed pitch, scrolled by the body scroll).
     if(report_view(model)) {
         const unsigned tabs=report_tabs(model);
@@ -803,7 +799,7 @@ bool input(HWND hwnd,UINT message,WPARAM wparam,LPARAM lparam) {
         if(mapped)scrolling.move(y,(now-scroll_move_at)/1000.0,max_scroll);scroll_move_at=now;consume=true;
     } else if(message==WM_MOUSEWHEEL && hit==9 && detail_shown(model) && detail_text_rect(panel_rect(head.x),detail_has_face(model)).contains(x,y)){
         detail_scroll.wheel(GET_WHEEL_DELTA_WPARAM(wparam)>0?-80:80,detail_max);animation_at=now;   // local222: the detail text has its own scroll
-    } else if(message==WM_MOUSEWHEEL && (hit==9 || hit>=1000)){scrolling.wheel(GET_WHEEL_DELTA_WPARAM(wparam)>0?-80:80,max_scroll);animation_at=now;}
+    } else if(message==WM_MOUSEWHEEL && (hit==9 || hit>=1000 || (model.city_list && hit>=100))){scrolling.wheel(GET_WHEEL_DELTA_WPARAM(wparam)>0?-80:80,max_scroll);animation_at=now;}
     else if(message==WM_LBUTTONDOWN || message==WM_LBUTTONDBLCLK){
         armed=hit;arm_generation=model.generation;
         if(hit==1){head.press(x,y);animation_at=now;capture=true;}
@@ -1132,11 +1128,11 @@ static std::vector<TextLine> body_lines(HDC dc,const std::wstring &body,int widt
     return lines;
 }
 // Owned-castle list (2026-11-08 user): row-major three-column grid, no wrapping; a long name is ellipsized by the text draw.
-static std::vector<TextLine> city_lines(const std::vector<std::wstring> &cities,int width,int &height) {
+static std::vector<TextLine> city_lines(const std::vector<std::wstring> &cities,int width,int &height,bool settings) {
     std::vector<TextLine> lines;height=0;
     if(cities.empty())return lines;
     (void)width;   // local240: the items are drawn as cards (city_cards in raster); only the height is measured here
-    height=static_cast<int>((cities.size()+advisor_briefing_core::kCityColumns-1)/advisor_briefing_core::kCityColumns)*advisor_briefing_core::city_pitch(static_cast<unsigned>(cities.size()));
+    height=static_cast<int>((cities.size()+advisor_briefing_core::kCityColumns-1)/advisor_briefing_core::kCityColumns)*advisor_briefing_core::city_pitch(static_cast<unsigned>(cities.size()),settings);
     return lines;
 }
 enum class Layer {Chrome,Body,Badge,Avatar,Highlight,Ticket,Coupon,Detail};
@@ -1153,7 +1149,7 @@ static bool raster(ID3D11DeviceContext *c,const Model &m,Layer layer,unsigned bu
     const bool tall=report_tall(m);   // local235: 로그 has no detail panel
     int height=body_extent,room=static_cast<int>(view_rect(bubble,rows_view,tab_count,tall).h);
     std::vector<TextLine> lines;std::vector<TableBand> bands;
-    if(body){HDC measure=CreateCompatibleDC(nullptr);if(!measure)return false;auto prior=SelectObject(measure,cached_font(measure,0));if(rows_view)height=static_cast<int>(m.rows.size())*kRowPitch;else if(m.city_list)lines=city_lines(m.cities,w-112,height);else lines=body_lines(measure,m.body,w-112,height,&bands);SelectObject(measure,prior);DeleteDC(measure);body_extent=height;body_height=(std::max)(1,(std::min)(8192,(std::max)(height,room)));enter_model_lock(false);max_scroll=(std::max)(0,body_height-room);leave_model_lock(false);}
+    if(body){HDC measure=CreateCompatibleDC(nullptr);if(!measure)return false;auto prior=SelectObject(measure,cached_font(measure,0));if(rows_view)height=static_cast<int>(m.rows.size())*kRowPitch;else if(m.city_list)lines=city_lines(m.cities,w-112,height,m.settings);else lines=body_lines(measure,m.body,w-112,height,&bands);SelectObject(measure,prior);DeleteDC(measure);body_extent=height;body_height=(std::max)(1,(std::min)(8192,(std::max)(height,room)));enter_model_lock(false);max_scroll=(std::max)(0,body_height-room);leave_model_lock(false);}
     const Rect detail_window=detail_text_rect(bubble,detail_has_face(m));
     if(detail){HDC measure=CreateCompatibleDC(nullptr);if(!measure)return false;auto prior=SelectObject(measure,cached_font(measure,5));lines=body_lines(measure,m.detail_body,static_cast<int>(detail_window.w)-10,height,&bands,true);SelectObject(measure,prior);DeleteDC(measure);room=static_cast<int>(detail_window.h);detail_height=(std::max)(1,(std::min)(8192,(std::max)(height,room)));enter_model_lock(false);detail_max=(std::max)(0,detail_height-room);leave_model_lock(false);}
     Rect button_rect=control(button,bubble,drop);int bx=static_cast<int>(button_rect.x-bubble.x),by=static_cast<int>(button_rect.y-bubble.y);
@@ -1326,6 +1322,14 @@ static bool raster(ID3D11DeviceContext *c,const Model &m,Layer layer,unsigned bu
             const unsigned separator=mix(look::kInset,look::kGoldDim,1,3);
             for(size_t i=0;i<m.rows.size();++i) {
                 const ReportRow &r=m.rows[i];const int top_y=static_cast<int>(i)*kRowPitch;if(top_y>=rh)break;
+                if(r.header) {   // compat1212-29: a section line (등용 성공 / 등용 시도 실패, 계략 성공 / 실패 / 적의 계략)
+                    fill_rect({0,top_y,rw,top_y+kRowPitch},mix(look::kHeaderFill,look::kInset,1,2));
+                    fill_rect({8,top_y+kRowPitch-2,rw-8,top_y+kRowPitch},look::kGoldDim);
+                    fill_rect({12,top_y+kRowPitch/2-9,16,top_y+kRowPitch/2+9},look::kGold);
+                    SelectObject(dc,head_font);
+                    text(r.summary,{28,top_y,rw-16,top_y+kRowPitch},cr(look::kGold),DT_SINGLELINE|DT_VCENTER|DT_END_ELLIPSIS);
+                    continue;
+                }
                 const bool picked=i==m.selected;
                 fill_rect({0,top_y,rw,top_y+kRowPitch},picked?look::kPickedTint:i%2?look::kRowTint:look::kInset);
                 fill_rect({8,top_y+kRowPitch-1,rw-8,top_y+kRowPitch},separator);
@@ -1409,7 +1413,7 @@ static bool raster(ID3D11DeviceContext *c,const Model &m,Layer layer,unsigned bu
             // (city_card: body_rect x + col*cell) is drawn at 56+col*cell.
             // Card = vertical shade, gold-dim frame, a left accent bar; 수집 설정 cards show the topic left and its state as a chip right
             // (알림함 gold, 원작대로 dim); city cards show the name and a dim "내정 ›" cue. Hover is a tint quad drawn by the frame.
-            const unsigned count=static_cast<unsigned>(m.cities.size());const int pitch=city_pitch(count),cell=rw/kCityColumns;
+            const unsigned count=static_cast<unsigned>(m.cities.size());const int pitch=city_pitch(count,m.settings),cell=rw/kCityColumns;
             HFONT chip_font=cached_font(dc,2);
             for(unsigned i=0;i<count;++i) {
                 const int x0=56+static_cast<int>(i%kCityColumns)*cell+kCardInsetX,y0=static_cast<int>(i/kCityColumns)*pitch+kCardInsetY;
@@ -1428,6 +1432,8 @@ static bool raster(ID3D11DeviceContext *c,const Model &m,Layer layer,unsigned bu
                     outline({cx0,cy0,cx1,cy1},cr(on?look::kGold:look::kGoldDim),cr(on?look::kGoldBorder:look::kButtonDown),26,true);
                     const int knob=on?cx1-24:cx0+2;
                     outline({knob,cy0+2,knob+22,cy1-2},cr(on?look::kTitle:look::kDimmer),cr(on?look::kTitle:look::kDimmer),22,true);
+                    // compat1212-32: a fixed row (인재 발견·등용 성공·포로) is off and cannot be switched: a dim 「고정」 left of the track
+                    if(status==L"고정")text(L"고정",{cx0-48,y0,cx0-6,y1},cr(look::kDimmer),DT_SINGLELINE|DT_VCENTER|DT_RIGHT);
                 } else text(L"내정 ›",{x1-84,y0,x1-14,y1},cr(look::kDim),DT_SINGLELINE|DT_VCENTER|DT_RIGHT);
                 SelectObject(dc,font);
             }
@@ -1702,7 +1708,11 @@ void draw(ID3D11Device *d,ID3D11DeviceContext *c,ID3D11Texture2D *back,const D3D
         if(rows_view && hot>=1000 && static_cast<size_t>(hot-1000)<m.rows.size())quad(transform(row_rect(base,static_cast<unsigned>(hot-1000),sy,tabs,tall)),scale,ox,oy,0,alpha*.14f,ring_view);
         if(rows_view && hot>=kMapHit && static_cast<size_t>(hot-kMapHit)<m.rows.size())quad(transform(map_button_rect(base,static_cast<unsigned>(hot-kMapHit),sy,tabs,tall)),scale,ox,oy,8,alpha*.30f,ring_view);   // local243
         // local240: hover on a card (수집 설정 / 부동산 개발) lights that card the same way
-        if(!rows_view && m.city_list && hot>=100 && hot<1000 && static_cast<size_t>(hot-100)<m.cities.size())quad(transform(city_card(base,static_cast<unsigned>(hot-100),static_cast<unsigned>(m.cities.size()))),scale,ox,oy,0,alpha*.16f,ring_view);
+        if(!rows_view && m.city_list && hot>=100 && hot<1000 && static_cast<size_t>(hot-100)<m.cities.size()) {   // compat1212-31: scrolled
+            Rect card=city_card(base,static_cast<unsigned>(hot-100),static_cast<unsigned>(m.cities.size()),m.settings);card.y-=static_cast<float>(sy);
+            const Rect window=body_rect(base);
+            if(card.y>=window.y && card.y+card.h<=window.y+window.h)quad(transform(card),scale,ox,oy,0,alpha*.16f,ring_view);
+        }
         if(detail_on && detail_view){c->RSSetScissorRects(1,&text_clip);quad(transform({text_window.x,text_window.y-static_cast<float>(dsy),text_window.w,static_cast<float>(detail_height)}),scale,ox,oy,0,opaque,detail_view);}
         c->RSSetState(raster_state);
         if(detail_on && m.selected<m.rows.size() && m.rows[m.selected].person)

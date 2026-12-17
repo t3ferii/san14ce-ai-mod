@@ -12,6 +12,7 @@
 #define PSAPI_VERSION 2
 #endif
 #include <psapi.h>
+#include "pc_speed_probe.h"
 namespace face_timing {
 static const unsigned kFace=GA(GA_1BA4E0),kSites[7]={GA(GA_19A3BF),GA(GA_19A4D3),GA(GA_19A9F7),GA(GA_19B371),GA(GA_19B391),GA(GA_1AA8CB),GA(GA_1B4823)};
 using Face=void(__fastcall *)(Obj,Obj);
@@ -49,7 +50,10 @@ static const DaySite kDay[]={
     // per army) and its movement points 26AB00 = int(100 x mobility 2B2550 / (100 + ZOC 2B7BC0)) (San14Library rules_movement.md 5-6).
     // 2B2550's own call 26AB48 belongs to the combat DLL's sortie_movement link, so mobility = 26AB00 minus its ZOC call.
     {GA(GA_2DB9FC),GA(GA_2F1AC0)},{GA(GA_2DBA04),GA(GA_2B7450)},{GA(GA_2DBA6D),GA(GA_303EA0)},{GA(GA_2DBA75),GA(GA_26AB00)},
-    {GA(GA_2DBA85),GA(GA_303590)},{GA(GA_26AB61),GA(GA_2B7BC0)}};
+    {GA(GA_2DBA85),GA(GA_303590)},{GA(GA_26AB61),GA(GA_2B7BC0)},
+    // s65 (refactor1214-38): the player's turn starts with two modal waits in 458380 (CReportWaitState, then CReportDisplayState); one run
+    // stood there about 65 ms, another about 250 ms. turn_report_wait names the half that differs.
+    {GA(GA_458442),GA(GA_574750)},{GA(GA_458493),GA(GA_574750)}};
 constexpr unsigned kDayCount=sizeof(kDay)/sizeof(kDay[0]);
 using Any8=uint64_t(__fastcall *)(uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t,uint64_t);
 static volatile DWORD logic_thread;   // thread of the day frame 44DEE0 (render-stall sampler role 2)
@@ -153,27 +157,48 @@ static uint64_t __fastcall d43(uint64_t a,uint64_t b,uint64_t c,uint64_t d,uint6
     const uint64_t r=reinterpret_cast<Any8>(image+kDay[43].target)(a,b,c,d,e,f,g,h);
     appear_armies=static_cast<unsigned>(r);return r;
 }
-static uint64_t __fastcall d44(uint64_t a,uint64_t b,uint64_t c,uint64_t d,uint64_t e,uint64_t f,uint64_t g,uint64_t h) {
-    COST_PROBE("appear_wait_574750");
-    if(!diagnostic_logging)return reinterpret_cast<Any8>(image+kDay[44].target)(a,b,c,d,e,f,g,h);
+// One modal wait through 574750: its length in us, the Presents during it (low 16 bits) and their longest gap in ms (high 16).
+static uint64_t timed_wait(unsigned site,unsigned &wait_us,unsigned &shown,uint64_t a,uint64_t b,uint64_t c,uint64_t d,uint64_t e,uint64_t f,uint64_t g,uint64_t h) {
     LARGE_INTEGER t0,t1,fq;QueryPerformanceCounter(&t0);
     const LONG64 presents=InterlockedCompareExchange64(&face_timing::present_count,0,0);InterlockedExchange64(&face_timing::present_gap_max,0);
-    const uint64_t r=reinterpret_cast<Any8>(image+kDay[44].target)(a,b,c,d,e,f,g,h);
+    const uint64_t r=reinterpret_cast<Any8>(image+kDay[site].target)(a,b,c,d,e,f,g,h);
     QueryPerformanceCounter(&t1);QueryPerformanceFrequency(&fq);
     const LONG64 frames=InterlockedCompareExchange64(&face_timing::present_count,0,0)-presents;
     const LONG64 gap=fq.QuadPart?InterlockedCompareExchange64(&face_timing::present_gap_max,0,0)*1000/fq.QuadPart:0;
     const LONG64 us=fq.QuadPart?(t1.QuadPart-t0.QuadPart)*1000000/fq.QuadPart:0;
-    log_event("appear_wait",appear_armies,static_cast<unsigned>(us),static_cast<unsigned>((frames<0xFFFF?frames:0xFFFF)|(gap<0xFFFF?gap:0xFFFF)<<16));
+    wait_us=static_cast<unsigned>(us);shown=static_cast<unsigned>((frames<0xFFFF?frames:0xFFFF)|(gap<0xFFFF?gap:0xFFFF)<<16);
+    return r;
+}
+static uint64_t __fastcall d44(uint64_t a,uint64_t b,uint64_t c,uint64_t d,uint64_t e,uint64_t f,uint64_t g,uint64_t h) {
+    COST_PROBE("appear_wait_574750");
+    if(!diagnostic_logging)return reinterpret_cast<Any8>(image+kDay[44].target)(a,b,c,d,e,f,g,h);
+    unsigned us=0,shown=0;const uint64_t r=timed_wait(44,us,shown,a,b,c,d,e,f,g,h);
+    log_event("appear_wait",appear_armies,us,shown);
     log_event("appear_wait_tick",static_cast<unsigned>(GetTickCount64()),appear_armies,0);
     return r;
 }
-static_assert(kDayCount==51,"one wrapper per day site");
+// turn_report_wait: army = 1 CReportWaitState / 2 CReportDisplayState, value = us, hex = presents | longest gap ms << 16.
+static uint64_t __fastcall d51(uint64_t a,uint64_t b,uint64_t c,uint64_t d,uint64_t e,uint64_t f,uint64_t g,uint64_t h) {
+    COST_PROBE("turn_report_wait_574750");
+    if(!diagnostic_logging)return reinterpret_cast<Any8>(image+kDay[51].target)(a,b,c,d,e,f,g,h);
+    unsigned us=0,shown=0;const uint64_t r=timed_wait(51,us,shown,a,b,c,d,e,f,g,h);log_event("turn_report_wait",1,us,shown);return r;
+}
+static uint64_t __fastcall d52(uint64_t a,uint64_t b,uint64_t c,uint64_t d,uint64_t e,uint64_t f,uint64_t g,uint64_t h) {
+    COST_PROBE("turn_report_show_574750");
+    if(!diagnostic_logging)return reinterpret_cast<Any8>(image+kDay[52].target)(a,b,c,d,e,f,g,h);
+    unsigned us=0,shown=0;const uint64_t r=timed_wait(52,us,shown,a,b,c,d,e,f,g,h);log_event("turn_report_wait",2,us,shown);return r;
+}
+static_assert(kDayCount==53,"one wrapper per day site");
 static CallLink day_links[kDayCount];
 static void install_day_sites() {
     static const Any8 wrappers[kDayCount]={d0,d1,d2,d3,d4,d5,d6,d7,d8,d9,d10,d11,d12,d13,d14,d15,d16,d17,d18,d19,
-        d20,d21,d22,d23,d24,d25,d26,d27,d28,d29,d30,d31,d32,d33,d34,d35,d36,d37,d38,d39,d40,d41,d42,d43,d44,d45,d46,d47,d48,d49,d50};
+        d20,d21,d22,d23,d24,d25,d26,d27,d28,d29,d30,d31,d32,d33,d34,d35,d36,d37,d38,d39,d40,d41,d42,d43,d44,d45,d46,d47,d48,d49,d50,d51,d52};
     bool use[kDayCount]={};unsigned wanted=0;
+    // s68: sam14's 이민족 모드 compares the bytes of 431820 once after the start and leaves its castle refill rule out when they differ;
+    // a timing wrapper must not cost a player that, so the site stays untouched on a PC that has the mod (this measurement only).
+    const bool tribe_mod=compat_ijok::on_this_pc();
     for(unsigned i=0;i<kDayCount;++i) {const unsigned site=kDay[i].site,target=kDay[i].target;
+        if(tribe_mod && target==GA(GA_305390)) {log_event("day_timing_site_left",site,target,i);continue;}
         if(!site || !target || image[site]!=0xE8 || site+5+*reinterpret_cast<int *>(image+site+1)!=target) {log_event("day_timing_site_skipped",site,target,i);continue;}
         use[i]=true;++wanted;}
     if(!wanted)return;
@@ -540,7 +565,8 @@ static void start() {
 }
 }
 static bool install_face();
-bool install() {install_face();install_day_sites();stall_sampler::start();return true;}
+bool install() {install_face();install_day_sites();stall_sampler::start();
+    pc_speed_probe::start([](const char *name,unsigned army,unsigned value,unsigned hex){log_event(name,army,value,hex);});return true;}
 static bool install_face() {
     // 1B3523 belongs to face_keep when it is installed (its wrapper keeps the same timing key).
     const unsigned count=face_keep::installed?6:7;

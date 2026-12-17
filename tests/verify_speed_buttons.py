@@ -57,9 +57,9 @@ patch=json.loads((P/'research/speed_buttons/layout_patch/traits9_layout.json').r
 patch_bank=(P/'research/speed_buttons/layout_patch/traits9_layout.bin').read_bytes()
 ok(len(patch['records'])==8 and {r['ktid'] for r in patch['records']}>={0x301526D7,0xFEA5F28C,0x40F993CE,0x454A1BCC},'patch records')
 ok(all(patch_bank[r['offset']+r['size']-4:r['offset']+r['size']]==bytes(4) for r in patch['records']),'zero-length terminator chunk')
-rep=sorted(int(k) for k in patch['speed_buttons']['repointed'])
-code=[int(x) for x in re.search(r'kNormal\[2\]=\{(\d+),(\d+)\},kChecked\[2\]=\{(\d+),(\d+)\}',src).groups()]
-ok(rep==sorted(code),'repointed sprites match code')
+# compat1212-13: the new buttons wear the native >>> row (8848E0 copies rows 1479F80..1479FBF; >>> = 1479FB0).
+code=[int(x) for x in re.search(r'kFastRow\[4\]=\{(\d+),(\d+),(\d+),(\d+)\}',src).groups()]
+ok(list(struct.unpack('<4i',rd(0x1479FB0,16)))==code,'native >>> sprite row matches kFastRow')
 for r in patch['records'][4:]:
     e=base64.b64decode(r['original_entry']);ok(struct.unpack_from('<I',e,36)[0]==r['ktid'],'original index entry %08X'%r['ktid'])
 oc=(P/'src/native_occupy_fast.inl').read_text(encoding='utf-8')

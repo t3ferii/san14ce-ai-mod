@@ -1,3 +1,4 @@
+import sys as _s14sys;_s14sys.path.insert(0,str(__import__('pathlib').Path(__file__).resolve().parents[1]/'tools'));from san14_paths import GAME,RUNTIME  # layout-sep 2026-12-11
 import sys as _s, os as _o; _s.path.insert(0, _o.path.dirname(_o.path.abspath(__file__))); import ga_expand  # user 2026-11-05 patch resilience: sources spell addresses as GA(GA_x)
 """Offline path_fast evidence. No process access, game execution or live writes.
 
@@ -80,7 +81,7 @@ def has(listing, address, text):
 
 def audit():
     # local10 (2026-11-06): the on-disk Steam EXE is now buildid 25953386 (782cf229...); 87ed4e46... is the build the decoded evidence below belongs to.
-    ok(hashlib.sha256((P.parent / 'SAN14CE_KO.exe').read_bytes()).hexdigest() in
+    ok(hashlib.sha256((GAME / 'SAN14CE_KO.exe').read_bytes()).hexdigest() in
        ('87ed4e46590e0939c9efcaef14fa0f892917604dfda86e0a4be319fccffa2d6a',
         '782cf229a56cdde2b95399e0e7536740b3f5e96bea702679365e4dad061abdce'), 'Steam identity')
     ok(hashlib.sha256(decoded).hexdigest() ==
@@ -369,9 +370,18 @@ def implementation():
     ok('if(f.path_fast && !path_fast_guards_match())split_disable(f.path_fast,23);' in split,
        'independent compatibility disable')
     import registry_text as R
-    ok('path_fast::install()' in R.row('path_fast') and R.index('path_fast')<R.index('path_count') and
-       'if(path_fast::active)log_event("path_count_skipped_path_fast");' in split and 'else path_count::install(' in split,
+    # Refactor s54d (2026-12-15, docs/PACKAGE_RULES.md 1.7): both bodies live in SAN14F_perf.dll; the convenience rows keep their places.
+    perf=(P/'src/package_perf.cpp').read_text(encoding='utf-8')
+    ok('package_rows::install("path_fast")' in R.row('path_fast') and '"path-fast","path_fast",&package_core::run<&path_fast::install>' in perf and
+       R.index('path_fast')<R.index('path_count') and
+       'if(path_fast::active)log_event("path_count_skipped_path_fast");' in perf and 'else path_count::install(' in perf,
        'path_count skips installation only after path_fast successfully owns entry')
+    # s66 (refactor1214-40, user 「본성 가로지르는 루트가 찍히네」): the original is only timed; its answer never becomes the result.
+    native=(P/'src/native_path_fast.inl').read_text(encoding='utf-8')
+    ok('output=shadow.output' not in native and 'output=slow.output' not in native and
+       native.count('output=shadow_beside(')==2 and 'return path_fast_core::measured_beside(result,buffer,ran,' in native and
+       'const Obj native_result=focus_check?result:other;' in native and 'if(focus_check)return native_found;' in native and
+       native.count('return native_found;')==1,'timing samples keep the mod answer (path, slow search, cost limit query)')
     ok('path-fast' in json.loads((P/'development/features.json').read_text(encoding='utf-8-sig'))['modules']['path-fast']['tests'],
        'focused route registered')
     # 2026-11-16: the catalogs are generated from development/installer_map.json (v15.9+); the fast note text comes from that row

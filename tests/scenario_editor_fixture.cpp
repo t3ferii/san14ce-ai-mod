@@ -777,6 +777,17 @@ static void test_v9() {
     CHECK(keyed(OpKind::PostTrait) && load_level({OpKind::PostTrait,3,0,7}) && op_valid({OpKind::PostTrait,3,0,0}));
     {EditSet pt;pt.put({OpKind::PostTrait,3,0,7});pt.put({OpKind::PostTrait,3,0,9});CHECK(pt.ops.size()==1 && pt.ops[0].c==9);
      EditSet back;unsigned skipped=1;CHECK(parse(serialize(pt),back,&skipped) && skipped==0 && back.ops.size()==1 && back.ops[0].kind==OpKind::PostTrait && back.ops[0].a==3 && back.ops[0].c==9);}
+    // s66 refactor1214-41: where the extra (post / treasure) traits show. Without the deputy mod the first empty slots, with it slots 6-9 first.
+    {const uint16_t s[9]={11,0,12,0,0,13,0,0,0},ex[3]={31,68,70};
+     auto row=[&](unsigned limit,bool deputy,unsigned n) {std::vector<unsigned> r;
+         for(unsigned k=0;k<limit;++k)r.push_back(s[k]?s[k]:extra_trait_at(s,limit,extra_first_slot(limit,deputy),ex,n,static_cast<int>(k)));return r;};
+     CHECK((row(9,false,2)==std::vector<unsigned>{11,31,12,68,0,13,0,0,0}));
+     CHECK((row(9,true,2)==std::vector<unsigned>{11,0,12,0,0,13,31,68,0}));
+     CHECK((row(9,true,3)==std::vector<unsigned>{11,0,12,0,0,13,31,68,70}));
+     CHECK((row(5,true,2)==std::vector<unsigned>{11,31,12,68,0}) && row(5,true,2)==row(5,false,2));
+     const uint16_t full[9]={11,0,12,14,15,13,16,17,0};   // only one of 6-9 is free: the second extra still shows, in slots 1-5
+     CHECK(extra_trait_at(full,9,extra_first_slot(9,true),ex,2,8)==31 && extra_trait_at(full,9,extra_first_slot(9,true),ex,2,1)==68);
+     CHECK(extra_trait_at(s,9,5,ex,2,9)==0 && extra_trait_at(s,9,5,ex,0,6)==0 && extra_trait_at(s,9,5,ex,2,-1)==0);}
     // v12 PostSet: post a, field b (0 지휘병사 .. 4 정치 가산), value c; keyed, load level
     CHECK(op_valid({OpKind::PostSet,1,PostFieldTroops,PostTroopsMax}) && !op_valid({OpKind::PostSet,1,PostFieldTroops,PostTroopsMax+1}) && op_valid({OpKind::PostSet,1,4,PostStatMax}));
     CHECK(!op_valid({OpKind::PostSet,1,PostFields,1}) && !op_valid({OpKind::PostSet,1,1,PostStatMax+1}) && !op_valid({OpKind::PostSet,0,1,1}) && keyed(OpKind::PostSet) && load_level({OpKind::PostSet,2,0,5000}));
@@ -943,7 +954,66 @@ static void test_corps_move_v11() {
     const std::vector<unsigned> g1=city_gates(w,1),g2=city_gates(w,2);
     CHECK(g1.size()==1 && g1[0]==52 && g2.size()==MaxBase-52 && city_gates(w,52).empty());
 }
+// s68 (refactor1214-46, user 2026-12-16 「편집이 같은 시나리오라면 동일하게 적용되면 좋겠는데」): later edits of a scenario reach its saves
+static void test_follow_scenario() {
+    const unsigned cap=live_stat_cap();live_stat_cap()=StatCapBase;
+    Fake f;build(f);World w=f.world();uint8_t *p=P(f,13);
+    f.make(off::TraitTable,300,0x100);f.make(off::TraitTable,301,0x100);
+    for(unsigned id=1;id<=3;++id)f.make(off::TreasureTable,id,0x80);
+    field<uint8_t>(treasure_at(w,1),off::TreasureKind)=11;field<uint8_t>(treasure_at(w,1),0x46)=3;field<uint16_t>(treasure_at(w,1),off::TreasureOwner)=10;   // treasure 2 = an empty slot of the save
+    const auto pf=[](unsigned person,unsigned id,uint32_t v){return Op{OpKind::PersonFieldSet,person,id,v};};
+    // the save: made with 통솔 90 and 무력 80, 통솔 grew to 93 in the game; 개성 1 was edited, 개성 2 was changed by the game
+    EditSet mark;mark.name=L"B";mark.base=2;mark.file=L"B.s14scn";
+    for(const Op &o:{pf(13,FieldStat,88),pf(21,FieldStat,70),pf(13,FieldStat,90),pf(13,FieldStat+1,80),pf(13,FieldTrait,257),pf(13,FieldFormation,0x6),pf(13,FieldLoyalty,50)})CHECK(mark.put(o));
+    CHECK(mark.put({OpKind::HexArea,5,1,2}) && mark.put({OpKind::FormationDef,1,0,60}) && mark.put({OpKind::FormationDef,2,0,61}) && mark.put({OpKind::BaseOwner,3,1,0}) && mark.put({OpKind::TraitDef,300,6,10}));
+    field<uint8_t>(p,0xEC)=93;field<uint8_t>(p,0xED)=80;field<uint8_t>(p,0xEE)=66;field<uint16_t>(p,0x118)=257;field<uint32_t>(p,0x12C)=0x16;field<uint8_t>(p,off::PersonLoyalty)=77;   // formation 4 learned since
+    field<uint16_t>(p,off::PersonLocation)=3;
+    // the same list again: nothing is written
+    {EditSet same=mark,copy=mark;const Followed r=follow_scenario(w,copy,same);CHECK(!r.any());CHECK(serialize(copy)==serialize(mark));CHECK(field<uint8_t>(p,0xEC)==93);}
+    EditSet now;now.base=2;now.name=L"B";
+    for(const Op &o:{pf(13,FieldStat,95),pf(13,FieldStat+1,80),pf(13,FieldStat+2,99),pf(13,FieldTrait,300),pf(13,FieldFormation,0xA),pf(13,FieldLoyalty,10),pf(13,FieldPost,60),pf(13,FieldYear+2,240),pf(13,FieldYear,199),pf(4000,FieldStat,50)})CHECK(now.put(o));
+    CHECK(now.put({OpKind::HexArea,6,1,2}) && now.put({OpKind::FormationDef,1,0,75}) && now.put({OpKind::BaseOwner,3,2,0}) && now.put({OpKind::PersonMove,13,2,0}) && now.put({OpKind::PersonKill,12,0,0}));
+    CHECK(now.put({OpKind::TraitDef,300,6,25}) && now.put({OpKind::TreasureSet,1,2,9}) && now.put({OpKind::TreasureSet,2,0,11}) && now.put({OpKind::TreasureOwner,1,0,21}) && now.put({OpKind::BaseFieldSet,1,BaseFieldTroops,1234}) && now.put({OpKind::PersonRelation,13,0,21}));
+    const uint32_t troops=read_base_field(w,1,BaseFieldTroops);
+    EditSet live=mark;const Followed r=follow_scenario(w,live,now);
+    CHECK(field<uint8_t>(p,0xEC)==98);   // 93 + (95 - 90): the 3 points he grew stay
+    CHECK(field<uint8_t>(p,0xED)==80 && field<uint8_t>(p,0xEE)==99);   // unchanged; first edit of 지력 = the value itself
+    CHECK(field<uint16_t>(p,0x118)==300 && field<uint16_t>(p,off::PersonDeath)==240);
+    CHECK(field<uint32_t>(p,0x12C)==0x1A);   // 0x6 -> 0xA: formation 2 out, 3 in, the learned 4 stays
+    CHECK(field<uint8_t>(p,off::PersonLoyalty)==77 && field<uint8_t>(p,off::PersonPost)!=60 && field<uint16_t>(p,0xAA)!=199);   // 충성, 관직, 등장: the save's
+    CHECK(field<uint16_t>(p,off::PersonLocation)==3 && field<uint8_t>(P(f,12),off::PersonStatus)!=StDead && read_base_field(w,1,BaseFieldTroops)==troops && field<uint16_t>(p,off::PersonLikes)!=21);
+    CHECK(field<uint8_t>(treasure_at(w,1),0x46)==9 && field<uint16_t>(treasure_at(w,1),off::TreasureOwner)==10 && treasure_kind(treasure_at(w,2))==0);
+    CHECK(field<int16_t>(trait_at(w,300),off::TraitEffect+2)==25);
+    CHECK(r.officers.applied==5 && r.officers.refused==1 && r.things.applied==2 && r.things.refused==1 && r.common==3);   // common: 1 changed (two lists), 2 taken out
+    // the list that the next save writes: the map, the places and everything left to the save are the save's own; the common data is the file's
+    CHECK(live.find(OpKind::HexArea,5) && !live.find(OpKind::HexArea,6));
+    {unsigned owner=0,kills=0,forms=0;for(const Op &o:live.ops) {owner+=o.kind==OpKind::BaseOwner && o.b==1;kills+=o.kind==OpKind::PersonKill || o.kind==OpKind::PersonMove || o.kind==OpKind::TreasureOwner;forms+=o.kind==OpKind::FormationDef;}CHECK(owner==1 && kills==0 && forms==1);}
+    CHECK(live.find_keyed(OpKind::FormationDef,1,0) && live.find_keyed(OpKind::FormationDef,1,0)->c==75);
+    // save and load again: the marker read back differs in nothing but what could not be written
+    {EditSet back;CHECK(parse(serialize(live),back) && back.file==L"B.s14scn" && back.ops.size()==live.ops.size());const Followed again=follow_scenario(w,back,now);
+     CHECK(!again.officers.applied && !again.things.applied && !again.common && again.officers.refused==1 && again.things.refused==1 && field<uint8_t>(p,0xEC)==98);}
+    // the old save loaded twice without saving: the same world values give the same result
+    field<uint8_t>(p,0xEC)=93;field<uint8_t>(p,0xEE)=66;{EditSet twice=mark;follow_scenario(w,twice,now);CHECK(field<uint8_t>(p,0xEC)==98 && field<uint8_t>(p,0xEE)==99);}
+    // clamps: never under 1 or over the cap of now
+    {const PersonField &s=*person_field(FieldStat);CHECK(followed_value(s,20,90,40)==1 && followed_value(s,118,90,100)==120 && followed_value(s,118,200,150)==118);live_stat_cap()=StatCapWide;CHECK(followed_value(s,150,100,190)==200 && followed_value(s,110,100,105)==115);}
+    // a name is three rows: a longer name, then a shorter one, leaves nothing of the old name (only the rows that differ are written)
+    {EditSet m,n;for(const Op &o:trait_name_ops(301,L"가나다라마"))CHECK(m.put(o) && apply_trait_name(w,o));for(const Op &o:trait_name_ops(301,L"가나바"))CHECK(n.put(o));
+     const Followed t=follow_scenario(w,m,n);CHECK(t.things.applied==2 && !t.things.refused);const uint8_t *x=trait_at(w,301);
+     CHECK(!memcmp(x+off::TraitName,L"가나바",8) && field<uint16_t>(trait_at(w,301),off::TraitName+8)==0);}
+    // a renamed scenario: the markers of its saves name the new file; a fork, another original scenario and a slot-id marker do not
+    {EditSet m;m.base=2;m.name=L"B";m.file=L"B.s14scn";CHECK(!marker_renamed(m,L"A.s14scn",L"B",true,2,L"C.s14scn") && !marker_renamed(m,L"B.s14scn",L"B",true,3,L"C.s14scn"));
+     CHECK(marker_renamed(m,L"B.s14scn",L"B",false,2,L"C.s14scn") && m.file==L"C.s14scn" && m.name==L"B");
+     EditSet o;o.base=2;o.name=L"B";CHECK(!marker_renamed(o,L"B.s14scn",L"B",false,2,L"C.s14scn") && !marker_renamed(o,L"B.s14scn",L"",true,2,L"C.s14scn"));
+     CHECK(marker_renamed(o,L"B.s14scn",L"B",true,2,L"C.s14scn") && o.file==L"C.s14scn");
+     EditSet v1;v1.base=2;v1.name=L"B";v1.legacy_slots=true;CHECK(!marker_renamed(v1,L"B.s14scn",L"B",true,2,L"C.s14scn"));}
+    // a game without an edited scenario after one: the list is new, so no file name stays with it (edit::reset_current assigns an EditSet)
+    CHECK(EditSet().file.empty());
+    // markers: an old one has no file line; a name with a line break is never written
+    {EditSet old;CHECK(parse("san14-scenario-edit 2\nname B\nbase 2\npersonfield 13 0 90\n",old) && old.file.empty() && serialize(old).find("\nfile ")==std::string::npos);old.file=L"a\nb";CHECK(serialize(old).find("\nfile ")==std::string::npos);}
+    live_stat_cap()=cap;
+}
 int main() {
+    test_follow_scenario();
     test_text();test_geometry();test_map();test_disband();test_absorb();test_corps_and_people();test_base_owner();test_scenario_file();test_fields_and_new_force();
     test_numbers();test_people_v5();test_definitions();test_transfer_and_brush();test_search();test_v6();test_geo();test_v8();test_v9();test_v10();test_corps_v11();test_posts_v11();test_corps_move_v11();test_local379();
     printf("{\"fixture\":\"scenario_editor\",\"checks\":%d,\"failures\":%d}\n",checks,failures);

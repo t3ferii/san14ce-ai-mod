@@ -3,17 +3,14 @@
 // Hooks: owner "trait_hover" rows of layout_registry.h (152 vtable slots + 4 duel 930D20 call sites), registered through
 // layout_client::vt/call in one Transaction (all or nothing). All judgement / game calls happen inside those hooks, i.e. on the
 // game's own UI thread; activation only registers. Pure decisions come from trait_hover_profile.h (namespace thp, fixture-tested).
-// Included by native_split_install.inl (SPLIT_MODPACK), after native_battle_deaths.inl and before native_traits9.inl.
+// SAN14F_tactics.dll (s62c, 2026-12-16). The switch, the peer decision and the start check's place are the hub's (trait_hover_stage.h); the two
+// peer flags read here come from there (package_tactics.cpp).
 #include <vector>
 #include <string>
 #include <algorithm>
 #include <cstring>
 #include <cstdint>
 #include "trait_hover_profile.h"
-// Internal flags (no settings, no new ini keys). trait_hover_off: a guard/prepare/install failure switches only this feature off.
-// trait_hover_yield: a same-function peer (R1 ModPack TraitHover) owns the tooltips (native_split_install.inl split_layout_yield).
-static bool trait_hover_off,trait_hover_yield;
-static bool trait_hover_wanted() {return mod_features.tooltip_collab && !trait_hover_off && !trait_hover_yield;}
 namespace trait_hover {
 using ThSlot=uint64_t(__fastcall *)(Obj,uint64_t,uint64_t,uint64_t);
 using DuelFn=uint64_t(__fastcall *)(Obj,unsigned,const wchar_t *,uint64_t);
@@ -406,13 +403,13 @@ static ThSlot pick_next(Obj self,thp::SlotKind kind,unsigned original) {
     return next_or<ThSlot>(row>=0?next_row[row]:nullptr,original);
 }
 static void bootstrap_seh() {
-    __try {SAN14ModpackCollabBootstrap();} __except(EXCEPTION_EXECUTE_HANDLER) {note_fault(0x18,GetExceptionCode());}
+    __try {services::collab_bootstrap();} __except(EXCEPTION_EXECUTE_HANDLER) {note_fault(0x18,GetExceptionCode());}
 }
 // collab unlock sweep (3.8): once, before the first judgement, so unlocked traits pass 32F500
 static void first_tick() {
     static volatile LONG once;
     if(InterlockedCompareExchange(&once,1,0))return;
-    if(mod_features.tooltip_collab && !modpack_yield_collab) {
+    if(mod_features.tooltip_collab && !modpack_yield_collab && services::collab_bootstrap) {   // null = SAN14F_modpack.dll is not there
         bootstrap_seh();
         log_event("trait_hover_collab_bootstrap",1,0,0);
     }
@@ -644,4 +641,4 @@ static bool install() {
 }
 }   // namespace trait_hover
 static bool trait_hover_guards_ok() {return trait_hover::guards_ok();}
-static bool trait_hover_install() {return trait_hover::install();}
+[[maybe_unused]] static bool trait_hover_install() {return trait_hover::install();}

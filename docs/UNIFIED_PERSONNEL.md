@@ -2,7 +2,7 @@
 
 현재 배포에 포함된 시험 기능이며 설치기 기본값은 `[officer_ui] unified=0`이다. 편의 묶음이 필요하다. 아래 구현과 검사 이력은 실제 게임의 최종 배치·입력·저장 검증 완료를 뜻하지 않는다. 최신 설치 상태.
 
-통합 인사, 일괄 작업, 플레이어 출진창 전법 우선순위는 모두 `SAN14_Convenience.dll` 소유다. 로더와 전투 DLL의 실행 코드(.text)는 기존 설치본과 일치한다.
+통합 인사와 일괄 작업은 `SAN14F_personnel.dll`, 플레이어 출진창 전법 우선순위는 `SAN14F_tactics.dll`에 있다(2026-12-16부터. 아래 검사·설치 기록은 옮기기 전의 것이다). 로더와 전투 DLL의 실행 코드(.text)는 기존 설치본과 일치한다.
 
 진입 버튼만 무술대회 v30의 화면 출력 방식을 참고해 게임의 D3D11 뒷버퍼에 그린다. 버튼 크기의 작은 텍스처를 재사용하고 크기·강조 상태가 바뀔 때만 다시 만든다. 전체 화면이나 무장 목록을 별도 UI로 만들지 않는다. 창모드의 여백·해상도·클라이언트 좌표 변환을 처리한다.
 
@@ -54,4 +54,4 @@
 
 실제 게임의 버튼 표시·12개 탭 배치·문자 입력·키보드/컨트롤러 동작, 일괄 명령의 실제 소비·진행 결과, 집단/관계/임무의 저장 재로드는 확인 전이다. 네이티브 호출 ABI와 모의 검사는 원작 렌더링 확인을 대신하지 않는다. 원작의 의형제 후보 제약 전체와 교역 화면의 해금 조건 전체를 복제했다고 보장하지 않는다. 개발 후보와 실제 게임 검증 완료를 구분한다.
 
-검사: `tools/check_feature.ps1 -Feature unified-personnel -List` 및 `-Build`. 공통 adapter 검사 선택은 `-Feature core -List`, 세 DLL 회귀 경로는 `-Feature dll-split -List`.
+검사: `tools/check_feature.ps1 -Feature unified-personnel -List` 및 `-Build`. 공통 adapter 검사 선택은 `-Feature core -List`, 전체 DLL 회귀 경로는 `-Feature dll-split -List`.

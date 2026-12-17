@@ -1264,12 +1264,19 @@ static bool publish() { COST_SCOPE("route_hook:publish");
     if (ok && mod_features.path_wall_siege) log_event("path_wall_siege_installed", 1, mod_features.wall_age_pick ? 1u : 0u, mod_features.wall_hold_chase ? 1u : 0u);
     return ok;
 }
+// compat1211-25: the title-screen mod window changed morale / neutral_wall. The flags publish chose follow the switches again, so an
+// installed route_hook never leaves path_wall / morale on their pre-route_hook paths (native_obstacles.inl, native_campaign_support.inl).
+static void relatch() {
+    if (!ready) return;
+    route_hook_morale = mod_features.morale; route_hook_breach = mod_features.path_wall; route_hook_hit = hit_wanted(); age_ready = age_wanted();
+    log_event("route_hook_relatch", route_hook_morale ? 1u : 0u, route_hook_breach ? 1u : 0u, (route_hook_hit ? 1u : 0u) | (age_ready ? 2u : 0u));
+}
 
 }   // namespace route_hook
 
 #if defined(SPLIT_COMBAT) && !defined(SPLIT_MODULE_FIXTURE)
 // docs/NEUTRAL_WALL_AGE.md A-2: the convenience sidecar asks once at install; nullptr = wrong version or both switches off.
-extern "C" __declspec(dllexport) WallAgeTable *__cdecl SAN14CombatWallAge(unsigned version) { COST_SCOPE("SAN14CombatWallAge");
+static WallAgeTable *__cdecl SAN14CombatWallAge(unsigned version) { COST_SCOPE("SAN14CombatWallAge");
     return version == kWallAgeVersion && route_hook::age_wanted() ? &route_hook::age_table : nullptr;
 }
 #endif

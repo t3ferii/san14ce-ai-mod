@@ -20,6 +20,12 @@
   "docs/MULTIPLAYER_DESIGN.md"
  ],
  "sources": [
+  "src/package_quick.cpp",
+  "src/package_core.h",
+  "src/package_save.h",
+  "src/core_ext_save.h",
+  "src/service_contracts.h",
+  "src/native_split_install.inl",
   "src/native_multiplay.inl",
   "src/multiplay_policy.h",
   "src/multiplay_dll.cpp",
@@ -88,7 +94,7 @@
    "key": "GA_2350F0",
    "kind": "jump",
    "via": "direct",
-   "dll": "convenience",
+   "dll": "SAN14F_quick",
    "owner": "multiplay",
    "len": 5,
    "policy": "refuse_if_changed",
@@ -98,7 +104,7 @@
    "key": "GA_235150",
    "kind": "jump",
    "via": "direct",
-   "dll": "convenience",
+   "dll": "SAN14F_quick",
    "owner": "multiplay",
    "len": 5,
    "policy": "refuse_if_changed",
@@ -108,7 +114,7 @@
    "key": "GA_330B50",
    "kind": "jump",
    "via": "direct",
-   "dll": "convenience",
+   "dll": "SAN14F_quick",
    "owner": "multiplay",
    "len": 5,
    "policy": "refuse_if_changed",
@@ -118,7 +124,7 @@
    "key": "GA_330B90",
    "kind": "jump",
    "via": "direct",
-   "dll": "convenience",
+   "dll": "SAN14F_quick",
    "owner": "multiplay",
    "len": 5,
    "policy": "refuse_if_changed",
@@ -128,7 +134,7 @@
    "key": "GA_D4D00",
    "kind": "jump",
    "via": "direct",
-   "dll": "convenience",
+   "dll": "SAN14F_quick",
    "owner": "multiplay",
    "len": 5,
    "policy": "refuse_if_changed",
@@ -138,7 +144,7 @@
    "key": "GA_D4D70",
    "kind": "jump",
    "via": "direct",
-   "dll": "convenience",
+   "dll": "SAN14F_quick",
    "owner": "multiplay",
    "len": 5,
    "policy": "refuse_if_changed",
@@ -153,7 +159,7 @@
     "cond": "defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)",
     "off_id": 97,
     "wanted": "mod_features.hotseat",
-    "install": "multiplay::install()",
+    "install": "package_rows::install(\"multiplay\")",
     "refused": "split_disable(mod_features.hotseat,97)",
     "after": [
      "auto_commands"
@@ -161,17 +167,7 @@
     "seq": 415
    }
   ],
-  "subscriptions": [
-   {
-    "service": "sidecars",
-    "owner": "multiplay",
-    "kind": "add",
-    "order": 100,
-    "gate_order": 0,
-    "cond": "defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)",
-    "expr": "if(!merit_sidecars.add(&multiplay::sidecar_plugin,100))log_event(\"sidecar_slot_full\",100,0,0)"
-   }
-  ],
+  "subscriptions": [],
   "unity": [],
   "flags": []
  },

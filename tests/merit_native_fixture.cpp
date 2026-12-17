@@ -263,6 +263,7 @@ static void test_bindings() {
     enabled=0;expect(!merit_has(a,r2));enabled=1;
     free(records);for(Obj p:native) {slot(0x158,word(p,0x10),nullptr);free(p);}
 }
+#include "../src/package_save.h"
 #include "merit_save_fixture.inl"
 #include "merit_combat_fixture.inl"
 static std::wstring profile_label,original_biography=L"기존 관우 열전";
@@ -467,9 +468,12 @@ static void test_publication() {
     putptr(image,0x1416690,image+0x90ACC0);putptr(image,0x1416518,image+0x87ABC0);
     memcpy(image+GA(GA_7726B0),merit_dialog_bytes,sizeof(merit_dialog_bytes));
     memcpy(image+GA(GA_6DBAA0),merit_slot_bytes,5);memcpy(image+GA(GA_6C6810),merit_autofill_bytes,6);
-    MeritCode code;expect(merit_guards_match() && prepare_merit(code,relay) && code.dialog_ready && code.lock_ready && code.autofill_ready);
+    SaveHostCode host;expect(merit_save_guards_match() && prepare_save_host(host,relay) && publish_save_host(host) && image[0x3FA342]==0xE8);
+    expect(pointer(image,0x13E9A30)==reinterpret_cast<Obj>(&merit_save_host) && pointer(image,0x13E9188)==reinterpret_cast<Obj>(&merit_load_host));
+    MeritCode code;expect(merit_gameplay_guards_match() && prepare_merit(code,relay) && code.dialog_ready && code.lock_ready && code.autofill_ready);
     expect(!memcmp(relay+1120,merit_dialog_bytes,5) && pointer(relay+1120,11)==image+GA(GA_7726B0)+5);
-    // Lock stub: mov r9,rbp then jump to the wrapper; gate = prologue + jump back. Auto fill: six bytes, sixth patched byte NOP.
+    // Lock stub: mov r9,rbp then jump to the wrapper; gate = prologue + jump back. Auto fill: six-byte gate, 5-byte jump written
+    // (compat1210c: the sixth byte stays original, the shape IP 13번 MeritTraits accepts).
     expect(relay[1152]==0x49 && relay[1153]==0x89 && relay[1154]==0xE9 && pointer(relay+1155,6)==reinterpret_cast<Obj>(&merit_slot_states));
     expect(!memcmp(relay+1184,merit_slot_bytes,5) && pointer(relay+1184,11)==image+GA(GA_6DBAA0)+5);
     expect(!memcmp(relay+1248,merit_autofill_bytes,6) && pointer(relay+1248,12)==image+GA(GA_6C6810)+6);
@@ -483,21 +487,47 @@ static void test_publication() {
     expect(pointer(relay+928,13)==image+0x3589B7);
     expect(!memcmp(relay+992,merit_entries[7].bytes,5));
     expect(pointer(relay+992,11)==image+0x21CCC5);
-    expect(publish_merit(code) && code.links[10].published && image[GA(GA_7726B0)]==0xE9);
+    expect(publish_merit(code,false) && code.links[10].published && image[GA(GA_7726B0)]==0xE9);
     expect(code.links[11].published && image[GA(GA_6DBAA0)]==0xE9 && code.links[12].published && image[GA(GA_6C6810)]==0xE9 &&
-           image[GA(GA_6C6810)+5]==0x90);expect(pointer(image,0x13A9BF0)==reinterpret_cast<Obj>(&merit_person_read));
-    restore_merit(code);expect(merit_guards_match() && !memcmp(image+GA(GA_7726B0),merit_dialog_bytes,5));
+           image[GA(GA_6C6810)+5]==merit_autofill_bytes[5]);
+    // compat1210c: every merit entry gets only the 5-byte jump; bytes 5..size-1 stay original (no NOP padding).
+    for(const auto &e:merit_entries) {
+        expect(image[e.rva]==0xE9);
+        for(unsigned j=5;j<e.size;++j)expect(image[e.rva+j]==e.bytes[j]);
+    }expect(pointer(image,0x13A9BF0)==reinterpret_cast<Obj>(&merit_person_read));
+    restore_merit(code);expect(merit_gameplay_guards_match() && !memcmp(image+GA(GA_7726B0),merit_dialog_bytes,5));
+    // s61a: taking merit's links back leaves the save host in, and the other way round.
+    expect(image[0x3FA342]==0xE8 && pointer(image,0x13E9A30)==reinterpret_cast<Obj>(&merit_save_host));
+    restore_save_host(host);expect(merit_save_guards_match() && pointer(image,0x13E9A30)==image+0x50DD30);
     expect(!memcmp(image+GA(GA_6DBAA0),merit_slot_bytes,5) && !memcmp(image+GA(GA_6C6810),merit_autofill_bytes,6));
+    // s61b: the stage the convenience module asks (core.stage "merit"), with the stubs on this module's own page.
+    {
+        using namespace merit_parts;
+        expect(merit_stage_prepare(kGuards)==0 && !merit_stage_relay && image[merit_entries[0].rva]==merit_entries[0].bytes[0]);
+        expect(merit_stage_prepare(kLinks)==0 && merit_stage_relay && original_merit_has==reinterpret_cast<MeritHas>(merit_stage_relay+544));
+        MEMORY_BASIC_INFORMATION page={};expect(VirtualQuery(merit_stage_relay,&page,sizeof(page)) && page.Protect==PAGE_EXECUTE_READ);
+        expect(merit_stage_publish(kLinks|kIcPending)==0 && image[merit_entries[0].rva]==0xE9 && image[merit_entries[2].rva]==merit_entries[2].bytes[0] &&
+               image[GA(GA_6C6810)]==merit_autofill_bytes[0] && image[GA(GA_7726B0)]==0xE9);   // 1ED8F0 and 6C6810 wait
+        expect(merit_stage_publish(kLate)==0 && image[merit_entries[2].rva]==0xE9 && image[GA(GA_6C6810)]==0xE9);
+        expect(merit_stage_prepare(kGuards)==kGuards);   // the hooks in place are not the known bytes
+        Obj const kept=merit_stage_relay;
+        expect(merit_stage_publish(kScrollStop)==0 && merit_stage_publish(kRestore)==0 && merit_stage_prepare(kGuards|kLinks)==0 && merit_stage_relay==kept);
+        image[merit_entries[2].rva+10]^=1;   // the block changed after prepare: refused, and the take-back leaves the rest original
+        expect(merit_stage_publish(kLinks)==kLinks && merit_stage_publish(kRestore)==0 && image[merit_entries[0].rva]==merit_entries[0].bytes[0]);
+        image[merit_entries[2].rva+10]^=1;
+        image[merit_entries[1].rva]^=1;expect(merit_stage_prepare(kGuards|kLinks)==(kGuards|kLinks));image[merit_entries[1].rva]^=1;
+        expect(prepare_merit(code,relay));   // the wrappers' originals stand on the test's page again
+    }
     // Lock display and auto fill fail on their own: changed bytes switch only that part off.
     image[GA(GA_6DBAA0)+1]^=1;image[GA(GA_6C6810)+3]^=1;
-    {MeritCode other;expect(prepare_merit(other,relay) && other.dialog_ready && !other.lock_ready && !other.autofill_ready && publish_merit(other) &&
+    {MeritCode other;expect(prepare_merit(other,relay) && other.dialog_ready && !other.lock_ready && !other.autofill_ready && publish_merit(other,false) &&
                             other.links[10].published && image[GA(GA_6DBAA0)]==0x40 && image[GA(GA_6C6810)]==0x40);restore_merit(other);}
     image[GA(GA_6DBAA0)+1]^=1;image[GA(GA_6C6810)+3]^=1;
     // The dialog hook fails on its own: changed bytes there keep every other merit hook installed.
-    image[GA(GA_7726B0)+1]^=1;{MeritCode other;expect(prepare_merit(other,relay) && !other.dialog_ready && publish_merit(other) && image[GA(GA_7726B0)]==0x40);restore_merit(other);}
+    image[GA(GA_7726B0)+1]^=1;{MeritCode other;expect(prepare_merit(other,relay) && !other.dialog_ready && publish_merit(other,false) && image[GA(GA_7726B0)]==0x40);restore_merit(other);}
     image[GA(GA_7726B0)+1]^=1;
     expect(prepare_merit(code,relay));image[merit_entries[2].rva+10]^=1;
-    expect(!publish_merit(code));restore_merit(code);
+    expect(!publish_merit(code,false));restore_merit(code);
     expect(!memcmp(image+merit_entries[0].rva,merit_entries[0].bytes,5));
     image=saved;VirtualFree(memory,0,MEM_RELEASE);
 }

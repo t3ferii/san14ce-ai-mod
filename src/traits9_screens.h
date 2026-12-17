@@ -98,4 +98,11 @@ inline bool unit_tab(unsigned u,const Rect *first,const Rect *second,int &x,int 
     y=static_cast<int>(u>>1)*pitch+y0;
     return true;
 }
+// 갱신 함수가 u번째 칸에 글자를 쓰기 직전(s67, refactor1214-41). 글자 노드는 두 벌이다: 화면에 뜬 글자(+0x2CC)와 다음에 그릴 글자(+0x2D0).
+// 폭이 바뀌면 원작(ACFEF0)이 뜬 글자를 다음 글자 자리에 다시 써 넣으므로, 폭을 바꾼 뒤에는 이번에 쓴 글자를 다시 써야 한다.
+// resize(1 = 원작 1열, 2 = 2열)는 폭을 하나라도 건드렸는지 돌려주고, again(k)은 이번 채우기에서 k번째 칸에 쓴 글자를 다시 쓴다.
+template<class Resize,class Again> inline void unit_before_text(unsigned u,Resize resize,Again again) {
+    if(u==0)resize(1);
+    else if(u==5 && resize(2))for(unsigned k=0;k<5;++k)again(k);
+}
 }   // namespace t9s

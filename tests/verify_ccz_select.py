@@ -13,16 +13,19 @@ count of applied records: a build whose DLL keeps traits9 off gets no nine-slot 
 KTIDs must stay original). local10 (2026-11-06, docs/HISTORY.md 4.1): traits9 is table-id based and ON in both builds, so
 0x6AD06F53 now applies the same 14/11 records as 0x6A983C25 (Get-GameBuildLayoutOff returns nothing).
 """
+import sys as _s14sys;_s14sys.path.insert(0,str(__import__('pathlib').Path(__file__).resolve().parents[1]/'tools'));from san14_paths import GAME,RUNTIME  # layout-sep 2026-12-11
 from pathlib import Path
 import base64, hashlib, json, re, shutil, struct, subprocess, tempfile, sys
 
 P=Path(__file__).resolve().parents[1]
-G=P.parent
+G=GAME
 TRAITS9=(0x49F89AB3,0x7C471B31,0x9EA0EB77,0xF1D669AF)
 CCZ=(0x3DA1641D,0x757F1A41,0x5C046EA3)
 SPEED=(0x301526D7,0xFEA5F28C,0x40F993CE,0x454A1BCC)
 # build table: name, EXE TimeDateStamp, ScreenLayout records withheld by the DLL's traits9 gate
-BUILDS=(('1a4a447d',0x6AD06F53,False),('1fbe6be7',0x6A983C25,False))   # local10 2026-11-06: traits9 runs on both builds
+# v18.1 (user 2026-12-10 pub1210-2): the four nine-slot detail-tab records are never applied on any build (docs/V18_1_FIX.md 2);
+# the nine-slot code draws them at run time instead, so every build checks the withheld path.
+BUILDS=(('1a4a447d',0x6AD06F53,True),('1fbe6be7',0x6A983C25,True))
 
 def records(data):
     at=struct.unpack_from('<I',data,8)[0]; result=[]

@@ -1,6 +1,6 @@
 ﻿# 자동 내정과 1군단 범위
 
-`SAN14_Convenience.dll`의 `native_domestic.inl`이 담당한다. `[groups] convenience`와 `[domestic] domestic`을 켜면 컴퓨터 세력·플레이어의 2군단 이후에 균형 개발을 적용한다.
+`SAN14F_personnel.dll`의 `native_domestic.inl`이 담당한다(도시 틱 구동 훅은 `SAN14_Convenience.dll`). `[groups] convenience`와 `[domestic] domestic`을 켜면 컴퓨터 세력·플레이어의 2군단 이후에 균형 개발을 적용한다.
 
 | 대상 | 균형 개발 | 자동 임명 명령서 비용 0 | 명품 AI 배분 |
 |---|---|---|---|
@@ -14,4 +14,4 @@
 
 부상 후보·명품 배분·본초학은 같은 틱에 있어도 별도 스위치와 대상 검사를 사용한다. `population`은 별도 월간 인구 증가 4배다. 지역담당관 초상화/개성은 [표시 전용 기능](REGION_OFFICERS.md)이다.
 
-근거: `src/native_domestic.inl`, `src/native_awards.inl`, `src/native_adapter.cpp`, `src/native_split_install.inl`, `distribution/FeatureSelect.ps1`. 검사: `check_feature.ps1 -Feature domestic -List`; 공통 연결 변경은 core/dll-split 추가. 실제 각 군단의 진행 결과는 파일/fixture 검사와 구별한다.
+근거: `src/native_domestic.inl`, `src/native_awards.inl`, `src/package_personnel.cpp`, `src/native_split_install.inl`, `distribution/FeatureSelect.ps1`. 검사: `check_feature.ps1 -Feature domestic -List`; 공통 연결 변경은 core/dll-split 추가. 실제 각 군단의 진행 결과는 파일/fixture 검사와 구별한다.

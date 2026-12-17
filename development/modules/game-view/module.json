@@ -1,0 +1,53 @@
+{
+ "schema": 2,
+ "id": "game-view",
+ "title": "game-view",
+ "host": "tool",
+ "build": "none",
+ "status": "active",
+ "hub": true,
+ "alias_of": "",
+ "depends": [],
+ "conflicts": [],
+ "owns": [
+  "src/game_view.h",
+  "tests/game_view_fixture.cpp",
+  "tools/build_game_view_fixture.ps1",
+  "tools/gen_game_view.py",
+  "development/game_view.json",
+  "development/grand_library/lock.json",
+  "development/grand_library/structs_extract.json"
+ ],
+ "sources": [
+  "src/game_view.h",
+  "tools/gen_game_view.py",
+  "tests/game_view_fixture.cpp",
+  "tools/build_game_view_fixture.ps1",
+  "development/game_view.json",
+  "development/grand_library/lock.json",
+  "development/grand_library/structs_extract.json",
+  "docs/GAME_VIEW.md"
+ ],
+ "tests": [
+  "game-view"
+ ],
+ "hook_owners": [],
+ "checks": [
+  "game-view"
+ ],
+ "ini": [],
+ "installer": {
+  "items": []
+ },
+ "ui": [],
+ "provides": [],
+ "uses": [],
+ "hooks": [],
+ "registry": {
+  "rows": [],
+  "subscriptions": [],
+  "unity": [],
+  "flags": []
+ },
+ "notes": ""
+}

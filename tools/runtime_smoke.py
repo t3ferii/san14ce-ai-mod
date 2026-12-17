@@ -16,6 +16,7 @@ A run = the lines from a `day=-1` block (start-up, before any game day) to the n
 Exit code 0 = no problem found, 1 = items to check, 2 = usage / missing data. docs/RUNTIME_SMOKE.md says what to play.
 """
 from __future__ import annotations
+import sys as _s14sys,os as _s14os;_s14sys.path.insert(0,_s14os.path.dirname(_s14os.path.abspath(__file__)));from san14_paths import GAME as _S14_GAME  # layout-sep 2026-12-11
 
 import argparse
 import datetime as dt
@@ -25,11 +26,13 @@ import sys
 from collections import Counter
 from pathlib import Path
 
+import log_runs  # tools/ is on sys.path (line above)
+
 PROJECT = Path(__file__).resolve().parents[1]
-GAME = PROJECT.parent
+GAME = _S14_GAME
 LOGS = {'conv': ('SAN14_AITactics.old.log', 'SAN14_AITactics.log'), 'combat': ('SAN14_CombatAI.old.log', 'SAN14_CombatAI.log')}
 BASELINE = PROJECT / 'data/diagnostics/smoke_baseline.json'
-LINE = re.compile(r'^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) day=(-?\d+) thread=\d+ (\S+) army=(\S+) value=(\S+)')
+LINE = re.compile(r'^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) day=(-?\d+) thread=(\d+) (\S+) army=(\S+) value=(\S+)')
 START_EVENTS = re.compile(r'(_installed|_registered|_ready|_published|_link|_on|_hook|_hooks_installed|_enabled|_source)$')
 EXC = re.compile(r'^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) day=(-?\d+) thread=\d+ (native_exception_first_chance)')
 # timing / profiling counters and per-run identifiers (thread ids, costs) change every run: not compared
@@ -43,6 +46,26 @@ EXPECTED = {
     'season_tiles_engine_off': 'local194: logged only when 4계절 tiles are on but the season rules cannot run',
 }
 
+# Names FAIL matches that record a decision or a count, not an error (2026-12-16, user 「어제도 있었던 신호면 고쳐야지. 문제 없는데 계속뜨는거야?」).
+# Each was read in the source; a rise is listed under 확인할 차이, never as 문제. selftest: every name is still logged by src/.
+DECISIONS = {
+    'combat:sortie_power_small_unavailable': '모드 편성 조건(장수·병력·칸·금)이 안 돼 원작 계획이 그대로 나감',
+    'combat:sortie_split_unavailable': '4만 편성 조건이 안 돼 다음 편성이나 원작 계획으로 넘어감',
+    'combat:sortie_split_big_unavailable': '2만 한 부대 인수 편성 조건이 안 됨',
+    'combat:sortie_big_refused': '2만 이상 단일 출진을 모드가 편성하지 못해 그 명령을 막음(규칙)',
+    'combat:saturated_unavailable': '병력이 찬 성에서 보낼 목표나 편성이 없음',
+    'combat:retake_failed': '수복 부대를 낼 조건이 안 됨',
+    'combat:retake_cut_line_refused': '병참 단절 선 명령을 원작이 거절해 다른 일로 넘어감',
+    'combat:detach_failed': '별동대를 낼 조건이 안 됨(이유 번호는 value)',
+    'combat:intercept_failed': '관문 요격 부대를 낼 조건이 안 됨',
+    'combat:helm_failed': '조타 요격 부대를 낼 조건이 안 됨',
+    'combat:build_refused_native': '모드가 지시하지 않은 컴퓨터 군사 시설 건설을 막음(규칙)',
+    'combat:corps_build_refused': '모드가 지시하지 않은 군단 건설을 막음(규칙)',
+    'conv:governor_search_refused': '태수의 탐색을 막음(personnel.governor_lead 규칙)',
+    'conv:path_fast_shadow_fail': '길 없는 표본 수 통계(날마다, 0이어도 찍힘)',
+    'conv:path_fast_kind_fail': '길 종류별 길 없음 횟수 통계',
+}
+
 
 def parse(side):
     """Yield (time, day, event, army, value) for every log line of one side, old file first."""
@@ -54,23 +77,17 @@ def parse(side):
             for line in f:
                 m = LINE.match(line)
                 if m:
-                    yield m.group(1), int(m.group(2)), m.group(3), m.group(4), m.group(5)
+                    yield m.group(1), int(m.group(2)), m.group(4), m.group(5), m.group(6), m.group(3)
                     continue
                 m = EXC.match(line)
                 if m:   # crash diagnostic lines have their own format (src/native_crash_diagnostic.inl)
-                    yield m.group(1), int(m.group(2)), m.group(3), '', ''
+                    yield m.group(1), int(m.group(2)), m.group(3), '', '', ''
 
 
 def sessions(side):
-    out, cur, prev = [], None, None
-    for rec in parse(side):
-        if rec[1] == -1 and prev != -1:
-            cur = {'start': rec[0], 'lines': []}
-            out.append(cur)
-        if cur is not None:
-            cur['lines'].append(rec)
-        prev = rec[1]
-    return out
+    # a run also ends at a second game start inside one start-up block (tools/log_runs.py: a start that loaded no save)
+    runs = log_runs.split(list(parse(side)), lambda r: r[1], lambda r: r[2], lambda r: r[3], lambda r: r[5])
+    return [{'start': run[0][0], 'lines': [r[:5] for r in run]} for run in runs]
 
 
 def versions():
@@ -195,6 +212,9 @@ def cmd_compare(a):
         b = base['failures'].get(key, 0)
         ev = key.split(':', 1)[1]
         if b == 0 or n > 2 * b + 5:
+            if key in DECISIONS:
+                review.append(f'판단 기록 늘어남: {key} {b}회 → {n}회 — {DECISIONS[key]}')
+                continue
             (review if ev in EXPECTED else problems).append(f'실패 신호: {key} {b}회 → {n}회' + (f' — 예상: {EXPECTED[ev]}' if ev in EXPECTED else ''))
 
     # 3. activity in the first N days (only when both runs cover the window)
@@ -218,10 +238,40 @@ def cmd_compare(a):
     return 1 if problems else 0
 
 
+def cmd_selftest(a):
+    src = '\n'.join(p.read_text(encoding='utf-8', errors='replace') for p in sorted((PROJECT / 'src').iterdir()) if p.suffix in ('.inl', '.h', '.cpp'))
+    for key in DECISIONS:
+        side, ev = key.split(':', 1)
+        assert side in LOGS and f'"{ev}"' in src, f'DECISIONS names an event the source no longer logs: {key}'
+        assert FAIL.search(ev) and ev not in EXPECTED, f'DECISIONS entry FAIL does not match (or is in EXPECTED too): {key}'
+    import contextlib, io, tempfile
+    def run(failures):
+        sig = {'start': 'b', 'version': 'x', 'startup': {}, 'activity': {}, 'days': [1, 5], 'window_days': 30}
+        with tempfile.TemporaryDirectory() as d:
+            base = Path(d) / 'b.json'
+            base.write_text(json.dumps({**sig, 'failures': {}}), encoding='utf-8')
+            old = globals()['pick']
+            globals()['pick'] = lambda index, days: {**sig, 'start': 'n', 'failures': failures}
+            out = io.StringIO()
+            try:
+                with contextlib.redirect_stdout(out):
+                    code = main(['compare', '--baseline', str(base)])
+            finally:
+                globals()['pick'] = old
+        return code, out.getvalue()
+    code, text = run({k: 1 for k in DECISIONS})
+    assert code == 0 and '문제 없음' in text and text.count('판단 기록 늘어남') == len(DECISIONS), text
+    for real in ('conv:layout_refused', 'combat:feature_off', 'conv:native_exception_first_chance', 'combat:some_new_unavailable'):
+        code, text = run({real: 1})
+        assert code == 1 and f'실패 신호: {real}' in text, (real, text)
+    print(f'runtime_smoke selftest ok: {len(DECISIONS)} decision records, real failures still stop')
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     sub = ap.add_subparsers(dest='cmd', required=True)
     sub.add_parser('sessions')
+    sub.add_parser('selftest')
     for name in ('snapshot', 'compare'):
         p = sub.add_parser(name)
         p.add_argument('--session', type=int, default=-1, help='run index from `sessions` (default: latest)')
@@ -231,7 +281,7 @@ def main(argv=None):
             p.add_argument('--limit', type=int, default=60)
             p.add_argument('--values', action='store_true', help='also list start-up value changes (second number; often thread ids or sizes)')
     a = ap.parse_args(argv)
-    return {'sessions': cmd_sessions, 'snapshot': cmd_snapshot, 'compare': cmd_compare}[a.cmd](a) or 0
+    return {'sessions': cmd_sessions, 'selftest': cmd_selftest, 'snapshot': cmd_snapshot, 'compare': cmd_compare}[a.cmd](a) or 0
 
 
 if __name__ == '__main__':

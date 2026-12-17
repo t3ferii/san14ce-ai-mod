@@ -28,7 +28,7 @@ reg=(src/'layout_registry.h').read_text(encoding='utf-8')
 body=reg[reg.index('const LayoutRow layout_rows[]'):reg.index('static const unsigned layout_row_count')]
 rows=[(m.group(1),m.group(2),int(m.group(3),16),int(m.group(4),16),m.group(5)) for m in
       re.finditer(r'\{"(\w+)",(LR_\w+),\s*0x([0-9A-Fa-f]+),\s*0x([0-9A-Fa-f]+),\s*([\w|]+)\}',body)]
-ok(len(rows)==400,'400 registry rows parsed (got %d)'%len(rows))   # 2026-12-10 local504 tactic_priority: -1 CALL 7CA732, +2 pick dialog slots 2/73; 2026-12-09 +1 tactic_priority pick limit CALL 7CA732; 2026-12-09 +1 award_board enter 1447270; 2026-12-09 +1 award_board (CStrategyItemState leave 1447278); 2026-12-08 +2 officer_filter (CALL 2C37B1 init, 2FD856 frame); 2026-12-08 +2 auto_buttons (player frame 44EDD1, 진행 44F281: 위임 창 UI timing); 2026-11-24 +3 multiplay (CStrategyState slot 5 13DA3E0, 세력상세 slots 79/81); 2026-11-22 -1 tactic_priority footer button CALL 7DE5BD (button moved to its own bottom-right pane); local283 +1 duel_multi bottom-bar owner (82AF0F); local237 +16 traits9_screens person detail tabs; local236 +66 traits9_screens (개성 9칸 범위 B); interop S7 (2026-11-16) +20 advisor_briefing state slots   # local166 +1 merit_save game-start guard (13EA960); User 2026-11-10 U35: +4 face_keep_portrait; local27 +1 layout_keep_wrap; local102 +10 normal-mode 설정3 rows; local105 +2 normal-mode frame and 확인; prior rows unchanged.
+ok(len(rows)==413,'413 registry rows parsed (got %d)'%len(rows))   # 2026-12-16 refactor1214-19 +3 layout_residue (prepare slots 1476F98, 14772C8, 13D9220); 2026-12-14 ui1214-3 +1 officer_filter tab call 2C2CA2; 2026-12-13 ui1213-59 +1 area-screen entry (1441898); 2026-12-13 ui1213-11 B panel: domestic_shortcut -3 city menu rows (143F528/1453938/1453970) +2 본성 leave/update (143F530/143F548); ui1213-14 -2 domestic_shortcut (child end 14501E0, parent update 14416A8: original flow after 결정); 2026-12-13 ui1213-12 +1 domestic_shortcut area update 14418B8; ui1213-1/2 +9 domestic_shortcut (2 CALL 76FC85/72B892, 7 VT); 2026-12-12 compat1212-13 +1 traits9 sortie list CALL 7D791F; 2026-12-10 local504 tactic_priority: -1 CALL 7CA732, +2 pick dialog slots 2/73; 2026-12-09 +1 tactic_priority pick limit CALL 7CA732; 2026-12-09 +1 award_board enter 1447270; 2026-12-09 +1 award_board (CStrategyItemState leave 1447278); 2026-12-08 +2 officer_filter (CALL 2C37B1 init, 2FD856 frame); 2026-12-08 +2 auto_buttons (player frame 44EDD1, 진행 44F281: 위임 창 UI timing); 2026-11-24 +3 multiplay (CStrategyState slot 5 13DA3E0, 세력상세 slots 79/81); 2026-11-22 -1 tactic_priority footer button CALL 7DE5BD (button moved to its own bottom-right pane); local283 +1 duel_multi bottom-bar owner (82AF0F); local237 +16 traits9_screens person detail tabs; local236 +66 traits9_screens (개성 9칸 범위 B); interop S7 (2026-11-16) +20 advisor_briefing state slots   # local166 +1 merit_save game-start guard (13EA960); User 2026-11-10 U35: +4 face_keep_portrait; local27 +1 layout_keep_wrap; local102 +10 normal-mode 설정3 rows; local105 +2 normal-mode frame and 확인; prior rows unchanged.
 # 1. exe
 for owner,kind,rva,orig,flags in rows:
     if kind=='LR_VT':
@@ -85,8 +85,17 @@ ok(wl_rvas=={0x1476FE0,0x139D378,0x139D390,0x139D368,0x139CA08,0x139CA20,0x139C9
 sprites=(src/'native_ccz_sprites.inl').read_text(encoding='utf-8');ccz=(src/'ccz_module.cpp').read_text(encoding='utf-8')
 ok('layout_client::vt(kSubmitSlot' in sprites and 'native_ccz_sprites.inl' in ccz,'13A03D0 is registered by code compiled into SAN14_CCZ.dll')
 conv=(src/'module_unity_convenience.inl').read_text(encoding='utf-8')   # W5: the convenience root's generated include list (development/module_registry.json unity)
+relay={e['slot'] for e in json.loads((src.parent/'development/package_boundary.json').read_text(encoding='utf-8')).get('relay_entries',[])}
+client=(src/'native_layout_client.inl').read_text(encoding='utf-8');hub=(src/'native_split_install.inl').read_text(encoding='utf-8')
 for name,rva in (('native_speed_buttons.inl',0x1476FE0),('native_region_officers.inl',0x139D378),('native_merit_links.inl',0x1416690)):
-    ok('#include "%s"'%name in conv,'%s is compiled into SAN14_Convenience.dll'%name)
+    # s56a (docs/PACKAGE_RULES.md 1.9): a feature package compiles the module, and the slot holds a relay entry of SAN14_Convenience.dll. Its
+    # client asks for the entry on every NEED_WHITELIST row, the convenience module hands out its own functions, and the slot is named.
+    # s61b: asked first, since the convenience root's list may keep a moved module for its split fixtures (cond SPLIT_MODULE_FIXTURE).
+    pack=[p for p in sorted(src.glob('package_*.cpp')) if '#include "%s"'%name in p.read_text(encoding='utf-8')]
+    if not pack and '#include "%s"'%name in conv:ok(True,'%s is compiled into SAN14_Convenience.dll'%name);continue
+    ok(len(pack)==1,'%s is compiled into SAN14_Convenience.dll or one SAN14F_ package'%name)
+    ok('%s:GA_%X'%(next(o for o,r in wl if r==rva),rva) in relay,'%X: the slot is named in package_boundary.json relay_entries'%rva)
+    ok('LAYOUT_NEED_WHITELIST' in client and 'package_layout::entry(' in client and 'package_entry::take(slot' in hub,'%X: the package client takes the convenience relay entry'%rva)
 # 5. converted modules do not patch their UI hooks themselves
 direct=re.compile(r'\b(prepare_link|call_prepare|call_publish|publish_link|patch_pointer|restore_pointer|replace_code16|modpack_write)\s*\(')
 for name in ('native_speed_buttons.inl','native_lord_change.inl','native_officer_filter.inl','native_region_officers.inl','native_ccz_title.inl','native_ccz_sprites.inl',
@@ -101,7 +110,7 @@ for name in ('native_speed_buttons.inl','native_lord_change.inl','native_officer
     # those are independent uses of a game function, not the replaced call of a registered site.
     ok(not re.search(r'fn<[^>]*>\(0x(930D20|7FA230|6566E0|86C570)\)',text) or name in ('native_layout_wait.inl','native_damage_preview.inl'),name+': no direct call of a chained original')
 trait=(src/'native_traits9.inl').read_text(encoding='utf-8')
-ok('layout_client::span("traits9"' in trait and 'layout_client::bytes("traits9"' in trait and 'captive_site' not in trait and 'layout_client::call(' not in trait,'traits9 patches go through the manager (no captive CALL hook left)')
+ok('layout_client::span("traits9"' in trait and 'layout_client::bytes("traits9"' in trait and 'captive_site' not in trait and trait.count('layout_client::call(')==1 and 'reinterpret_cast<void *>(&traits9_sortie_build)' in trait,'traits9 patches go through the manager (no captive CALL hook left; only the compat1212-13 sortie list CALL)')
 bd=src/'native_battle_deaths.inl'
 ok(bd.exists() and 'layout_client::span(layout_battle_deaths_span.owner' in bd.read_text(encoding='utf-8'),'battle_deaths 295C5F branch is registered as a span through the manager (needs S4 source)')
 ok('layout_client::block(layout_mediation_row.owner' in (src/'native_mediation_plus.inl').read_text(encoding='utf-8'),'70E9C1 registered as a block hook')

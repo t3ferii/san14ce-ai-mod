@@ -47,6 +47,22 @@ static Obj __fastcall sortie_mock_group(GameList *list) {
     return group;
 }
 static Obj __fastcall sortie_mock_origin(Obj) {return sortie_city;}
+static Obj __fastcall sortie_mock_home(Obj,unsigned) {return sortie_city;}
+static Obj ijok_bases[52];static unsigned ijok_friend_asks;static unsigned char ijok_friendship;static int ijok_hostility=1;
+static Obj __fastcall ijok_mock_base(Obj,unsigned id) {return id<52?ijok_bases[id]:nullptr;}
+static Obj __fastcall ijok_mock_owner(Obj base) {return table(0xDF30,base[0x150],51);}
+static unsigned __fastcall ijok_mock_hex(Obj base) {return word(base,0x2A);}
+static unsigned char __fastcall ijok_mock_friend(Obj,Obj) {++ijok_friend_asks;return ijok_friendship;}
+static int __fastcall ijok_mock_hostile(unsigned a,unsigned b) {return a!=b && ijok_hostility;}
+// refactor1214-52: the condition callback slot 1B98D10 with the original, the tribe mod's function or a stranger's in it
+static unsigned ijok_slot_calls[3],ijok_slot_ticks;static bool ijok_slot_args;
+static uint64_t ijok_slot_answer(unsigned who,unsigned op,unsigned char negate,Obj entity,int *args,int count) {
+    ++ijok_slot_calls[who];ijok_slot_args=op==0x4C && negate==1 && entity==reinterpret_cast<Obj>(0x77) && args && args[0]==5 && count==3;return 0x10u+who;
+}
+static uint64_t __fastcall ijok_slot_original(unsigned op,unsigned char n,Obj,Obj e,int *a,int c) {return ijok_slot_answer(0,op,n,e,a,c);}
+static uint64_t __fastcall ijok_slot_peer(unsigned op,unsigned char n,Obj,Obj e,int *a,int c) {return ijok_slot_answer(1,op,n,e,a,c);}
+static uint64_t __fastcall ijok_slot_stranger(unsigned op,unsigned char n,Obj,Obj e,int *a,int c) {return ijok_slot_answer(2,op,n,e,a,c);}
+static Obj __fastcall ijok_slot_blackboard(Obj) {++ijok_slot_ticks;return nullptr;}   // the daily tick asks for it first
 static void __fastcall sortie_mock_join(Obj army,unsigned group) {put16(army,0x58,group);}
 static unsigned __fastcall sortie_mock_goal_hex(Obj) {return 25350;}
 static float __fastcall sortie_mock_power(Obj army) {return static_cast<float>(word(army,0x16));}
@@ -320,6 +336,119 @@ static void sortie_tests() {
     check(sortie_last_command[3]==9 && sortie_last_command[2]==8000 && command[2]==20000,"final gate retains native siege choice with eight thousand limit and immutable input");
     put16(goal,0x4E,1);sortie_planner_node=nullptr;sortie_people[0][0xE0]=1;sortie_dispatch(command,1);sortie_people[0][0xE0]=2;check(sortie_last_command[3]==9,"direct player district dispatcher is untouched");
     check(sortie_last_command[2]==20000,"direct human command keeps native siege soldiers");
+    {   // [combat] tribe_full_sortie (refactor1214-50, user 2026-12-16 「세력이 이민족일때만 적용해 다른 컴퓨터군단에는 적용하면 안돼」)
+        using tribe_sortie::order;using tribe_sortie::soldiers;
+        check(order(true,7,27) && !order(false,7,27) && !order(true,4,5) && !order(true,5,6) && !order(true,7,5) && !order(true,11,27),
+              "tribe sortie: only a tribe officer sent against an army");
+        check(soldiers(1500,20000,300000)==20000 && soldiers(4000,12000,300000)==12000 && soldiers(4000,25000,300000)==20000,
+              "tribe sortie: what the commander leads, at most 20,000");
+        check(soldiers(1500,20000,30000)==10000 && soldiers(1500,20000,20000)==1500 && soldiers(3000,20000,22000)==3000 && soldiers(1000,0,300000)==1000,
+              "tribe sortie: the base keeps 20,000 and the original number is never lowered");
+        const bool saved_key=mod_features.tribe_full_sortie;const unsigned saved_home=dword(sortie_city,0x3C),saved_leads=dword(sortie_people[0],0x1D0);
+        const unsigned saved_issued=sortie_issued;const Obj saved_own=table(0xDF30,2,51),tribe_slot=table(0xDF30,49,51),bandit_slot=table(0xDF30,51,51);
+        Obj own=object(1);slot(0xDF30,2,own);   // mock_person_force answers slot 2
+        const unsigned saved_base=word(sortie_people[0],0xE2);const auto saved_lookup=functions[0x32E3B0];
+        put16(sortie_people[0],0xE2,word(sortie_city,0x4E));BIND(0x32E3B0,sortie_mock_home);   // the officer stands in sortie_city
+        unsigned react[30]={};react[0]=200;react[2]=1500;react[3]=14;react[4]=11;react[13]=7;react[14]=27;react[15]=60;
+        auto sent=[&](unsigned *c)->unsigned {
+            *reinterpret_cast<unsigned *>(sortie_city+0x3C)=300000;sortie_fail_at=1;sortie_issued=0;
+            memset(sortie_last_command,0,sizeof(sortie_last_command));sortie_dispatch(c,1);sortie_fail_at=0;return sortie_last_command[2];
+        };
+        *reinterpret_cast<unsigned *>(sortie_people[0]+0x1D0)=20000;
+        slot(0xDF30,49,own);   // the officer's force is 산월 now
+        mod_features.tribe_full_sortie=true;
+        check(sent(react)==20000 && react[2]==1500 && sortie_last_command[0]==200 && sortie_last_command[3]==14 && sortie_last_command[15]==60,
+              "tribe sortie on: 20,000 leave on a private copy, the rest of the order is the original's");
+        unsigned castle[30]={};memcpy(castle,react,sizeof(castle));castle[13]=4;castle[14]=5;castle[15]=1;
+        check(sent(castle)==1500,"tribe sortie on: a castle attack keeps the original number");
+        mod_features.tribe_full_sortie=false;check(sent(react)==1500,"tribe sortie off = the original number");
+        mod_features.tribe_full_sortie=true;check(sent(react)==20000,"tribe sortie on again = the same as before");
+        slot(0xDF30,49,tribe_slot);slot(0xDF30,51,own);
+        sortie_people[0][0xE0]=1;   // an officer the sortie rules do not take (bandits, the player): the order passes as it is
+        check(sent(react)==1500,"tribe sortie: a force that is no tribe keeps the original number (bandits, player)");
+        sortie_people[0][0xE0]=2;check(sent(react)==1500,"tribe sortie: another computer force keeps the original number");
+        slot(0xDF30,51,bandit_slot);slot(0xDF30,2,saved_own);put16(sortie_people[0],0xE2,saved_base);functions[0x32E3B0]=saved_lookup;
+        mod_features.tribe_full_sortie=saved_key;*reinterpret_cast<unsigned *>(sortie_city+0x3C)=saved_home;
+        *reinterpret_cast<unsigned *>(sortie_people[0]+0x1D0)=saved_leads;sortie_issued=saved_issued;
+    }
+    {   // sam14 이민족 모드 (compat_ijok.h/.inl, refactor1214-48): nothing of ours changes unless that DLL runs and lets the computer attack
+        using namespace compat_ijok;
+        check(state_of({false,false,1,1,2,2})==kAbsent && mode_of({false,true,1,1,2,2})==0,"tribe mod absent: no change whatever the rest says");
+        check(state_of({true,true,0,0,0,2})==kWaiting && state_of({true,true,7,1,2,2})==kWaiting && mode_of({true,true,7,1,2,2})==0,"tribe mod not decided yet: our ban stands");
+        check(mode_of({true,true,1,1,2,0})==2 && mode_of({true,true,1,1,1,2})==1 && mode_of({true,true,1,1,0,2})==0 && mode_of({true,true,1,0,2,2})==0,"tribe mod running: its own answer, not its ini");
+        check(mode_of({true,true,3,1,2,2})==0 && state_of({true,true,6,0,0,2})==kRefused,"tribe mod that refused itself: our ban stands");
+        check(mode_of({true,false,0,0,0,2})==2 && mode_of({true,false,0,0,0,1})==1 && mode_of({true,false,0,0,0,0})==0,"another build of the tribe mod: its ini");
+        check(enough(95000,100000) && !enough(94999,100000) && enough(0xFFFFFFFFu,100000),"tribe castle: what leaves + 5,000 reaches the garrison");
+        const auto saved_lookup=functions[0x32E3B0],saved_owner=functions[0x22E3E0],saved_hex=functions[0x22F190],saved_hostile=functions[0x2CC630],saved_friend=functions[0x2AF940];
+        const bool saved_ban=mod_features.no_tribe_target;
+        BIND(0x32E3B0,ijok_mock_base);BIND(0x22E3E0,ijok_mock_owner);BIND(0x22F190,ijok_mock_hex);BIND(0x2AF940,ijok_mock_friend);BIND(0x2CC630,ijok_mock_hostile);
+        Obj saved_force[52]={};for(unsigned f:{2u,3u,46u,47u,48u,49u,50u}) {saved_force[f]=table(0xDF30,f,51);Obj o=object(f);putptr(o,0,pointer(player,0));slot(0xDF30,f,o);}   // the player force object has the id method
+        for(unsigned id=1;id<52;++id)ijok_bases[id]=nullptr;
+        for(unsigned id=47;id<=51;++id) {   // castles 47..51 of the forces 46..50, far from each other
+            Obj b=object(id);put16(b,0x4E,id);b[0x150]=static_cast<unsigned char>(id-1);put16(b,0x2A,20000+(id-47)*1000);*reinterpret_cast<unsigned *>(b+0x3C)=100000;ijok_bases[id]=b;
+        }
+        Obj own=object(60),gate=object(61);put16(own,0x4E,3);own[0x150]=2;ijok_bases[3]=own;free(gate);
+        mod_features.no_tribe_target=true;
+        Seen mod{true,true,1,1,2,2};
+        const unsigned at=20010;   // ten hexes from castle 47
+        check(no_tribe_target_on() && !compat_ijok::open(2,46) && !nearer_castle(2,3,at,200000,101),"without the tribe mod: ban on, no tribe castle, no tribe front");
+        seam=&mod;
+        check(!no_tribe_target_on(),"with it: the ban is off, the key stays as the player left it");
+        check(compat_ijok::open(2,46) && compat_ijok::open(2,50) && !compat_ijok::open(2,3) && !compat_ijok::open(2,51) && !compat_ijok::open(46,47) && !compat_ijok::open(51,46),"only forces 1..45 against the tribes 46..50");
+        check(nearer_castle(2,3,at,95000,101)==ijok_bases[47],"a castle within reach whose garrison the soldiers reach is picked");
+        check(!nearer_castle(2,3,at,94999,101),"too few soldiers: the ordinary target stands");
+        check(!nearer_castle(2,3,at,200000,10) && nearer_castle(2,3,at,200000,11)==ijok_bases[47],"only when nearer than the nearest enemy castle");
+        check(!nearer_castle(2,3,48400,200000,101),"no hex, no target");
+        table(0xDF30,46,51)[0x194]=3;check(!compat_ijok::open(2,46) && !nearer_castle(2,3,at,200000,101),"a tribe that depends on a force is left alone");table(0xDF30,46,51)[0x194]=0;
+        ijok_friendship=5;ijok_friend_asks=0;
+        check(compat_ijok::open(2,46) && ijok_friend_asks==0,"its mode 2 attacks close friends too");
+        mod.ai=1;check(!compat_ijok::open(2,46) && ijok_friend_asks==1,"its mode 1 leaves a close friend out");
+        ijok_friendship=4;check(compat_ijok::open(2,46),"its mode 1: less than close is open");mod.ai=2;
+        ijok_hostility=0;check(!nearer_castle(2,3,at,200000,101),"a truce holds");ijok_hostility=1;
+        {   // the player's own force never follows this
+            const Obj saved_player=player;player=table(0xDF30,2,51);const bool mine=player_force()==2;
+            check(mine && !compat_ijok::open(2,46) && !nearer_castle(2,3,at,200000,101),"the player's force is never sent");player=saved_player;
+        }
+        ijok_bases[47][0x150]=3;check(!nearer_castle(2,3,at,200000,101),"a castle that a force took is an ordinary one again");ijok_bases[47][0x150]=46;
+        {   // front: region 480 of city 3 borders region 481 on tribe land
+            Obj a=object(480),b=object(481),t=object(1),sa=table(0x6CAF0,480,500),sb=table(0x6CAF0,481,500),st=table(0xE270,48390,48399);
+            a[0x35]=3;a[0x66]=1;put16(a,0x56,481);put16(b,0x3A,48390);t[0x14]=46;slot(0x6CAF0,480,a);slot(0x6CAF0,481,b);slot(0xE270,48390,t);
+            check(trade_hire::front_city(3,2),"front: a city next to tribe land while the tribe mod runs");
+            seam=nullptr;check(!trade_hire::front_city(3,2),"front: the same city is no front without it");
+            t[0x14]=3;check(trade_hire::front_city(3,2),"front: an ordinary enemy border is one either way");
+            slot(0x6CAF0,480,sa);slot(0x6CAF0,481,sb);slot(0xE270,48390,st);free(a);free(b);free(t);
+        }
+        mod_features.no_tribe_target=false;seam=nullptr;check(!no_tribe_target_on(),"the player's own switch off stays off without the tribe mod");
+        {   // refactor1214-52: whoever took the condition callback first, the daily tick of the computer forces runs and nobody's function is lost
+            Obj memory=static_cast<Obj>(VirtualAlloc(nullptr,0x2790000,MEM_RESERVE|MEM_COMMIT,PAGE_READWRITE));check(memory!=nullptr,"slot memory");
+            void **cell=reinterpret_cast<void **>(memory+GA(GA_1B98D10));putptr(memory,0x2780F60,world());
+            const Obj saved_image=image;const auto saved_original=functions[0xC36A0],saved_board=functions[0x1137FF0];
+            const auto saved_features=mod_features;const auto saved_enabled=enabled;const int saved_day=fixture_day;
+            image=memory;BIND(0xC36A0,ijok_slot_original);BIND(0x1137FF0,ijok_slot_blackboard);
+            enabled=1;mod_features.saturated_departures=true;mod_features.ai_max_aggression=false;
+            Obj tree=object(62);int args[3]={5,0,0};
+            auto start=[&](void *first,const void *peer) {
+                bt_condition_state=0;bt_condition_next=nullptr;*cell=first;seam_code=peer;ijok_slot_calls[0]=ijok_slot_calls[1]=ijok_slot_calls[2]=ijok_slot_ticks=0;ijok_slot_args=false;
+                ++fixture_day;ensure_bt_condition();ensure_bt_condition();
+                return reinterpret_cast<BtCondition>(*cell)(0x4C,1,tree,reinterpret_cast<Obj>(0x77),args,3);   // as the game calls it
+            };
+            void *const original=image+GA(GA_C36A0),*const ours=reinterpret_cast<void *>(&bt_condition);
+            void *const peer=reinterpret_cast<void *>(&ijok_slot_peer),*const stranger=reinterpret_cast<void *>(&ijok_slot_stranger);
+            *cell=original;bt_condition_state=0;seam_code=nullptr;ensure_bt_condition();
+            check(*cell==ours && bt_condition_state==1 && !bt_condition_next,"callback slot: the original is replaced as before");
+            check(bt_condition(0x4C,1,nullptr,reinterpret_cast<Obj>(0x77),args,3)==0x10 && ijok_slot_calls[0]==1 && ijok_slot_args,"callback slot: without the tribe mod the original answers");
+            check(start(peer,peer)==0x11 && *cell==ours && bt_condition_state==1 && bt_condition_next==&ijok_slot_peer,"callback slot: the tribe mod was first, ours goes in front of its function");
+            check(ijok_slot_calls[1]==1 && !ijok_slot_calls[0] && ijok_slot_args && ijok_slot_ticks==1,"callback slot: the daily tick runs, the tribe mod's function gets the same arguments once");
+            check(start(stranger,peer)==0x12 && *cell==stranger && bt_condition_state==2 && !bt_condition_next && !ijok_slot_ticks,"callback slot: a stranger's function is left alone");
+            check(start(peer,nullptr)==0x11 && *cell==peer && bt_condition_state==2 && !bt_condition_next,"callback slot: the same function without the tribe mod is a stranger's");
+            *cell=nullptr;bt_condition_state=0;ensure_bt_condition();check(!*cell && !bt_condition_state,"callback slot: empty, asked again later");
+            bt_condition_state=0;bt_condition_next=nullptr;seam_code=nullptr;image=saved_image;functions[0xC36A0]=saved_original;functions[0x1137FF0]=saved_board;
+            mod_features=saved_features;enabled=saved_enabled;fixture_day=saved_day;free(tree);VirtualFree(memory,0,MEM_RELEASE);
+        }
+        mod_features.no_tribe_target=saved_ban;
+        for(unsigned f:{2u,3u,46u,47u,48u,49u,50u})slot(0xDF30,f,saved_force[f]);
+        functions[0x32E3B0]=saved_lookup;functions[0x22E3E0]=saved_owner;functions[0x22F190]=saved_hex;functions[0x2CC630]=saved_hostile;functions[0x2AF940]=saved_friend;
+    }
     {   // sortie_plan dry run (2026-10-21): native dispatches are counted and refused, nothing is issued.
         unsigned probe_command[30]={};probe_command[0]=200;probe_command[2]=12000;probe_command[3]=1;
         memset(sortie_last_command,0,sizeof(sortie_last_command));

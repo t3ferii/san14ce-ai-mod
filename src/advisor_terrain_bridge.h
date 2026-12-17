@@ -4,7 +4,7 @@
 // Requires row: terrain edit needs the report UI that arms a city.
 #include <stdint.h>
 namespace terrain_edit {
-inline void *advisor_city_pending=nullptr;
-inline void *advisor_area_pending=nullptr;
-inline uint64_t advisor_city_armed_ms=0;
+struct AdvisorCity {void *city,*area;uint64_t armed_ms;};   // the city the report opened and its main area; game thread only
+inline AdvisorCity advisor_city_cell={};   // both sides run in SAN14F_advisor.dll since s63c
+inline AdvisorCity *advisor_city() {return &advisor_city_cell;}
 }

@@ -2,7 +2,7 @@
 # Operates exclusively on newly created fixture files under build/.
 param([string]$Payload)
 $ErrorActionPreference='Stop'
-$taskProject=Split-Path -Parent $PSScriptRoot
+$taskProject=Split-Path -Parent $PSScriptRoot; . (Join-Path $PSScriptRoot '..\tools\San14Paths.ps1')   # layout-sep 2026-12-11
 if(-not $Payload){$Payload=Join-Path $taskProject 'build\input_package'}
 $taskGame=Join-Path $taskProject ('build\ccz_layout_fixture_'+[Guid]::NewGuid().ToString('N'))
 function Get-Digest([string]$Path){if(-not [IO.File]::Exists($Path)){return $null};$h=[Security.Cryptography.SHA256]::Create();try{return ([BitConverter]::ToString($h.ComputeHash([IO.File]::ReadAllBytes($Path)))).Replace('-','').ToLowerInvariant()}finally{$h.Dispose()}}
@@ -19,6 +19,8 @@ $patch | Add-Member -NotePropertyName Bytes -NotePropertyValue ([IO.File]::ReadA
 $patch | Add-Member -NotePropertyName Hash -NotePropertyValue $patch.bank_sha256
 $keys=@([uint32]0x3DA1641D,[uint32]0x757F1A41,[uint32]0x5C046EA3)
 $speedKeys=@([uint32]0x301526D7,[uint32]0xFEA5F28CL,[uint32]0x40F993CE,[uint32]0x454A1BCC)
+# compat1212-13: the speed atlas and its sprite table are never applied (통합패치 31번 owns 301526D7); popup and HUD stay ours.
+$speedArtKeys=@([uint32]0x301526D7,[uint32]0xFEA5F28CL)
 # local17: the two auto-command toggles own the main-screen records 0x24E16FBE/0x036BB544; their keys default off,
 # so a missing key keeps those records out. $on/$off turn them on to keep the CCZ/speed cases about CCZ/speed.
 $autoKeys=@([uint32]0x24E16FBE,[uint32]0x036BB544,[uint32]0x4478851E,[uint32]0x4ACE73EE)
@@ -27,13 +29,17 @@ $autoInBank=@($patch.records | Where-Object {$autoKeys -contains [uint32]$_.ktid
 $officerKeys=@([uint32]0xA3B4A82EL,[uint32]0xA8EDFDA8L,[uint32]0x52337EC8L)
 $officerInBank=@($patch.records | Where-Object {$officerKeys -contains [uint32]$_.ktid}).Count
 $total=@($patch.records).Count
+# v18.1 (user 2026-12-10 pub1210-2): the four nine-slot detail-tab records are never applied (docs/V18_1_FIX.md 2).
+$t9Keys=@([uint32]0x49F89AB3,[uint32]0x7C471B31,[uint32]0x9EA0EB77L,[uint32]0xF1D669AFL)
+$t9InBank=@($patch.records | Where-Object {$t9Keys -contains [uint32]$_.ktid}).Count
+$speedArtInBank=@($patch.records | Where-Object {$speedArtKeys -contains [uint32]$_.ktid}).Count
 $on=@{'groups.convenience'=1;'ccz.ccz_sprites'=1;'officer_ui.officer_filter'=1;'game_flow.auto_search'=1;'game_flow.auto_reward'=1}
 $off=@{'groups.convenience'=1;'ccz.ccz_sprites'=0;'officer_ui.officer_filter'=1;'game_flow.auto_search'=1;'game_flow.auto_reward'=1}
 $checks=0
 try {
     [void][IO.Directory]::CreateDirectory((Join-Path $taskGame '0002'))
     $path=Join-Path $taskGame '0002\ScreenLayout.rdb'
-    $base=Read-LayoutIndex ([IO.File]::ReadAllBytes((Join-Path (Split-Path -Parent $taskProject) '0002\ScreenLayout.rdb')))
+    $base=Read-LayoutIndex ([IO.File]::ReadAllBytes((Join-Path (Get-San14Game $taskProject) '0002\ScreenLayout.rdb')))
     foreach($r in $patch.records){$base.Entries[$base.ByKtid[[uint32]$r.ktid]]=[Convert]::FromBase64String($r.original_entry)}
     $original=Build-LayoutIndex $base
     Check ((Get-LayoutLocator $base.Entries[$base.ByKtid[[uint32]0x5C046EA3]]) -match ":0$") 'army original has no mod-bank locator'
@@ -49,60 +55,53 @@ try {
         $speed=$features['groups.convenience'] -and (-not $features.Contains('game_flow.speed_buttons') -or $features['game_flow.speed_buttons'])
         $auto=$features['groups.convenience'] -and (($features.Contains('game_flow.auto_search') -and $features['game_flow.auto_search']) -or ($features.Contains('game_flow.auto_reward') -and $features['game_flow.auto_reward']))
         $officer=$features['groups.convenience'] -and $features.Contains('officer_ui.officer_filter') -and $features['officer_ui.officer_filter']
-        $count=$total-$(if($active){0}else{3})-$(if($speed){0}else{4})-$(if($auto){0}else{$autoInBank})-$(if($officer){0}else{$officerInBank})
+        $count=$total-$t9InBank-$speedArtInBank-$(if($active){0}else{3})-$(if($speed){0}else{4-$speedArtInBank})-$(if($auto){0}else{$autoInBank})-$(if($officer){0}else{$officerInBank})
         Check ($plan.State.applied.Count -eq $count) 'selected layout count follows effective CCZ'
         $after=Read-LayoutIndex ([IO.File]::ReadAllBytes($path))
         foreach($r in $patch.records){
             $entry=$after.Entries[$after.ByKtid[[uint32]$r.ktid]]
-            if((-not $active -and $keys -contains [uint32]$r.ktid) -or (-not $speed -and $speedKeys -contains [uint32]$r.ktid) -or (-not $auto -and $autoKeys -contains [uint32]$r.ktid) -or (-not $officer -and $officerKeys -contains [uint32]$r.ktid)){Check (Same $entry ([Convert]::FromBase64String($r.original_entry))) 'CCZ OFF exact original entry'}
+            if(($t9Keys -contains [uint32]$r.ktid) -or ($speedArtKeys -contains [uint32]$r.ktid) -or (-not $active -and $keys -contains [uint32]$r.ktid) -or (-not $speed -and $speedKeys -contains [uint32]$r.ktid) -or (-not $auto -and $autoKeys -contains [uint32]$r.ktid) -or (-not $officer -and $officerKeys -contains [uint32]$r.ktid)){Check (Same $entry ([Convert]::FromBase64String($r.original_entry))) 'CCZ OFF exact original entry'}
             else{Check ((Get-LayoutLocator $entry) -eq (Get-LayoutTarget $r $plan.State.bank)) 'enabled/non-CCZ entry remains applied'}
         }
         $unchanged=$true
         foreach($k in $base.ByKtid.Keys){if(@($patch.records.ktid) -notcontains $k -and -not (Same $before.Entries[$before.ByKtid[$k]] $after.Entries[$after.ByKtid[$k]])){$unchanged=$false;break}}
         Check $unchanged 'every unrelated record preserved'
     }
-    # 2026-11-05 local3 (user): a build whose DLL keeps traits9 off (EXE TimeDateStamp 0x6AD06F53) gets no nine-slot records; the
-    # local2 -> local3 upgrade (records already applied) takes them back to the exact original entries; other builds keep all 14.
-    $t9Keys=@([uint32]0x49F89AB3,[uint32]0x7C471B31,[uint32]0x9EA0EB77L,[uint32]0xF1D669AFL)
+    # v18.1 (user 2026-12-10 pub1210-2): whatever the EXE build, the four nine-slot records stay original; an older install that
+    # applied all records (v18 and earlier) gets them back to the exact original entries on upgrade.
     $exe=Join-Path $taskGame 'SAN14CE_KO.exe'
     function Write-StubExe([uint32]$Stamp) {
         $stub=[byte[]]::new(0x200);$stub[0]=0x4D;$stub[1]=0x5A
         [BitConverter]::GetBytes([int]0x80).CopyTo($stub,0x3C);[BitConverter]::GetBytes([uint32]0x4550).CopyTo($stub,0x80);[BitConverter]::GetBytes($Stamp).CopyTo($stub,0x88)
         [IO.File]::WriteAllBytes($exe,$stub)
     }
-    # local18: since local10 no real build withholds traits9 ($taskBuildLayoutOff is empty), so the gate is exercised with a
-    # fixture-only stamp 0x7FFF0001; the current Steam build 0x6AD06F53 must apply every record.
-    $taskBuildLayoutOff['7FFF0001']=@('traits9')
-    foreach($case in @(@{Stamp=[uint32]0x7FFF0001;Applied=($total-4);Off=$true},@{Stamp=[uint32]0x6AD06F53;Applied=$total;Off=$false},@{Stamp=[uint32]0x6A983C25;Applied=$total;Off=$false})) {
+    foreach($stamp in @([uint32]0x6AD06F53,[uint32]0x6A983C25)) {
         Reset-Fixture $original
-        Write-StubExe $case.Stamp
+        Write-StubExe $stamp
         $plan=Get-TraitLayoutPlan $null $patch $true $on;Commit $plan
-        Check ($plan.State.applied.Count -eq $case.Applied) ('build gate applied count '+$case.Applied)
+        Check ($plan.State.applied.Count -eq ($total-$t9InBank-$speedArtInBank)) ('every build applies all but the nine-slot records '+$stamp)
         $idx=Read-LayoutIndex ([IO.File]::ReadAllBytes($path))
-        foreach($r in $patch.records | Where-Object {$t9Keys -contains [uint32]$_.ktid}) {
-            $e=$idx.Entries[$idx.ByKtid[[uint32]$r.ktid]]
-            if($case.Off){Check (Same $e ([Convert]::FromBase64String($r.original_entry))) 'traits9 record withheld on a build that keeps traits9 off'}
-            else{Check ((Get-LayoutLocator $e) -eq (Get-LayoutTarget $r $plan.State.bank)) 'traits9 record applied on the reference build'}
+        foreach($r in $patch.records | Where-Object {$t9Keys -contains [uint32]$_.ktid -or $speedArtKeys -contains [uint32]$_.ktid}) {
+            Check (Same $idx.Entries[$idx.ByKtid[[uint32]$r.ktid]] ([Convert]::FromBase64String($r.original_entry))) 'nine-slot record stays original'
         }
-        foreach($r in $patch.records | Where-Object {$t9Keys -notcontains [uint32]$_.ktid}) {
+        foreach($r in $patch.records | Where-Object {$t9Keys -notcontains [uint32]$_.ktid -and $speedArtKeys -notcontains [uint32]$_.ktid}) {
             Check ((Get-LayoutLocator $idx.Entries[$idx.ByKtid[[uint32]$r.ktid]]) -eq (Get-LayoutTarget $r $plan.State.bank)) 'other records stay applied whatever the build'
         }
     }
-    # upgrade: records applied under the reference build, then the new build is present
+    # upgrade from a v18-style install: every record (nine-slot ones included) applied at bank 30
     Reset-Fixture $original
-    Write-StubExe ([uint32]0x6A983C25)
-    $oldPlan=Get-TraitLayoutPlan $null $patch $true $on;Commit $oldPlan
-    $oldState=[pscustomobject]@{installed=$true;layout=[pscustomobject]$oldPlan.State}
-    Check ($oldPlan.State.applied.Count -eq $total) 'upgrade fixture starts with every record applied'
-    Write-StubExe ([uint32]0x7FFF0001)
+    $oldIdx=Read-LayoutIndex ([IO.File]::ReadAllBytes($path))
+    $oldSet=Set-TraitLayout $oldIdx $patch.records 30
+    [IO.File]::WriteAllBytes($path,(Build-LayoutIndex $oldIdx));[IO.File]::WriteAllBytes((Get-LayoutBankPath 30),$patch.Bytes)
+    Check ($oldSet.Applied.Count -eq $total) 'upgrade fixture starts with every record applied'
+    $oldState=[pscustomobject]@{installed=$true;layout=[pscustomobject]@{format=1;bank=30;bank_sha256=$patch.bank_sha256;applied=@($oldSet.Applied);previous_entries=@{}}}
     $newPlan=Get-TraitLayoutPlan $oldState $patch $true $on;Commit $newPlan
     $up=Read-LayoutIndex ([IO.File]::ReadAllBytes($path))
-    Check ($newPlan.State.applied.Count -eq ($total-4)) 'upgrade to the traits9-off build re-applies all but the four traits9 records'
-    foreach($r in $patch.records | Where-Object {$t9Keys -contains [uint32]$_.ktid}) {
+    Check ($newPlan.State.applied.Count -eq ($total-$t9InBank-$speedArtInBank)) 'upgrade re-applies all but the four nine-slot records'
+    foreach($r in $patch.records | Where-Object {$t9Keys -contains [uint32]$_.ktid -or $speedArtKeys -contains [uint32]$_.ktid}) {
         Check (Same $up.Entries[$up.ByKtid[[uint32]$r.ktid]] ([Convert]::FromBase64String($r.original_entry))) 'upgrade restores the exact original nine-slot entries'
     }
     [IO.File]::Delete($exe)
-    [void]$taskBuildLayoutOff.Remove('7FFF0001')
     # Master OFF restores the user's previous entries even while CCZ sprites stay enabled.
     Reset-Fixture $original
     $onPlan=Get-TraitLayoutPlan $null $patch $true $on;Commit $onPlan
@@ -170,7 +169,9 @@ try {
     $oldBin=Join-Path $taskProject 'build/public_v15_3_package/traits9_layout.bin'
     if(-not [IO.File]::Exists($oldBin)){$oldBin=Join-Path $taskProject 'updates/v15.3/files/AI_TacticsMod/build/input_package/traits9_layout.bin'}
     # local18: a worktree has no untracked build/updates folders; fall back to the main checkout beside it (read only).
-if(-not [IO.File]::Exists($oldBin)){$oldBin=Join-Path (Split-Path -Parent $taskProject) 'AI_TacticsMod/updates/v15.3/files/AI_TacticsMod/build/input_package/traits9_layout.bin'}
+if(-not [IO.File]::Exists($oldBin)){$oldBin=Join-Path (Get-San14Game $taskProject) 'AI_TacticsMod/updates/v15.3/files/AI_TacticsMod/build/input_package/traits9_layout.bin'}
+# 2026-12-11 dev root C:\SAN14Dev: the main checkout is a sibling folder, not under the game.
+if(-not [IO.File]::Exists($oldBin)){$oldBin=Join-Path (Split-Path -Parent $taskProject) 'AI_TacticsMod/build/public_v15_3_package/traits9_layout.bin'}
 if(-not [IO.File]::Exists($oldBin)){throw 'D fixture missing v15.3 bank'}
     Reset-Fixture (Build-LayoutIndex $c);[IO.File]::WriteAllBytes((Get-LayoutBankPath 28),[IO.File]::ReadAllBytes($oldBin))
     $plan=Get-TraitLayoutPlan ([pscustomobject]@{installed=$false}) $patch $false;Commit $plan
@@ -197,6 +198,51 @@ if(-not [IO.File]::Exists($oldBin)){throw 'D fixture missing v15.3 bank'}
     $plan=Get-TraitLayoutPlan ([pscustomobject]@{installed=$false}) $patch $false;Commit $plan
     $hAfter=Read-LayoutIndex ([IO.File]::ReadAllBytes($path))
     Check (Same $hAfter.Entries[$hAfter.ByKtid[[uint32]$record.ktid]] ([Convert]::FromBase64String($record.original_entry))) 'H Restore repairs legacy residue'
+    # I (compat1210, gallery_compat 7절 9항): the integrated patch's progress-speed module on (통합편의 GreenlandCompat ini + San14ModSettings
+    # ProgressSpeedModule=1) keeps our four speed records out unless [compat] speed_buttons=1; an IP entry on 301526D7 is never
+    # overwritten (Set-TraitLayout skips foreign entries) and never restored away (only our exact locators are restored).
+    $ipDir=Join-Path $taskGame 'SAN14Mods\modules';[void][IO.Directory]::CreateDirectory($ipDir)
+    [IO.File]::WriteAllText((Join-Path $ipDir 'IntegratedConvenience_GreenlandCompat.ini'),"[Mod]`r`nEnabled=1`r`n")
+    [IO.File]::WriteAllText((Join-Path $taskGame 'San14ModSettings.ini'),"[Convenience]`r`nProgressSpeedModule=1`r`n")
+    Reset-Fixture $original
+    $i0=$on.Clone();$i0['compat.speed_buttons']=0
+    $plan=Get-TraitLayoutPlan $null $patch $true $i0;Commit $plan
+    Check (@($speedKeys | Where-Object {@($plan.State.applied) -contains $_}).Count -eq 0) 'I IP speed module on, [compat] speed_buttons=0: our speed records stay out'
+    Reset-Fixture $original
+    $plan=Get-TraitLayoutPlan $null $patch $true $on;Commit $plan
+    Check (@($speedKeys | Where-Object {@($plan.State.applied) -contains $_}).Count -eq 2) 'I compat1210h: [compat] speed_buttons missing = installer default 1 (ours: popup and HUD)'
+    $iOn=$on.Clone();$iOn['compat.speed_buttons']=1
+    Reset-Fixture $original
+    $plan=Get-TraitLayoutPlan $null $patch $true $iOn;Commit $plan
+    Check (@($speedKeys | Where-Object {@($plan.State.applied) -contains $_}).Count -eq 2) 'I [compat] speed_buttons=1: our popup and HUD records applied'
+    $i=Read-LayoutIndex $original;$iAt=$i.ByKtid[[uint32]0x301526D7];$iForeign=New-LayoutEntry $i.Entries[$iAt] 16 32 31 1;$i.Entries[$iAt]=$iForeign
+    Reset-Fixture (Build-LayoutIndex $i)
+    $plan=Get-TraitLayoutPlan $null $patch $true $iOn;Commit $plan
+    $iAfter=Read-LayoutIndex ([IO.File]::ReadAllBytes($path))
+    Check (Same $iAfter.Entries[$iAt] $iForeign) 'I IP entry on 301526D7 kept even with ours chosen'
+    Check (@($speedKeys | Where-Object {@($plan.State.applied) -contains $_}).Count -eq 2 -and @($plan.State.applied) -notcontains [uint32]0x301526D7) 'I compat1212-13: atlas 301526D7 taken by another mod, our popup and HUD still go in'
+    $plan=Get-TraitLayoutPlan ([pscustomobject]@{installed=$false}) $patch $false;Commit $plan
+    $iAfter=Read-LayoutIndex ([IO.File]::ReadAllBytes($path))
+    Check (Same $iAfter.Entries[$iAt] $iForeign) 'I IP entry on 301526D7 kept by Restore'
+    [IO.File]::Delete((Join-Path $taskGame 'San14ModSettings.ini'));Remove-Item -LiteralPath (Join-Path $taskGame 'SAN14Mods') -Recurse -Force
+    # J (compat1210h 31번 주메뉴 그래픽): [compat] speed_buttons 0 with the integrated patch installed keeps our four speed records
+    # out (its installer can then put 31번 in); 1 = ours; without SAN14_ModCore.dll (and no 통합편의 진행 배속) the key changes nothing.
+    $jOn=$on.Clone();$jOn['compat.speed_buttons']=0
+    Reset-Fixture $original
+    $plan=Get-TraitLayoutPlan $null $patch $true $jOn;Commit $plan
+    Check (@($speedKeys | Where-Object {@($plan.State.applied) -contains $_}).Count -eq 2) 'J speed_buttons=0 without the integrated patch: ours'
+    $coreDir=Join-Path $taskGame 'SAN14Mods\Core';[void][IO.Directory]::CreateDirectory($coreDir);[IO.File]::WriteAllBytes((Join-Path $coreDir 'SAN14_ModCore.dll'),[byte[]](1,2))
+    Reset-Fixture $original
+    $plan=Get-TraitLayoutPlan $null $patch $true $jOn;Commit $plan
+    Check (@($speedKeys | Where-Object {@($plan.State.applied) -contains $_}).Count -eq 2 -and @($plan.Messages | Where-Object {$_ -like '*31번을 켜세요*'}).Count -eq 0) 'J compat1212-13 speed_buttons=0 with the integrated patch: speed records out, message'
+    $jOn['compat.speed_buttons']=1
+    Reset-Fixture $original
+    $plan=Get-TraitLayoutPlan $null $patch $true $jOn;Commit $plan
+    Check (@($speedKeys | Where-Object {@($plan.State.applied) -contains $_}).Count -eq 2) 'J speed_buttons=1 with the integrated patch: ours'
+    Reset-Fixture $original
+    $plan=Get-TraitLayoutPlan $null $patch $true $on;Commit $plan
+    Check (@($speedKeys | Where-Object {@($plan.State.applied) -contains $_}).Count -eq 2) 'J speed_buttons missing with the integrated patch: ours (installer default 1, as Layout reads it)'
+    Remove-Item -LiteralPath (Join-Path $taskGame 'SAN14Mods') -Recurse -Force
     $result=@{status='ccz_layout_switch_passed';checks=$checks;actual_game_changed=$false}
     $result | ConvertTo-Json | Set-Content (Join-Path $taskProject 'build\development\ccz_layout_switch_results.json') -Encoding UTF8
     $result | ConvertTo-Json -Compress

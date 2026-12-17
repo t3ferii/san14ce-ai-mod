@@ -1,8 +1,13 @@
-// Sole owner SAN14_Convenience.dll, original UI/AI caller threads only.
+// Sole owner SAN14F_perf.dll (refactor s54d, docs/PACKAGE_RULES.md 1.7), original UI/AI caller threads only. SAN14_Convenience.dll still
+// compiles this file without the body (as the fixtures do): its prepare and the mod window's live row check path_fast_guards_match().
 // Evidence/alias closure: tests/verify_path_fast.py; NATIVE_FUNCTIONS path_fast.
 #include "game_addresses.h"
 #include "path_fast.h"
 #include "path_core.h"   // 2026-12-08 path_alt: landmark lower bounds shared with San14Headless
+#include "compat_gallery.h"   // compat1210: 계절 맵 detection and its route cost counter
+#include "compat_report.h"
+#include "package_names.h"   // 리팩토링 1.5단계: feature package DLLs in the caller ranges
+#include <tlhelp32.h>
 #include <unordered_map>
 namespace path_fast {
 static const unsigned entry=GA(GA_184D60),debug_rva=GA(GA_2144AD4);
@@ -84,6 +89,7 @@ static bool guards_match() {
     // Independent confirmation of the debug-global RIP displacement, not its value.
     return !ga::mcmp_at(image,clear_site,clear_bytes_expected,sizeof(clear_bytes_expected)) && image[GA(GA_185098)]==0x83 && GA(GA_18509F)+*reinterpret_cast<int *>(image+GA(GA_18509A))==debug_rva;
 }
+#ifndef SPLIT_BASE   // s54d: the package body below calls it and callsite_compat_fixture.inl checks it; unused in the convenience module (C4505)
 static float movement(Obj army,Obj formation,int preview,int modifier,Obj tile) {
     // The native search used this CALL. Follow its combat-owned thunk so the
     // convenience DLL reads the combat DLL's cohort state, including its next.
@@ -92,15 +98,11 @@ static float movement(Obj army,Obj formation,int preview,int modifier,Obj tile) 
         auto next=reinterpret_cast<float(__fastcall *)(Obj,Obj,int,int,Obj)>(image+GA(GA_184FFE)+delta);
         return next(army,formation,preview,modifier,tile);
     }
-#if defined(SORTIE_FORMATION) && !defined(SPLIT_BASE)
-    // The sortie cohort state lives in the combat DLL (reached above through its thunk). The convenience root has no cohort
-    // state of its own, so its former local sortie_movement always returned the native value: call the native function (W5-2, D2).
-    return sortie_movement(army,formation,preview,modifier,tile);
-#else
+    // The sortie cohort state lives in the combat DLL (reached above through its thunk); otherwise the native function (W5-2, D2).
     return fn<float(__fastcall *)(Obj,Obj,int,int,Obj)>(GA(GA_2B2550))(army,formation,preview,modifier,tile);
-#endif
 }
-#if defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)
+#endif
+#if defined(SPLIT_PACKAGE) && !defined(SPLIT_MODULE_FIXTURE)   // s54d: was SPLIT_BASE (the convenience module); the body lives only in SAN14F_perf
 using path_fast_core::Node;
 using Path=Node *(__fastcall *)(Obj,unsigned,const int *,int,Node *,int,unsigned);
 using Unary=int(__fastcall *)(Obj);
@@ -171,7 +173,8 @@ static unsigned verify;
 static LONGLONG frequency;
 // local346 one-run cost measurement (U51, user 2026-11-30 "a/b측정은 내가 제일 싫어하는거야"): with [progress_native]
 // profile=1 (dev group, diagnostic builds) 1 in 64 fast searches also run the original on the same input and both times are
-// logged per day (path_fast_shadow_*, see record). The sampled search returns the original's answer when the original ran last.
+// logged per day (path_fast_shadow_*, see record). The sampled search always returns the mod's answer
+// (s66, refactor1214-40: until s65 the original's answer went back when the original ran last, and it crosses castles).
 static bool shadow_on;
 struct Diagnostic {
     unsigned start=0,goal=0,flags=0,ctx10=0,ctx28=0,ctx2c=0;
@@ -225,20 +228,38 @@ static CallerStack caller_stacks[kCallerSlots];
 static unsigned caller_used;
 static thread_local unsigned caller_now[kCallerFrames];
 struct DllRange {uintptr_t begin=0,end=0;};
-static DllRange dll_ranges[5];
+// 1..4 the fixed DLLs; 5..15 feature packages SAN14F_*.dll beside this DLL (리팩토링 1.5단계), in load list order, each named once in
+// the log as path_caller_dll(index, FNV of the lower-case file name) so a caller code 0x8?xxxxxx can be read back.
+static constexpr unsigned kDllRanges=16;
+static DllRange dll_ranges[kDllRanges];
 static void caller_ranges() {
     const wchar_t *names[5]={nullptr,L"SAN14_CombatAI.dll",L"SAN14_Convenience.dll",L"SAN14_Layout.dll",L"SAN14_CCZ.dll"};
+    auto range=[](HMODULE m,DllRange &r) {
+        auto dos=reinterpret_cast<IMAGE_DOS_HEADER *>(m);auto pe=reinterpret_cast<IMAGE_NT_HEADERS64 *>(reinterpret_cast<unsigned char *>(m)+dos->e_lfanew);
+        r.begin=reinterpret_cast<uintptr_t>(m);r.end=r.begin+pe->OptionalHeader.SizeOfImage;
+    };
     for(unsigned i=1;i<5;++i) {
         HMODULE m=GetModuleHandleW(names[i]);if(!m)continue;
-        auto dos=reinterpret_cast<IMAGE_DOS_HEADER *>(m);auto pe=reinterpret_cast<IMAGE_NT_HEADERS64 *>(reinterpret_cast<unsigned char *>(m)+dos->e_lfanew);
-        dll_ranges[i].begin=reinterpret_cast<uintptr_t>(m);dll_ranges[i].end=dll_ranges[i].begin+pe->OptionalHeader.SizeOfImage;
+        range(m,dll_ranges[i]);
     }
+    HANDLE snap=CreateToolhelp32Snapshot(TH32CS_SNAPMODULE,0);
+    if(snap==INVALID_HANDLE_VALUE)return;
+    MODULEENTRY32W e;e.dwSize=sizeof(e);
+    unsigned next=5;
+    for(BOOL more=Module32FirstW(snap,&e);more && next<kDllRanges;more=Module32NextW(snap,&e)) {
+        if(!package_names::is_package(e.szModule) || !package_names::beside(e.szExePath,self_module))continue;
+        range(e.hModule,dll_ranges[next]);
+        unsigned h=2166136261u;for(const wchar_t *c=e.szModule;*c;++c)h=(h^static_cast<unsigned>(towlower(*c)))*16777619u;
+        log_event("path_caller_dll",next,h,0);
+        ++next;
+    }
+    CloseHandle(snap);
 }
 static unsigned caller_code(void *address) {
     const uintptr_t a=reinterpret_cast<uintptr_t>(address),base=reinterpret_cast<uintptr_t>(image);
     auto pe=reinterpret_cast<IMAGE_NT_HEADERS64 *>(image+reinterpret_cast<IMAGE_DOS_HEADER *>(image)->e_lfanew);
     if(a>=base && a<base+pe->OptionalHeader.SizeOfImage)return static_cast<unsigned>(a-base);
-    for(unsigned i=1;i<5;++i)if(dll_ranges[i].begin && a>=dll_ranges[i].begin && a<dll_ranges[i].end)
+    for(unsigned i=1;i<kDllRanges;++i)if(dll_ranges[i].begin && a>=dll_ranges[i].begin && a<dll_ranges[i].end)
         return 0x80000000u|(i<<24)|static_cast<unsigned>((a-dll_ranges[i].begin)&0xFFFFFF);
     return 0xFFFFFFFFu;
 }
@@ -1179,6 +1200,7 @@ static Node *delegate_timed(Obj ctx,unsigned start,const int *goals,int count,No
 // One CALL-site link (E8 -> relay) for both the cost-limit queries and turn_reuse: a single primitive call site (feature_deps D6).
 static bool prepare_call(CallLink &l,unsigned site,Obj relay) {return call_prepare(l,site,relay);}
 namespace turn_reuse {
+static bool season_on;   // compat1210: SAN14_SeasonRules.dll present (set by install)
 struct Key {unsigned start,goal,flags,c10,c28,c2c;Obj unit,c8,c20;
     bool operator==(const Key &o) const {return start==o.start && goal==o.goal && flags==o.flags && c10==o.c10 && c28==o.c28 &&
         c2c==o.c2c && unit==o.unit && c8==o.c8 && c20==o.c20;}};
@@ -1198,6 +1220,15 @@ static std::uint64_t hash_of(const Key &k) {
             reinterpret_cast<std::uint64_t>(k.c20),static_cast<std::uint64_t>(k.c28),static_cast<std::uint64_t>(k.c2c)})h=(h^v)*0x100000001b3ull;
     return h;
 }
+// compat1210 (user 2026-12-10, only when detected): 계절 맵 changes step costs through its own hooks; a kept chain is reused only
+// while its SeasonRules_RouteCostGen is even and the same as when CF840 began, else everything kept is dropped.
+static int season_gen_at_start;
+static bool season_same() {
+    const volatile int *g=season_on?compat_gallery::season_cost_gen():nullptr;
+    if(!g)return true;
+    const int now=*g;
+    return !(now&1) && now==season_gen_at_start;
+}
 static bool wanted(Obj ctx,unsigned flags) {
     return enabled && flags==4 && pointer(ctx,0) && static_cast<DWORD>(owner)==GetCurrentThreadId();
 }
@@ -1209,6 +1240,7 @@ static bool verifying() {
 #endif
 }
 static Entry *find(Obj ctx,unsigned start,unsigned goal,unsigned flags) {
+    if(!season_same()) {kept.clear();return nullptr;}   // compat1210
     const Key k=key_of(ctx,start,goal,flags);
     auto it=kept.find(hash_of(k));
     return it!=kept.end() && it->second.key==k?&it->second:nullptr;
@@ -1238,6 +1270,7 @@ static unsigned long long __fastcall evaluate(Obj a,Obj b,Obj c,Obj d) {
     const DWORD self=GetCurrentThreadId();
     if(InterlockedCompareExchange(&owner,static_cast<LONG>(self),0)!=0)return native_call(a,b,c,d);   // never nested in practice
     hits=stores=compared=mismatch=0;
+    if(season_on) {const volatile int *g=compat_gallery::season_cost_gen();season_gen_at_start=g?*g:0;}   // compat1210
 #ifndef NO_RUNTIME_LOG
     const LONGLONG t0=ticks();
 #endif
@@ -1521,6 +1554,13 @@ static void shadow_original(ShadowSample &s,Obj ctx,unsigned start,const int *go
     s.found=s.output!=nullptr;s.g=s.output?s.output->g:0;
     SetLastError(s.error);
 }
+// s66 (refactor1214-40): the same after a finished mod search; the mod's answer stays the result.
+static Node *shadow_beside(ShadowSample &s,Node *result,Obj ctx,unsigned start,const int *goals,int count,Node *buffer,int clear_bytes,
+                           unsigned flags,DWORD error) {
+    s.found=result!=nullptr;s.g=result?result->g:0;   // no memory for the copy: nothing measured, no difference
+    bool ran=false;
+    return path_fast_core::measured_beside(result,buffer,ran,[&]() {shadow_original(s,ctx,start,goals,count,buffer,clear_bytes,flags,error);});
+}
 #endif
 static Node *path_body(Obj ctx,unsigned start,const int *goals,int count,Node *buffer,int clear_bytes,unsigned flags) {
     const DWORD incoming_error=GetLastError();
@@ -1606,24 +1646,25 @@ static Node *path_body(Obj ctx,unsigned start,const int *goals,int count,Node *b
                 shadow.fast=elapsed;shadow.first=original_first;shadow.reused=reuse && !turn_reuse::verifying();
                 const bool fast_found=output!=nullptr;const int fast_g=output?output->g:0;
                 if(!original_first) {
-                    // the fast chain is already kept by turn reuse; the original overwrites the buffer and its answer is returned
-                    shadow_original(shadow,ctx,start,goals,count,buffer,clear_bytes,flags,incoming_error);
-                    output=shadow.output;result_error=shadow.error;
+                    output=shadow_beside(shadow,output,ctx,start,goals,count,buffer,clear_bytes,flags,incoming_error);
                 }
                 shadow.diff=fast_found!=shadow.found || (fast_found && fast_g!=shadow.g);
+                static volatile LONG diff_logged;   // army = start, value = goal, hex = mod cost | original cost << 16 (0 = no route)
+                if(shadow.diff && InterlockedIncrement(&diff_logged)<=40)
+                    log_event("path_fast_shadow_differ",start,static_cast<unsigned>(*goals),
+                              (static_cast<unsigned>(fast_g)&0xFFFF)|static_cast<unsigned>(shadow.g)<<16);
             }
             // 2026-12-08 diagnostic (user 「길찾기가 느려지는경우 … 원작 함수도 측정」; local434 run: 원작 C7E50 asked 12 unit searches of
             // 0.7 s on average, 1 s at most): a search over 100 ms logs its blocked-cell list (ctx+0x20 key, the per-cell scan of
-            // allowed_raw), the cells it visited, and the original 184D60 timed on the same request (its answer is returned, as the
-            // shadow sample does). At most 200 per run.
+            // allowed_raw), the cells it visited, and the original 184D60 timed on the same request (the mod's answer stays, as in the
+            // shadow sample). At most 200 per run.
             static volatile LONG slow_logged;
             if(!timed && elapsed>frequency/10 && InterlockedIncrement(&slow_logged)<=200) {
                 unsigned blocked=0;
                 {Obj key=pointer(ctx,0x20);const unsigned id_key=key?dword(key,0):0x14000;Obj lists=pointer(image,GA(GA_27D4140));
                  if(lists && id_key<dword(image,GA(GA_27D4170)))for(Obj item=pointer(lists,id_key*8);item && blocked<1000000;item=pointer(item,8))++blocked;}
                 const bool fast_found=output!=nullptr;ShadowSample slow;
-                shadow_original(slow,ctx,start,goals,count,buffer,clear_bytes,flags,incoming_error);
-                output=slow.output;result_error=slow.error;
+                output=shadow_beside(slow,output,ctx,start,goals,count,buffer,clear_bytes,flags,incoming_error);
                 log_event("path_fast_slow",start,static_cast<unsigned>(*goals),microseconds(elapsed));   // army = start, value = goal, hex = mod us
                 log_event("path_fast_slow_original",blocked,microseconds(slow.original),flags|(fast_found?1u<<16:0u)|(slow.found?1u<<17:0u));
                 log_event("path_fast_slow_cells",cells.visits,cells.hits,pointer(ctx,0)!=nullptr?1u:0u);
@@ -1692,8 +1733,38 @@ namespace ui_route {
 using Search=std::uint64_t(__fastcall *)(Obj,Obj,unsigned,Obj,int,unsigned,unsigned);
 static Search next;
 static CallLink link;
+#ifndef NO_RUNTIME_LOG
+// s66 (refactor1214-40): does a drawn segment still cross a castle the ring rule refuses? Reads only.
+// path_ui_city_cross: army = start, value = goal, hex = the crossed cell | (search flags & 0x7FFF) << 16 | 1 << 31 when the rule does
+// not apply to this search (no unit, or flags 4/8); at most 40 lines with the rule (none expected) and 10 without.
+// path_ui_city_check, when the number of requests is a power of two: army = segments looked at with the rule, value = without the rule,
+// hex = not looked at (no answer, several goals) | crossings with the rule << 16. No line = nothing was drawn, not "no crossing".
+static void city_check(Obj result,Obj ctx,unsigned start,Obj goals,int count,unsigned flags,bool found) {
+    static unsigned asked,looked,free_of_rule,other,crossed,crossed_free;
+    if(!active || !city_ring_enabled || !diagnostic_logging)return;
+    struct Tell {~Tell() {if(!(asked&(asked-1)))log_event("path_ui_city_check",looked,free_of_rule,(other<65535u?other:65535u)|(crossed<32767u?crossed:32767u)<<16);}} tell;
+    ++asked;
+    if(!found || count!=1 || !goals || !ctx || !result) {++other;return;}
+    const bool rule=pointer(ctx,0) && !(flags&0xC);const unsigned goal=dword(goals,0);
+    ++(rule?looked:free_of_rule);
+    const auto list=reinterpret_cast<const unsigned *>(pointer(result,0));const unsigned n=dword(result,8);Obj root=world();
+    if(!list || !root || n>0x14A0/4)return;
+    for(unsigned i=0;i<n;++i) {
+        const unsigned id=list[i];if(id>=path_fast_core::cells)return;
+        Obj cell=pointer(root,0xE270+id*8);if(!cell || cell[0x10]!=0x10)continue;
+        Obj city=fn<Obj(__fastcall *)(Obj)>(GA(GA_22C290))(cell);
+        if(!fn<int(__fastcall *)(Obj)>(GA(GA_331780))(city))continue;
+        if(!path_core::city_ring_refused(id,static_cast<unsigned>(fn<Unary>(GA(GA_22F190))(city)),goal,start))continue;
+        if(++(rule?crossed:crossed_free)<=(rule?40u:10u))log_event("path_ui_city_cross",start,goal,id|(flags&0x7FFF)<<16|(rule?0u:1u<<31));
+        return;
+    }
+}
+#endif
 static std::uint64_t __fastcall site(Obj result,Obj ctx,unsigned start,Obj goals,int count,unsigned flags,unsigned slot) {
     const std::uint64_t r=next(result,ctx,start,goals,count,flags,slot);
+#ifndef NO_RUNTIME_LOG
+    city_check(result,ctx,start,goals,count,flags,r!=0);
+#endif
     if(count==1 && ::move_days::leg_sink)::move_days::leg_sink(result,ctx,start,goals);
     return r;
 }
@@ -1764,13 +1835,21 @@ static int __fastcall bounded_cost(Obj result,Obj ctx,unsigned start,const int *
     SetLastError(error);
     if(!done)return native_call(result,ctx,start,goals,count,flags,slot,limit);
 #ifndef NO_RUNTIME_LOG
-    // local346: with shadow_on 1 in 64 queries (per thread) also run the original and return its answer, as path_count=2 does
+    // local346: with shadow_on 1 in 64 queries (per thread) also run the original. s66 (refactor1214-40): only its time and answer are
+    // read, the mod's answer and the slot's cell list stay; path_count=2 (development check) returns the original's answer.
     if(shadow_on)InterlockedIncrement(&bound_total);
     if(focus_check || (shadow_on && (++bound_seq&63)==9)) {
+        alignas(8) unsigned char other[0x40]={};unsigned char kept[0x14A0];   // 186950 writes +0..0xF of its result (list, count, cost)
+        const Obj native_result=focus_check?result:other;
+        const Obj list=image+GA(GA_1BB6D70)+slot*0x14A0;
+        EnterCriticalSection(lock);   // recursive: the original takes it again, nobody else writes this slot's list meanwhile
+        if(!focus_check)memcpy(kept,list,sizeof(kept));
         const LONGLONG t1=ticks();
-        const int native_found=native_call(result,ctx,start,goals,count,flags,slot,limit);
+        const int native_found=native_call(native_result,ctx,start,goals,count,flags,slot,limit);
         const LONGLONG t2=ticks();
-        const int native_cost=*reinterpret_cast<int *>(result+0xC);
+        if(!focus_check)memcpy(list,kept,sizeof(kept));
+        LeaveCriticalSection(lock);
+        const int native_cost=*reinterpret_cast<int *>(native_result+0xC);
         AcquireSRWLockExclusive(&day_lock);
         ++bound_calls;bound_ticks+=t1-t0;bound_plain_ticks+=t2-t1;
         if(((native_found!=0)!=found || (found && native_cost!=cost)) && ++bound_mismatch<=16) {
@@ -1778,7 +1857,8 @@ static int __fastcall bounded_cost(Obj result,Obj ctx,unsigned start,const int *
             log_event("path_bound_mismatch2",static_cast<unsigned>(cost),static_cast<unsigned>(native_cost),(found?1u:0u)|(native_found?2u:0u));
         }
         ReleaseSRWLockExclusive(&day_lock);
-        return native_found;
+        if(focus_check)return native_found;
+        SetLastError(error);
     }
 #endif
     return found?1:0;
@@ -1852,6 +1932,14 @@ static bool install() {
     // local72: the three cost-only accelerations follow [performance] path_fast itself (no keys of their own).
     focus_enabled=GA(GA_9DAD7)!=0;memo_enabled=true;bounded_enabled=true;
     alt_enabled=mod_features.path_alt;   // 2026-12-08 path_alt (see AltSlot)
+    // compat1210 (user 2026-12-10 「충돌부분만 동시에 돌아가게」, only when detected): with 계절 맵 its step-cost hooks (187880, 2B2550)
+    // still answer every step of our searches, but its seasonal costs can fall below the BF1B0 terrain base the landmark bound is
+    // built on. path_alt stays off then, so the routes are the original A* routes with the season's costs.
+    turn_reuse::season_on=compat_gallery::season_map();
+    if(alt_enabled && turn_reuse::season_on) {
+        alt_enabled=false;log_event("path_alt_season_off",0,0,0);
+        compat_report::add_yield(L"길찾기 지형 하한(path_alt)",GA(GA_184D60),L"계절 맵 이동비용을 그대로 쓰도록 끔(길찾기 빠르게는 그대로)",L"SAN14_SeasonRules.dll");
+    }
     city_ring_enabled=mod_features.path_city_ring;   // 2026-12-09 path_city_ring (see path_core::city_ring_refused)
 #ifndef NO_RUNTIME_LOG
     // path_fast_verify and path_count=2 compare whole chains with the original. local346 shadow timing (progress_native.profile)
@@ -1870,4 +1958,6 @@ static bool install() {
 }
 #endif
 }
+#ifndef SPLIT_PACKAGE   // s54d: the convenience module's prepare and live row (the package's own prepare() checks them again)
 static bool path_fast_guards_match() {return path_fast::guards_match();}
+#endif

@@ -56,7 +56,7 @@ profile에 31개 코드 범위·12개 vtable 슬롯·7개 CALL을 기록한다. 
 ## 검사와 실게임 확인 경계
 
 `tools/check_feature.ps1 -Feature diplomacy-intel`은 정적 바이트·호출·화면 번호와 실제 어댑터를 포함한 합성 UI fixture를 검사한다. 계산 반올림, 큰 투입량, 초과분, 양쪽 설정, 원작 위임, 입력 재개, RNG 판정 지연, 두 번째 AI 실행 방지, 협상 수명 초기화가 대상이다.
-필수 분리 검사 `-Feature dll-split -Build`, 진단판 `tools/build_split.ps1 -RuntimeDiagnostics`, 설치기 `tools/build_installer.ps1`을 별도로 수행한다.
+설치 전에는 `tools/local_install.ps1 -CheckOnly`를 한 번 수행한다. 코드는 `SAN14F_info.dll`에 있다(2026-12-16부터).
 
 실게임에서 사용자가 확인할 부분: 컴퓨터가 제안한 각 교섭의 숫자 입력/슬라이더, 100% 초과 표시의 폭, 첫 투입 후 잔액, 컴퓨터 응답 후 입력 재개, 추가 투입 후 잔액과 최종 결과, 취소·재진입. 모의 검사가 이 화면 동작·장기 안정성을 증명하지 않는다. Computer Use는 사용하지 않는다.
 

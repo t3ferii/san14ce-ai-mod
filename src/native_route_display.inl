@@ -33,6 +33,7 @@
 // atlas; the map labels only while a map tick in the last 250 ms found the idle map (CUserStrategyState on top, no modal), the
 // editing labels only while one found the route editor on top (the top state of its last leg search or of the panel's last count)
 // with no modal. Off = nothing searched, nothing drawn.
+#include "host_links.h"   // combat.links (refactor stage 4.7)
 #include <d3d11.h>
 #include <cmath>
 #include <cwchar>
@@ -494,10 +495,10 @@ static bool panel_pending;static ULONGLONG panel_moved;
 static void edit_tick(Obj top,Obj modal,bool user_top,ULONGLONG now) {
     if(user_top || !top) {if(edit_state || InterlockedCompareExchange(&edit_any,0,0))end_edit();return;}   // the editor closed
     if(!panel_looked) {
-        HMODULE combat=GetModuleHandleW(L"SAN14_CombatAI.dll");
-        if(combat) {
+        const auto combat_link=host_links::combat_fn(&San14CombatLinksV1::route_panel);   // combat.links (stage 4.7)
+        if(combat_link.loaded) {
             panel_looked=true;
-            panel_get=reinterpret_cast<move_days::RoutePanelGet>(GetProcAddress(combat,"SAN14CombatRoutePanel"));
+            panel_get=combat_link.fn;
             log_event(panel_get?"route_display_panel_ready":"route_display_panel_missing",0,0,0);
         }
     }

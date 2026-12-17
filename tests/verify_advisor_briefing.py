@@ -1,3 +1,4 @@
+import sys as _s14sys;_s14sys.path.insert(0,str(__import__('pathlib').Path(__file__).resolve().parents[1]/'tools'));from san14_paths import GAME,RUNTIME  # layout-sep 2026-12-11
 import sys as _s, os as _o; _s.path.insert(0, _o.path.dirname(_o.path.abspath(__file__))); import ga_expand  # user 2026-11-05 patch resilience: sources spell addresses as GA(GA_x)
 """CE KO offline evidence. No process attachment, game launch or live writes."""
 from pathlib import Path
@@ -11,7 +12,7 @@ def check(ok,why):
     checks+=1
     assert ok,why
 check(hashlib.sha256(b).hexdigest()=='1a4a447d14e68c40ad2a5107c29c7341c10eee8fc297a7b35032900c341dbcaa','decoded image identity')
-check(hashlib.sha256((P.parent/'SAN14CE_KO.exe').read_bytes()).hexdigest() in ('87ed4e46590e0939c9efcaef14fa0f892917604dfda86e0a4be319fccffa2d6a','782cf229a56cdde2b95399e0e7536740b3f5e96bea702679365e4dad061abdce'),'original Steam image identity') # Steam EXE: 87ed4e46 = before the 2026-11-05 update, 782cf229 = buildid 25953386 (build table, nothing weakened)
+check(hashlib.sha256((GAME/'SAN14CE_KO.exe').read_bytes()).hexdigest() in ('87ed4e46590e0939c9efcaef14fa0f892917604dfda86e0a4be319fccffa2d6a','782cf229a56cdde2b95399e0e7536740b3f5e96bea702679365e4dad061abdce'),'original Steam image identity') # Steam EXE: 87ed4e46 = before the 2026-11-05 update, 782cf229 = buildid 25953386 (build table, nothing weakened)
 pe=struct.unpack_from('<I',b,60)[0];st=pe+24+struct.unpack_from('<H',b,pe+20)[0]
 sections=[struct.unpack_from('<IIII',b,st+i*40+8) for i in range(struct.unpack_from('<H',b,pe+6)[0])]
 def read(a,n):
@@ -193,7 +194,21 @@ check('memcpy' not in picture_prepare and 'absolute_jump(at,hook)' in picture_pr
 check('fn<void(__fastcall *)(Obj,int,int)>(0x844F70)(pointer(object,0x1B8),id,0)' in code and
       'fn<void(__fastcall *)(Obj)>(0x837710)(pointer(object,0x1B8))' in code,'original picture route reconstructs both tail-wrapper ABIs')
 split=(P/'src/native_split_install.inl').read_text(encoding='utf-8')
-check('if(f.advisor_briefing && !advisor_briefing_guards_match())split_disable(f.advisor_briefing,26);' in split,'existing split compatibility gate disables all stage4 hooks on fingerprint mismatch')
+check('if(f.advisor_briefing && !advisor_briefing_stage::guards_match())split_disable(f.advisor_briefing,26);' in split,'existing split compatibility gate disables all stage4 hooks on fingerprint mismatch')
+# s63c (2026-12-16): the report runs in SAN14F_advisor.dll; the hub asks the same start check through core.stage and reaches it by a table.
+package=(P/'src/package_advisor.cpp').read_text(encoding='utf-8')
+hub_stage=(P/'src/advisor_briefing_stage.h').read_text(encoding='utf-8')
+check('return parts && !advisor_briefing_guards_match()?parts:0;' in package and 'static bool guards_match() {return ask(1)==0;}' in hub_stage,'the stage runs the whole start check')
+check(package.count('#include "native_advisor_briefing.inl"')==1 and 'advisor_briefing::' not in split and
+      'native_advisor_briefing' not in (P/'src/tu_convenience_ui.cpp').read_text(encoding='utf-8'),'the report is compiled into its package only')
+core=(P/'src/native_core.inl').read_text(encoding='utf-8')
+hangs=set();found={'advisor_briefing'}   # every switch that follows the report, its children's children as well (destruction_ticket <- ambush)
+while found:
+    hangs|=found;found={m[1] for m in re.finditer(r'\n    f\.(\w+) = f\.(\w+)\b',core) if m[2] in hangs}-hangs
+dropped=re.search(r'\n    ((?:f\.\w+=)+)false;',hub_stage)
+check(hangs=={'advisor_briefing','briefing16','scenery_skip','terrain_edit','ambush','destruction_ticket'} and
+      dropped and set(re.findall(r'f\.(\w+)=',dropped[1]))==hangs,'without the package every switch that follows the report is off')
+check('SPLIT_BASE' not in code,'a package never defines SPLIT_BASE: such a block would be left out silently')
 # 사용자 2026-10-28 설계 정정 replaces the earlier overly strict no-hook assertion.
 for scene in ('0x6C6B10','0x6C6DD0','0x41F8C0'):
     check('prepare_message_link(scene_links[' in code and scene in code,'corrected stage3 decision installs guarded scene entry '+scene)

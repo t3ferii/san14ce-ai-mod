@@ -13,6 +13,7 @@
 #include "game_addresses.h"
 #include <string>
 #include "layout_keep_policy.h"
+#include "pick_window.h"
 namespace layout_wait {
 // 86E0C0 forwards its 7th argument as an 8th, so 86C570 takes eight.
 using Load=void(__fastcall *)(Obj,unsigned,unsigned,Obj,const char *,unsigned long long,int,unsigned long long);
@@ -56,6 +57,17 @@ static void keep(const char *name,unsigned a,unsigned b,unsigned long long extra
         AcquireSRWLockExclusive(&keep_lock);layout_keep_core::cancel(kept,key);ReleaseSRWLockExclusive(&keep_lock);
         log_event("layout_keep_holder_failed");
     }
+}
+// s65 (refactor1214-38, user 「도시내정을 본성에 붙이고나서 … 아주약간의 지연같은게 발생하는 느낌이야」): the first 본성 menu of a run waited 100~130 ms for its panel's layouts and the first
+// officer list 40 ms more; every later one read them from memory through the holders above. So they get their holders on the first map
+// frame, asynchronously: the file reads run on the game's own load threads before the first click.
+void preload_tick() {   // map states' busy slot (core.map_tick), UI thread
+    static bool done;
+    if(done || !keep_enabled)return;
+    done=true;
+    static const char *const names[]={pick_window::kPanelLayout,pick_window::kChipLayout,pick_window::kListLayout};
+    for(const char *name:names)keep(name,0,0,0,0);   // the arguments 870470 gets for them: x, y 0 and no extra
+    log_event("layout_keep_preload",static_cast<unsigned>(std::size(names)),0,0);
 }
 static Load next_load[4];   // Layout manager: next of each E8 site (original 86C570 unless another mod chained first); [3] = 87049C
 static void timed_inner(Load next,Obj self,unsigned a,unsigned b,Obj parent,const char *name,unsigned long long extra,int async,unsigned long long tail);

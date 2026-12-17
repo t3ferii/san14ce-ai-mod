@@ -32,7 +32,7 @@ python -X utf8 AI_TacticsMod/tools/decomp_cache.py get 862030
 & ./AI_TacticsMod/tools/ghidra_persistent.ps1 -Action Export -Address 862030,9309C0
 ```
 
-기본 DB는 `C:\Users\<user>\Documents\Codex\analysis\SAN14CE_KO\1a4a447d14e68c40\SAN14CE_KO.gpr`다. `Status`는 manifest만 읽고, `Export`는 저장 DB를 `-noanalysis -readOnly`로 열어 필요한 주소의 C·asm만 내보낸다. 원본 EXE와 Program을 수정하지 않으며, 결과는 해당 해시의 `research/decomp_cache/`에 없는 파일만 추가한다. 설정된 원본 해시·DB 완료 상태가 맞지 않으면 중단한다.
+기본 DB는 `C:\SAN14Dev\ghidra\SAN14CE_KO\1a4a447d14e68c40\SAN14CE_KO.gpr`다. `Status`는 manifest만 읽고, `Export`는 저장 DB를 `-noanalysis -readOnly`로 열어 필요한 주소의 C·asm만 내보낸다. 원본 EXE와 Program을 수정하지 않으며, 결과는 해당 해시의 `research/decomp_cache/`에 없는 파일만 추가한다. 설정된 원본 해시·DB 완료 상태가 맞지 않으면 중단한다.
 
 `FullExport`는 추출본을 새로 만들라는 명시적 작업이 있을 때만 쓴다. 완료 후 `tools/ghidra_index.py`를 한 번 실행한다. `Initialize`는 기존 DB를 덮어쓰지 않으며 일상 조회에 사용하지 않는다. `Verify`는 과거 빌드의 두 표본 함수에 고정된 역사 검증이므로 현행 검사는 `tools/check_addresses.py`를 사용한다.
 
@@ -40,7 +40,7 @@ python -X utf8 AI_TacticsMod/tools/decomp_cache.py get 862030
 
 ## 참고 모드 DLL 추출본 (2026-11-05)
 
-- 별도 영구 프로젝트 `C:\Users\<user>\Documents\Codex\analysis\SAN14_refs\SAN14_refs.gpr` (원작 DB와 무관). 추출: `ghidra_persistent.ps1 -Action RefExport [-Only <이름 일부>] [-Force]` (DLL마다 import+분석+`San14RefExport.java`, 이미 complete면 건너뜀).
+- 별도 영구 프로젝트 `C:\SAN14Dev\ghidra\SAN14_refs\SAN14_refs.gpr` (원작 DB와 무관). 추출: `ghidra_persistent.ps1 -Action RefExport [-Only <이름 일부>] [-Force]` (DLL마다 import+분석+`San14RefExport.java`, 이미 complete면 건너뜀).
 - 병렬(2026-11-05): `-Parallel N`(생략 시 min(작업 수, 코어/2, 여유 RAM GB/3)). DLL마다 별도 프로젝트 `SAN14_refs\jobs\<folder>\<folder>.gpr`(+잠금·로그·스크립트 폴더)로 analyzeHeadless를 동시에 띄우고, 큰 DLL부터 시작한다. 작업당 `-max-cpu`=코어/N, 힙=여유 RAM*0.75/N(2~6GB)이며 `-MaxCpu`/`-Heap`로 고정할 수 있다. `index.tsv`는 전부 끝난 뒤 한 번 쓴다. 전체 재추출: `-Action RefExport -Force -Parallel 4`(약 30분대, 순차 약 87분). 메모리가 부족하면 `-Parallel`을 줄이고 실패한 것만 `-Only`로 다시 돌린다. 옛 단일 프로젝트 `SAN14_refs.gpr`는 더 쓰지 않는다.
 - 결과 `research/ghidra_refs/<이름>_<sha16>/` (원작 추출본과 같은 TSV + `exports.tsv`, `game_rvas.tsv`), 목록 `research/ghidra_refs/index.tsv`.
 - 조회: `python -X utf8 tools/ghidra_full.py --ref Traits9_UI exports`, `--ref all grep <패턴>`, `--ref FogTrial str <패턴>`, `gamerefs 86E320` (원작 주소를 상수로 가진 참고 모드 함수). 참고 모드 주소는 `180001000` 또는 RVA. 이 조회들은 `tools/ghidra_index.py`가 만든 `index.sqlite`가 있으면 그것을 쓴다([SESSION_RULES §7](SESSION_RULES.md)). `uiclass`/`uislot`/`uimap`은 원작 빌드의 RTTI·vtable 슬롯 표를 읽는다.

@@ -1,9 +1,10 @@
 """Exercise the packaged read-only diagnostic in relocated, isolated folders."""
+import sys as _s14sys;_s14sys.path.insert(0,str(__import__('pathlib').Path(__file__).resolve().parents[1]/'tools'));from san14_paths import GAME as _S14_GAME  # layout-sep 2026-12-11
 from pathlib import Path
 import hashlib, json, shutil, struct, subprocess, tempfile, zipfile
 
 project = Path(__file__).resolve().parents[1]
-game = project.parent
+game = _S14_GAME
 package = Path(json.loads((project/'build/share_package.json').read_text(encoding='utf-8'))['zip'])
 fixture = Path(tempfile.mkdtemp(prefix='compatibility_verify_', dir=project/'build')).resolve()
 checks = 0

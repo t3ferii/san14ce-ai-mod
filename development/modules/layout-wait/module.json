@@ -17,6 +17,7 @@
  ],
  "sources": [
   "src/native_layout_wait.inl",
+  "src/pick_window.h",
   "src/layout_keep_policy.h"
  ],
  "tests": [

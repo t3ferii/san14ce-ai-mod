@@ -3,22 +3,30 @@
 // pointer slots, 16-byte code swaps, CALL rel32 links and near allocation, moved verbatim from native_adapter.cpp. Every helper is a
 // stateless `static` marked [[maybe_unused]]: a unit that calls one compiles its own copy, a unit that does not gets none (no C4505),
 // and the single-unit combat build keeps the code it had. State-holding services stay out of this file (they would need `inline`).
+// compat1211-21: every successful game-code write is reported to patch_journal.h (kept only inside a module row's install scope).
+#include "patch_journal.h"
+// compat1211-27: a slot a later layer of ours wrapped (the diagnostic cost profile) is read / written through that layer's next cell
+// (patch_journal::cell); the journal keeps the slot's own address.
+[[maybe_unused]] static unsigned char *slot_value(unsigned rva) {return *reinterpret_cast<unsigned char **>(patch_journal::cell(image + rva));}
 [[maybe_unused]] static bool patch_pointer(unsigned rva, unsigned expected, void *replacement)
 {
-    auto slot = reinterpret_cast<void **>(image + rva);
+    auto slot = reinterpret_cast<void **>(patch_journal::cell(image + rva));
     DWORD old = 0;
     if (*slot != image + expected || !VirtualProtect(slot, 8, PAGE_READWRITE, &old)) return false;
     void *previous = InterlockedCompareExchangePointer(slot, replacement, image + expected);
     DWORD restored = 0; VirtualProtect(slot, 8, old, &restored);
+    if (previous == image + expected) {void *was = image + expected; patch_journal::note(patch_journal::kPointer, image + rva, &was, &replacement);}
     return previous == image + expected;
 }
 [[maybe_unused]] static void restore_pointer(unsigned rva, unsigned original, void *replacement)
 {
-    auto slot = reinterpret_cast<void **>(image + rva);
+    auto slot = reinterpret_cast<void **>(patch_journal::cell(image + rva));
     DWORD old = 0, restored = 0;
     if (!VirtualProtect(slot, 8, PAGE_READWRITE, &old)) return;
-    InterlockedCompareExchangePointer(slot, image + original, replacement);
+    void *put = image + original;
+    const bool done = InterlockedCompareExchangePointer(slot, put, replacement) == replacement;
     VirtualProtect(slot, 8, old, &restored);
+    if (done) patch_journal::note(patch_journal::kPointer, image + rva, &replacement, &put);
 }
 [[maybe_unused]] static bool other_mod_present(const wchar_t *name) {
     if(GetModuleHandleW(name))return true;
@@ -40,11 +48,14 @@
     bool result = _InterlockedCompareExchange128(block, desired[1], desired[0], comparison) != 0;
     VirtualProtect(image + rva, 16, old, &restored);
     FlushInstructionCache(GetCurrentProcess(), image + rva, 16);
+    if (result) patch_journal::note(patch_journal::kCode16, image + rva, expected, replacement);
     return result;
 }
+#ifndef SPLIT_PACKAGE   // a feature package hooks only the sites of the module it carries (the hook map lists this site per DLL)
 [[maybe_unused]] static bool replace_call(const unsigned char *expected,const unsigned char *replacement) {
     return replace_code16(GA(GA_D3510),expected,replacement);
 }
+#endif
 struct CodeLink {
     unsigned rva,block;
     unsigned char original[16],modified[16];
@@ -96,7 +107,8 @@ static bool publish_link(CodeLink &link);
     DWORD old=0,restored=0;
     if(*reinterpret_cast<int *>(image+site+1)!=expected || !VirtualProtect(image+site,5,PAGE_EXECUTE_READWRITE,&old))return false;
     memcpy(image+site+1,&value,4);VirtualProtect(image+site,5,old,&restored);
-    FlushInstructionCache(GetCurrentProcess(),image+site,5);return true;
+    FlushInstructionCache(GetCurrentProcess(),image+site,5);
+    patch_journal::note(patch_journal::kRel32,image+site+1,&expected,&value);return true;
 }
 [[maybe_unused]] static bool call_publish(CallLink &c) {
     if(!c.raw) {   // two sites in one block: build the swap from the block as it is now

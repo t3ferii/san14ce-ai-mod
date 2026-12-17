@@ -6,7 +6,7 @@
 
 v12.16: 성 이름표(`CFootholdInfoLayout`, vtable 13999B8)에도 성 지역의 개발 담당관을 표시한다. 이름표 +1F0 객체 +4E 거점 번호 → 건물 +10 중심 칸 → 타일 +12 지역(원작 22D500·22A7B0과 같은 계산). 성 이름표의 관련개성은 초상화 아래에 둔다. 관련개성 글씨는 18pt 흰색 + 검은 1픽셀 외곽선(검은 복사본 4개)이다.
 
-스위치: `[domestic] region_officers`(기본 1), `region_officer_traits`(기본 1, 앞 기능에 종속). 편의 묶음이 켜져야 하며 변경 후 게임을 재시작한다.
+스위치: `[domestic] region_officers`(기본 1), `region_officer_trait_text`(기본 1, 앞 기능에 종속; v18.1에서 다시 따로 켜고 끔. 옛 `region_officer_traits`는 12-07 퇴역, v18이 0으로 적어 두어 새 이름을 씀). 편의 묶음이 켜져야 하며 변경 후 게임을 재시작한다.
 
 ## 캐시·작업 분산
 

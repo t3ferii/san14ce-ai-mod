@@ -42,7 +42,7 @@
     "cond": "defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)",
     "off_id": 91,
     "wanted": "mod_features.ambush",
-    "install": "ambush::install()",
+    "install": "package_rows::install(\"ambush\")",
     "refused": "split_feature_off(mod_features.ambush,91,5)",
     "after": [
      "advisor_briefing",
@@ -51,17 +51,7 @@
     "seq": 395
    }
   ],
-  "subscriptions": [
-   {
-    "service": "sidecars",
-    "owner": "ambush",
-    "kind": "add",
-    "order": 60,
-    "gate_order": 0,
-    "cond": "defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)",
-    "expr": "merit_sidecars.add(&ambush::sidecar_plugin,60)"
-   }
-  ],
+  "subscriptions": [],
   "unity": [],
   "flags": []
  },

@@ -1,0 +1,138 @@
+{
+ "schema": 2,
+ "id": "terrain-edit-ui",
+ "title": "terrain-edit-ui",
+ "host": "convenience",
+ "build": "split",
+ "status": "active",
+ "hub": false,
+ "alias_of": "",
+ "depends": [
+  "terrain-edit",
+  "advisor-briefing",
+  "domestic-shortcut"
+ ],
+ "conflicts": [],
+ "owns": [
+  "src/native_terrain_edit_ui.inl",
+  "src/native_terrain_edit_stage.inl",
+  "src/terrain_edit_stage.h",
+  "tests/terrain_edit_build.ps1",
+  "tests/terrain_edit_split_fixture.cpp",
+  "tests/terrain_edit_ui_fixture.cpp",
+  "tests/terrain_edit_verify.py"
+ ],
+ "sources": [
+  "src/native_terrain_edit_ui.inl",
+  "src/native_terrain_edit_stage.inl",
+  "src/terrain_edit_stage.h",
+  "src/package_advisor.cpp",
+  "src/package_core.h",
+  "src/service_contracts.h",
+  "src/terrain_edit_bridge.h",
+  "src/terrain_edit_policy.h",
+  "src/advisor_terrain_bridge.h",
+  "src/domestic_shortcut_bridge.h",
+  "src/native_terrain_edit.inl",
+  "src/native_split_install.inl",
+  "tests/terrain_edit_ui_fixture.cpp",
+  "tests/terrain_edit_split_fixture.cpp",
+  "tests/terrain_edit_verify.py",
+  "tests/terrain_edit_build.ps1"
+ ],
+ "tests": [
+  "terrain-edit-ui",
+  "split-module"
+ ],
+ "hook_owners": [],
+ "checks": [
+  "terrain-edit-ui",
+  "split-module"
+ ],
+ "ini": [
+  {
+   "section": "real_estate",
+   "key": "terrain_edit"
+  }
+ ],
+ "installer": {
+  "items": [
+   {
+    "section": "real_estate",
+    "key": "terrain_edit"
+   }
+  ]
+ },
+ "ui": [],
+ "provides": [],
+ "uses": [],
+ "hooks": [
+  {
+   "key": "GA_143F950",
+   "kind": "vt",
+   "via": "direct",
+   "dll": "SAN14F_advisor",
+   "owner": "terrain_edit",
+   "len": 8,
+   "policy": "refuse_if_changed",
+   "src": "src/native_terrain_edit_stage.inl"
+  },
+  {
+   "key": "GA_1444140",
+   "kind": "vt",
+   "via": "direct",
+   "dll": "SAN14F_advisor",
+   "owner": "terrain_edit",
+   "len": 8,
+   "policy": "refuse_if_changed",
+   "src": "src/native_terrain_edit_stage.inl"
+  },
+  {
+   "key": "GA_1444148",
+   "kind": "vt",
+   "via": "direct",
+   "dll": "SAN14F_advisor",
+   "owner": "terrain_edit",
+   "len": 8,
+   "policy": "refuse_if_changed",
+   "src": "src/native_terrain_edit_stage.inl"
+  },
+  {
+   "key": "GA_14503D8",
+   "kind": "vt",
+   "via": "direct",
+   "dll": "SAN14F_advisor",
+   "owner": "terrain_edit",
+   "len": 8,
+   "policy": "refuse_if_changed",
+   "src": "src/native_terrain_edit_stage.inl"
+  },
+  {
+   "key": "GA_1450DB0",
+   "kind": "vt",
+   "via": "direct",
+   "dll": "SAN14F_advisor",
+   "owner": "terrain_edit",
+   "len": 8,
+   "policy": "refuse_if_changed",
+   "src": "src/native_terrain_edit_stage.inl"
+  },
+  {
+   "key": "GA_1450DE8",
+   "kind": "vt",
+   "via": "direct",
+   "dll": "SAN14F_advisor",
+   "owner": "terrain_edit",
+   "len": 8,
+   "policy": "refuse_if_changed",
+   "src": "src/native_terrain_edit_stage.inl"
+  }
+ ],
+ "registry": {
+  "rows": [],
+  "subscriptions": [],
+  "unity": [],
+  "flags": []
+ },
+ "notes": ""
+}

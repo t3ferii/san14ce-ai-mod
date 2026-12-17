@@ -37,6 +37,7 @@ static void api_log(const char *owner,const char *event,uint32_t a,uint32_t b) {
 static void api_set_log_sink(San14LayoutLogSink next) {set_sink(next);}
 static uint32_t api_ga_resolve(uint32_t id) {return id<GA_COUNT?GA(id):0;}
 static const uint32_t *api_ga_table(uint32_t *count) {return ga::table(count);}
+static void **api_save_write_slot() {return save_write_slot;}   // refactor stage 4.7 (layout_api.h)
 static const San14LayoutApiV1 api={sizeof(San14LayoutApiV1),san14_layout_abi,
     api_hook_vtable,api_hook_call,api_hook_block,api_unhook,api_hook_state,
     api_on_layout_built,api_on_layout_destroyed,api_load_sublayout,api_attach,api_clone_control,api_create_label,
@@ -46,7 +47,7 @@ static const San14LayoutApiV1 api={sizeof(San14LayoutApiV1),san14_layout_abi,
     api_wndproc_bind,api_set_log_sink,api_hook_jump,api_peer_for_owner,api_hook_owner_state,api_hook_span,api_hook_bytes,
     api_note_layout_load,api_layout_unsubscribe,api_set_position,api_get_position,api_ga_resolve,api_ga_table,
     api_ui_begin,api_ui_end,api_ui_create_window,api_ui_activate,api_ui_node,api_ui_set_node_text,api_ui_set_node_visible,api_ui_select,
-    api_ui_sync_visibility,api_ui_release,api_ui_enable,api_ui_tooltip,api_ui_duel_gauge,api_ui_pane_scale,api_ui_node_rects,api_input_block,api_input_blocked,api_ui_hover_reset,api_ui_cells,api_ui_cell_text,api_ui_node_image};
+    api_ui_sync_visibility,api_ui_release,api_ui_enable,api_ui_tooltip,api_ui_duel_gauge,api_ui_pane_scale,api_ui_node_rects,api_input_block,api_input_blocked,api_ui_hover_reset,api_ui_cells,api_ui_cell_text,api_ui_node_image,api_rehook,api_ui_forget,api_save_write_slot};
 // ---- unpack wait (moved from the convenience coordinator; same five-byte probes, 3/4 stable match) ----
 struct Probe {unsigned rva;unsigned char bytes[5];};
 // 12 prologues identical in every known build (game_addresses_data.inl ga_probes, same set as the other modules).
@@ -97,6 +98,7 @@ static volatile LONG initialize_state; // 0 new, 1 running, 2 ready, 3 failed
 static bool initialize(uint32_t version) {
     if(version!=san14_layout_abi)return false;
     if(InterlockedCompareExchange(&initialize_state,1,0)!=0)return initialize_state==2;
+    apply_compat_choices();   // compat1210: before any owner asks for a peer and as early as possible for the other mods' loaders
     // Pin: callbacks and hooks outlive every caller.
     HMODULE pinned=nullptr;
     GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_PIN|GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS,
@@ -112,6 +114,7 @@ static bool initialize(uint32_t version) {
         if(ga::build_index()<0 && ga::state().game_host?ga_unknown_ready(image,state):unpack_ready(image,state)) {
             InterlockedExchange(&initialize_state,2);
             emit("layout_initialized",poll,0,0);
+            claim_save_write();   // compat1212-31: before the other mods' loaders reach 13번 MeritTraits
             emit("addr_build",static_cast<unsigned>(ga::build_index()+1),ga::state().resolved,ga::state().unresolved);   // 0 = unknown build
             return true;
         }

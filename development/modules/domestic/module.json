@@ -19,19 +19,28 @@
  ],
  "sources": [
   "src/native_domestic.inl",
-  "src/native_population.inl"
+  "src/native_population.inl",
+  "src/native_personnel_stage.inl"
  ],
  "tests": [
   "native"
  ],
  "hook_owners": [
   "domestic_selection",
-  "kPointerDomestic"
+  "population"
  ],
  "checks": [
   "native"
  ],
  "ini": [
+  {
+   "section": "compat",
+   "key": "domestic_selection"
+  },
+  {
+   "section": "compat",
+   "key": "population"
+  },
   {
    "section": "domestic",
    "key": "domestic"
@@ -60,6 +69,11 @@
     "key": "domestic"
    },
    {
+    "section": "compat",
+    "key": "domestic_selection",
+    "retired": true
+   },
+   {
     "section": "domestic",
     "key": "domestic_direct",
     "retired": true
@@ -72,6 +86,11 @@
    {
     "section": "domestic",
     "key": "population"
+   },
+   {
+    "section": "compat",
+    "key": "population",
+    "retired": true
    },
    {
     "section": "domestic",
@@ -114,7 +133,7 @@
     "kind": "add",
     "order": 30,
     "gate_order": 0,
-    "cond": "",
+    "cond": "defined(SPLIT_MODULE_FIXTURE)",
     "expr": "services::domestic_tick.add(\"domestic\",{[](Obj city){synchronize_domestic(city);},[](Obj city){synchronize_domestic(city);}},[]{return mod_features.domestic;},30)"
    },
    {

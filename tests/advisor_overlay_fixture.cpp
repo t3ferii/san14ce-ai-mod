@@ -12,13 +12,15 @@
 #include <cstdlib>
 #include <thread>
 #define COST_SCOPE(name) do {} while(0)
-namespace unified_overlay {static int buffer_width=1920,buffer_height=1080;}
+namespace unified_overlay {static int buffer_width=1920,buffer_height=1080;static unsigned starts;static void install(){++starts;}}
 #ifndef NO_RUNTIME_LOG
 static unsigned portrait_sample_logs,portrait_accept_logs;
 static void log_event(const char *kind,unsigned,unsigned,unsigned accepted){if(strcmp(kind,"advisor_portrait_sample")==0){++portrait_sample_logs;portrait_accept_logs+=accepted;}}
 #endif
 namespace layout_client {static int input_block(const char *,int){return 0;} static bool input_blocked(){return false;}}   // local471 keyboard block (Layout)
 #include "../src/native_advisor_overlay.inl"
+#include <memory>
+#include "../src/native_advisor_overlay_bridge.inl"
 static unsigned checks;
 static void check(bool value,const char *why){++checks;if(!value){fprintf(stderr,"%s\n",why);exit(1);}}
 static void bitmap(const char *path,const std::vector<unsigned> &p,int w,int h) {
@@ -230,6 +232,62 @@ static void pipeline_equal(const briefing_overlay::PipelineState &a,const briefi
     check(a.vertex==b.vertex && a.pixel==b.pixel && a.vn==b.vn && a.pn==b.pn && !memcmp(a.vc,b.vc,sizeof(a.vc)) && !memcmp(a.pc,b.pc,sizeof(a.pc)),"Claude 2026-10-28: 인터페이스 없는 셰이더의 클래스 인스턴스는 0이 정상; VS/PS restore actual counts and pointers");
     check(a.geometry==b.geometry && a.hull==b.hull && a.domain==b.domain && a.gn==b.gn && a.hn==b.hn && a.dn==b.dn,"GS/HS/DS bindings restored");
     check(a.vbuffer==b.vbuffer && a.pbuffer==b.pbuffer && a.resource==b.resource && a.sample==b.sample,"VS/PS buffer0, PS SRV0 and sampler0 restored");
+}
+// s63c (2026-12-16): the report reaches the overlay from SAN14F_advisor.dll through advisor_overlay_bridge.h. Nothing of the model may be
+// lost on the way, an unchanged model is not copied again, and a refused one is sent again.
+static briefing_overlay::Model bridge_model() {
+    briefing_overlay::Model m;
+    m.adviser=L"제갈량";m.title=L"보고";m.body=L"본문\n둘째 줄";m.note=L"알림";m.unread=1;m.page=2;m.pages=3;m.generation=4;m.tickets=5;m.offers=6;m.offer_kind=1;
+    m.collecting=m.open=m.city_list=m.offer=m.advice=m.settings=m.report=m.kinds=m.log_view=true;m.names={L"업",L"",L"허창"};m.cities={L"낙양"};m.selected=7;
+    m.tabs={L"전체",L"로그"};m.facts={L"금\t100"};m.records={L"1일\t전투\t승리",L"2일\t내정\t완료"};m.detail_title=L"상세";m.detail_caption=L"전투, 1일";m.detail_body=L"긴 글";m.every_tab=-2;
+    briefing_overlay::ReportRow a,b;a.name=L"조조";a.summary=L"출진";a.day=L"3일";a.detail=L"자세히";a.topic=L"전투";a.chips={{L"+10",1},{L"",2}};a.person=12;a.unread=a.named=a.place=a.header=true;
+    b.name=L"유비";b.chips={{L"-5",2}};m.rows={a,b,briefing_overlay::ReportRow{}};
+    return m;
+}
+static unsigned bridge_full,bridge_same;static bool bridge_refuse;
+static bool __cdecl bridge_publish(const advisor_overlay_bridge::ModelView *next,bool show,bool accepted) {
+    ++(next?bridge_full:bridge_same);
+    return !bridge_refuse && advisor_overlay_bridge::overlay->publish(next,show,accepted);
+}
+static void bridge_checks() {
+    using namespace briefing_overlay;namespace B=advisor_overlay_bridge;
+    check(B::overlay && B::overlay->size==sizeof(B::Overlay),"overlay table bound at load");
+    const B::Overlay &t=*B::overlay;
+    check(t.start==&unified_overlay::install && t.available==&available && t.is_visible==&is_visible && t.forget==&forget && t.set_extended==&set_extended &&
+          t.progress_flags==&progress_flags && t.player_context==&player_context && t.mask_report==&mask_report && t.set_duel==&set_duel && t.captured==&captured &&
+          t.offer_face==&offer_face && t.offer_face_pixels==&offer_face_pixels && t.offer_row_face==&offer_row_face && t.offer_row_face_pixels==&offer_row_face_pixels &&
+          t.row_face_ready==&row_face_ready && t.row_face_busy==&row_face_busy && t.row_view_first==&row_view_first && t.forget_row_faces==&forget_row_faces,"every table entry is the function of its name");
+    const Model whole=bridge_model();Model back;B::Flat flat;
+    B::rebuild(*B::flatten(whole,flat),back);check(fields(back)==fields(whole),"a full model crosses unchanged");
+    B::rebuild(*B::flatten(Model{},flat),back);check(fields(back)==fields(Model{}),"an empty model clears what the last one left");
+    using Change=void (*)(Model &);
+    const Change changes[]={[](Model &m){m.adviser+=L"x";},[](Model &m){m.title+=L"x";},[](Model &m){m.body+=L"x";},[](Model &m){m.note+=L"x";},[](Model &m){++m.unread;},[](Model &m){++m.page;},
+        [](Model &m){++m.pages;},[](Model &m){++m.generation;},[](Model &m){++m.tickets;},[](Model &m){++m.offers;},[](Model &m){++m.offer_kind;},[](Model &m){m.collecting=false;},
+        [](Model &m){m.open=false;},[](Model &m){m.city_list=false;},[](Model &m){m.offer=false;},[](Model &m){m.advice=false;},[](Model &m){m.settings=false;},[](Model &m){m.names.pop_back();},
+        [](Model &m){m.cities[0]=L"";},[](Model &m){m.report=false;},[](Model &m){m.kinds=false;},[](Model &m){++m.selected;},[](Model &m){m.tabs.push_back(L"새");},[](Model &m){m.facts.clear();},
+        [](Model &m){m.records[1]+=L"x";},[](Model &m){m.rows.pop_back();},[](Model &m){m.detail_title+=L"x";},[](Model &m){m.detail_caption+=L"x";},[](Model &m){m.detail_body+=L"x";},
+        [](Model &m){++m.every_tab;},[](Model &m){m.log_view=false;},[](Model &m){m.rows[0].name+=L"x";},[](Model &m){m.rows[0].summary+=L"x";},[](Model &m){m.rows[0].day+=L"x";},
+        [](Model &m){m.rows[0].detail+=L"x";},[](Model &m){m.rows[0].topic+=L"x";},[](Model &m){m.rows[0].chips.pop_back();},[](Model &m){++m.rows[0].person;},[](Model &m){m.rows[0].unread=false;},
+        [](Model &m){m.rows[0].named=false;},[](Model &m){m.rows[0].place=false;},[](Model &m){m.rows[0].header=false;},[](Model &m){m.rows[1].chips[0].text+=L"x";},[](Model &m){++m.rows[1].chips[0].tone;}};
+    check(sizeof(changes)/sizeof(*changes)==std::tuple_size_v<decltype(fields(whole))>+std::tuple_size_v<decltype(fields(ReportRow{}))>+std::tuple_size_v<decltype(fields(ReportChip{}))>,"one change per field");
+    B::Overlay counted=t;counted.publish=&bridge_publish;
+    for(const Change change:changes) {
+        auto sender=std::make_unique<B::Sender>();bridge_full=bridge_same=0;
+        sender->send(counted,whole,true,false);sender->send(counted,whole,true,false);check(bridge_full==1 && bridge_same==1,"an unchanged model is not copied again");
+        Model next=whole;change(next);sender->send(counted,next,true,false);
+        check(bridge_full==2 && fields(handed_over)==fields(next),"a change in any one field is handed over");
+    }
+    auto sender=std::make_unique<B::Sender>();bridge_full=bridge_same=0;Model shut=whole;shut.open=false;shut.collecting=false;
+    sender->send(counted,shut,true,false);check(is_visible() && fields(model)==fields(shut),"the overlay shows the model it was handed");
+    sender->send(counted,shut,false,false);check(!is_visible() && bridge_same==1,"hiding the same model copies nothing");
+    bridge_refuse=true;Model other=shut;other.unread=99;sender->send(counted,other,true,false);bridge_refuse=false;
+    check(model.unread==shut.unread,"a refused model changes nothing");
+    sender->send(counted,other,true,false);check(bridge_full==3 && model.unread==99,"and is handed over again at the next frame");
+    B::ModelView wrong=*B::flatten(whole,flat);wrong.size-=8;check(!t.publish(&wrong,true,false) && model.unread==99,"a view of another build is refused");
+    t.toast(L"알림");check(toast_text==L"알림" && t.available()==available(),"toast text crosses");
+    t.start();check(unified_overlay::starts==1,"the report starts the shared overlay");
+    const float rect[4]={1,2,3,4};t.request_portrait(rect,77);check(source_revision==77 && source.x==1 && source.y==2 && source.w==3 && source.h==4,"portrait rectangle order");
+    unsigned generation=0;post_input(8,5);check(t.take(&generation)==8 && generation==5 && t.take(&generation)==0,"an input and its generation cross once");
 }
 int main() {
     using namespace briefing_overlay;

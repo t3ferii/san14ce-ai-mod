@@ -106,7 +106,7 @@ static bool overlay_input(HWND hwnd,UINT message,WPARAM wparam,LPARAM lparam) {
 }
 // Entry gate: probes in gate order (cheapest first, as the former hard-coded chain); stops at the first subscriber with work.
 static bool overlay_gate() {
-    bool used[8]={};
+    bool used[sizeof(services::overlay.rows)/sizeof(services::overlay.rows[0])]={};   // one per row (was 8 = the old capacity)
     for(unsigned n=0;n<services::overlay.count;++n) {
         int best=-1;
         for(unsigned i=0;i<services::overlay.count;++i)

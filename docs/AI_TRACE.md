@@ -53,7 +53,7 @@ python -X utf8 AI_TacticsMod\tools\analyze_ai_trace.py <trace.csv> --out AI_Tact
 
 ## 전투 DLL 결정과 합치기 (2026-10-20)
 
-진단 빌드(`tools/build_split.ps1 -RuntimeDiagnostics`, `diagnostics.ini enabled=1`)의 `SAN14_CombatAI.log`는 줄마다 `day=`(AI 스레드가 마지막으로 읽은 게임일)를 남긴다. 부대 번호는 추적 CSV의 `id`와 같은 슬롯(22DA10)이다.
+진단판(`tools/build_split.ps1 -Both`가 배포판과 함께 만든다, `diagnostics.ini enabled=1`)의 `SAN14_CombatAI.log`는 줄마다 `day=`(AI 스레드가 마지막으로 읽은 게임일)를 남긴다. 부대 번호는 추적 CSV의 `id`와 같은 슬롯(22DA10)이다.
 
 ```
 python -X utf8 AI_TacticsMod\tools\merge_combat_trace.py <trace_mod.csv> <SAN14_CombatAI.log> --out <폴더>
@@ -66,7 +66,7 @@ python -X utf8 AI_TacticsMod\tools\merge_combat_trace.py <trace_mod.csv> <log> -
 
 ## 임무 장부와 모드 판단 이름표 (2026-10-20)
 
-- 진단 빌드 전투 DLL은 `SAN14CombatTraceStep`(배포 빌드에는 없음)을 노출한다. 추적기가 노드 호출마다 그 호출 중 모드가 거친 판단 단계(`army_node:mod;ap:build`, 로그 이벤트명 포함)를 받아 node/call 행의 `next` 열에 쓴다. 비어 있으면 원작만 작성했거나 이름표 없는 경로다.
+- 진단 빌드 전투 DLL은 `combat.links` trace_step(`SAN14CombatTraceStep`, 배포 빌드에는 없음)을 내준다. 추적기가 노드 호출마다 그 호출 중 모드가 거친 판단 단계(`army_node:mod;ap:build`, 로그 이벤트명 포함)를 받아 node/call 행의 `next` 열에 쓴다. 비어 있으면 원작만 작성했거나 이름표 없는 경로다.
 - `tools/mission_ledger.py <trace> --out <폴더>`: 군세 mode가 0이 아닌 동안을 임무 하나로 묶어 임무 종류별 첫·끝 단계, 단계 전환, 작성자, 임무 변경 작성자를 낸다. `--mission <군세ID> <시작일>`은 임무 하나의 단계·중계 기록.
 - 중계: 원작 부대 생성(2D28D0)은 출진 명령 [8..12]의 다섯 칸을 2EE1E0으로 중계1~5에 등록한다. 원작만 돌린 320일 기록에서 원작 노드는 중계1 하나(현재 위치에서 중앙값 9칸)만 쓰고 최종 칸은 +42가 갖는다. 2~5칸을 연속으로 채우는 것은 주로 모드 대열 경로다. 한 턴 이동 범위(부대 마우스오버 흰 테두리) 함수는 아직 확인하지 않음.
 

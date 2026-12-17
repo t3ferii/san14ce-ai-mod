@@ -6,6 +6,7 @@
 // and population have no setter in the original (it writes them in place), so they are written the same way, inside this hook. Guard: the CALL must still
 // target 33EB20 (the 180 modpack's own SeasonRules DLL takes the same site - then nothing here is published and the rules stay off).
 // The rules' IniParams list feeds the season picture (terrain_render::season_bake::weather_params). Off = no CALL, no module call.
+#include "host_links.h"   // combat.links (refactor stage 4.7)
 #include "modpack_dll_api.h"
 #include "season_mobility_shared.h"
 namespace season_rules {
@@ -144,10 +145,9 @@ static bool install_rules() { COST_SCOPE("season_rules:install");
     terrain_render::season_bake::weather_params=&params;
     log_event("season_rules_installed",static_cast<unsigned>(started),flags(),0);
     // local135: snow -1 / ice -3 mobility lives in the combat module's 2B2550 hook; hand it the rules' per-cell answer.
-    HMODULE combat=GetModuleHandleW(L"SAN14_CombatAI.dll");
-    auto give=combat?reinterpret_cast<GiveSeasonMobility>(GetProcAddress(combat,"SAN14CombatSeasonMobility")):nullptr;
-    const bool linked=give && api->season_mobility && give(kSeasonMobilityVersion,api->season_mobility);
-    log_event("season_mobility_link",linked?1u:0u,combat?1u:0u,give?1u:0u);
+    const auto combat_link=host_links::combat_fn(&San14CombatLinksV1::season_mobility);   // combat.links (stage 4.7)
+    const bool linked=combat_link.fn && api->season_mobility && combat_link.fn(kSeasonMobilityVersion,api->season_mobility);
+    log_event("season_mobility_link",linked?1u:0u,combat_link.loaded?1u:0u,combat_link.fn?1u:0u);
     return true;
 }
 // interop 2026-11-16: a rules install that does not complete takes the season tiles out of the terrain engine gate

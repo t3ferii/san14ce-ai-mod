@@ -1,8 +1,9 @@
+import sys as _s14sys;_s14sys.path.insert(0,str(__import__('pathlib').Path(__file__).resolve().parents[1]/'tools'));from san14_paths import GAME,RUNTIME  # layout-sep 2026-12-11
 import sys as _s, os as _o; _s.path.insert(0, _o.path.dirname(_o.path.abspath(__file__))); import ga_expand  # user 2026-11-05 patch resilience: sources spell addresses as GA(GA_x)
 """Focused native-site, layout and unchanged save-contract audit."""
 from pathlib import Path
 import base64,collections,hashlib,json,os,re,struct,sys,zlib
-P=Path(__file__).resolve().parents[1];G=P.parent
+P=Path(__file__).resolve().parents[1];G=GAME
 # User 2026-11-07 W7 / plan D-3: the frozen payload and resource bundle are
 # the inputs; never regenerate code by executing Editor_Source or borrowed Python.
 sys.path.insert(0,str(P/'tools'))
@@ -53,7 +54,11 @@ check(0x118+9*2==0x12A and 0x12A<0x12C,'nine traits fit existing record before n
 # Reviewed 2026-11-22: 45bd841 (neutral wall age) changed native_merit_save.inl only by the sidecar plugin list capacity
 # (save_host::Plugins<8> -> <12>, the wallage row is the 9th); the merit sidecar format, its read/write path and the binding
 # are unchanged, the new row is checked by the save_host fixture.
-SAVE_CONTRACT_PIN={'src/native_merit_save.inl': '7e5804b18740a1ba9f5c60f5c58421dabe49b2d1e0e66a66363d40cc18f485a9', 'src/native_awards_save.inl': 'd52436cf9a654ca13d1f24d00b0a5a58c162c6b9664875a3faa5024265876b5f', 'src/sidecar_cache.h': 'eacc735d3f39fe57698485cc28c3080b283399dd6d6af5e9eb6759b597ede1ec', 'src/merit_bond.h': '7d8cdaeb50571796bede1da56ed45ed7f0018b154c75cc3d2fe0008875f3966c', 'src/save_binding.h': 'bcb431dc6c4996f8402c8a9e8a1c00cf9776c13001d791386487e451ae4ca1b4'}
+# Reviewed 2026-12-16 (refactor s61a): native_merit_save.inl was cut in two. The save host (archive hashing, save and load hosts, plugin
+# list, start guard) is native_save_host.inl, the merit bonds' own sidecar stayed. The path, the reader, the writer and the binding are the
+# old lines; the host gives the bond store to the plugin's own snapshot and restore. merit_bond.h (format) is unchanged; the merit
+# fixture's persistence test passes as it was.
+SAVE_CONTRACT_PIN={'src/native_merit_save.inl': '0022004aa1044f6c14b0be80792996064304541bf69c3fff9e95995952f15056', 'src/native_save_host.inl': 'ea27a7eaad3c527fe0bf464839205db0367de5ba5fddb878aa9a7be23fc82ba3', 'src/native_awards_save.inl': 'd52436cf9a654ca13d1f24d00b0a5a58c162c6b9664875a3faa5024265876b5f', 'src/sidecar_cache.h': 'eacc735d3f39fe57698485cc28c3080b283399dd6d6af5e9eb6759b597ede1ec', 'src/merit_bond.h': '7d8cdaeb50571796bede1da56ed45ed7f0018b154c75cc3d2fe0008875f3966c', 'src/save_binding.h': 'bcb431dc6c4996f8402c8a9e8a1c00cf9776c13001d791386487e451ae4ca1b4'}
 for name,expected in SAVE_CONTRACT_PIN.items():
     check(hashlib.sha256((P/name).read_bytes().replace(b'\r\n',b'\n')).hexdigest()==expected,
           'save source matches reviewed contract '+name)
@@ -124,6 +129,24 @@ for ktid,(before_nodes,after_nodes) in LAYOUT_NODES.items():
     section=0x4C
     while struct.unpack_from('<I',body,section)[0]!=1:section+=struct.unpack_from('<I',body,section+4)[0]
     check(after_nodes==before_nodes+4 and struct.unpack_from('<H',body,section+0x12)[0]==after_nodes,'appended four nodes')
+# deputy1212: the AU tab trait-text site and the call the 부장모드 COLR pattern rewrites right after it (src/native_traits9_screens.inl
+# namespace deputy). The site is E8 -> 85ED10, then the 13 kBetween bytes, then E8 -> 859660; the hand-off waits on that second call.
+scr=(P/'src/native_traits9_screens.inl').read_text(encoding='utf-8')
+dep=scr[scr.index('namespace deputy {'):scr.index('}   // namespace deputy')]
+between=arr(re.search(r'kBetween\[13\]=\{([^}]*)\}',dep).group(1));colr_off=int(re.search(r'kColrOff=(0x[0-9A-Fa-f]+)',dep).group(1),16)
+au=0x7F9170+int(re.search(r'kUnitTextOff\[2\]=\{0x[0-9A-Fa-f]+,(0x[0-9A-Fa-f]+)\}',scr).group(1),16);b=read(au,colr_off+5)
+check(len(between)==13 and colr_off==5+len(between),'deputy shape size')
+check(b[0]==0xE8 and au+5+struct.unpack_from('<i',b,1)[0]==0x85ED10,'deputy AU text call')
+check(b[5:5+len(between)]==between,'deputy between bytes')
+check(b[colr_off]==0xE8 and au+colr_off+5+struct.unpack_from('<i',b,colr_off+1)[0]==0x859660,'deputy COLR call')
+# s66 refactor1214-41: with the deputy mod loaded the post / treasure traits start at slot 6, and the hook returns the whole eax.
+ed=(P/'src/scenario_editor_dll.cpp').read_text(encoding='utf-8')
+check('sedit::extra_first_slot(limit,InterlockedCompareExchange(&deputy,0,0)!=0)' in ed and 'static int __fastcall hook_at(Obj p,int slot)' in ed and
+      'InterlockedExchange(&deputy,GetModuleHandleW(L"SAN14_Deputy.dll")!=nullptr?1:0);' in ed,'editor extra traits leave slots 1-5 to the deputy mod')
+# s67 refactor1214-41: the AU / P tab relay sizes the label before it writes the text (a resize puts the shown text back, ACFEF0).
+relay=scr[scr.index('static void unit_text_impl('):];relay=relay[:relay.index('return v;')]
+check(relay.index('unit_text_impl(K,label,text)')<relay.index('const uint64_t v=fn<uint64_t') and 't9s::unit_before_text(u,' in relay,'unit tab text after the resize')
+check('deputy::prepare(text[k]' in scr and 'deputy::armed(h)' in scr and 'L"SAN14_Deputy.dll"' in dep,'deputy hand-off wired')
 result=dict(status='traits9_save_fixture_passed',checks=checks,save_record_layout_unchanged=True,
     existing_nine_slot_person_load=True,save_sidecar_sources_unchanged=True,only_four_ui_layouts_changed=True,
     gameplay_verified=False,live_save_reload_verified=False)

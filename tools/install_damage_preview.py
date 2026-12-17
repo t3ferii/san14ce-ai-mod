@@ -2,12 +2,13 @@
 
 prepare -> build_split.ps1 -RuntimeDiagnostics -> install. No shared ZIP release.
 """
+import sys as _s14sys;_s14sys.path.insert(0,str(__import__('pathlib').Path(__file__).resolve().parents[1]/'tools'));from san14_paths import GAME,RUNTIME  # layout-sep 2026-12-11
 from pathlib import Path
 from datetime import datetime, timezone
 import configparser, hashlib, json, shutil, struct, subprocess, sys, uuid
 from package_mod import atomic_write, no_game, ORIGINAL_SHA
 
-P=Path(__file__).resolve().parents[1]; G=P.parent
+P=Path(__file__).resolve().parents[1]; G=GAME
 STAGE=P/'build/damage_preview_local_package'; PROOF=P/'build/damage_preview_installation.json'
 VERSION='v12.21-damage-preview-local1'
 NAMES=('dinput8.dll','SAN14_CombatAI.dll','SAN14_Convenience.dll')

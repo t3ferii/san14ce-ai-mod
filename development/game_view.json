@@ -1,0 +1,34 @@
+{
+ "_doc": "Allowlist for src/game_view.h (tools/gen_game_view.py, docs/GAME_VIEW.md). Add a field only when code reads it. Every field and lookup pins 'expect_off' (the offset our code reads today, or the library's offset when no code reads it yet), so a library change cannot move it silently. utf16 fields give 'chars' (UTF-16 characters; the library's utf16[N] counts bytes). Unknown keys are refused.",
+ "lookups": [
+  {"name": "person_by_id", "world_field": "person_gameid_lookup", "last": "6000", "why": "game id 0..6000, as table(0x158,id,6000) and the 0x1771 bound in our code", "expect_off": "0x158"},
+  {"name": "city_by_id", "world_field": "city_table", "last": "0x33", "why": "city id 0..0x33 (library WORLD.city_table). Gates 52..61 follow in the same table; code that reads table(0xDD38,base,61) keeps its own bound", "expect_off": "0xDD38"}
+ ],
+ "structs": {
+  "PERSON": {"namespace": "person", "fields": [
+   {"library": "game_id", "expect_off": "0x10"},
+   {"library": "surname", "expect_off": "0x12", "chars": 7},
+   {"library": "gender", "expect_off": "0xA9"},
+   {"library": "birth", "expect_off": "0xAC"},
+   {"library": "death", "expect_off": "0xAE"},
+   {"library": "home_base", "expect_off": "0xE2"},
+   {"library": "location", "expect_off": "0xE4"},
+   {"library": "status", "expect_off": "0xE6"},
+   {"library": "post", "expect_off": "0xE7"},
+   {"library": "loyalty", "expect_off": "0xE8"},
+   {"library": "abilities", "expect_off": "0xEC", "as": "ability_base", "_note": "stored value; the effective value goes through the game (library: 231770)"},
+   {"library": "injury_grade", "expect_off": "0x161"},
+   {"library": "prev_lord", "expect_off": "0x162", "conflict_ack": "library note marks it resolved (L3b): the old lord, used by the recruit check"}
+  ]},
+  "CITY": {"namespace": "city", "fields": [
+   {"library": "governor", "expect_off": "0x2E"},
+   {"library": "gold", "expect_off": "0x34", "_note": "library u32; native_ambush.inl reads it as int& and compares gold<kCost, so that site keeps a signed read when moved"},
+   {"library": "food", "expect_off": "0x38"},
+   {"library": "troops", "expect_off": "0x3C"},
+   {"library": "wounded_pool", "expect_off": "0x40", "conflict_ack": "library resolved the +0x40/+0x50 note by dump: the pool is +0x40"},
+   {"library": "morale", "expect_off": "0x44", "conflict_ack": "u8 read; the note is about the width of the byte above"},
+   {"library": "base_no", "expect_off": "0x4E"},
+   {"library": "size", "expect_off": "0xB8"}
+  ]}
+ }
+}

@@ -11,7 +11,7 @@
 
 ```text
 이 저장소는 삼국지14 PK(SAN14CE_KO.exe)용 AI교정 모드 소스다.
-먼저 docs 폴더의 MODDER_COMPAT.md, AI_EDITING.md, FEATURE_RULES.md를 읽고 따른다.
+먼저 docs 폴더의 MODDER_COMPAT.md, AI_EDITING.md, NEW_FEATURE_GUIDE.md, FEATURE_RULES.md를 읽고 따른다.
 목표: <원하는 게임 동작. 유지해야 할 기존 동작도 적는다>
 수정해도 되는 파일: <목록. 그 밖의 파일이 필요하면 고치지 말고 보고>
 지원 게임판: <SAN14CE_KO.exe 버전 또는 해시>
@@ -25,15 +25,17 @@
 |---|---|
 | `dinput8.dll` | 로더. 입력 호출은 앞 차례 제공자나 System32로 넘기고, 아래 모듈만 불러온다 |
 | `SAN14_Layout.dll` | 훅 관리자와 화면(UI) 훅. 모든 모듈의 훅 등록을 받아 한 번에 건다 |
+| `SAN14_Host.dll` | DLL끼리 잇는 창구(서비스·확장점). 훅을 걸지 않는다 |
 | `SAN14_CombatAI.dll` | 컴퓨터 AI 판단 |
-| `SAN14_Convenience.dll` | 그 밖의 기능. 훅 가드와 게시를 조정한다 |
+| `SAN14_Convenience.dll` | 공용 엔진, 숙련 설정, 설치 순서. 훅 가드와 게시를 조정한다 |
+| `SAN14F_<id>.dll` | 기능 패키지 11개(인사, 공로, 전법, 군사보고 등). 새 기능은 여기로 간다([새 기능 안내서](NEW_FEATURE_GUIDE.md)) |
 | `SAN14_CCZ.dll` | 조조전 탭 기능. 편의 모듈이 불러온다 |
 | `SAN14_ScenarioEditor.dll` | 시나리오 편집기(독립, 사용자 예외 2026-12-02). 로더가 Layout 다음에 불러온다 |
-| (퇴역) `SAN14_ModPack.dll`·`SAN14_Multiplay.dll` | 2026-12-04 퇴역. 다른 모더 패치 이식(`modpack-v16`)은 편의 DLL 안에 있다 |
+| (퇴역) `SAN14_ModPack.dll`·`SAN14_Multiplay.dll` | 2026-12-04 퇴역. 다른 모더 패치 이식(`modpack-v16`)은 `SAN14F_modpack.dll`에 있다 |
 | `AI_TacticsMod\기능설정.ini` | 모든 설정. 키 목록은 `docs/FEATURE_SWITCHES.md`, `development/installer_map.json` |
 | `SAN14_AITactics.log`, `SAN14_CombatAI.log` | 진단판에서만 남는 로그. 배포판에는 진단 코드가 없다 |
 
-불러오는 순서는 이렇다(`src/module_loader.cpp`). 게임이 `dinput8.dll`을 불러오면 로더가 별도 스레드를 띄운다. 그 스레드가 Layout → 전투 → 편의 모듈 순으로 불러오고, 편의 모듈이 조조전 모듈을 불러온다. 시나리오 편집기는 로더가 Layout 다음에 불러온다. 모든 모듈이 훅을 등록한 뒤 Layout이 한 번에 게시한다. `기능설정.ini`의 `[groups]` 키 `combat`·`convenience`·`performance`가 모두 0이면 아무것도 불러오지 않는다.
+불러오는 순서는 이렇다(`src/module_loader.cpp`). 게임이 `dinput8.dll`을 불러오면 로더가 별도 스레드를 띄운다. 그 스레드가 Layout → Host → 시나리오 편집기 → 전투 → 편의 모듈을 싣고, `load_list.ini` 순서로 기능 패키지를 실은 뒤 전투·편의 모듈을 시작한다. 편의 모듈이 조조전 모듈을 불러오고 패키지의 기능을 설치한다. 모든 모듈이 훅을 등록한 뒤 Layout이 한 번에 게시한다. `기능설정.ini`의 `[groups]` 키 `combat`·`convenience`·`performance`가 모두 0이면 아무것도 불러오지 않는다.
 
 기능 하나는 모듈 하나다. 모듈마다 매니페스트(`development/modules/<id>/module.json`)가 있고, 여기에 소유 파일·설정 키·훅 자리·검사 경로가 적혀 있다. 전체 표는 `docs/MODULES.md`다.
 
@@ -107,14 +109,15 @@
 1. `README.md`
 2. 이 문서
 3. docs 폴더의 `AI_EDITING.md`: 영역별 `AI-CONTRACT` 제약(공개 저장소에 있음)
-4. `docs/FEATURE_RULES.md`: 새 기능 규칙
-5. `docs/MODULES.md`의 관련 행
-6. 바꿀 함수와 그 호출자
+4. `docs/NEW_FEATURE_GUIDE.md`: 기능을 어느 DLL에 두나, 고칠 파일, 다른 기능의 코드를 쓰는 법
+5. `docs/FEATURE_RULES.md`: 새 기능 규칙
+6. `docs/MODULES.md`의 관련 행
+7. 바꿀 함수와 그 호출자
 
 핵심 규칙(자세한 내용은 FEATURE_RULES):
 
 1. 원작 주소는 주소표 id(`GA(GA_...)`)로만 쓴다. 기능 코드에 RVA 숫자를 쓰지 않는다.
-2. 새 훅·패치마다 원래 바이트 가드를 두고, 맞지 않으면 그 기능만 끈다(`split_disable`). 전체 `.text` CRC를 동작 조건으로 쓰지 않는다.
+2. 새 훅·패치마다 원래 바이트 가드를 두고, 맞지 않으면 그 기능만 끈다(`install()`이 `false`를 돌려주거나 `split_disable`). 전체 `.text` CRC를 동작 조건으로 쓰지 않는다.
 3. 스위치를 끄거나 DLL이 없으면 원작 동작 또는 그 전에 깔린 모드의 동작이어야 한다. 기능이 만든 UI도 함께 사라진다.
 4. 원작 함수는 게임의 UI·AI 스레드에서만 부른다. 외부 프로세스에서 게임 메모리에 쓰거나 함수를 원격 호출하지 않는다.
 5. 게임 효과는 원작 함수에 훅을 걸어 결과를 바꾸거나 게임 스레드에서 원작 함수를 불러서 만든다. 게임 메모리 값을 직접 고쳐 효과를 내지 않는다.

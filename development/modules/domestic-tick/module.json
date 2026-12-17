@@ -1,0 +1,44 @@
+{
+ "schema": 2,
+ "id": "domestic-tick",
+ "title": "domestic-tick",
+ "host": "convenience",
+ "build": "split",
+ "status": "active",
+ "hub": false,
+ "alias_of": "",
+ "depends": [],
+ "conflicts": [],
+ "owns": [
+  "src/native_domestic_tick.inl"
+ ],
+ "sources": [
+  "src/native_domestic_tick.inl",
+  "src/core_services.h",
+  "src/native_split_install.inl"
+ ],
+ "tests": [
+  "native",
+  "core-services"
+ ],
+ "hook_owners": [],
+ "checks": [
+  "native",
+  "core-services"
+ ],
+ "ini": [],
+ "installer": {
+  "items": []
+ },
+ "ui": [],
+ "provides": [],
+ "uses": [],
+ "hooks": [],
+ "registry": {
+  "rows": [],
+  "subscriptions": [],
+  "unity": [],
+  "flags": []
+ },
+ "notes": ""
+}

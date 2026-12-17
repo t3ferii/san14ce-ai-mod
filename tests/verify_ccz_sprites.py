@@ -1,3 +1,4 @@
+import sys as _s14sys;_s14sys.path.insert(0,str(__import__('pathlib').Path(__file__).resolve().parents[1]/'tools'));from san14_paths import GAME,RUNTIME  # layout-sep 2026-12-11
 import sys as _s, os as _o; _s.path.insert(0, _o.path.dirname(_o.path.abspath(__file__))); import ga_expand  # user 2026-11-05 patch resilience: sources spell addresses as GA(GA_x)
 """ccz_sprites static check (2026-10-31 user: 조조전 병종 그림을 우리 모드가 직접 그린다).
 Guard constants in src/native_ccz_sprites.inl against the DRM-free analysis EXE and the captured
@@ -77,7 +78,7 @@ ok(pairs == [(int(r[0]), int(r[1])) for r in gen] and pairs == sorted(pairs) and
 ok(all(c in present and ((c % 3 == 0 and 160 <= c//3 <= 180 and classes[c//3] == r[3]) or (r[3].startswith('개인 R') and c == (720+(int(r[3][4:])-1)*3+2 if int(r[3][4:]) < 33 else int(r[3][4:])+783))) for (_, c), r in zip(pairs, gen)) and sum(not r[3].startswith('개인') for r in gen) == 17, 'general cells: 17 personal classes 160~180, the rest 신조조전 R형상 pictures, all in the asset')
 snap = {l.split('	')[0]: l.split('	')[1] for l in (P/'data/officer_snapshot.tsv').read_text(encoding='utf-8-sig').splitlines()[4:] if l.count('	') > 2}
 ok(all(snap.get(r[0]) == r[2] for r in gen), 'general ids match San14 names (officer snapshot)')
-ekd = P.parent/'신조조전'/'Ekd5.exe'
+ekd = P.parent/'신조조전'/'Ekd5.exe'   # dev reference next to the repo (user 2026-12-11)
 if ekd.exists():
     rs = struct.unpack_from('<1024H', ekd.read_bytes(), 0x9f800+(0x501000-0x4ce000))
     ok(rs[0] == 1 and rs[1] == 2 and rs[32] == 22 and rs[119] == 122 and all(int(r[3][4:]) in rs for r in gen if r[3].startswith('개인 R')), '신조조전 Ekd5 0x501000 R형상 table (조조 1, 하후돈 2, 유비 22, 여포 122)')

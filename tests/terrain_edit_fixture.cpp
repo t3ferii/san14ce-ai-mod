@@ -137,9 +137,18 @@ int main() {
     require(!world_reads && !native_reads && !io_paths,"off zero reads/io");
     mod_features.terrain_edit=true;
     // User/Claude 2026-10-29: only transient picker context survives UI callbacks.
-    auto arm_context=[&]() {expanded_state=expanded_tile=expanded_menu=opening_tile=root;};
-    auto context_empty=[&]() {return !expanded_state && !expanded_tile && !expanded_menu && !opening_tile;};
-    arm_context();before_world_change();require(context_empty(),"empty world boundary clears picker context");
+    // s63a (2026-12-16): the records are the editing screen's; the engine asks for the reset through terrain_edit_bridge.h.
+    static bool menu_armed,highlight_armed;
+    static const terrain_edit_bridge::Screen screen={sizeof(screen),[]() {menu_armed=false;},[]() {highlight_armed=false;}};
+    auto arm_context=[&]() {menu_armed=highlight_armed=true;};
+    auto context_empty=[&]() {return !menu_armed;};
+    require(!terrain_edit_bridge::screen,"no screen in an engine-only build");
+    before_world_change();begin_load();restore_sidecar(nullptr);reset_ui_context();   // nothing to reset: every path runs without a screen
+    terrain_edit_bridge::screen=&screen;
+    const terrain_edit_bridge::Engine *calls=terrain_edit_bridge::engine;
+    require(calls && calls->size==sizeof(*calls) && calls->check_world && calls->apply_tile,"the engine offers its calls");
+    require(calls->tile_hex(tile_data[3])==3 && !calls->occupied(0),"the screen's calls are the engine's own");
+    arm_context();before_world_change();require(context_empty() && !highlight_armed,"empty world boundary clears picker context");
     arm_context();begin_load();require(context_empty(),"save load clears picker context");
     arm_context();restore_sidecar(nullptr);require(context_empty(),"restore clears picker context");
     arm_context();mod_features.terrain_edit=false;restore_sidecar(nullptr);
@@ -195,7 +204,7 @@ int main() {
     require(apply(0,1)==Result::Applied,"empty replacement revert");snapshot();require(write_sidecar(job),"replace with empty");
     begin_load();restore_sidecar(&job);require(!changes.size() && tiles[0][0x10]==1,"empty file clears persistence");
     DeleteFileW(path);
-    // v4 scenario editor (export SAN14TerrainEditorMark): the editor writes the tile, then marks it with the original it noted first.
+    // v4 scenario editor (terrain.marks mark): the editor writes the tile, then marks it with the original it noted first.
     // Drawn and kept over resyncs, reconciled against the tile, never written back or saved here.
     auto has_mark=[&](unsigned h,unsigned t,unsigned o) {for(const auto &m:terrain_render::marks)if(m.hex==h && m.terrain==t && m.original==o)return true;return false;};
     terrain_render::marks.clear();
@@ -239,7 +248,7 @@ int main() {
     for(const auto &m:terrain_render::marks)require(m.local && (m.hex!=5 || m.offset==-200),"resync redraws local, with the editor's height");
     external_mark(5,1,1,0);require(!external_to[5] && !external_offset[5] && external_hexes.empty(),"original terrain without a height drops the cell");
     require(apply(6,1)==Result::Applied,"own edit back");
-    {   // local385 (export SAN14TerrainEditorMarks): one flush = one renderer batch; bad records skipped; the originals come back the same way
+    {   // local385 (terrain.marks marks): one flush = one renderer batch; bad records skipped; the originals come back the same way
         const unsigned b0=terrain_render::batches,e0=terrain_render::batch_ends;terrain_render::marks.clear();
         tiles[5][0x10]=5;tiles[7][0x10]=4;
         const ExternalMark bulk[5]={{5,5,1,250},{7,4,1,0},{48400,5,1,0},{7,0,1,0},{7,4,0,0}};
@@ -252,7 +261,7 @@ int main() {
         const ExternalMark back[2]={{5,1,1,0},{7,1,1,0}};external_marks(back,2);
         require(external_hexes.empty() && !external_to[5] && !external_offset[5] && has_mark(5,1,1) && has_mark(7,1,1),"editor marks give the originals back");
     }
-    {   // 2026-12-04 standalone editor (export SAN14TerrainEditorSync): a sync is the world check; after a new game / load the editor's cells
+    {   // 2026-12-04 standalone editor (terrain.marks sync): a sync is the world check; after a new game / load the editor's cells
         // are drawn back to the original - a cell with only a height too (its tile still holds the terrain) - and the renderer replays.
         terrain_render::marks.clear();tiles[5][0x10]=1;external_mark(5,1,1,300);tiles[7][0x10]=4;external_mark(7,4,1);
         require(external_hexes.size()==2,"editor sync setup");

@@ -36,7 +36,12 @@ template<class Fn,unsigned N=8> struct Subscribers {
 // map-tick: per-frame work on the game thread inside the map states' busy slot (installed by fast_menu).
 using MapTick=void (*)();
 inline Subscribers<MapTick> map_tick;
-inline void run_map_tick() {for(unsigned i=0;i<map_tick.count;++i)if(map_tick.live(i))map_tick.rows[i].fn();}
+// compat1210c: GetTickCount64 of the first map-state frame (0 = no map yet); the FieldLeader3D wait counts its limit from here.
+inline volatile LONG64 first_map_ms=0;
+inline void run_map_tick() {
+    if(!first_map_ms)InterlockedCompareExchange64(&first_map_ms,static_cast<LONG64>(GetTickCount64()),0);
+    for(unsigned i=0;i<map_tick.count;++i)if(map_tick.live(i))map_tick.rows[i].fn();
+}
 // domestic-tick: GA 297070 (the per-city domestic tick). pre runs before the native tick, post after it for the subscribers whose
 // pre ran. Failing guard of the hook switches all subscribers off.
 struct DomesticTick {void (*pre)(Obj);void (*post)(Obj);};
@@ -75,7 +80,7 @@ struct OverlaySub {
     void (*draw)(ID3D11Device *,ID3D11DeviceContext *,ID3D11Texture2D *,const D3D11_TEXTURE2D_DESC &,bool);
     bool (*input)(HWND,UINT,WPARAM,LPARAM);
 };
-inline Subscribers<OverlaySub> overlay;
+inline Subscribers<OverlaySub,16> overlay;   // 16 (2026-12-14): 8 built-in rows + room for package rows (core_ext.h)
 // duel-grid (local236): the two duel layouts' hide (+0x40) and close (+0x28) slots belong to trait_hover (one owner per slot), while
 // traits9_screens draws its own nine trait markers there. Each side fills its half after its own successful install, only on the UI
 // thread: trait_hover's hide/close hooks call hide/close (traits9_screens: grid off / delete), traits9_screens calls note after
@@ -85,5 +90,11 @@ struct DuelGrid {
     void (*note)(Obj owner,unsigned panel,Obj const *labels,const int *ids);   // set by trait_hover
 };
 inline DuelGrid duel_grid;
-inline void reset_all() {map_tick.clear();domestic_tick.clear();appear_prefetch.clear();progress_flush.clear();ui_dialogs.clear();overlay.clear();duel_grid={};}
+// collab unlock sweep (s57): the collab record slots' module sets it when it registers (SAN14F_modpack.dll through core.runtime bridge_cell),
+// trait_hover runs it once at its first tick. Null = that module is not there (the records stay as the game loaded them).
+inline void (*collab_bootstrap)()=nullptr;
+// s60a: the diplomacy module (SAN14F_info.dll, core.runtime bridge_cell) sets it when it is installed: true = the final-phase CALL at 813A6D
+// holds its own link with this displacement now. The briefing guard asks it. Null = nobody of ours redirects that CALL.
+inline bool (*diplomacy_phase_link)(int redirected)=nullptr;
+inline void reset_all() {map_tick.clear();domestic_tick.clear();appear_prefetch.clear();progress_flush.clear();ui_dialogs.clear();overlay.clear();duel_grid={};collab_bootstrap=nullptr;diplomacy_phase_link=nullptr;}
 }

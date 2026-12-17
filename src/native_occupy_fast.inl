@@ -30,12 +30,13 @@ static bool guards_match() {
         fingerprint(GA(GA_4290C0),0x157)==kLastPhaseHash;
 }
 static unsigned long long __fastcall camera(unsigned tile,int mode,int ms,double a,double b,int flag) { COST_SCOPE("occupy_fast::camera");
+    if(!mod_features.occupy_fast)return fn<Camera>(kCamera)(tile,mode,ms,a,b,flag);   // compat1211-20: switched off in the mod window
     return fn<Camera>(kCamera)(tile,mode,ms>500?ms/4:(ms>125?125:ms),a,b,flag);
 }
 static void __fastcall update(Obj state,unsigned long long a,unsigned long long b,unsigned long long c) { COST_SCOPE("occupy_fast::update");
     const unsigned phase=dword(state,0x470);
     int *frame=nullptr;int saved=0;
-    if(phase==3) {
+    if(phase==3 && mod_features.occupy_fast) {   // compat1211-20: off in the mod window = the original waits
         // Present the effect as finished once the last cue has played.
         if(Obj effect=pointer(state,0x578)) {
             int *f=reinterpret_cast<int *>(effect+0x74);

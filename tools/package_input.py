@@ -1,10 +1,11 @@
 """Automatic native input loader. Never modifies the game EXE or _files.
 Existing dinput8 providers are retained and called through a named chain.
 """
+import sys as _s14sys,os as _s14os;_s14sys.path.insert(0,_s14os.path.dirname(_s14os.path.abspath(__file__)));from san14_paths import GAME as _S14_GAME  # layout-sep 2026-12-11
 from pathlib import Path
 import argparse,json,sys
 from package_mod import sha,atomic_write,no_game,ORIGINAL_SHA
-PROJECT=Path(__file__).resolve().parents[1];GAME=PROJECT.parent
+PROJECT=Path(__file__).resolve().parents[1];GAME=_S14_GAME
 PACKAGE=PROJECT/'build/input_package';STATE=PROJECT/'backup/input_state.json'
 TARGET=GAME/'dinput8.dll';CHAIN=GAME/'SAN14_AI_PreviousInput.dll'
 def digest(path):return sha(path.read_bytes()) if path.exists() else None

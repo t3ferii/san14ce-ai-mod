@@ -587,6 +587,22 @@ int main() {
         const bool x=reference_assemble(ra,a.data(),head),y=assemble(rb,b.data(),head);
         check(x==y && ra.count==rb.count && ra.cost==rb.cost && a==b && a[length?length:result_bytes/4]==b[length?length:result_bytes/4],"full/failed path and native result-buffer boundary semantics");
     }
+    // s66 (refactor1214-40): a timing sample never changes the answer, whatever the original writes into the slot.
+    for(unsigned length:{0u,1u,7u,1400u}) {
+        std::vector<Node> slot(cells),before;
+        for(unsigned i=0;i<length;++i) {
+            Node n{};n.cell=i*3+5;n.state=2;n.g=static_cast<int>(length-i)*10;n.f=n.g+1;n.parent=i+1<length?slot.data()+(i+1)*3+5:nullptr;slot[n.cell]=n;
+        }
+        Node *mod=length?slot.data()+5:nullptr;before=slot;bool ran=false;unsigned calls=0;
+        Node *answer=measured_beside(mod,slot.data(),ran,[&]() {
+            ++calls;std::memset(slot.data(),0,node_bytes);                 // the original's own clear and a shorter route over other cells
+            for(unsigned i=0;i<40;++i) {Node n{};n.cell=i+5;n.g=1;n.state=1;n.parent=i?slot.data()+i+4:nullptr;slot[n.cell]=n;}
+        });
+        check(ran && calls==1 && answer==mod,"a sample runs the original once and returns the mod's head node");
+        unsigned walked=0;bool same=true;
+        for(const Node *n=answer;n && walked<=length;n=n->parent,++walked)same=same && !std::memcmp(n,&before[n->cell],sizeof(Node));
+        check(same && walked==length,"a sample leaves the mod's whole chain in the slot, no route stays no route");
+    }
     check(add(INT32_MAX,1)==INT32_MIN && add(INT32_MIN,-1)==INT32_MAX,"native ADD wrapping");
     std::printf("{\"status\":\"path_fast_fixture_verified\",\"checks\":%u,\"random_cases\":%u,\"stateful_native_grid_cases\":4096,\"queue_operations\":20000,\"multi_waypoint_cases\":2000,\"open_improvements\":%u,\"closed_reopens\":%u,\"gameplay_verified\":false}\n",checks,cases,open_improvements,reopens);
     return 0;

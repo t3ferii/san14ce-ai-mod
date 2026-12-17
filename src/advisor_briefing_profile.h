@@ -84,6 +84,16 @@ static const Guard guards[]={
     {GA(GA_863080),0x7F,GH(0x1F0CF2C8422B3606ull)},
     {GA(GA_846510),0xC3,GH(0x1A203E2E6A08E7BDull)},
 };
+// compat1210c: guard rows whose tail an integrated patch module rewrites while the head stays original. Our 9332B0 text link writes
+// only 9332B0..9332B5 and its relay copies those 5 bytes; 230950 is only called. When the full row hash differs, the row passes if
+// this head hash matches (advisor_guard_prefix_tolerated).
+static const Guard guard_prefixes[]={
+    {GA(GA_9332B0),0x15,GH(0xC29EACD804C41FCEull)},   // 4번 StatusColor writes 9332C5 (11 bytes), 22번 Condition 9332D0 (5 bytes)
+    {GA(GA_230950),0x28,GH(0x43973AE5685D803Dull)},   // 4번 StatusColor writes 230978 (14 bytes)
+    // compat1212-14 (local565 실게임, 통패 R43.57: advisor_guard_failed part 2 row 65): 전략 상태 갱신 44ED30 본문 뒤쪽에 통패가 쓴다
+    // (FPS120 44F00D CALL, 통합편의 44F24D·44F281, 안개 44F026·44F038 — 그 DLL들 안의 주소 상수). 앞 0x2D0바이트(44F000 전)만 원본이면 받는다.
+    {GA(GA_44ED30),0x2D0,GH(0x35F7156647AD8673ull)},
+};
 // Whole instructions, no RIP-relative operands; relay returns at entry+size.
 static const unsigned char message_prologue[]={0x48,0x8B,0xC4,0x55,0x48,0x8D,0x68,0xA1};
 static const unsigned char narration_prologue[]={0x48,0x8B,0xC4,0x57,0x48,0x81,0xEC,0x80,0,0,0};

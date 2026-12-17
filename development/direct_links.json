@@ -1,0 +1,11 @@
+{
+ "schema": 1,
+ "doc": "Direct links between our DLLs that stay on purpose (docs/PACKAGE_RULES.md 4.4), checked by tools/coupling_map.py check. A feature DLL that looks up another of our DLLs' functions by name fails the check unless it is listed here with a reason. The list only shrinks: offer new links as Host services (src/service_contracts.h).",
+ "allow": [
+  {
+   "file": "src/scenario_editor_dll.cpp",
+   "target": "SAN14_Layout.dll",
+   "reason": "Layout is the hook backend: the editor takes its API entry SAN14LayoutGetApi the way Convenience's layout client, Host and the loader do (docs/PACKAGE_RULES.md 4.4 (a)); not a feature-to-feature call"
+  }
+ ]
+}

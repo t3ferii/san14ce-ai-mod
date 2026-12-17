@@ -35,6 +35,7 @@ template<class T> static T expert_next(void *next,unsigned rva) {return next?rei
 // view (normal or senior, expert_ingame) only keeps a pending value, which its 확인 button applies; 뒤로 drops it.
 namespace range_rules {
 static volatile LONG link_range=2,wedge_range=2;
+static bool wedge_yield;   // compat1210g-10: 33번 Range keeps 안행 사거리 (choice row range_wedge = 0): our wedge radius stays the original 2
 static LONG pending[2]={0,0};   // in-game view: pending link (2..4) / wedge (2..3), 0 = none
 static void clear_pending() {pending[0]=pending[1]=0;}
 static bool commit_pending() {
@@ -48,12 +49,14 @@ static bool commit_pending() {
 static bool expert_range_id(unsigned id) {return id==63 || id==64;}
 static bool expert_setting_id(unsigned id) {return id==4 || id==5 || id==61 || id==62 || expert_range_id(id);}
 static unsigned expert_range_value(unsigned id) {
+    if(id==64 && range_rules::wedge_yield)return 2u;   // compat1210g-10: 33번 Range keeps 안행 사거리, the row shows the original 2
     const LONG p=range_rules::pending[id==63?0:1];
     const LONG v=p?p:(id==63?range_rules::link_range:range_rules::wedge_range);
     return id==63?static_cast<unsigned>(v)+1:static_cast<unsigned>(v);
 }
 static unsigned expert_range_standard(unsigned id) {return id==63?3u:2u;}
 static bool expert_range_store(unsigned id,int value,bool pending=false) {
+    if(id==64 && range_rules::wedge_yield)return true;   // compat1210g-10: nothing to change while 33번 Range keeps 안행 사거리
     const LONG v=id==63?(std::max)(3,(std::min)(5,value))-1:(std::max)(2,(std::min)(3,value));
     if(pending) {
         LONG &slot=range_rules::pending[id==63?0:1];
@@ -455,7 +458,7 @@ static bool expert_ingame_commit(Obj rows) {
 }
 static unsigned long long __fastcall expert_ingame_build(Obj state) {
     expert_ingame_building=state;
-    range_rules::clear_pending();
+    if(state && dword(state,0x490)==1)range_rules::clear_pending();   // compat1210g-05: never in 1번 ModSettings' mode-2 window
     unsigned long long result=expert_next<unsigned long long(__fastcall *)(Obj)>(next_expert_ingame_build,GA(GA_609100))(state);
     expert_ingame_building=nullptr;
     return result;
@@ -502,8 +505,8 @@ static void __fastcall expert_ingame_frame(Obj state,Obj second,Obj third,Obj fo
 }
 static bool expert_ingame_install() {
     if(!mod_features.expert_ingame || expert_ingame_installed)return true;
-    // 2026-11-18: IP 1번 ModSettings needs the native 141F250/141F270 slots (it chains on 141ED58, which stays ours).
-    if(layout_client::yield_to_peer("expert_ingame",GA(GA_141F250))) {mod_features.expert_ingame=false;return true;}
+    // compat1210g-05: no yield to IP 1번 ModSettings any more; Layout chains these slots after it (chain rule expert_links) and the
+    // three hooks act only on the in-game mode 1 (state+0x490==1), never on its mode-2 window.
     layout_client::Transaction tx;
     if(layout_client::vt(GA(GA_141F250),reinterpret_cast<void *>(&expert_ingame_build),
                          reinterpret_cast<void **>(&next_expert_ingame_build))<=0 ||
@@ -586,7 +589,7 @@ static void normal_bind(Obj layout,int read) {
     if(!enabled || !normal_layout(layout) || !normal_rows(layout))return;
     Obj page=pointer(layout,0x198);
     const int view=normal_view(layout);
-    int link=static_cast<int>(range_rules::link_range)-2,wedge=static_cast<int>(range_rules::wedge_range)-2;
+    int link=static_cast<int>(range_rules::link_range)-2,wedge=range_rules::wedge_yield?0:static_cast<int>(range_rules::wedge_range)-2;
     auto bind=fn<void(__fastcall *)(Obj,int,int,int,int *)>(GA(GA_58BE30));
     bind(page,view,read,7,&link);bind(page,view,read,8,&wedge);
     if(read) {

@@ -10,6 +10,7 @@ MOD_CHANGES_VS_ORIGINAL and USER_REQUESTS. Used before writing a proposal
   python -B -X utf8 tools/feature_brief.py --selftest
 """
 from __future__ import annotations
+import sys as _s14sys;_s14sys.path.insert(0,str(__import__('pathlib').Path(__file__).resolve().parents[1]/'tools'));from san14_paths import GAME,RUNTIME  # layout-sep 2026-12-11
 
 import argparse
 import json
@@ -20,8 +21,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 FEATURES = ROOT / "development" / "features.json"
 INSTALLER_MAP = ROOT / "development" / "installer_map.json"
+MOVES = ROOT / "development" / "package_moves.json"
 # Worktrees have no 기능설정.ini (untracked); fall back to the installed main folder's copy.
-INI = next((p for p in (ROOT / "기능설정.ini", ROOT.parent / "AI_TacticsMod" / "기능설정.ini") if p.exists()), ROOT / "기능설정.ini")
+INI = next((p for p in (ROOT / "기능설정.ini", RUNTIME / "기능설정.ini") if p.exists()), ROOT / "기능설정.ini")
 DOCS = {
     "NATIVE_FUNCTIONS": ROOT / "docs" / "NATIVE_FUNCTIONS.md",
     "MOD_CHANGES_VS_ORIGINAL": ROOT / "docs" / "MOD_CHANGES_VS_ORIGINAL.md",
@@ -63,6 +65,17 @@ def load_ini(path: Path) -> dict[tuple[str, str], str]:
     return out
 
 
+def real_dll(name: str, m: dict) -> str:
+    """The DLL that holds the module's code: its feature package when it has one (features.json names only the switch group's DLL)."""
+    global _moves
+    if _moves is None:
+        _moves = json.loads(read_text(MOVES)).get("moves", {}) if MOVES.exists() else {}
+    return _moves.get(name) or _moves.get(m.get("alias_of")) or m.get("dll", "")
+
+
+_moves: dict | None = None
+
+
 def resolve(query: str, modules: dict, items: list) -> tuple[list[str], str]:
     q = query.lower()
     if query in modules:
@@ -86,7 +99,7 @@ def resolve(query: str, modules: dict, items: list) -> tuple[list[str], str]:
 
 def brief(name: str, modules: dict, items: list, ini: dict, extra_kw: list[str], cap: int) -> list[str]:
     m = modules[name]
-    out = [f"# {name}  ({m.get('status')} / {m.get('dll')} / {m.get('build')})"]
+    out = [f"# {name}  ({m.get('status')} / {real_dll(name, m)} / {m.get('build')})"]
     deps = [d for d in m.get("depends", []) if not d.startswith("alias_of=")]
     users = sorted(n for n, o in modules.items() if name in o.get("depends", []))
     out.append(f"depends: {', '.join(deps) or '—'}")
@@ -131,6 +144,7 @@ def brief(name: str, modules: dict, items: list, ini: dict, extra_kw: list[str],
         out += [f"- {cut(l[2:])}" for l in reqs[-cap:]] or ["- —"]
     out.append("")
     out.append(f"next: tools/check_feature.ps1 -Feature {name} -List ; docs/MODULES.md row `{name}`")
+    out.append("new feature, or code borrowed from this one: read docs/NEW_FEATURE_GUIDE.md first (which DLL, which files, how DLLs link)")
     return out
 
 
@@ -152,6 +166,7 @@ def main(argv: list[str]) -> int:
         assert text.startswith(f"# {name}") and "## settings" in text, text[:300]
         hits, _ = resolve(name[:4], modules, items)
         assert name in hits or hits, "keyword resolve failed"
+        assert real_dll("ambush", modules["ambush"]) == "SAN14F_tactics", "moved module shows its package"
         print(f"feature_brief selftest ok ({name}, {len(modules)} modules, {len(items)} keys)")
         return 0
     if not a.query:
@@ -165,7 +180,7 @@ def main(argv: list[str]) -> int:
         for h in hits[:20]:
             m = modules[h]
             n = sum(1 for i in items if i.get("module") == h)
-            print(f"- {h} ({m.get('dll')}, {n} keys)")
+            print(f"- {h} ({real_dll(h, m)}, {n} keys)")
         print("re-run with one module name.")
         return 0
     if how.startswith("alias"):

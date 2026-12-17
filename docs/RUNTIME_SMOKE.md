@@ -1,6 +1,6 @@
 # 실게임 최소 확인 (한 번 실행으로 "전과 같이 동작" 확인)
 
-사용자 요청 2026-11-16. 리팩토링이나 내부 정리 뒤에, 게임을 **한 번** 짧게 실행해서 기능이 전과 같이 설치·동작하는지 진단 로그로 확인한다. 진단판(`build_split.ps1 -RuntimeDiagnostics`, 설치 시 `--diagnostics-on`)이어야 로그가 남는다.
+사용자 요청 2026-11-16. 리팩토링이나 내부 정리 뒤에, 게임을 **한 번** 짧게 실행해서 기능이 전과 같이 설치·동작하는지 진단 로그로 확인한다. 진단판(`build_split.ps1 -Both`가 배포판과 함께 만든다, 설치 시 `--diagnostics-on`)이어야 로그가 남는다.
 
 ## 1. 무엇을 재나
 
@@ -8,16 +8,18 @@
 
 | 로그 | 쓰는 쪽 |
 |---|---|
-| `SAN14_AITactics.log` (+ `.old.log`) | 로더·편의·Layout·CCZ(옛 ModPack 기능은 2026-12-04부터 편의 DLL 안) |
+| `SAN14_AITactics.log` (+ `.old.log`) | 로더·편의·Layout·Host·CCZ·편집기·기능 패키지 `SAN14F_*` |
 | `SAN14_CombatAI.log` (+ `.old.log`) | 전투 AI |
 
-한 줄 형식: `날짜 시각 day=<게임 날짜> thread=<스레드> <사건> army=<값1> value=<값2>`. `day=-1`은 게임 날짜 전, 곧 설치·시작 단계다. 실행 한 번 = `day=-1` 묶음부터 다음 `day=-1` 묶음 전까지.
+한 줄 형식: `날짜 시각 day=<게임 날짜> thread=<스레드> <사건> army=<값1> value=<값2>`. `day=-1`은 게임 날짜 전, 곧 설치·시작 단계다. 실행 한 번 = `day=-1` 묶음부터 다음 `day=-1` 묶음 전까지. 세이브를 불러오지 않고 끈 실행(타이틀만)은 게임 날짜가 없어 다음 실행과 한 묶음이 되므로, 한 실행에 한 번만 남는 줄(`package_load` 1번 줄, `feature_order`, `layout_initialized`, `addr_build`)이 묶음 안에서 다시 나오면 거기서 새 실행으로 나눈다(`tools/log_runs.py`, 2026-12-15 refactor-ingame-result-7: 실행 두 번이 한 판으로 읽혀 시작 수치가 모두 두 배였다). runtime_smoke·runtime_table·off_equivalence가 같은 규칙을 쓴다.
 
 기준 실행과 이번 실행을 세 가지로 비교한다.
 
 1. **설치 결과**: 기준 실행의 `*_installed`·`*_registered`·`*_ready`·`*_published`·`*_link` 같은 시작 기록이 이번에도 모두 있어야 한다. 없으면 "문제". 첫 값(army: 켜짐·개수)이 바뀌면 "확인할 차이". 시간·CPU 계측과 스레드 번호는 비교하지 않는다.
 2. **실패 신호**: fail·mismatch·disabled·unavailable·engine_off·rollback 같은 사건이 새로 생기거나 크게 늘면 "문제". 오류 진단 줄(`native_exception_first_chance`)도 센다.
 3. **활동**: 기준 실행이 첫 30일(두 실행이 함께 진행한 날짜까지) 안에 3번 이상 남긴 사건이 이번에도 있어야 한다. 없으면 "확인할 차이". 플레이어가 그 행동을 하지 않았을 때도 생기므로, 아래 2절의 행동을 하면 줄어든다.
+
+이름에 fail·unavailable·refused가 들어 있어도 AI의 판단 결과나 통계인 기록은 도구의 `DECISIONS` 표에 뜻과 함께 둔다(2026-12-16). 늘어나면 「판단 기록 늘어남」으로 "확인할 차이"에만 나온다. 소스에서 뜻을 읽은 이름만 넣는다. `selftest`가 표의 이름이 소스에 있는지, 다른 실패 이름은 계속 "문제"로 나오는지 본다. 이미 있던 신호라고 넘기지 않고, 뜻을 확인해 고치거나 이 표에 넣는다(사용자 12-16).
 
 알려진 의도된 차이는 도구의 `EXPECTED` 표에 사유와 함께 둔다. 예: local194에서 `tactic_priority_installed`의 둘째 값을 뺐다.
 

@@ -19,6 +19,12 @@
  "sources": [
   "src/native_path_count.inl",
   "src/path_count.h",
+  "src/package_perf.cpp",
+  "src/package_core.h",
+  "src/patch_journal.h",
+  "src/native_cost_profile.h",
+  "src/service_contracts.h",
+  "src/core_ext.h",
   "src/native_adapter.cpp",
   "src/native_core.inl",
   "src/native_patch_core.inl",
@@ -55,7 +61,7 @@
    "key": "GA_184D60",
    "kind": "jump",
    "via": "direct",
-   "dll": "convenience",
+   "dll": "SAN14F_perf",
    "owner": "path_count",
    "len": 7,
    "policy": "refuse_if_changed",
@@ -70,7 +76,7 @@
     "cond": "defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE) && !defined(NO_RUNTIME_LOG)",
     "off_id": 0,
     "wanted": "true",
-    "install": "(split_path_count_install(),true)",
+    "install": "(package_rows::install(\"path_count\"),true)",
     "refused": "",
     "after": [
      "path_fast"

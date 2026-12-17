@@ -152,6 +152,7 @@ inline LONG CALLBACK observe_native_exception(EXCEPTION_POINTERS *info) {
        code!=EXCEPTION_ILLEGAL_INSTRUCTION && code!=EXCEPTION_INT_DIVIDE_BY_ZERO)
         return EXCEPTION_CONTINUE_SEARCH;
     if(InterlockedIncrement(&crash_records)>3)return EXCEPTION_CONTINUE_SEARCH;
+    log_queue.emergency();   // compat1212-06: the queued log lines before the crash record
     char line[768];unsigned used=0;
     crash_text(line,used,"native_exception_first_chance code=");crash_hex(line,used,code);
     uintptr_t ip=reinterpret_cast<uintptr_t>(info->ExceptionRecord->ExceptionAddress);

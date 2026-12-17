@@ -13,6 +13,7 @@
 #include "native_ai_wall.inl"
 #endif
 #ifdef UNITY_SLOT_DEPARTURES
+#include "compat_ijok.inl"
 #include "move_days_core.inl"
 #include "native_district_intercept.inl"
 #if defined(SORTIE_FORMATION)
@@ -33,6 +34,7 @@
 #endif
 #include "native_siege_guard.inl"
 #include "native_ambush_combat.inl"
+#include "native_tactic_rate.inl"
 #include "native_route_hook.inl"
 #include "native_army_journal.inl"
 #endif

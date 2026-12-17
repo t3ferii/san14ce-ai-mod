@@ -441,7 +441,7 @@ static bool owned(Obj troops, Group &g, unsigned *why = nullptr) { COST_SCOPE("m
     if (!g.count || !g.gid || g.gid > 500) return refuse(5);
     g.own = army_force(g.member[0]);
     if (!sortie_hostile(g.member[0], city)) return refuse(6);
-    if (tribe_force_id(city_owner(city))) return refuse(7);
+    if (tribe_force_id(city_owner(city)) && !compat_ijok::open(g.own, city_owner(city))) return refuse(7);   // open: sam14 이민족 모드 runs
     Obj goal = sortie_goal(city);
     g.hex = goal ? fn<unsigned(__fastcall *)(Obj)>(GA(GA_22F190))(goal) : 48400u;
     if (g.hex >= 48400) return refuse(8);

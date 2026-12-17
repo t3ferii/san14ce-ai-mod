@@ -1,0 +1,23 @@
+{
+  "base": "service-host.json (capture on refactor/s1-host 463b74b; rename to the file actually captured)",
+  "new": "refactor-s15.json (capture on refactor/s15-shared-state)",
+  "allow": [
+    "route:tactic-priority/s0"
+  ],
+  "reason": {
+    "route:tactic-priority/s0": "tools/check_log_side_effects.py counts the source files it scans: 258 -> 260 are the two headers stage 1.5 adds (src/core_ext.h: core.* extension points; src/package_names.h: SAN14F_*.dll names). Hits stay 0."
+  },
+  "expected_notes": {
+    "added strings": "the contract names core.map_tick, core.domestic_tick, core.appear_prefetch, core.progress_flush, core.overlay, features.state and the owner convenience; the log events svc_ext (Convenience, only when a package registered something) and path_caller_dll (diagnostic path_fast, only when a package DLL is loaded); SAN14F_ and .dll (Layout, ai_trace, path_fast name checks). Added strings are notes, never failures.",
+    "no lost strings": "nothing is removed: every older literal stays.",
+    "exports": "unchanged in every DLL.",
+    "hook sites": "unchanged (823). No hook, guard or patch byte changes in stage 1.5.",
+    "check counts": "r_core_services_fixture 363653 -> 363763 checks (core.* cases added); layout_fixture +2 checks (package value refused as a second owner, whitelist slot refuses a package replacement); check_package_boundary selftest 14 cases and check_duplicate_globals selftest 5 cases are new checks (notes)."
+  },
+  "runtime_log_changes": {
+    "host_service": "one more line per run with SAN14_Host.dll: Convenience provides features.state v1 at split_publish (owner convenience). Without Host: nothing.",
+    "svc_install": "unchanged: no package exists yet, so every list, count and order hash is the same (core_services_fixture proves the no-entry case).",
+    "svc_ext": "not written without packages.",
+    "path_caller_dll": "not written without packages."
+  }
+}

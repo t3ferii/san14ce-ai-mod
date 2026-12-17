@@ -12,6 +12,13 @@
  ],
  "conflicts": [],
  "owns": [
+  "src/advisor_briefing.h",
+  "src/advisor_briefing.hlsl",
+  "src/advisor_ps.h",
+  "src/advisor_vs.h",
+  "src/advisor_overlay_model.h",
+  "src/advisor_overlay_bridge.h",
+  "src/native_advisor_overlay_bridge.inl",
   "src/drawn_field.h",
   "src/native_unified_dialogs.inl",
   "src/native_ui_call_trace.inl",
@@ -20,9 +27,19 @@
   "src/native_unified_overlay.inl",
   "src/unified_overlay_policy.h",
   "tests/shared_overlay_fixture.cpp",
-  "tools/build_shared_overlay_fixture.ps1"
+  "tools/build_shared_overlay_fixture.ps1",
+  "src/advisor_face_files.h",
+  "src/person_list_tables.h",
+  "src/pick_window.h"
  ],
  "sources": [
+  "src/advisor_briefing.h",
+  "src/advisor_briefing.hlsl",
+  "src/advisor_ps.h",
+  "src/advisor_vs.h",
+  "src/advisor_overlay_model.h",
+  "src/advisor_overlay_bridge.h",
+  "src/native_advisor_overlay_bridge.inl",
   "src/drawn_field.h",
   "src/native_unified_dialogs.inl",
   "src/native_ui_call_trace.inl",
@@ -37,7 +54,9 @@
   "src/duel_digits_ps.h",
   "src/duel_digits_vs.h",
   "src/duel_window_font.h",
-  "src/native_duel_digits.inl"
+  "src/duel_art.h",
+  "src/native_duel_digits.inl",
+  "src/advisor_face_files.h"
  ],
  "tests": [
   "shared-overlay"

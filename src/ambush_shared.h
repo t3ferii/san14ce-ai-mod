@@ -1,7 +1,7 @@
 #pragma once
 // [game_flow] ambush (user 2026-11-11, docs/AMBUSH.md): one table shared by the two DLLs.
 // SAN14_Convenience.dll owns the state (tickets, sidecar, UI) and is the only writer (game UI thread).
-// SAN14_CombatAI.dll owns the effects and only reads it: export SAN14CombatAmbush(kAmbushVersion).
+// SAN14_CombatAI.dll owns the effects and only reads it: combat.links ambush(kAmbushVersion).
 // expiry[leader person id] = first absolute game day (32DD00) on which the ambush is over; 0 = none.
 #include <windows.h>
 static const unsigned kAmbushVersion=2,kAmbushPeople=6001;

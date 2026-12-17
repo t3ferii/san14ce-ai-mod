@@ -1,4 +1,6 @@
-// Convenience DLL only. All native calls run on the existing diplomacy UI thread.
+// All native calls run on the existing diplomacy UI thread.
+// s60a (2026-12-16): the body runs in SAN14F_info.dll (src/package_info.cpp); the convenience module compiles the tables and
+// diplomacy_intel_guards_match only (its start-up and live checks). The fixtures compile what they compiled before.
 // Evidence and state/ABI map: docs/DIPLOMACY_INTEL.md.
 #include "game_addresses.h"
 #include "diplomacy_intel.h"
@@ -19,7 +21,7 @@ static bool guards_match() {
     for(const auto &s:sites)if(image[s.rva]!=0xE8 || s.rva+5+*reinterpret_cast<int *>(image+s.rva+1)!=s.original)return false;
     return true;
 }
-#if (defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)) || defined(DIPLOMACY_INTEL_FIXTURE)
+#if defined(SPLIT_PACKAGE) || defined(DIPLOMACY_INTEL_FIXTURE)
 using namespace diplomacy_intel_core;
 using Resolve=int(__fastcall *)(Obj,Obj,Obj,int,Obj,int,int);
 struct FinalArgs {Obj force=nullptr,person=nullptr,target=nullptr,object=nullptr;int kind=0;};

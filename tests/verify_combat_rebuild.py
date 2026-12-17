@@ -1,10 +1,11 @@
+import sys as _s14sys;_s14sys.path.insert(0,str(__import__('pathlib').Path(__file__).resolve().parents[1]/'tools'));from san14_paths import GAME as _S14_GAME  # layout-sep 2026-12-11
 import sys as _s, os as _o; _s.path.insert(0, _o.path.dirname(_o.path.abspath(__file__))); import ga_expand  # user 2026-11-05 patch resilience: sources spell addresses as GA(GA_x)
 """Read-only separation audit. Does not load DLLs or access a game process."""
 from pathlib import Path
 import hashlib,json,re
 
 project=Path(__file__).resolve().parents[1]
-game=project.parent
+game=_S14_GAME
 expected=json.loads((project/'build/development/combat_v2/before_build_hashes.json').read_text(encoding='utf-8-sig'))
 checks=0
 def check(value,message):

@@ -40,6 +40,10 @@
  ],
  "ini": [
   {
+   "section": "compat",
+   "key": "battle_deaths"
+  },
+  {
    "section": "extensions",
    "key": "battle_deaths"
   }
@@ -49,6 +53,11 @@
    {
     "section": "extensions",
     "key": "battle_deaths"
+   },
+   {
+    "section": "compat",
+    "key": "battle_deaths",
+    "retired": true
    }
   ]
  },

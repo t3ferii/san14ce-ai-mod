@@ -5,11 +5,12 @@
 //   CALL 930D20(chart+130, element, text, 1) at 85C5D7 (85C5C3 is the argument setup label).
 //   Three windows fill the chart per stat: 22FCE0(person,stat,0xFFF) then 85C420(chart,stat,...):
 //   officer detail 9073F6.., ability tab 907F79.., sortie officer info 7F5A8C.. (5 pairs each).
-//   Stat experience (2B9D50 grows it): Person+104+i*4 cumulative, base Person+EC+i (100 = end);
+//   Stat experience (2B9D50 grows it): Person+104+i*4 cumulative, base Person+EC+i (100 = end; up to 200 with stats200_growth);
 //   need(L) = 242890(3359E0()+60[L], i), as 2B14B0 uses it.
 // Mod: the 22FCE0 call of each pair remembers the person, the 85C420 call the stat, and the text call
 // appends ^05/N%^00 (green). Only these 30 call sites and that one text call are linked.
 #include "game_addresses.h"
+#include "stat_growth.h"
 #include <utility>
 namespace stat_exp {
 static const unsigned kStat=GA(GA_231770),kChart=GA(GA_85E750),kText=GA(GA_9332B0),kTextCall=GA(GA_85E907);
@@ -40,7 +41,7 @@ static bool find_sites() {
 static bool guards_match() {return image[kTextCall]==0xE8 && find_sites();}   // the text CALL target is judged by the Layout hook manager
 static int percent(Obj person,int stat) {
     if(!valid(person) || stat<0 || stat>4)return -1;
-    unsigned level=person[0xEC+stat];if(level>=100)return -1;
+    unsigned level=person[0xEC+stat];if(level>=100 && !mod_features.stats200_growth)return -1;
     Obj table=fn<Obj(__fastcall *)()>(GA(GA_337C40))();if(!table)return -1;
     auto need=[&](unsigned l,int &out)->bool {
         if(!l) {out=0;return true;}
@@ -48,6 +49,10 @@ static int percent(Obj person,int stat) {
         if(!entry || !fn<int(__fastcall *)(Obj)>(GA(GA_331750))(entry))return false;
         out=fn<int(__fastcall *)(Obj,int)>(GA(GA_2442F0))(entry,stat);return true;
     };
+    if(level>=100) {   // s66 (refactor1214-42): the growth past 100 (native_modpack.inl) has its own needs
+        int at99=0,at100=0;if(!need(99,at99) || !need(100,at100))return -1;
+        return statgrowth::percent(level,dword(person,0x104+stat*4),static_cast<unsigned>(at99),static_cast<unsigned>(at100),static_cast<unsigned>(stat));
+    }
     int low=0,high=0;if(!need(level,low) || !need(level+1,high) || high<=low)return -1;
     long long have=static_cast<long long>(dword(person,0x104+stat*4))-low;
     long long p=have*100/(high-low);return p<0?0:p>99?99:static_cast<int>(p);

@@ -37,6 +37,10 @@
    ],
    "ini": [
     {
+     "section": "Mod",
+     "key": "Enabled"
+    },
+    {
      "section": "advisor_briefing",
      "key": "collect"
     },
@@ -47,6 +51,10 @@
     {
      "section": "advisor_briefing",
      "key": "native_hud"
+    },
+    {
+     "section": "compat",
+     "key": "scene_summary"
     },
     {
      "section": "game_flow",
@@ -64,6 +72,11 @@
       "key": "advisor_briefing"
      },
      {
+      "section": "compat",
+      "key": "scene_summary",
+      "retired": true
+     },
+     {
       "section": "game_flow",
       "key": "briefing16",
       "retired": true
@@ -77,7 +90,7 @@
    "uses": [],
    "hook_policy": {
     "chain": 22,
-    "refuse_if_changed": 26
+    "refuse_if_changed": 31
    },
    "foreign_overlap": []
   },
@@ -134,6 +147,10 @@
     {
      "section": "combat",
      "key": "ai_tactic_order"
+    },
+    {
+     "section": "combat",
+     "key": "ai_tactic_rate"
     },
     {
      "section": "combat",
@@ -286,6 +303,10 @@
     {
      "section": "combat",
      "key": "support"
+    },
+    {
+     "section": "combat",
+     "key": "tribe_full_sortie"
     },
     {
      "section": "combat",
@@ -508,6 +529,10 @@
      },
      {
       "section": "combat",
+      "key": "ai_tactic_rate"
+     },
+     {
+      "section": "combat",
       "key": "recall_veto",
       "retired": true
      },
@@ -547,6 +572,10 @@
       "key": "neutral_wall"
      },
      {
+      "section": "combat",
+      "key": "tribe_full_sortie"
+     },
+     {
       "section": "personnel",
       "key": "officer_rotation",
       "retired": true
@@ -575,7 +604,7 @@
    ],
    "hook_policy": {
     "chain": 77,
-    "refuse_if_changed": 13
+    "refuse_if_changed": 15
    },
    "foreign_overlap": []
   },
@@ -773,9 +802,7 @@
    "host": "convenience",
    "status": "active",
    "hub": false,
-   "depends": [
-    "ai"
-   ],
+   "depends": [],
    "conflicts": [],
    "checks": [
     "split-module"
@@ -805,6 +832,10 @@
    ],
    "ini": [
     {
+     "section": "compat",
+     "key": "auto_personnel"
+    },
+    {
      "section": "game_flow",
      "key": "auto_reward"
     },
@@ -822,6 +853,11 @@
      {
       "section": "game_flow",
       "key": "auto_reward"
+     },
+     {
+      "section": "compat",
+      "key": "auto_personnel",
+      "retired": true
      }
     ]
    },
@@ -844,7 +880,7 @@
    "status": "active",
    "hub": false,
    "depends": [
-    "merit",
+    "save-host",
     "personnel",
     "domestic",
     "ui-common"
@@ -926,6 +962,10 @@
    ],
    "ini": [
     {
+     "section": "compat",
+     "key": "battle_deaths"
+    },
+    {
      "section": "extensions",
      "key": "battle_deaths"
     }
@@ -935,6 +975,11 @@
      {
       "section": "extensions",
       "key": "battle_deaths"
+     },
+     {
+      "section": "compat",
+      "key": "battle_deaths",
+      "retired": true
      }
     ]
    },
@@ -1017,6 +1062,38 @@
    "hook_policy": {},
    "foreign_overlap": []
   },
+  "caravan-stay": {
+   "title": "caravan-stay",
+   "host": "convenience",
+   "status": "active",
+   "hub": false,
+   "depends": [],
+   "conflicts": [],
+   "checks": [
+    "split-module"
+   ],
+   "ini": [
+    {
+     "section": "game_flow",
+     "key": "caravan_stay"
+    }
+   ],
+   "installer": {
+    "items": [
+     {
+      "section": "game_flow",
+      "key": "caravan_stay"
+     }
+    ]
+   },
+   "ui": [],
+   "provides": [],
+   "uses": [],
+   "hook_policy": {
+    "refuse_if_changed": 3
+   },
+   "foreign_overlap": []
+  },
   "ccz-sprites": {
    "title": "ccz-sprites",
    "host": "ccz",
@@ -1089,8 +1166,24 @@
      "key": "ccz_sprite_fault"
     },
     {
+     "section": "game_flow",
+     "key": "auto_search"
+    },
+    {
+     "section": "game_flow",
+     "key": "speed_buttons"
+    },
+    {
      "section": "groups",
      "key": "diagnostics"
+    },
+    {
+     "section": "personnel",
+     "key": "merit"
+    },
+    {
+     "section": "unknown",
+     "key": "keep"
     }
    ],
    "installer": {
@@ -1219,53 +1312,9 @@
    "depends": [],
    "conflicts": [],
    "checks": [
-    "duel-manual",
-    "duel-s11",
-    "layout-registry",
-    "shared-overlay",
     "split-module"
    ],
    "ini": [
-    {
-     "section": "diagnostics",
-     "key": "duel_manual_gap"
-    },
-    {
-     "section": "diagnostics",
-     "key": "duel_manual_test"
-    },
-    {
-     "section": "diagnostics",
-     "key": "duel_multi_motion"
-    },
-    {
-     "section": "diagnostics",
-     "key": "duel_multi_test"
-    },
-    {
-     "section": "extensions",
-     "key": "duel_multi"
-    },
-    {
-     "section": "extensions",
-     "key": "duel_relay"
-    },
-    {
-     "section": "extensions",
-     "key": "duel_relay_cam"
-    },
-    {
-     "section": "extensions",
-     "key": "duel_relay_gap"
-    },
-    {
-     "section": "extensions",
-     "key": "duel_relay_join"
-    },
-    {
-     "section": "game_flow",
-     "key": "caravan_stay"
-    },
     {
      "section": "game_flow",
      "key": "fast_save"
@@ -1286,10 +1335,6 @@
       "key": "occupy_fast"
      },
      {
-      "section": "game_flow",
-      "key": "caravan_stay"
-     },
-     {
       "section": "performance",
       "key": "timer_1ms",
       "retired": true
@@ -1298,49 +1343,6 @@
       "section": "game_flow",
       "key": "fast_save",
       "retired": true
-     },
-     {
-      "section": "extensions",
-      "key": "duel_relay"
-     },
-     {
-      "section": "extensions",
-      "key": "duel_relay_gap",
-      "retired": true
-     },
-     {
-      "section": "extensions",
-      "key": "duel_relay_join",
-      "retired": true
-     },
-     {
-      "section": "extensions",
-      "key": "duel_relay_cam"
-     },
-     {
-      "section": "extensions",
-      "key": "duel_multi",
-      "retired": true
-     },
-     {
-      "section": "diagnostics",
-      "key": "duel_multi_test",
-      "retired": true
-     },
-     {
-      "section": "diagnostics",
-      "key": "duel_multi_motion",
-      "retired": true
-     },
-     {
-      "section": "diagnostics",
-      "key": "duel_manual_test",
-      "retired": true
-     },
-     {
-      "section": "diagnostics",
-      "key": "duel_manual_gap",
-      "retired": true
      }
     ]
    },
@@ -1348,8 +1350,7 @@
    "provides": [],
    "uses": [],
    "hook_policy": {
-    "chain": 1,
-    "refuse_if_changed": 19
+    "refuse_if_changed": 3
    },
    "foreign_overlap": []
   },
@@ -1363,7 +1364,8 @@
    "checks": [
     "native",
     "merit",
-    "recruitment"
+    "recruitment",
+    "settings-live"
    ],
    "ini": [],
    "installer": {
@@ -1373,7 +1375,8 @@
    "provides": [],
    "uses": [],
    "hook_policy": {
-    "refuse_if_changed": 7
+    "chain": 3,
+    "refuse_if_changed": 2
    },
    "foreign_overlap": []
   },
@@ -1412,7 +1415,8 @@
     "items": [
      {
       "section": "personnel",
-      "key": "ai_search2"
+      "key": "ai_search2",
+      "retired": true
      },
      {
       "section": "personnel",
@@ -1421,7 +1425,8 @@
      },
      {
       "section": "personnel",
-      "key": "officer_first"
+      "key": "officer_first",
+      "retired": true
      },
      {
       "section": "personnel",
@@ -1590,10 +1595,18 @@
     {
      "section": "combat",
      "key": "district_intercept_block"
+    },
+    {
+     "section": "game_flow",
+     "key": "district_policy"
     }
    ],
    "installer": {
     "items": [
+     {
+      "section": "game_flow",
+      "key": "district_policy"
+     },
      {
       "section": "combat",
       "key": "district_intercept_block",
@@ -1643,7 +1656,7 @@
    "provides": [],
    "uses": [],
    "hook_policy": {
-    "refuse_if_changed": 34
+    "refuse_if_changed": 30
    },
    "foreign_overlap": []
   },
@@ -1661,6 +1674,14 @@
     "native"
    ],
    "ini": [
+    {
+     "section": "compat",
+     "key": "domestic_selection"
+    },
+    {
+     "section": "compat",
+     "key": "population"
+    },
     {
      "section": "domestic",
      "key": "domestic"
@@ -1689,6 +1710,11 @@
       "key": "domestic"
      },
      {
+      "section": "compat",
+      "key": "domestic_selection",
+      "retired": true
+     },
+     {
       "section": "domestic",
       "key": "domestic_direct",
       "retired": true
@@ -1701,6 +1727,11 @@
      {
       "section": "domestic",
       "key": "population"
+     },
+     {
+      "section": "compat",
+      "key": "population",
+      "retired": true
      },
      {
       "section": "domestic",
@@ -1717,6 +1748,71 @@
    },
    "foreign_overlap": []
   },
+  "domestic-shortcut": {
+   "title": "domestic-shortcut",
+   "host": "convenience",
+   "status": "active",
+   "hub": false,
+   "depends": [
+    "layout"
+   ],
+   "conflicts": [],
+   "checks": [
+    "layout-registry",
+    "split-module",
+    "native-panels"
+   ],
+   "ini": [
+    {
+     "section": "domestic",
+     "key": "area_direct"
+    },
+    {
+     "section": "domestic",
+     "key": "officer_quick"
+    }
+   ],
+   "installer": {
+    "items": [
+     {
+      "section": "domestic",
+      "key": "area_direct"
+     },
+     {
+      "section": "domestic",
+      "key": "officer_quick"
+     }
+    ]
+   },
+   "ui": [],
+   "provides": [],
+   "uses": [],
+   "hook_policy": {
+    "chain": 8
+   },
+   "foreign_overlap": []
+  },
+  "domestic-tick": {
+   "title": "domestic-tick",
+   "host": "convenience",
+   "status": "active",
+   "hub": false,
+   "depends": [],
+   "conflicts": [],
+   "checks": [
+    "native",
+    "core-services"
+   ],
+   "ini": [],
+   "installer": {
+    "items": []
+   },
+   "ui": [],
+   "provides": [],
+   "uses": [],
+   "hook_policy": {},
+   "foreign_overlap": []
+  },
   "drag_learn": {
    "title": "drag_learn",
    "host": "convenience",
@@ -1728,6 +1824,10 @@
     "split-module"
    ],
    "ini": [
+    {
+     "section": "compat",
+     "key": "drag_learn"
+    },
     {
      "section": "officer_ui",
      "key": "drag_learn"
@@ -1747,6 +1847,11 @@
       "section": "officer_ui",
       "key": "drag_learn_multi",
       "retired": true
+     },
+     {
+      "section": "compat",
+      "key": "drag_learn",
+      "retired": true
      }
     ]
    },
@@ -1756,6 +1861,114 @@
    "hook_policy": {
     "chain": 1,
     "refuse_if_changed": 6
+   },
+   "foreign_overlap": []
+  },
+  "duel-relay": {
+   "title": "duel-relay",
+   "host": "convenience",
+   "status": "active",
+   "hub": false,
+   "depends": [],
+   "conflicts": [],
+   "checks": [
+    "duel-manual",
+    "duel-s11",
+    "layout-registry",
+    "shared-overlay",
+    "split-module"
+   ],
+   "ini": [
+    {
+     "section": "diagnostics",
+     "key": "duel_manual_gap"
+    },
+    {
+     "section": "diagnostics",
+     "key": "duel_manual_test"
+    },
+    {
+     "section": "diagnostics",
+     "key": "duel_multi_motion"
+    },
+    {
+     "section": "diagnostics",
+     "key": "duel_multi_test"
+    },
+    {
+     "section": "extensions",
+     "key": "duel_multi"
+    },
+    {
+     "section": "extensions",
+     "key": "duel_relay"
+    },
+    {
+     "section": "extensions",
+     "key": "duel_relay_cam"
+    },
+    {
+     "section": "extensions",
+     "key": "duel_relay_gap"
+    },
+    {
+     "section": "extensions",
+     "key": "duel_relay_join"
+    }
+   ],
+   "installer": {
+    "items": [
+     {
+      "section": "extensions",
+      "key": "duel_relay"
+     },
+     {
+      "section": "extensions",
+      "key": "duel_relay_gap",
+      "retired": true
+     },
+     {
+      "section": "extensions",
+      "key": "duel_relay_join",
+      "retired": true
+     },
+     {
+      "section": "extensions",
+      "key": "duel_relay_cam"
+     },
+     {
+      "section": "extensions",
+      "key": "duel_multi",
+      "retired": true
+     },
+     {
+      "section": "diagnostics",
+      "key": "duel_multi_test",
+      "retired": true
+     },
+     {
+      "section": "diagnostics",
+      "key": "duel_multi_motion",
+      "retired": true
+     },
+     {
+      "section": "diagnostics",
+      "key": "duel_manual_test",
+      "retired": true
+     },
+     {
+      "section": "diagnostics",
+      "key": "duel_manual_gap",
+      "retired": true
+     }
+    ]
+   },
+   "ui": [],
+   "provides": [],
+   "uses": [],
+   "hook_policy": {
+    "chain": 1,
+    "refuse_if_changed": 13
    },
    "foreign_overlap": []
   },
@@ -1778,6 +1991,10 @@
     {
      "section": "battle_rules",
      "key": "expert_ingame"
+    },
+    {
+     "section": "compat",
+     "key": "range_wedge"
     }
    ],
    "installer": {
@@ -1785,6 +2002,11 @@
      {
       "section": "battle_rules",
       "key": "battle_rules"
+     },
+     {
+      "section": "compat",
+      "key": "range_wedge",
+      "retired": true
      },
      {
       "section": "battle_rules",
@@ -1864,12 +2086,21 @@
    ],
    "ini": [
     {
+     "section": "compat",
+     "key": "fast_menu"
+    },
+    {
      "section": "performance",
      "key": "fast_menu"
     }
    ],
    "installer": {
     "items": [
+     {
+      "section": "compat",
+      "key": "fast_menu",
+      "retired": true
+     },
      {
       "section": "performance",
       "key": "fast_menu",
@@ -1922,7 +2153,7 @@
    "status": "aggregate",
    "hub": false,
    "depends": [
-    "merit",
+    "save-host",
     "sortie"
    ],
    "conflicts": [],
@@ -1937,6 +2168,81 @@
     "progress-native",
     "log",
     "progress-rollback"
+   ],
+   "ini": [],
+   "installer": {
+    "items": []
+   },
+   "ui": [],
+   "provides": [],
+   "uses": [],
+   "hook_policy": {},
+   "foreign_overlap": []
+  },
+  "game-view": {
+   "title": "game-view",
+   "host": "tool",
+   "status": "active",
+   "hub": true,
+   "depends": [],
+   "conflicts": [],
+   "checks": [
+    "game-view"
+   ],
+   "ini": [],
+   "installer": {
+    "items": []
+   },
+   "ui": [],
+   "provides": [],
+   "uses": [],
+   "hook_policy": {},
+   "foreign_overlap": []
+  },
+  "hire-editor": {
+   "title": "hire-editor",
+   "host": "convenience",
+   "status": "active",
+   "hub": false,
+   "depends": [],
+   "conflicts": [],
+   "checks": [
+    "hire-model",
+    "split-module"
+   ],
+   "ini": [
+    {
+     "section": "game_flow",
+     "key": "hire_editor"
+    }
+   ],
+   "installer": {
+    "items": [
+     {
+      "section": "game_flow",
+      "key": "hire_editor"
+     }
+    ]
+   },
+   "ui": [],
+   "provides": [],
+   "uses": [],
+   "hook_policy": {
+    "refuse_if_changed": 1
+   },
+   "foreign_overlap": []
+  },
+  "host": {
+   "title": "host",
+   "host": "host",
+   "status": "active",
+   "hub": true,
+   "depends": [
+    "layout"
+   ],
+   "conflicts": [],
+   "checks": [
+    "split-module"
    ],
    "ini": [],
    "installer": {
@@ -2173,7 +2479,7 @@
    "provides": [],
    "uses": [],
    "hook_policy": {
-    "chain": 4
+    "chain": 5
    },
    "foreign_overlap": []
   },
@@ -2228,6 +2534,10 @@
    ],
    "ini": [
     {
+     "section": "compat",
+     "key": "merit_gacha"
+    },
+    {
      "section": "personnel",
      "key": "merit"
     },
@@ -2264,6 +2574,10 @@
       "section": "personnel",
       "key": "merit_troops_level",
       "retired": true
+     },
+     {
+      "section": "compat",
+      "key": "merit_gacha"
      }
     ]
    },
@@ -2276,8 +2590,8 @@
     }
    ],
    "hook_policy": {
-    "chain": 6,
-    "refuse_if_changed": 14
+    "chain": 3,
+    "refuse_if_changed": 12
    },
    "foreign_overlap": []
   },
@@ -2333,7 +2647,8 @@
    "provides": [],
    "uses": [],
    "hook_policy": {
-    "yield": 19
+    "chain": 2,
+    "yield": 17
    },
    "foreign_overlap": []
   },
@@ -2593,7 +2908,9 @@
      "soft": true
     }
    ],
-   "hook_policy": {},
+   "hook_policy": {
+    "refuse_if_changed": 17
+   },
    "foreign_overlap": []
   },
   "progress-log": {
@@ -2681,7 +2998,7 @@
    "provides": [],
    "uses": [],
    "hook_policy": {
-    "refuse_if_changed": 7
+    "refuse_if_changed": 8
    },
    "foreign_overlap": []
   },
@@ -2779,7 +3096,8 @@
    "provides": [],
    "uses": [],
    "hook_policy": {
-    "chain": 4
+    "chain": 4,
+    "refuse_if_changed": 5
    },
    "foreign_overlap": []
   },
@@ -2796,6 +3114,10 @@
     "split-module"
    ],
    "ini": [
+    {
+     "section": "domestic",
+     "key": "region_officer_trait_text"
+    },
     {
      "section": "domestic",
      "key": "region_officer_traits"
@@ -2815,6 +3137,10 @@
       "section": "domestic",
       "key": "region_officer_traits",
       "retired": true
+     },
+     {
+      "section": "domestic",
+      "key": "region_officer_trait_text"
      }
     ]
    },
@@ -2831,9 +3157,7 @@
    "host": "convenience",
    "status": "active",
    "hub": false,
-   "depends": [
-    "ai"
-   ],
+   "depends": [],
    "conflicts": [],
    "checks": [
     "split-module"
@@ -2858,6 +3182,30 @@
    "hook_policy": {},
    "foreign_overlap": []
   },
+  "save-host": {
+   "title": "save-host",
+   "host": "convenience",
+   "status": "active",
+   "hub": false,
+   "depends": [],
+   "conflicts": [],
+   "checks": [
+    "merit",
+    "split-module"
+   ],
+   "ini": [],
+   "installer": {
+    "items": []
+   },
+   "ui": [],
+   "provides": [],
+   "uses": [],
+   "hook_policy": {
+    "chain": 3,
+    "refuse_if_changed": 2
+   },
+   "foreign_overlap": []
+  },
   "scenario-editor": {
    "title": "scenario-editor",
    "host": "editor",
@@ -2872,6 +3220,10 @@
     "scenario-editor"
    ],
    "ini": [
+    {
+     "section": "compat",
+     "key": "stats200"
+    },
     {
      "section": "diagnostics",
      "key": "scenario_editor_verify"
@@ -2890,6 +3242,11 @@
      {
       "section": "scenario_editor",
       "key": "enabled"
+     },
+     {
+      "section": "compat",
+      "key": "stats200",
+      "retired": true
      },
      {
       "section": "diagnostics",
@@ -3040,6 +3397,10 @@
    ],
    "ini": [
     {
+     "section": "compat",
+     "key": "speed_buttons"
+    },
+    {
      "section": "diagnostics",
      "key": "day_stage"
     },
@@ -3053,6 +3414,11 @@
      {
       "section": "game_flow",
       "key": "speed_buttons"
+     },
+     {
+      "section": "compat",
+      "key": "speed_buttons",
+      "retired": true
      }
     ]
    },
@@ -3150,7 +3516,6 @@
    "status": "active",
    "hub": false,
    "depends": [
-    "advisor-briefing",
     "shared-overlay",
     "terrain-profile"
    ],
@@ -3169,10 +3534,6 @@
     {
      "section": "diagnostics",
      "key": "water_diag"
-    },
-    {
-     "section": "real_estate",
-     "key": "terrain_edit"
     },
     {
      "section": "season",
@@ -3217,10 +3578,6 @@
    ],
    "installer": {
     "items": [
-     {
-      "section": "real_estate",
-      "key": "terrain_edit"
-     },
      {
       "section": "season",
       "key": "season_map",
@@ -3284,6 +3641,43 @@
    },
    "foreign_overlap": []
   },
+  "terrain-edit-ui": {
+   "title": "terrain-edit-ui",
+   "host": "convenience",
+   "status": "active",
+   "hub": false,
+   "depends": [
+    "terrain-edit",
+    "advisor-briefing",
+    "domestic-shortcut"
+   ],
+   "conflicts": [],
+   "checks": [
+    "terrain-edit-ui",
+    "split-module"
+   ],
+   "ini": [
+    {
+     "section": "real_estate",
+     "key": "terrain_edit"
+    }
+   ],
+   "installer": {
+    "items": [
+     {
+      "section": "real_estate",
+      "key": "terrain_edit"
+     }
+    ]
+   },
+   "ui": [],
+   "provides": [],
+   "uses": [],
+   "hook_policy": {
+    "refuse_if_changed": 6
+   },
+   "foreign_overlap": []
+  },
   "terrain-profile": {
    "title": "terrain-profile",
    "host": "tool",
@@ -3310,8 +3704,7 @@
    "status": "active",
    "hub": false,
    "depends": [
-    "layout",
-    "modpack-v16"
+    "layout"
    ],
    "conflicts": [],
    "checks": [
@@ -3320,6 +3713,10 @@
     "split-module"
    ],
    "ini": [
+    {
+     "section": "compat",
+     "key": "collab"
+    },
     {
      "section": "extensions",
      "key": "tooltip_collab"
@@ -3330,6 +3727,11 @@
      {
       "section": "extensions",
       "key": "tooltip_collab"
+     },
+     {
+      "section": "compat",
+      "key": "collab",
+      "retired": true
      }
     ]
    },
@@ -3375,7 +3777,7 @@
    "provides": [],
    "uses": [],
    "hook_policy": {
-    "chain": 82,
+    "chain": 83,
     "yield": 14
    },
    "foreign_overlap": []

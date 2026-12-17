@@ -14,13 +14,18 @@ def exports(path):
         address=struct.unpack('<I',pe.read(names+i*4,4))[0]
         result.append(pe.read(address,80).split(b'\0')[0].decode('ascii'))
     return sorted(result)
-expected={'dinput8.dll':['DirectInput8Create'],'SAN14_CombatAI.dll':['AIInitialize','SAN14CombatAmbush','SAN14CombatDescribeArmy','SAN14CombatGetApi','SAN14CombatRoutePanel','SAN14CombatSeasonMobility','SAN14CombatWallAge'],
-          'SAN14_Convenience.dll':['AIInitialize','SAN14ConvenienceInitialize','SAN14ConvenienceOverlayInstall','SAN14TerrainEditorMark','SAN14TerrainEditorMarks','SAN14TerrainEditorSync'],'SAN14_CCZ.dll':['SAN14CczGetApi'],
+# s70 (refactor stage 3): only the loader's entries. What our DLLs give each other goes through SAN14_Host.dll (src/service_contracts.h).
+expected={'dinput8.dll':['DirectInput8Create'],'SAN14_CombatAI.dll':['AIInitialize','SAN14CombatGetApi'],
+          'SAN14_Convenience.dll':['AIInitialize','SAN14ConvenienceInitialize'],'SAN14_CCZ.dll':['SAN14CczGetApi'],
           # User exception 2026-11-05: the fifth DLL. Release Layout exports exactly the API entry, initialize and publish.
           'SAN14_Layout.dll':['SAN14LayoutGetApi','SAN14LayoutInitialize','SAN14LayoutPublish'],
           # 2026-11-24 user: the seventh DLL (2P / network play state), loaded by the convenience module.
           'SAN14_Multiplay.dll':['SAN14MultiplayGetApi'],
-          'SAN14_ScenarioEditor.dll':['SAN14EditorExtraTrait','SAN14EditorInitialize','SAN14EditorReady','SAN14EditorSessionActive','SAN14EditorTitleIdle','SAN14EditorTitleRequest']}
+          'SAN14_ScenarioEditor.dll':['SAN14EditorInitialize'],
+          # 2026-12-12: SAN14_Host.dll, the service broker between our DLLs (no hooks), loaded by dinput8 right after Layout.
+          'SAN14_Host.dll':['SAN14HostGetApi','SAN14HostInitialize']}
+# 리팩토링 2단계 (2026-12-14, docs/PACKAGE_RULES.md 1.6): a feature package SAN14F_<id>.dll (src/package_<id>.cpp) exports one function.
+expected.update({'SAN14F_%s.dll'%f.stem[len('package_'):]:['SAN14FeatureDescribe'] for f in sorted((p/'src').glob('package_*.cpp'))})
 checks=0
 for name,names in expected.items():
     assert exports(binary/name)==names,(name,exports(binary/name));checks+=1

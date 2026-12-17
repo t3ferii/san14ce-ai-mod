@@ -169,86 +169,6 @@ static bool code_unpacked_ready(CodeReadiness &s) {
         return code_sample_ready(s,crc32_text_observed(text_observers),mask);
     } __except(EXCEPTION_EXECUTE_HANDLER) {s.sampled=false;++s.polls;return false;}
 }
-#ifndef SPLIT_COMBAT   // recruitment hook tables: the combat DLL never publishes them (W5-1)
-#ifdef RECRUITMENT_UI_CANDIDATE
-struct RecruitUILink {unsigned slot,original;void *replacement;void **next;};
-static const RecruitUILink recruit_ui_links[]={
-    {GA(GA_1444070),GA(GA_6F3FF0),reinterpret_cast<void *>(&recruit_layout_init),&next_recruit_layout_init},
-    {GA(GA_1443E78),GA(GA_735F60),reinterpret_cast<void *>(&recruit_state_update),&next_recruit_state_update},
-    {GA(GA_13AF800),GA(GA_2C2BA0),reinterpret_cast<void *>(&recruit_selector_init),&next_recruit_selector_init},
-    {GA(GA_13AF798),GA(GA_6C1040),reinterpret_cast<void *>(&recruit_selector_close),&next_recruit_selector_close}
-};
-static bool recruit_ui_guards_match() {
-#ifndef LAYOUT_ROUTED   // routed: slot ownership is judged by the Layout hook manager
-    for(const auto &link:recruit_ui_links)if(pointer(image,link.slot)!=image+link.original)return false;
-#endif
-    return true;
-}
-static bool publish_recruit_ui() {
-    for(const auto &link:recruit_ui_links)if(!ROUTE_VT(link.slot,link.original,link.replacement,link.next))return false;
-    return true;
-}
-static void restore_recruit_ui() {
-#ifndef LAYOUT_ROUTED
-    for(const auto &link:recruit_ui_links)restore_pointer(link.slot,link.original,link.replacement);
-#endif
-}
-#endif
-// Publish only the two recruitment AI nodes in the integrated build. The
-// broader, uninstalled PERSONNEL_CANDIDATE also changes unrelated commands.
-#if defined(PERSONNEL_CANDIDATE) || defined(RECRUITMENT_UI_CANDIDATE)
-struct RecruitAILink {unsigned slot,original;Execute replacement;const unsigned char *entry;};
-static const unsigned char recruit_ai_target_entry[]={0x40,0x57,0x48,0x83,0xEC,0x40,0x48,0xC7,0x44,0x24,0x28,0xFE,0xFF,0xFF,0xFF,0x48};
-static const unsigned char recruit_ai_command_entry[]={0x48,0x89,0x5C,0x24,0x10,0x57,0x48,0x83,0xEC,0x40,0x48,0x8B,0xF9,0x48,0xC7,0x44};
-static const RecruitAILink recruit_ai_links[]={
-    {GA(GA_134FE18),GA(GA_7C300),&recruit_ai_targets,recruit_ai_target_entry},
-    {GA(GA_13493D8),GA(GA_2D720),&recruit_ai_command,recruit_ai_command_entry}
-};
-static bool recruit_ai_guards_match() {
-    for(const auto &link:recruit_ai_links)
-        if(pointer(image,link.slot)!=image+link.original || ga::mcmp_at(image,link.original,link.entry,16))return false;
-    return true;
-}
-static bool publish_recruit_ai() {
-    for(const auto &link:recruit_ai_links)
-        if(!patch_pointer(link.slot,link.original,reinterpret_cast<void *>(link.replacement)))return false;
-    return true;
-}
-static void restore_recruit_ai() {
-    for(const auto &link:recruit_ai_links)
-        restore_pointer(link.slot,link.original,reinterpret_cast<void *>(link.replacement));
-}
-#endif
-#endif   // !SPLIT_COMBAT
-#ifndef SPLIT_COMBAT   // recruitment hook tables: the combat DLL never publishes them (W5-1)
-#ifdef RECRUITMENT_UI_CANDIDATE
-struct RecruitAlertEntry {unsigned rva;unsigned char block[16];void *replacement;};
-static const RecruitAlertEntry recruit_alert_entries[]={
-    {GA(GA_2E1534),{0xD5,0x48,0x8B,0xCF,0xE8,0xF7,0xF4,0xF0,0xFF,0x85,0xC0,0x74,0x3B,0x48,0x85,0xF6},reinterpret_cast<void *>(&recruit_alert_candidate)},
-    {GA(GA_2E12DB),{0x8D,0x45,0x50,0x48,0x8D,0x55,0x48,0x48,0x8D,0x4D,0xE0,0xE8,0xB0,0x3F,0xFD,0xFF},reinterpret_cast<void *>(&recruit_alert_search)},
-    {GA(GA_2B5601),{0xBF,0xE8,0xFA,0xDF,0xF7,0xFF,0x49,0x8B,0xF7,0x4C,0x89,0x7D,0x9F,0x8B,0x45,0xBF},reinterpret_cast<void *>(&recruit_alert_location)}
-};
-struct RecruitAlertCode {CodeLink links[3];};
-static bool recruit_alert_guards_match() {
-    for(const auto &entry:recruit_alert_entries)
-        if(ga::mcmp_at(image,(entry.rva&~15u),entry.block,16))return false;
-    return true;
-}
-static bool prepare_recruit_alert(RecruitAlertCode &code,Obj relay) {
-    if(!recruit_alert_guards_match())return false;
-    for(unsigned i=0;i<3;++i) {
-        Obj stub=relay+2944+i*32;absolute_jump(stub,recruit_alert_entries[i].replacement);
-        if(!prepare_link(code.links[i],recruit_alert_entries[i].rva,0xE8,stub))return false;
-    }
-    return true;
-}
-static bool publish_recruit_alert(RecruitAlertCode &code) {
-    for(auto &link:code.links)if(!publish_link(link))return false;
-    return true;
-}
-static void restore_recruit_alert(RecruitAlertCode &code) {for(auto &link:code.links)restore_link(link);}
-#endif
-#endif   // !SPLIT_COMBAT
 #define UNITY_SLOT_LINKS
 #include "module_unity.inl"
 #undef UNITY_SLOT_LINKS
@@ -275,7 +195,7 @@ static const PersonnelNodeLink personnel_links[]={
 };
 static bool personnel_guards_match() {
     if(!loyalty_guards_match())return false;
-    for(const auto &link:personnel_links)if(pointer(image,link.slot)!=image+link.original)return false;
+    for(const auto &link:personnel_links)if(slot_value(link.slot)!=image+link.original)return false;
     return true;
 }
 static bool publish_personnel_nodes() {
@@ -322,8 +242,10 @@ static void ic_late_publish(unsigned how,unsigned ms) {
         log_event("combat_installed",combat_installed?1:0,1);   // second word 1 = published by the IC late worker
     }
 #if !defined(SPLIT_MODULE_FIXTURE)
+    split_merit_publish_late();   // compat1210c: 1ED8F0 / 6C6810 lie in IC 2번·3번 check ranges
     split_run_late_modules();
-    advisor_briefing::publish_late();
+    ic_distance::install();   // compat1212-18: IC 2번 자동 인사 distance calls from the city table (IC compares 2AEC00 at start)
+    advisor_briefing_stage::publish_late();
     // Diagnostic (route_hook 44E50D sits inside the day-progress frame 44DEE0): 1 = the frame slot 13D9728 still holds the
     // original function after IC, 0 = IC 6 replaced the frame and our route call is bypassed while that is on.
     log_event("ic_day_frame_slot",pointer(image,GA(GA_13D9728))==image+GA(GA_44DEE0)?1u:0u,0,0);
@@ -402,20 +324,62 @@ static void __cdecl combat_departure_scope(int delta) { COST_SCOPE("combat_depar
     if(delta>0)++sortie_auto_departure_scope;
     else if(delta<0 && sortie_auto_departure_scope)--sortie_auto_departure_scope;
 }
-#ifndef NO_RUNTIME_LOG // diagnostic builds only; release export list stays fixed
-// Optional diagnostic export (not part of SplitCombatApi): size 0 enables labels; otherwise copies and
+#ifndef NO_RUNTIME_LOG // diagnostic builds only
+// Optional diagnostic entry of combat.links below (not part of SplitCombatApi): size 0 enables labels; otherwise copies and
 // clears this thread's labels. Called by ai_trace on the AI thread that ran the traced node.
-extern "C" __declspec(dllexport) unsigned __cdecl SAN14CombatTraceStep(char *out,unsigned size) { COST_SCOPE("SAN14CombatTraceStep");
+static unsigned __cdecl SAN14CombatTraceStep(char *out,unsigned size) { COST_SCOPE("SAN14CombatTraceStep");
     if(!size) {InterlockedExchange(&mod_step_wanted,1);return 0;}
     unsigned n=mod_step_length<size?mod_step_length:size-1;
     if(out) {memcpy(out,mod_step_text,n);out[n]=0;}
     mod_step_length=0;mod_step_text[0]=0;return n;
 }
 #endif
+namespace combat_links {static void provide();}
 extern "C" __declspec(dllexport) const SplitCombatApi *__cdecl SAN14CombatGetApi(unsigned abi) { COST_SCOPE("SAN14CombatGetApi");
     static const SplitCombatApi api={sizeof(SplitCombatApi),split_module_abi,combat_module_prepare,
         split_publish,split_rollback,split_activate,combat_departure_scope};
+    combat_links::provide();   // refactor stage 4.7: the loader asks here before SAN14_Convenience.dll starts
     return abi==split_module_abi?&api:nullptr;
+}
+#ifndef SPLIT_MODULE_FIXTURE
+// compat1211-25: the title-screen mod window's direct line into this module's live keys (split_module_api.h SplitCombatLive).
+static const SplitCombatLive *__cdecl SAN14CombatLive() { COST_SCOPE("SAN14CombatLive");
+    static const SplitCombatLive live={sizeof(SplitCombatLive),sizeof(ModFeatures),combat_live_apply,combat_live_features,
+        combat_live_key_ready,combat_live_verify,combat_live_set_cell};
+    return &live;
+}
+#endif
+// combat.links v1 (service_contracts.h, refactor stage 4.7, 2026-12-14): the functions the convenience module reads from this module,
+// in one table on SAN14_Host.dll's broker (host_links.h combat_fn). They were exports until public v18.4 (refactor stage 3 closed them).
+// Offered once; no broker = nothing offered, and the features behind the links stay off.
+#include "host_services.h"
+#include "service_contracts.h"
+namespace combat_links {
+#ifndef SPLIT_MODULE_FIXTURE
+static const San14CombatLinksV1 table={sizeof(San14CombatLinksV1),
+#ifndef NO_RUNTIME_LOG
+    &SAN14CombatTraceStep,
+#else
+    nullptr,
+#endif
+    &SAN14CombatAmbush,&SAN14CombatDescribeArmy,
+#if defined(SORTIE_FORMATION)
+    &SAN14CombatSeasonMobility,&SAN14CombatRoutePanel,
+#else
+    nullptr,nullptr,
+#endif
+    &SAN14CombatWallAge,&SAN14CombatLive};
+static void provide() {
+    static bool offered;
+    if(offered)return;
+    const San14HostApiV1 *api=host_services::host();
+    if(!host_services::available(api))return;
+    offered=true;   // a refused provide is not retried: another provider already owns the name
+    api->svc_provide("combat",SAN14_SVC_COMBAT_LINKS,san14_combat_links_version,&table,sizeof(table));
+}
+#else
+static void provide() {}   // split fixtures: no broker and none of these functions
+#endif
 }
 #else
 static DWORD WINAPI initialize(LPVOID)

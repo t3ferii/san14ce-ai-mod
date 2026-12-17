@@ -8,7 +8,7 @@
  "hub": false,
  "alias_of": "",
  "depends": [
-  "merit",
+  "save-host",
   "sortie"
  ],
  "conflicts": [],
@@ -23,8 +23,7 @@
   "src/native_campaign_operations.inl",
   "src/native_campaign_support.inl",
   "src/native_campaign_departures.inl",
-  "src/native_merit.inl",
-  "src/native_merit_save.inl",
+  "src/native_save_host.inl",
   "src/merit_bond.h",
   "src/sidecar_cache.h",
   "src/native_adjacency.inl"

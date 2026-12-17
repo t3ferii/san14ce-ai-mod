@@ -27,8 +27,9 @@
 - UI 진입점(부동산 개발 메뉴 `kPointerTerrain`, 사이드카 저장, 클릭 로그)은 자기 기능 스위치(`terrain_edit`)만 본다.
 - 숨은 스위치 의존은 `tools/switch_deps.py --check`가 막는다(기준 `development/switch_deps_baseline.json`, 현재 0건). 설치기 설명의 「필요:」는 실제 코드 의존과 같아야 한다.
 
-### 모듈 사이 연결 (2026-11-16)
-- 한 모듈이 다른 모듈의 함수·스위치를 써야 하면 직접 이름으로 부르지 않는다. 허브 `native_split_install.inl`의 `split_bind_links`(split_prepare 첫머리, 어떤 검사·설치·게시보다 먼저)가 연결을 채운다: 함수는 같은 함수의 포인터, 스위치는 `mod_features` 칸의 주소(나중의 split_feature_off가 그대로 보인다). 현재 `personnel_links`(군단 내정 3함수 + 부상 스위치), `auto_commands_links`(군사 보고 카드 + 스위치).
+### 모듈 사이 연결 (2026-11-16, 2026-12-16 패키지 구조로 고침)
+- 연결 방법을 고르는 표와 코드 견본은 [NEW_FEATURE_GUIDE](NEW_FEATURE_GUIDE.md) 5절이다. 아래는 같은 패키지 안 두 모듈의 경우다. DLL이 다르면 이름 붙은 칸이나 Host 서비스를 쓴다.
+- 한 모듈이 다른 모듈의 함수·스위치를 써야 하면 직접 이름으로 부르지 않는다. 두 모듈을 함께 가진 패키지가 연결을 채운다(s56d `src/package_quick.cpp` `bind_links`, s62b `src/native_personnel_stage.inl` `personnel_bind_links`. 자기 훅을 준비하기 전에. 전에는 허브의 `split_bind_links`): 함수는 같은 함수의 포인터, 스위치는 `mod_features` 칸의 주소(나중의 split_feature_off가 그대로 보인다). 현재 `personnel_links`(군단 내정 3함수 + 부상 스위치), `auto_commands_links`(군사 보고 카드 + 스위치).
 - 두 DLL이 함께 보는 계약 헤더(`ambush_shared.h`, `season_mobility_shared.h`, `computer_tactics.h`)는 core 소유 서비스 파일이다. 다른 모듈 함수 선언이 필요하면 그 모듈이 소유한 헤더(`ambush_hook.h`)를 포함한다.
 - 같은 슬롯을 번갈아 게시하는 협력(부상↔군단 내정: 부상이 켜지면 부상이, 아니면 군단 내정이 134C580·1355B18 게시)은 HOOK 기준선에 사유와 함께 둔다.
 

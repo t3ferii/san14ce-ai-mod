@@ -33,9 +33,12 @@
   "src/native_sortie_links.inl",
   "src/native_siege_guard.inl",
   "src/native_route_hook.inl",
+  "src/native_tactic_rate.inl",
+  "src/compat_ijok.inl",
   "src/siege_guard_policy.h",
   "src/obstacle_policy.h",
   "src/sortie_policy.h",
+  "src/tribe_sortie_policy.h",
   "src/intercept_policy.h",
   "src/tactics_policy.c",
   "src/tactics_policy.h",
@@ -49,6 +52,7 @@
  ],
  "sources": [
   "src/native_army_journal.inl",
+  "src/native_tactic_rate.inl",
   "src/native_officer_rotation.inl",
   "src/native_campaign.inl",
   "src/native_facilities.inl",
@@ -94,6 +98,10 @@
   {
    "section": "combat",
    "key": "ai_tactic_order"
+  },
+  {
+   "section": "combat",
+   "key": "ai_tactic_rate"
   },
   {
    "section": "combat",
@@ -246,6 +254,10 @@
   {
    "section": "combat",
    "key": "support"
+  },
+  {
+   "section": "combat",
+   "key": "tribe_full_sortie"
   },
   {
    "section": "combat",
@@ -468,6 +480,10 @@
    },
    {
     "section": "combat",
+    "key": "ai_tactic_rate"
+   },
+   {
+    "section": "combat",
     "key": "recall_veto",
     "retired": true
    },
@@ -507,6 +523,10 @@
     "key": "neutral_wall"
    },
    {
+    "section": "combat",
+    "key": "tribe_full_sortie"
+   },
+   {
     "section": "personnel",
     "key": "officer_rotation",
     "retired": true
@@ -534,6 +554,26 @@
   }
  ],
  "hooks": [
+  {
+   "key": "GA_16CC08",
+   "kind": "call",
+   "via": "direct",
+   "dll": "combat",
+   "owner": "tactic_rate",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_tactic_rate.inl"
+  },
+  {
+   "key": "GA_16CD65",
+   "kind": "call",
+   "via": "direct",
+   "dll": "combat",
+   "owner": "tactic_rate",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_tactic_rate.inl"
+  },
   {
    "key": "GA_184FF9",
    "kind": "call",

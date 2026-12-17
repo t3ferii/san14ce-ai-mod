@@ -18,7 +18,7 @@ using namespace layout;
 // ---- synthetic memory map: [0,4M) image, then fake modules, then unregistered "heap" ----
 static const size_t kRegion=0x1000000,kImage=0x400000;
 static Bytes *region;
-static const size_t kExt=0x400000,kOurs=0x480000,kDxgi=0x4C0000,kHeap=0x500000;
+static const size_t kExt=0x400000,kPkg=0x460000,kOurs=0x480000,kDxgi=0x4C0000,kHeap=0x500000;   // kPkg: a feature package (리팩토링 1.5단계)
 struct Event {std::string kind;unsigned a,b,c;};
 static std::vector<Event> events;
 static void capture(const char *kind,unsigned a,unsigned b,unsigned c) {events.push_back({kind,a,b,c});}
@@ -34,7 +34,7 @@ static void fresh() {
     auto add=[](size_t offset,size_t size,const wchar_t *name) {
         fake_modules[fake_count].base=region+offset;fake_modules[fake_count].size=size;wcscpy_s(fake_modules[fake_count].name,name);++fake_count;
     };
-    add(kExt,0x80000,L"fog_fake.dll");add(kOurs,0x40000,L"SAN14_Convenience.dll");add(kDxgi,0x40000,L"dxgi.dll");
+    add(kExt,0x60000,L"fog_fake.dll");add(kPkg,0x20000,L"SAN14F_quick.dll");add(kOurs,0x40000,L"SAN14_Convenience.dll");add(kDxgi,0x40000,L"dxgi.dll");
     fixture_root[0]=0;events.clear();ring_count=0;sink=nullptr;set_sink(capture);
 }
 static void publish_now() {publish_hooks();}
@@ -87,7 +87,12 @@ static std::wstring make_temp_root() {
     wchar_t temp[MAX_PATH];GetTempPathW(MAX_PATH,temp);
     std::wstring root=std::wstring(temp)+L"san14_layout_fixture_"+std::to_wstring(GetCurrentProcessId());
     CreateDirectoryW(root.c_str(),nullptr);CreateDirectoryW((root+L"\\SAN14Mods").c_str(),nullptr);
-    CreateDirectoryW((root+L"\\SAN14Mods\\modules").c_str(),nullptr);return root;
+    CreateDirectoryW((root+L"\\SAN14Mods\\modules").c_str(),nullptr);
+    // compat1212-16: R1 module inis count only while the IP core file is there
+    CreateDirectoryW((root+L"\\SAN14Mods\\Core").c_str(),nullptr);
+    HANDLE core=CreateFileW((root+L"\\SAN14Mods\\Core\\SAN14_ModCore.dll").c_str(),GENERIC_WRITE,0,nullptr,CREATE_ALWAYS,0,nullptr);
+    if(core!=INVALID_HANDLE_VALUE)CloseHandle(core);
+    return root;
 }
 static void write_ini(const std::wstring &root,const wchar_t *name,int enabled) {
     std::wstring path=root+L"\\SAN14Mods\\modules\\"+name;
@@ -135,9 +140,12 @@ int main() {
         api.log("owner_x","layout_probe",7,8);
         check(events.size()==3,"after connection events go straight to the writer");
         sink=nullptr;ring_count=0;events.clear();
-        for(unsigned i=0;i<80;++i)api.log("o","layout_flood",i,0);
+        for(unsigned i=0;i<300;++i)api.log("o","layout_flood",i,0);
         api.set_log_sink(capture);
-        check(events.size()==64 && events[63].a==63,"the buffer keeps the first 64 events");
+        check(events.size()==257 && events[255].a==255,"the buffer keeps the first 256 events");
+        check(events[256].kind=="layout_log_lost" && events[256].a==44 && events[256].b==256 && ring_lost==0,"s65: the lost lines are counted in one line");
+        sink=nullptr;events.clear();api.log("o","layout_flood",1,0);api.set_log_sink(capture);
+        check(events.size()==1,"s65: no loss, no extra line");
     }
     // ===== vtable slots =====
     fresh();
@@ -160,6 +168,14 @@ int main() {
         check(last_event("layout_installed")->c==hash32("late"),"log carries the owner hash");
         check(api.unhook(first)==LAYOUT_UNHOOK_REMOVED && *slot_at(0x1000)==image+0x2000 && state_of(first)==LAYOUT_STATE_REMOVED,"unhook restores original when the slot is still ours");
         check(api.unhook(first)==LAYOUT_UNHOOK_INACTIVE,"second unhook is inactive");
+        // compat1211-21 rehook: the removed slot hook comes back exactly; a slot changed in between is left alone
+        check(api.rehook(first)==LAYOUT_REHOOK_DONE && *slot_at(0x1000)==R(rep_a) && state_of(first)==LAYOUT_STATE_INSTALLED,"rehook writes the slot hook again");
+        check(api.rehook(first)==LAYOUT_REHOOK_ACTIVE && api.rehook(0)==LAYOUT_REHOOK_INVALID && api.rehook(999)==LAYOUT_REHOOK_INVALID,"rehook of an active / invalid handle");
+        check(api.unhook(first)==LAYOUT_UNHOOK_REMOVED && *slot_at(0x1000)==image+0x2000,"unhook after rehook restores the original again");
+        *slot_at(0x1000)=image+0x2004;
+        check(api.rehook(first)==LAYOUT_REHOOK_CHANGED && *slot_at(0x1000)==image+0x2004 && state_of(first)==LAYOUT_STATE_REMOVED &&
+              count_events("layout_rehook_changed")==1,"rehook over a changed slot: nothing written, logged");
+        *slot_at(0x1000)=image+0x2000;
         int after=api.hook_vtable("after",0x1030,0x2030,R(rep_a),&next_original,0);
         check(after>0 && state_of(after)!=LAYOUT_STATE_PENDING,"after publish, registration installs immediately");
     }
@@ -171,6 +187,7 @@ int main() {
         check(api.unhook(h)==LAYOUT_UNHOOK_REMOVED && state_of(h)==LAYOUT_STATE_REMOVED,"pending unhook removes the registration");
         publish_now();
         check(*slot_at(0x1040)==image+0x2040 && state_of(h)==LAYOUT_STATE_REMOVED,"a withdrawn registration is never installed");
+        check(api.rehook(h)==LAYOUT_REHOOK_DONE && *slot_at(0x1040)==R(rep_a) && state_of(h)==LAYOUT_STATE_INSTALLED,"rehook of a withdrawn registration installs it (published)");
     }
     fresh_published();
     {   // foreign / heap / other-own / already ours
@@ -202,6 +219,13 @@ int main() {
         *slot_at(0x1140)=ours;
         h=api.hook_vtable("t",0x1140,0x2140,R(rep_a),&next,LAYOUT_CHAIN_OK);
         check(state_of(h)==LAYOUT_STATE_REFUSED && *slot_at(0x1140)==ours && last_event("layout_refused")->b==LAYOUT_WHY_OTHER_OWN,"a second SAN14 DLL value is refused (one owner per slot)");
+        Bytes *package=make_stub(kPkg+0x100,R(rep_b));
+        *slot_at(0x1148)=package;
+        h=api.hook_vtable("t",0x1148,0x2148,R(rep_a),&next,LAYOUT_CHAIN_OK);
+        check(state_of(h)==LAYOUT_STATE_REFUSED && *slot_at(0x1148)==package && last_event("layout_refused")->b==LAYOUT_WHY_OTHER_OWN,"a feature package value (SAN14F_*.dll) is refused like a second SAN14 DLL, not chained as a foreign mod");
+        *slot_at(0x1158)=image+0x2158;
+        h=api.hook_vtable("t",0x1158,0x2158,make_stub(kPkg+0x180,R(rep_a)),&next,LAYOUT_NEED_WHITELIST);
+        check(state_of(h)==LAYOUT_STATE_REFUSED && *slot_at(0x1158)==image+0x2158 && last_event("layout_refused")->b==LAYOUT_WHY_NOT_WHITELISTED,"a whitelist slot takes no package replacement (other mods know only the three DLL names)");
         next=reinterpret_cast<void *>(0x1234);*slot_at(0x1150)=R(rep_a);
         h=api.hook_vtable("t",0x1150,0x2150,R(rep_a),&next,LAYOUT_CHAIN_OK);
         check(state_of(h)==LAYOUT_STATE_INSTALLED && *slot_at(0x1150)==R(rep_a) && next==reinterpret_cast<void *>(0x1234),"already ours: nothing is written");
@@ -219,25 +243,25 @@ int main() {
         check(events.size()==3 && events[0].kind=="layout_installed" && events[1].kind=="layout_chained" && events[2].kind=="layout_refused","one line each: installed, chained, refused");
     }
     fresh_published();
-    {   // peer yield (R1 ini Enabled under <game>\SAN14Mods\modules)
+    {   // peer yield (R1 ini Enabled under <game>\SAN14Mods\modules)  // compat1210g-13: drag_learn stands in for scenery (scenery now chains after SettingsHelpScenic)
         std::wstring root=make_temp_root();
         wcscpy_s(fixture_root,root.c_str());
         void *next=nullptr;*slot_at(0x1200)=image+0x2200;
-        write_ini(root,L"SettingsHelpScenic.ini",1);
-        int h=api.hook_vtable("scenery",0x1200,0x2200,R(rep_a),&next,LAYOUT_YIELD_IF_PEER|LAYOUT_CHAIN_OK);
+        write_ini(root,L"DragLearn.ini",1);
+        int h=api.hook_vtable("drag_learn",0x1200,0x2200,R(rep_a),&next,LAYOUT_YIELD_IF_PEER|LAYOUT_CHAIN_OK);
         check(state_of(h)==LAYOUT_STATE_YIELDED && *slot_at(0x1200)==image+0x2200 && next==image+0x2200 && last_event("layout_yielded")->b==LAYOUT_WHY_PEER,"enabled R1 module of the same function: we yield");
-        check(api.peer_present(L"SettingsHelpScenic.ini")==1 && api.peer_present(L"kernel32.dll")==1 && api.peer_present(L"zz_not_loaded_zz.dll")==0 &&
+        check(api.peer_present(L"DragLearn.ini")==1 && api.peer_present(L"kernel32.dll")==1 && api.peer_present(L"zz_not_loaded_zz.dll")==0 &&
               api.peer_present(L"Missing.ini")==0 && api.peer_present(nullptr)==0,"peer_present: ini Enabled, loaded module, absent");
-        write_ini(root,L"SettingsHelpScenic.ini",0);
+        write_ini(root,L"DragLearn.ini",0);
         next=nullptr;
-        h=api.hook_vtable("scenery",0x1200,0x2200,R(rep_a),&next,LAYOUT_YIELD_IF_PEER|LAYOUT_CHAIN_OK);
-        check(state_of(h)==LAYOUT_STATE_INSTALLED && *slot_at(0x1200)==R(rep_a) && api.peer_present(L"SettingsHelpScenic.ini")==0,"disabled ini is not a peer: installed");
+        h=api.hook_vtable("drag_learn",0x1200,0x2200,R(rep_a),&next,LAYOUT_YIELD_IF_PEER|LAYOUT_CHAIN_OK);
+        check(state_of(h)==LAYOUT_STATE_INSTALLED && *slot_at(0x1200)==R(rep_a) && api.peer_present(L"DragLearn.ini")==0,"disabled ini is not a peer: installed");
         *slot_at(0x1210)=image+0x2210;
         h=api.hook_vtable("unknown_owner",0x1210,0x2210,R(rep_a),&next,LAYOUT_YIELD_IF_PEER);
         check(state_of(h)==LAYOUT_STATE_INSTALLED,"unknown owner never yields");
-        write_ini(root,L"SettingsHelpScenic.ini",1);
+        write_ini(root,L"DragLearn.ini",1);
         *slot_at(0x1220)=image+0x2220;
-        h=api.hook_vtable("scenery",0x1220,0x2220,R(rep_a),&next,0);
+        h=api.hook_vtable("drag_learn",0x1220,0x2220,R(rep_a),&next,0);
         check(state_of(h)==LAYOUT_STATE_INSTALLED,"without YIELD_IF_PEER the caller decides: installed");
         // call and block hooks yield as well
         write_ini(root,L"SceneSkip.ini",1);set_call(0x3300,0x4300);
@@ -247,7 +271,7 @@ int main() {
         memcpy(image+0x5100,entry,9);
         int b=api.hook_block("scene_yield",0x5100,entry,9,make_stub(kOurs+0x500,R(rep_a)),LAYOUT_YIELD_IF_PEER);
         check(state_of(b)==LAYOUT_STATE_YIELDED && !memcmp(image+0x5100,entry,9),"entry block yields to an enabled same-function peer");
-        DeleteFileW((root+L"\\SAN14Mods\\modules\\SettingsHelpScenic.ini").c_str());DeleteFileW((root+L"\\SAN14Mods\\modules\\SceneSkip.ini").c_str());
+        DeleteFileW((root+L"\\SAN14Mods\\modules\\DragLearn.ini").c_str());DeleteFileW((root+L"\\SAN14Mods\\modules\\SceneSkip.ini").c_str());
         RemoveDirectoryW((root+L"\\SAN14Mods\\modules").c_str());RemoveDirectoryW((root+L"\\SAN14Mods").c_str());RemoveDirectoryW(root.c_str());
         fixture_root[0]=0;
     }
@@ -274,10 +298,12 @@ int main() {
         *slot_at(0x1400)=over_us;   // fog chained over us
         check(api.unhook(h)==LAYOUT_UNHOOK_BYPASSED && state_of(h)==LAYOUT_STATE_BYPASSED && *cell==image+0x2400 &&
               *slot_at(0x1400)==over_us && count_events("layout_bypassed")==1,"CAS failure: thunk cell rewritten to next (bypass), foreign slot untouched");
+        check(api.rehook(h)==LAYOUT_REHOOK_DONE && *cell==R(rep_a) && state_of(h)==LAYOUT_STATE_INSTALLED && *slot_at(0x1400)==over_us,"rehook of a bypass: the thunk cell points at the replacement again");
         *slot_at(0x1410)=image+0x2410;
         h=api.hook_vtable("t",0x1410,0x2410,R(rep_c),&next,0);
         *slot_at(0x1410)=make_stub(kExt+0x410,R(rep_b));
         check(api.unhook(h)==LAYOUT_UNHOOK_STUCK && state_of(h)==LAYOUT_STATE_STUCK && count_events("layout_stuck")==1,"CAS failure without a host thunk: stuck, nothing written");
+        check(api.rehook(h)==LAYOUT_REHOOK_STATE,"a stuck hook is never rehooked");
         h=api.hook_vtable("t",0x1420,0x2420,R(rep_c),&next,0);   // slot value 0 = heap: refused
         check(state_of(h)==LAYOUT_STATE_REFUSED && api.unhook(h)==LAYOUT_UNHOOK_INACTIVE,"refused hooks cannot be unhooked");
     }
@@ -296,6 +322,8 @@ int main() {
         for(unsigned i=0;i<sizeof(before);++i) {unsigned at=0x2FF0+i;if(at>=0x3001 && at<=0x3004)continue;if(image[at]!=before[i])neighbours=false;}
         check(neighbours,"the 16-byte block outside rel32 is preserved");
         check(api.unhook(h)==LAYOUT_UNHOOK_REMOVED && call_target(0x3000)==image+0x4000 && !memcmp(image+0x2FF0,before,sizeof(before)),"unhook restores the exact original bytes");
+        check(api.rehook(h)==LAYOUT_REHOOK_DONE && call_target(0x3000)==relay && state_of(h)==LAYOUT_STATE_INSTALLED,"rehook of an E8 site reuses its relay");
+        check(api.unhook(h)==LAYOUT_UNHOOK_REMOVED && !memcmp(image+0x2FF0,before,sizeof(before)),"and unhook restores it again");
         Bytes *external=make_stub(kExt+0x800,R(rep_b));
         set_call_to(0x3100,external);
         h=api.hook_call("c",0x3100,0x4100,R(rep_a),&next,LAYOUT_CHAIN_OK);
@@ -351,6 +379,8 @@ int main() {
         bool tail=true;for(unsigned i=5;i<9;++i)if(image[0x5000+i]!=0x90)tail=false;for(unsigned i=9;i<16;++i)if(image[0x5000+i]!=0xBB)tail=false;
         check(tail,"block: displaced bytes padded with NOP, the rest of the 16 bytes preserved");
         check(api.unhook(h)==LAYOUT_UNHOOK_REMOVED && !memcmp(image+0x5000,expect,9) && image[0x500F]==0xBB,"block unhook restores the original bytes");
+        check(api.rehook(h)==LAYOUT_REHOOK_DONE && image[0x5000]==0xE9 && image[0x5008]==0x90 && state_of(h)==LAYOUT_STATE_INSTALLED,"rehook of a block writes the E9 again");
+        check(api.unhook(h)==LAYOUT_UNHOOK_REMOVED && !memcmp(image+0x5000,expect,9),"block unhook after rehook");
         image[0x5010]=0xE9;memcpy(image+0x5011,"\x01\x02\x03\x04",4);
         h=api.hook_block("b",0x5010,expect,9,relay,0);
         check(state_of(h)==LAYOUT_STATE_REFUSED && last_event("layout_refused")->b==LAYOUT_WHY_REDIRECTED,"entry already redirected (E9): refused, not followed");

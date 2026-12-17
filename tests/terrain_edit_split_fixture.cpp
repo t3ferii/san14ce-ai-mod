@@ -2,6 +2,7 @@
 #define TACTICS_FIXTURE
 #define SPLIT_BASE
 #include "../src/native_adapter.cpp"
+#include <vector>
 static void *fixture_function(unsigned) {return nullptr;}
 static unsigned checks;
 static void require(bool b,const char *name) {++checks;if(!b){fprintf(stderr,"FAIL %s\n",name);ExitProcess(1);}}
@@ -9,13 +10,30 @@ static void cleanup() {
     split_rollback();
     split_install={};
 }
+// s63b (2026-12-16): the trees slot is a split_pointers row, the screen's six slots are core.stage "terrain_edit". ui1213-17: the tree menu
+// build slot 143F950 goes in for terrain_edit or domestic.officer_quick; with officer_quick off it behaves as the others.
+struct OwnedSlot {unsigned slot,original;void *replacement;uint32_t part;};
+static const std::vector<OwnedSlot> &owned_slots() {
+    static const std::vector<OwnedSlot> all=[] {
+        std::vector<OwnedSlot> v;
+        for(const auto &p:split_pointers)if(p.owner==kPointerTerrain)v.push_back({p.slot,p.original,p.replacement,0});
+        for(const auto &s:terrain_screen_slots)v.push_back({s.slot,s.original,s.replacement,s.part});
+        return v;
+    }();
+    return all;
+}
+static bool slot_wanted(const OwnedSlot &o) {
+    if(o.part)return (terrain_edit_stage::wanted()&o.part)!=0;
+    for(const auto &p:split_pointers)if(p.slot==o.slot)return split_pointer_enabled(p);
+    return false;
+}
 static void reset() {
     cleanup();memset(&mod_features,0,sizeof(mod_features));
     mod_features.convenience=mod_features.terrain_edit=mod_features.damage_preview=true;
-    enabled=0;terrain_trees::permitted=true;
+    enabled=0;terrain_trees::permitted=true;terrain_edit_stage::fixture_missing=false;
     memcpy(image+terrain_trees::UpdateRva,terrain_trees::update_bytes,16);
     memcpy(image+terrain_trees::SetterRva,terrain_trees::setter_bytes,16);
-    for(const auto &p:split_pointers)if(p.owner==kPointerTerrain)*reinterpret_cast<Obj *>(image+p.slot)=image+p.original;
+    for(const auto &p:owned_slots())*reinterpret_cast<Obj *>(image+p.slot)=image+p.original;
     *reinterpret_cast<Obj *>(image+0x143C4A0)=image+0x1111;
     *reinterpret_cast<Obj *>(image+0x14508B0)=image+0x2222;
     memset(image+0x7A86C0,0xA6,26);memset(image+0x730B93,0xA6,13);
@@ -57,15 +75,15 @@ int main() {
     reset();require(terrain_edit_guards_match(),"matching slots and fingerprints");
     split_feature_guards();require(mod_features.terrain_edit && mod_features.damage_preview,"matching split guard preserves both features");
     unsigned slots=0;
-    for(const auto &p:split_pointers)if(p.owner==kPointerTerrain) {
+    for(const auto &p:owned_slots()) {
         ++slots;
-        reset();require(split_pointer_enabled(p),"terrain slot enabled independently");
-        mod_features.terrain_edit=false;require(!split_pointer_enabled(p),"off publishes no terrain slot");
-        reset();mod_features.trace_original=true;require(!split_pointer_enabled(p),"trace original skips terrain");
-        reset();mod_features.convenience=false;require(!split_pointer_enabled(p),"group off skips terrain");
+        reset();require(slot_wanted(p),"terrain slot enabled independently");
+        mod_features.terrain_edit=false;require(!slot_wanted(p),"off publishes no terrain slot");
+        reset();mod_features.trace_original=true;require(!slot_wanted(p),"trace original skips terrain");
+        reset();mod_features.convenience=false;require(!slot_wanted(p),"group off skips terrain");
         // 2026-12-04 standalone editor: with the group and 부동산 개발 off the editor keeps only the engine's trees slot
         reset();mod_features.convenience=mod_features.terrain_edit=false;mod_features.scenario_editor=true;
-        require(split_pointer_enabled(p)==(p.slot==terrain_trees::Slot),"editor alone: only the engine's trees slot");
+        require(slot_wanted(p)==(p.slot==terrain_trees::Slot),"editor alone: only the engine's trees slot");
         reset();*reinterpret_cast<Obj *>(image+p.slot)=image+0x1234;split_feature_guards();
         if(p.slot==terrain_trees::Slot)require(mod_features.terrain_edit && !terrain_trees::permitted && mod_features.damage_preview,"foreign placement slot disables trees only (user 2026-10-29)");
         else require(!mod_features.terrain_edit && mod_features.damage_preview,"foreign slot disables only terrain");
@@ -79,7 +97,7 @@ int main() {
         for(unsigned b=0;b<length;++b) {
             reset();prepared();image[site+b]^=0x80;
             require(split_publish() && !terrain_trees::permitted && mod_features.terrain_edit && mod_features.damage_preview,"tree fingerprint mismatch isolates trees at publication");
-            for(const auto &p:split_pointers)if(p.owner==kPointerTerrain) {
+            for(const auto &p:owned_slots()) {
                 if(p.slot==terrain_trees::Slot)require(pointer(image,p.slot)!=reinterpret_cast<Obj>(p.replacement),"mismatched tree hook never published");
                 else require(pointer(image,p.slot)==reinterpret_cast<Obj>(p.replacement),"other terrain hooks still published");
             }
@@ -96,18 +114,38 @@ int main() {
     }
     reset();prepared();require(split_publish(),"actual split publisher accepts terrain slots only");
     require(unowned_untouched(),"actual publication never patches map entry or either city menu slot");
-    for(const auto &p:split_pointers)if(p.owner==kPointerTerrain)require(pointer(image,p.slot)==reinterpret_cast<Obj>(p.replacement),"actual pointer replacement");
+    for(const auto &p:owned_slots())require(pointer(image,p.slot)==reinterpret_cast<Obj>(p.replacement),"actual pointer replacement");
     split_rollback();
-    for(const auto &p:split_pointers)if(p.owner==kPointerTerrain)require(pointer(image,p.slot)==image+p.original,"actual rollback restores slot");
+    for(const auto &p:owned_slots())require(pointer(image,p.slot)==image+p.original,"actual rollback restores slot");
     require(unowned_untouched(),"rollback preserves map and city slots");
     require(pointer(image,0x14503D8)==image+0x7A9D40,"regional slot restored on rollback");
     // All newly checked sites must also be isolated by the real publication recheck.
     for(unsigned site:{0x14503D8u,0x7A9D40u,0x73E5E0u,0x4590A0u,0x710C50u,0x1450DE8u,0x73E615u,0x73455Bu,0x7345D1u,0x7AB260u,0x6BB1EEu,0x859610u,0x1444148u,0x73E654u,0x488959u,0x488B58u,0x720530u,0x927490u}) {
         reset();prepared();image[site]^=1;
         require(split_publish() && !mod_features.terrain_edit && mod_features.damage_preview,"publication recheck isolates mismatch");
-        for(const auto &p:split_pointers)if(p.owner==kPointerTerrain)
+        for(const auto &p:owned_slots())
             require(pointer(image,p.slot)==image+p.original+(p.slot==site?1:0),"recheck preserves foreign pointer and publishes no terrain slot");
         require(unowned_untouched(),"recheck leaves original map entry");
+    }
+    // s63b: the shared tree menu slot alone (내정 단축 on, 부동산 개발 off), and a foreign owner of it.
+    reset();mod_features.terrain_edit=false;mod_features.officer_quick=true;prepared();
+    require(terrain_edit_stage::wanted()==terrain_edit_parts::kMenuBuild && split_publish() && mod_features.officer_quick,"officer_quick alone publishes");
+    for(const auto &p:owned_slots())require((pointer(image,p.slot)==reinterpret_cast<Obj>(p.replacement))==(p.part==terrain_edit_parts::kMenuBuild),"officer_quick alone takes the menu slot only");
+    reset();mod_features.officer_quick=true;*reinterpret_cast<Obj *>(image+0x143F950)=image+0x1234;split_feature_guards();
+    require(!mod_features.terrain_edit && !mod_features.officer_quick && mod_features.damage_preview,"a foreign menu slot switches off both of its users");
+    // A publish step that fails takes the whole module back, the screen's slots too.
+    reset();prepared();split_fixture_fail_after=2002;terrain_trees::permitted=false;
+    require(!split_publish(),"a refused slot step stops the publication");split_fixture_fail_after=0;
+    for(const auto &p:owned_slots())require(pointer(image,p.slot)==image+p.original,"and leaves every slot original");
+    // No SAN14F_advisor.dll: 부동산 개발 off, no slot wanted even with 내정 단축 on and foreign slots, nothing published, nothing taken back.
+    for(unsigned quick=0;quick<2;++quick)for(unsigned foreign=0;foreign<2;++foreign) {
+        reset();mod_features.officer_quick=quick!=0;terrain_edit_stage::fixture_missing=true;
+        for(const auto &p:owned_slots())if(p.part && foreign)*reinterpret_cast<Obj *>(image+p.slot)=image+0x1234;
+        terrain_edit_stage::switch_off_missing();split_feature_guards();
+        require(!mod_features.terrain_edit && mod_features.officer_quick==(quick!=0) && mod_features.damage_preview && !terrain_edit_stage::wanted(),"no package: only the editing screen is off");
+        prepared();require(split_publish() && split_install.attempted,"no package: the module still publishes");
+        split_rollback();
+        for(const auto &p:owned_slots())if(p.part)require(pointer(image,p.slot)==(foreign?image+0x1234:image+p.original),"no package: the six slots are never touched");
     }
     cleanup();VirtualFree(image,0,MEM_RELEASE);
     printf("{\"terrain_edit_split_checks\":%u,\"failed\":0}\n",checks);

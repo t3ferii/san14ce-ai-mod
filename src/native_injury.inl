@@ -196,6 +196,50 @@ static void policy_fill_tier(PolicyPlan &plan,unsigned row,unsigned id,unsigned 
         policy_place(plan,best,row);
     }
 }
+// ui1213-62 (user 「장강에 있으면 수군육성 Lv10 찍는거 뭔가 이상하네.. 군사 시정까지 계산을 안하는거같아. 수군육성 Lv10을 낮추면
+// 본초학을 넣으면 안되는데」): 함선 (effect 14) is filled to 10 by 선종외시 and 수군육성 together, judged on effect 14 alone (the old
+// fill took 선종외시 while any of its five effects was under 10, so low 선종외시 officers could use the 인사 slots before 수군육성).
+// The ruler's and the advisor's levels are already counted, as 263520 does (it adds the chosen advisor's effects, then fills 0xE).
+// Pick: a level within the 함선 gap beats one past it; then an officer already in the row; then the original's pick; then within
+// the gap the higher level, past it the lower; then 선종외시 before 수군육성; then the lower cost, the lower id.
+static void policy_fill_naval(PolicyPlan &plan,int target=10) {
+    while(plan.level[14]<target) {
+        const int gap=target-plan.level[14];
+        Obj best=nullptr;int best_level=0;
+        for(Obj p:plan.pool) {
+            if((p[0x14D]!=50 && p[0x14D]!=39) || policy_placed(plan,p) || !policy_fits(plan,p,4))continue;
+            const int level=static_cast<int>(policy_level_of(p,14));
+            if(level<=0)continue;
+            bool better=!best;
+            if(!better) {
+                const bool fa=level<=gap,fb=best_level<=gap;
+                const bool ka=policy_in_force_row(plan.force,p,4),kb=policy_in_force_row(plan.force,best,4);
+                const bool ba=policy_in_base(plan,p),bb=policy_in_base(plan,best);
+                if(fa!=fb)better=fa;
+                else if(ka!=kb)better=ka;
+                else if(ba!=bb)better=ba;
+                else if(level!=best_level)better=fa?level>best_level:level<best_level;
+                else if(p[0x14D]!=best[0x14D])better=p[0x14D]==50;
+                else if(policy_cost(p)!=policy_cost(best))better=policy_cost(p)<policy_cost(best);
+                else better=word(p,0x10)<word(best,0x10);
+            }
+            if(better) {best=p;best_level=level;}
+        }
+        if(!best)return;
+        policy_place(plan,best,4);
+    }
+}
+// Without the priority lists (mod command off, or the daily herb path) the 본초학 officer would go first and the given 인사 row
+// after it, so a full row or a short budget dropped its last officer, a 수군육성 one included. With the naval flag the given row's
+// 함선 officers are kept before the 본초학 officer, which then takes only what is left.
+static void policy_keep_naval(PolicyPlan &plan) {
+    for(Link *l=list_first(plan.base[4]);l;l=l->next) {
+        Obj p=l->value;Obj policy=policy_definition(p);
+        if(!policy || policy[0xA0]!=4 || policy_placed(plan,p) || p==plan.ruler || p==plan.advisor)continue;
+        if(policy_level_of(p,14)==0 || !policy_fits(plan,p,4))continue;
+        policy_place(plan,p,4);
+    }
+}
 static bool policy_in_base(const PolicyPlan &plan,Obj p) {
     for(unsigned r=0;r<5;++r)for(Link *l=list_first(plan.base[r]);l;l=l->next)if(l->value==p)return true;
     return false;
@@ -214,8 +258,8 @@ static void policy_collect(PolicyPlan &plan) {
         plan.pool.push_back(p);
     }
 }
-static bool policy_plan_run(Obj force,Obj advisor,GameList *rows,bool priorities,bool herb,bool orders_free=false) {
-    PolicyPlan plan;plan.force=force;plan.base=rows;plan.orders_free=orders_free;
+static void policy_plan_build(PolicyPlan &plan,Obj force,Obj advisor,GameList *rows,bool orders_free) {
+    plan.force=force;plan.base=rows;plan.orders_free=orders_free;
     plan.ruler=table(0x158,word(force,0x10),6000);
     plan.advisor=valid(advisor)?advisor:table(0x158,word(force,0x52),6000);
     if(!valid(plan.advisor))plan.advisor=nullptr;
@@ -229,8 +273,45 @@ static bool policy_plan_run(Obj force,Obj advisor,GameList *rows,bool priorities
     policy_count(plan,plan.ruler);
     if(plan.advisor && plan.advisor!=plan.ruler)policy_count(plan,plan.advisor);
     policy_collect(plan);
-    const bool naval=priorities && policy_naval_flag(force);
-    if(naval) {policy_fill_tier(plan,4,50);policy_fill_tier(plan,4,39);}   // 함선 to 10 before anything else
+}
+// ui1213-63 (user 「인사시정을 다 채우고도 Lv10이 모자라면 군사를 포함해서 다시 검토해봐야돼 … 1. best 인사시정만 LV10 2. 차악 군사시정까지
+// 합쳐서 LV10검토 안되면 LV5까지」): 함선 target 10 with the original's 군사 and the 인사 row only; else 10 with another 군사; else the same
+// two tries for 5; else as far as the original's 군사 and the 인사 row go. Another 군사 follows the original's own rule (263520 step 5):
+// an eligible officer (the pool) with 지력 231770(p,2,0xFFE) >= 70 (DAT_141A4B570, 대도서관 8.1a), tried in its order (지력 high, id
+// low); a new 군사 costs one 명령서 (51FF0), counted by policy_plan_build. Only on the 10-day node (53B80 applies it with 2F1780).
+static constexpr int kPolicyAdvisorWits=70;
+static Obj policy_fill_naval_advisor(PolicyPlan &plan,Obj force,Obj advisor,GameList *rows,bool orders_free) {
+    std::vector<Obj> candidates;
+    for(Obj p:plan.pool) {
+        if(policy_level_of(p,14)==0)continue;
+        if(fn<int(__fastcall *)(Obj,unsigned,unsigned)>(GA(GA_231770))(p,2,0xFFE)<kPolicyAdvisorWits)continue;
+        candidates.push_back(p);
+    }
+    std::stable_sort(candidates.begin(),candidates.end(),[](Obj a,Obj b) {
+        const int wa=fn<int(__fastcall *)(Obj,unsigned,unsigned)>(GA(GA_231770))(a,2,0xFFE),
+                  wb=fn<int(__fastcall *)(Obj,unsigned,unsigned)>(GA(GA_231770))(b,2,0xFFE);
+        return wa!=wb?wa>wb:word(a,0x10)<word(b,0x10);
+    });
+    const PolicyPlan start=plan;
+    for(const int target:{10,5}) {
+        PolicyPlan own=start;policy_fill_naval(own,target);
+        if(own.level[14]>=target) {plan=own;return advisor;}
+        for(Obj c:candidates) {
+            PolicyPlan other;policy_plan_build(other,force,c,rows,orders_free);
+            if(other.orders<0)continue;
+            policy_fill_naval(other,target);
+            if(other.level[14]>=target) {plan=other;return c;}
+        }
+    }
+    plan=start;policy_fill_naval(plan);
+    return advisor;
+}
+static bool policy_plan_run(Obj force,Obj advisor,GameList *rows,bool priorities,bool herb,bool orders_free=false,Obj *advisor_out=nullptr) {
+    PolicyPlan plan;policy_plan_build(plan,force,advisor,rows,orders_free);
+    Obj chosen=advisor;
+    const bool naval_force=(priorities || herb) && policy_naval_flag(force),naval=priorities && naval_force;
+    if(naval)chosen=policy_fill_naval_advisor(plan,force,advisor,rows,orders_free);   // 함선 before anything else
+    else if(naval_force && herb)policy_keep_naval(plan);   // the 본초학 officer never pushes out a 함선 officer
     for(const PolicyTier &t:kPolicyTiers) {
         if(t.policy==41) {if(herb)policy_fill_tier(plan,4,41,1);continue;}
         if(!priorities || (t.policy==39 && !naval))continue;
@@ -255,7 +336,13 @@ static bool policy_plan_run(Obj force,Obj advisor,GameList *rows,bool priorities
         for(unsigned k=0;k<plan.count[r];++k)list_add(rows[r],plan.rows[r][k]);
     }
     log_event("ai_policy_plan",word(force,0x10),static_cast<unsigned>(plan.used)|(static_cast<unsigned>(plan.budget)<<16),
-        (naval?1u:0u)|(herb?2u:0u)|(priorities?4u:0u)|(changed?8u:0u)|(static_cast<unsigned>(plan.level[13])<<8));
+        (naval?1u:0u)|(herb?2u:0u)|(priorities?4u:0u)|(changed?8u:0u)|(naval_force?16u:0u)|(static_cast<unsigned>(plan.level[13])<<8)|
+        (static_cast<unsigned>(plan.level[14])<<16));
+#ifndef NO_RUNTIME_LOG
+    if(naval_force)log_event("ai_policy_naval",word(force,0x10),plan.advisor?word(plan.advisor,0x10):0u,
+        static_cast<unsigned>(plan.level[14])|(chosen!=advisor?0x100u:0u));
+#endif
+    if(advisor_out)*advisor_out=chosen;
     return changed;
 }
 static bool policy_priorities_on() {return mod_features.ai_policy_cap && policy_cap_combat();}
@@ -264,8 +351,9 @@ static Obj __fastcall injury_government_selection(Obj force,Obj layout,GameList 
     Obj advisor=fn<Obj(__fastcall *)(Obj,Obj,GameList *)>(GA(GA_263520))(force,layout,lists);
     if(!lists || !valid(force) || tribe_force_object(force) || injury_player_force(force))return advisor;   // tribe_hands_off; player
     const bool priorities=policy_priorities_on(),herb=policy_herb_due(force);
-    if(priorities || herb)policy_plan_run(force,advisor,lists,priorities,herb);
-    return advisor;
+    Obj chosen=advisor;
+    if(priorities || herb)policy_plan_run(force,advisor,lists,priorities,herb,false,&chosen);
+    return chosen;
 }
 static unsigned __fastcall injury_rumor_actors(Obj district,GameList *actors,int sort) { COST_SCOPE("injury_injury_rumor_actors");
     unsigned result=fn<unsigned(__fastcall *)(Obj,GameList *,int)>(GA(GA_6DD230))(district,actors,sort);

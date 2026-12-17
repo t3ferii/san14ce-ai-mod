@@ -18,7 +18,11 @@
   "tools/add_setting.py",
   "tools/installer_preflight.py",
   "tools/mod_compat.py",
+  "tools/compat/gallery_sites.py",
+  "tools/compat/foreign_expect_scan.py",
   "tools/switch_deps.py",
+  "tools/switch_independence.py",
+  "development/switch_links.json",
   "development/module_layers.json",
   "development/compat_matrix.json",
   "development/switch_deps_baseline.json",
@@ -29,7 +33,8 @@
   "tools/gen_installer_catalog.py",
   "tools/installer_preflight.py",
   "tools/mod_compat.py",
-  "tools/switch_deps.py"
+  "tools/switch_deps.py",
+  "tools/switch_independence.py"
  ],
  "tests": [
   "module-manifests"

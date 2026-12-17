@@ -14,6 +14,17 @@
   "distribution/SplitManage.ps1",
   "src/core_module.h",
   "src/core_services.h",
+  "src/core_ext.h",
+  "src/package_names.h",
+  "src/package_api.h",
+  "src/package_rows.h",
+  "src/package_entry.h",
+  "src/package_core.h",
+  "src/package_save.h",
+  "src/package_ui_links.h",
+  "src/core_ext_save.h",
+  "src/load_list.h",
+  "tests/load_list_fixture.cpp",
   "src/input_proxy.cpp",
   "src/module_closure.inl",
   "src/module_flags.h",
@@ -33,6 +44,7 @@
   "src/save_host.h",
   "src/split_module_api.h",
   "src/ic_gate.h",
+  "src/compat_gallery.h",
   "tests/callsite_compat_fixture.inl",
   "tests/core_services_fixture.cpp",
   "tests/data/feature_order_7b343e3.txt",
@@ -60,6 +72,17 @@
   "src/native_patch_core.inl",
   "src/native_split_install.inl",
   "src/split_module_api.h",
+  "src/core_ext.h",
+  "src/package_names.h",
+  "src/package_api.h",
+  "src/package_rows.h",
+  "src/package_entry.h",
+  "src/package_core.h",
+  "src/package_save.h",
+  "src/package_ui_links.h",
+  "src/core_ext_save.h",
+  "src/load_list.h",
+  "tests/load_list_fixture.cpp",
   "src/ic_gate.h",
   "src/native_personnel.inl",
   "src/input_proxy.cpp",
@@ -272,66 +295,6 @@
    "src": "src/module_pointers.inl"
   },
   {
-   "key": "GA_143F950",
-   "kind": "vt",
-   "via": "direct",
-   "dll": "convenience",
-   "owner": "terrain_edit",
-   "len": 8,
-   "policy": "refuse_if_changed",
-   "src": "src/module_pointers.inl"
-  },
-  {
-   "key": "GA_1444140",
-   "kind": "vt",
-   "via": "direct",
-   "dll": "convenience",
-   "owner": "terrain_edit",
-   "len": 8,
-   "policy": "refuse_if_changed",
-   "src": "src/module_pointers.inl"
-  },
-  {
-   "key": "GA_1444148",
-   "kind": "vt",
-   "via": "direct",
-   "dll": "convenience",
-   "owner": "terrain_edit",
-   "len": 8,
-   "policy": "refuse_if_changed",
-   "src": "src/module_pointers.inl"
-  },
-  {
-   "key": "GA_14503D8",
-   "kind": "vt",
-   "via": "direct",
-   "dll": "convenience",
-   "owner": "terrain_edit",
-   "len": 8,
-   "policy": "refuse_if_changed",
-   "src": "src/module_pointers.inl"
-  },
-  {
-   "key": "GA_1450DB0",
-   "kind": "vt",
-   "via": "direct",
-   "dll": "convenience",
-   "owner": "terrain_edit",
-   "len": 8,
-   "policy": "refuse_if_changed",
-   "src": "src/module_pointers.inl"
-  },
-  {
-   "key": "GA_1450DE8",
-   "kind": "vt",
-   "via": "direct",
-   "dll": "convenience",
-   "owner": "terrain_edit",
-   "len": 8,
-   "policy": "refuse_if_changed",
-   "src": "src/module_pointers.inl"
-  },
-  {
    "key": "GA_1697960",
    "kind": "vt",
    "via": "direct",
@@ -352,20 +315,20 @@
    "src": "src/native_split_install.inl"
   },
   {
-   "key": "GA_175950",
-   "kind": "jump",
+   "key": "GA_16AEF4",
+   "kind": "call",
    "via": "direct",
-   "dll": "combat",
+   "dll": "convenience",
    "owner": "adapter",
    "len": 5,
    "policy": "refuse_if_changed",
    "src": "src/native_split_install.inl"
   },
   {
-   "key": "GA_1EE815",
-   "kind": "call",
+   "key": "GA_175950",
+   "kind": "jump",
    "via": "direct",
-   "dll": "convenience",
+   "dll": "combat",
    "owner": "adapter",
    "len": 5,
    "policy": "refuse_if_changed",
@@ -392,6 +355,16 @@
    "src": "src/native_split_install.inl"
   },
   {
+   "key": "GA_297070",
+   "kind": "jump",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "adapter",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_split_install.inl"
+  },
+  {
    "key": "GA_2B2A90",
    "kind": "jump",
    "via": "direct",
@@ -402,12 +375,22 @@
    "src": "src/native_split_install.inl"
   },
   {
-   "key": "GA_304D70",
+   "key": "GA_2B2A90",
    "kind": "jump",
    "via": "direct",
    "dll": "convenience",
    "owner": "adapter",
    "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_split_install.inl"
+  },
+  {
+   "key": "GA_34CB96",
+   "kind": "bytes",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "adapter",
+   "len": 1,
    "policy": "refuse_if_changed",
    "src": "src/native_split_install.inl"
   },
@@ -432,7 +415,7 @@
    "src": "src/native_split_install.inl"
   },
   {
-   "key": "GA_36F83",
+   "key": "GA_35EF25",
    "kind": "bytes",
    "via": "direct",
    "dll": "convenience",

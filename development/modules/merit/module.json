@@ -12,11 +12,13 @@
  ],
  "conflicts": [],
  "owns": [
-  "src/merit_bond.h",
   "src/native_merit.inl",
   "src/native_merit_links.inl",
   "src/native_merit_save.inl",
   "src/native_merit_scroll.inl",
+  "src/merit_parts.h",
+  "src/merit_stage.h",
+  "src/package_merit.cpp",
   "tests/merit_combat_capture.h",
   "tests/merit_combat_fixture.inl",
   "tests/merit_native_fixture.cpp",
@@ -28,7 +30,14 @@
   "src/native_merit_save.inl",
   "src/native_merit_links.inl",
   "src/merit_bond.h",
-  "src/native_merit_scroll.inl"
+  "src/native_merit_scroll.inl",
+  "src/merit_parts.h",
+  "src/merit_stage.h",
+  "src/package_merit.cpp",
+  "src/package_core.h",
+  "src/package_save.h",
+  "src/native_layout_client.inl",
+  "src/service_contracts.h"
  ],
  "tests": [
   "merit",
@@ -36,15 +45,18 @@
  ],
  "hook_owners": [
   "merit",
-  "merit_save",
   "merit_prisoner",
-  "start_guard"
+  "merit_gacha"
  ],
  "checks": [
   "merit",
   "split-module"
  ],
  "ini": [
+  {
+   "section": "compat",
+   "key": "merit_gacha"
+  },
   {
    "section": "personnel",
    "key": "merit"
@@ -82,6 +94,10 @@
     "section": "personnel",
     "key": "merit_troops_level",
     "retired": true
+   },
+   {
+    "section": "compat",
+    "key": "merit_gacha"
    }
   ]
  },
@@ -100,36 +116,6 @@
    "via": "layout",
    "dll": "layout",
    "owner": "merit_prisoner",
-   "len": 8,
-   "policy": "chain",
-   "src": "src/layout_registry.h"
-  },
-  {
-   "key": "GA_13E9188",
-   "kind": "vt",
-   "via": "layout",
-   "dll": "layout",
-   "owner": "merit_save",
-   "len": 8,
-   "policy": "chain",
-   "src": "src/layout_registry.h"
-  },
-  {
-   "key": "GA_13E9A30",
-   "kind": "vt",
-   "via": "layout",
-   "dll": "layout",
-   "owner": "merit_save",
-   "len": 8,
-   "policy": "chain",
-   "src": "src/layout_registry.h"
-  },
-  {
-   "key": "GA_13EA960",
-   "kind": "vt",
-   "via": "layout",
-   "dll": "layout",
-   "owner": "start_guard",
    "len": 8,
    "policy": "chain",
    "src": "src/layout_registry.h"
@@ -158,7 +144,7 @@
    "key": "GA_1ED8F0",
    "kind": "jump",
    "via": "direct",
-   "dll": "convenience",
+   "dll": "SAN14F_merit",
    "owner": "merit",
    "len": 5,
    "policy": "refuse_if_changed",
@@ -168,7 +154,7 @@
    "key": "GA_21CCC0",
    "kind": "jump",
    "via": "direct",
-   "dll": "convenience",
+   "dll": "SAN14F_merit",
    "owner": "merit",
    "len": 5,
    "policy": "refuse_if_changed",
@@ -178,7 +164,7 @@
    "key": "GA_229060",
    "kind": "jump",
    "via": "direct",
-   "dll": "convenience",
+   "dll": "SAN14F_merit",
    "owner": "merit",
    "len": 5,
    "policy": "refuse_if_changed",
@@ -188,7 +174,7 @@
    "key": "GA_22FDA0",
    "kind": "jump",
    "via": "direct",
-   "dll": "convenience",
+   "dll": "SAN14F_merit",
    "owner": "merit",
    "len": 5,
    "policy": "refuse_if_changed",
@@ -198,7 +184,7 @@
    "key": "GA_234880",
    "kind": "jump",
    "via": "direct",
-   "dll": "convenience",
+   "dll": "SAN14F_merit",
    "owner": "merit",
    "len": 5,
    "policy": "refuse_if_changed",
@@ -208,7 +194,7 @@
    "key": "GA_273100",
    "kind": "jump",
    "via": "direct",
-   "dll": "convenience",
+   "dll": "SAN14F_merit",
    "owner": "merit",
    "len": 5,
    "policy": "refuse_if_changed",
@@ -218,7 +204,7 @@
    "key": "GA_2ABDE0",
    "kind": "jump",
    "via": "direct",
-   "dll": "convenience",
+   "dll": "SAN14F_merit",
    "owner": "merit",
    "len": 5,
    "policy": "refuse_if_changed",
@@ -228,27 +214,7 @@
    "key": "GA_3589B0",
    "kind": "jump",
    "via": "direct",
-   "dll": "convenience",
-   "owner": "merit",
-   "len": 5,
-   "policy": "refuse_if_changed",
-   "src": "src/native_merit_links.inl"
-  },
-  {
-   "key": "GA_3FA342",
-   "kind": "call",
-   "via": "direct",
-   "dll": "convenience",
-   "owner": "merit",
-   "len": 5,
-   "policy": "refuse_if_changed",
-   "src": "src/native_merit_links.inl"
-  },
-  {
-   "key": "GA_3FCAC4",
-   "kind": "call",
-   "via": "direct",
-   "dll": "convenience",
+   "dll": "SAN14F_merit",
    "owner": "merit",
    "len": 5,
    "policy": "refuse_if_changed",
@@ -258,7 +224,7 @@
    "key": "GA_6C6810",
    "kind": "jump",
    "via": "direct",
-   "dll": "convenience",
+   "dll": "SAN14F_merit",
    "owner": "merit",
    "len": 5,
    "policy": "refuse_if_changed",
@@ -268,7 +234,7 @@
    "key": "GA_6DBAA0",
    "kind": "jump",
    "via": "direct",
-   "dll": "convenience",
+   "dll": "SAN14F_merit",
    "owner": "merit",
    "len": 5,
    "policy": "refuse_if_changed",
@@ -278,7 +244,7 @@
    "key": "GA_7726B0",
    "kind": "jump",
    "via": "direct",
-   "dll": "convenience",
+   "dll": "SAN14F_merit",
    "owner": "merit",
    "len": 5,
    "policy": "refuse_if_changed",
@@ -288,7 +254,7 @@
    "key": "winhook:WH_GETMESSAGE",
    "kind": "winhook",
    "via": "direct",
-   "dll": "convenience",
+   "dll": "SAN14F_merit",
    "owner": "merit_scroll",
    "len": 0,
    "policy": "refuse_if_changed",
@@ -304,7 +270,7 @@
     "kind": "add",
     "order": 30,
     "gate_order": 0,
-    "cond": "defined(SPLIT_BASE)",
+    "cond": "defined(SPLIT_BASE) && defined(SPLIT_MODULE_FIXTURE)",
     "expr": "merit_sidecars.add(&merit_sidecar_plugin,30)"
    }
   ],

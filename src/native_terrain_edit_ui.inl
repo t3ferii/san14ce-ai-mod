@@ -1,9 +1,35 @@
 // User/Claude 2026-10-29: regional domestic tiles choose officers or terrain; no development mode.
 #include "game_addresses.h"
 #include "terrain_edit_policy.h"
+#include "terrain_edit_bridge.h"   // the engine's four calls (native_terrain_edit.inl) and this screen's two resets
 #include "advisor_terrain_bridge.h"
+#include "domestic_shortcut_bridge.h"   // ui1213-2: 내정 단축 rows of the city tree menu (domestic-shortcut module)
 #include <stddef.h>
 namespace terrain_edit {
+// Owned only on the original UI caller thread. World boundaries discard stale identities.
+static thread_local bool highlight_locked;
+static thread_local Obj highlight_obj;
+static thread_local unsigned highlight_hex=HexCount;
+// Native callbacks may arrive after the builder's TLS scope has ended.
+static thread_local Obj expanded_state,expanded_tile,expanded_menu,opening_tile;
+static void clear_menu_context() {expanded_state=expanded_tile=expanded_menu=nullptr;}
+static void __cdecl forget_highlight() {highlight_locked=false;highlight_obj=nullptr;highlight_hex=HexCount;}
+static void __cdecl forget_menu() {opening_tile=nullptr;clear_menu_context();}
+static const terrain_edit_bridge::Screen screen_table={sizeof(terrain_edit_bridge::Screen),&forget_menu,&forget_highlight};
+static void bind_screen() {terrain_edit_bridge::screen=&screen_table;}
+#ifndef SPLIT_PACKAGE   // a package reaches the cell only once core.runtime is bound: its stage binds before the slots go in
+[[maybe_unused]] static const bool screen_bound=(bind_screen(),true);
+#endif
+// Without the engine's calls the screen never steps in (the game's own menu code runs).
+static const terrain_edit_bridge::Engine *engine() {
+    const terrain_edit_bridge::Engine *e=terrain_edit_bridge::engine;
+    return e && e->size==sizeof(*e)?e:nullptr;
+}
+static bool screen_active() {
+    const bool on=enabled && mod_features.convenience && mod_features.terrain_edit && engine();
+    if(!on)forget_menu();
+    return on;
+}
 struct MenuEntry {
     int group,child;
     const wchar_t *label;
@@ -167,7 +193,7 @@ static int menu_entries(MenuEntry *out,int *actions,unsigned terrain) {
 // Existing native state computes the original four entries and positions first.
 uint64_t __fastcall hex_menu_state(Obj state) { COST_CRUMB("terrain_edit::hex_menu_state",state);
     Obj previous=menu_scope;
-    if(active())check_world();
+    if(screen_active())engine()->check_world();
     menu_scope=state;clear_menu_context();
     uint64_t result;
     __try {result=fn<MenuState>(GA(GA_726AE0))(state);}
@@ -176,7 +202,7 @@ uint64_t __fastcall hex_menu_state(Obj state) { COST_CRUMB("terrain_edit::hex_me
 }
 // Separate caller argument keeps the real gate testable without forged return addresses.
 static uint64_t menu_build_from(Obj caller,Obj menu,int x,int y,uint64_t flag,MenuEntry *entries,int count) {
-    if(active() && menu_scope && entries) {
+    if(screen_active() && menu_scope && entries) {
         Obj target=pointer(menu_scope,0x470);
         if(caller==image+GA(GA_726D5C) && count==4 && target && target==opening_tile) {
             MenuEntry extended[26];int actions[26];
@@ -200,6 +226,14 @@ static uint64_t menu_build_from(Obj caller,Obj menu,int x,int y,uint64_t flag,Me
     if(menu_scope)log_event("terrain_menu_build",static_cast<unsigned>(caller-image),count,0);
 #endif
     if(menu_scope && menu_scope==expanded_state)clear_menu_context();
+    // ui1213-2 (user 2026-12-13): the 13-row city menu (732C60) may carry the 내정 단축 rows. Same 0x20-byte row layout.
+    static_assert(sizeof(MenuEntry)==sizeof(::domestic_shortcut_bridge::Row),"tree menu row");
+    if(caller==image+GA(GA_732FC9) && ::domestic_shortcut_bridge::city_rows) {
+        int replaced=0;
+        const auto *rows=::domestic_shortcut_bridge::city_rows(menu,reinterpret_cast<const ::domestic_shortcut_bridge::Row *>(entries),count,&replaced);
+        if(rows && replaced>0)return fn<MenuBuild>(GA(GA_6ED8A0))(menu,x,y,flag,
+            reinterpret_cast<MenuEntry *>(const_cast<::domestic_shortcut_bridge::Row *>(rows)),replaced);
+    }
     return fn<MenuBuild>(GA(GA_6ED8A0))(menu,x,y,flag,entries,count);
 }
 uint64_t __fastcall menu_build(Obj menu,int x,int y,uint64_t flag,MenuEntry *entries,int count) { COST_SCOPE("terrain_edit::menu_build");
@@ -225,11 +259,11 @@ uint64_t __fastcall hex_menu_click(Obj functor,void **arg) { COST_SCOPE("terrain
         log_event("terrain_menu_click",index,enabled && mod_features.convenience && mod_features.terrain_edit,1);
     }
 #endif
-    if(active()) {
-        check_world();
+    if(screen_active()) {
+        engine()->check_world();
         if(menu_matches(functor,arg)) {
             int action=menu_action(functor,arg);
-            if(action>0)apply_tile(expanded_tile,static_cast<unsigned>(action));
+            if(action>0)engine()->apply_tile(expanded_tile,static_cast<unsigned>(action));
             int index=*reinterpret_cast<int *>(static_cast<Obj>(*arg)+0x80);
             if(action>0 || index==7)*reinterpret_cast<int *>(pointer(functor,8)+0x4A8)=1;
             return 0; // Expanded hex callbacks, including groups, never reach native indices.
@@ -243,7 +277,7 @@ uint64_t __fastcall hex_menu_hint(Obj functor,void **arg) { COST_SCOPE("terrain_
     // picker fell through to 6B88B0's four-entry message table. Match the state
     // and tile only, and clear through [state+4A0] exactly as 6B8A8E does.
     Obj state=functor?pointer(functor,8):nullptr;
-    if(active() && state && arg) {
+    if(screen_active() && state && arg) {
         bool picker=state==expanded_state && expanded_tile && pointer(state,0x470)==expanded_tile;
         int index=*arg?*reinterpret_cast<int *>(static_cast<Obj>(*arg)+0x80):0;
         // Safety net: the native table has four rows; never let it read past them.
@@ -270,7 +304,7 @@ static void lock_highlight(Obj tile) {
         target=fn<Obj(__fastcall *)(Obj)>(GA(GA_22B8E0))(tile);
     *reinterpret_cast<Obj *>(manager+0x110)=target;
     *reinterpret_cast<unsigned *>(manager+0x118)=1;
-    highlight_locked=true;highlight_obj=target;highlight_hex=tile_hex(tile);
+    highlight_locked=true;highlight_obj=target;highlight_hex=engine()->tile_hex(tile);
     fn<void(__fastcall *)(Obj)>(GA(GA_927490))(manager);
 #ifndef NO_RUNTIME_LOG
     log_event("terrain_highlight",1,highlight_hex,0);
@@ -287,7 +321,7 @@ uint64_t __fastcall hex_menu_exit(Obj state,uint64_t rdx) { COST_SCOPE("terrain_
 #ifndef NO_RUNTIME_LOG
         log_event("terrain_highlight",0,highlight_hex,0);
 #endif
-        reset_highlight_context();
+        forget_highlight();
     }
     return result;
 }
@@ -315,20 +349,21 @@ uint64_t __fastcall domestic_click(Obj functor,void **arg) { COST_SCOPE("terrain
     Obj state=functor?pointer(functor,8):nullptr;
     Obj tile=arg?static_cast<Obj>(*arg):nullptr;
     bool intervene=false;unsigned hex=HexCount;
-    if(active()) {
-        check_world();
-        Obj pending_target=advisor_city_pending?static_cast<Obj>(advisor_city_pending):nullptr;
-        Obj pending_area=advisor_area_pending?static_cast<Obj>(advisor_area_pending):nullptr;
-        if((pending_target || pending_area) && GetTickCount64()-advisor_city_armed_ms<600000 && state &&
+    if(screen_active()) {
+        engine()->check_world();
+        AdvisorCity *const armed=advisor_city();
+        Obj pending_target=armed?static_cast<Obj>(armed->city):nullptr;
+        Obj pending_area=armed?static_cast<Obj>(armed->area):nullptr;
+        if((pending_target || pending_area) && GetTickCount64()-armed->armed_ms<600000 && state &&
            (pointer(state,0x470)==pending_target || pointer(state,0x470)==pending_area)) {
-            *reinterpret_cast<int *>(state+0x4B8)=0x54454431;advisor_city_pending=advisor_area_pending=nullptr;
+            *reinterpret_cast<int *>(state+0x4B8)=0x54454431;armed->city=armed->area=nullptr;
 #ifndef NO_RUNTIME_LOG
             log_event("terrain_advisor_mark",1,0,0);
 #endif
         }
         if(state && tile && valid(tile) && allowed(tile[0x10]) && dword(state,0x4B8)==0x54454431) {
-            hex=tile_hex(tile);
-            if(hex<HexCount && !occupied(hex)) {
+            hex=engine()->tile_hex(tile);
+            if(hex<HexCount && !engine()->occupied(hex)) {
                 Obj area=fn<Obj(__fastcall *)(Obj)>(GA(GA_22B8E0))(tile);
                 // No proven city-ID field. Native membership predicate (state, area):
                 // (근거: 1a4a447d 이전 기록, docs/HISTORY.md) 0070E940 lines 11-28.
@@ -338,7 +373,7 @@ uint64_t __fastcall domestic_click(Obj functor,void **arg) { COST_SCOPE("terrain
         }
     }
 #ifndef NO_RUNTIME_LOG
-    if(hex==HexCount && tile)hex=tile_hex(tile);
+    if(hex==HexCount && tile && engine())hex=engine()->tile_hex(tile);
     log_event("terrain_domestic_click",hex,
         tile && valid(tile)?tile[0x10]:0,intervene?1:0);
 #endif

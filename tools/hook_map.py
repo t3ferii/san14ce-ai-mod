@@ -25,7 +25,8 @@ Rules (docs/CHECKS.md has the long form; all static, severity error unless noted
  R5  Layout blocked-entry lists agree; no site range contains a blocked entry; no site overlaps a foreign entry fingerprint
  R6  ga_observers displaced prefixes overlap a site (or each other)
  R7  site overlaps a foreign-mod site: needs a relation in foreign_hooks.json, and the Layout flags must fit the relation action
- R8  NEED_WHITELIST rows are registered from convenience/CCZ DLL code only
+ R8  NEED_WHITELIST rows are registered from convenience/CCZ DLL code only, or from a SAN14F_ package whose slot is named in
+      package_boundary.json relay_entries (the slot then holds an entry of the convenience DLL, src/package_entry.h)
  R9  every Layout owner has a registering file; every registration has a registry row; no row registered from two files
  R10 the same point written by two DLLs (same source line compiled into two DLLs is info)
  R11 Layout registrations <= kMaxHooks / kMaxHandles (warn from 90 %)
@@ -384,10 +385,13 @@ def run_rules(mp, foreign, policy_unused, reader, addr_kinds, nexe):
         for o in r.get('loop_owners', []):
             loop_owner_files[o].add(r['file'])
     layout_sites = [s for s in act if s['via'] == 'layout']
+    relay = {e.get('slot') for e in (X.read_json(mp.tree, 'development/package_boundary.json', None) or {}).get('relay_entries', [])}
     for s in layout_sites:
         if 'NEED_WHITELIST' in (s.get('flags') or []):
             rs_ = regs_by_ga.get(s['key'], [])
             dl = set(d for r in rs_ for d in r['dlls'])
+            if '%s:%s' % (s['owner'], s['key']) in relay:
+                dl = set(d for d in dl if not d.startswith('SAN14F_'))
             if rs_ and not dl <= {'convenience', 'ccz'}:
                 F.add('R8', 'error', 'NEED_WHITELIST row %s (%s) is registered from %s code (only convenience/CCZ DLL files may)' % (s['key'], s['owner'], sorted(dl)),
                       [s['key']], [s['owner']], [s['id']])

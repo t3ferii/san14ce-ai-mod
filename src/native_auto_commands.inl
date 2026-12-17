@@ -25,7 +25,9 @@ namespace briefing_overlay { bool available(); void toast(const std::wstring &);
 namespace auto_commands_links {static bool (*brief_item)(const std::wstring &text);static const bool *briefing;
 // multiplay (2026-11-24): a third main-screen text button (2P hotseat) built, shown and dropped with the two toggles.
 static unsigned char *(*extra_build)(unsigned char *layout,unsigned node);static void (*extra_visible)(bool on);static void (*extra_dropped)();}
+#ifndef SPLIT_PACKAGE   // s56d: in SAN14F_quick.dll package_ui_links.h has the same names (the state is the convenience module's)
 #include "drawn_field.h"   // local481: the code-drawn white search field (shared-overlay; officer_filter and pick_native publish)
+#endif
 namespace auto_commands {
 static bool search_on_state=false,reward_on_state=false;
 static int last_date=-1,search_turn=-1;
@@ -793,6 +795,13 @@ static void tick() {
     if(!pane)return;
     layout_client::UiScope scope(kButtonsOwner);
     if(!scope.ok)return;
+    if(shown) {   // s65 (refactor1214-29, user 「마우스가 지나간자리에 하이라이트가 남음」): the hover light goes when the mouse has left
+        Obj lit[2+9+kNodes];int m=0;
+        for(Obj t:tab)lit[m++]=t;
+        for(Obj r:radio)lit[m++]=r;
+        for(Obj b:btn)if(b)lit[m++]=b;
+        layout_client::ui_hover_reset(reinterpret_cast<void *const *>(lit),m);
+    }
     int codes[16];unsigned n=0;
     AcquireSRWLockExclusive(&qlock);n=queued;for(unsigned i=0;i<n;++i)codes[i]=queue[i];queued=0;ReleaseSRWLockExclusive(&qlock);
     if(n) {
@@ -954,6 +963,12 @@ static void tick() {
         AcquireSRWLockExclusive(&lock);
         model.native_pick=true;model.typing=true;keep_officers=model.officers;keep_bases=model.bases;changed();   // the search is focused
         ReleaseSRWLockExclusive(&lock);
+    }
+    {   // s65 (refactor1214-29): as the 위임 설정 window; the other list's rows are hidden, so only this one's
+        Obj lit[kNodes];int m=0;
+        const int from=list==1?NSegO:NSegC,to=list==1?NSegC:NUp;
+        for(int node=0;node<kNodes;++node)if(btn[node] && (node<NSegO || node>=NUp || (node>=from && node<to)))lit[m++]=btn[node];
+        layout_client::ui_hover_reset(reinterpret_cast<void *const *>(lit),m);
     }
     int codes[16];unsigned n=0;
     AcquireSRWLockExclusive(&qlock);n=queued;for(unsigned i=0;i<n;++i)codes[i]=queue[i];queued=0;ReleaseSRWLockExclusive(&qlock);
@@ -1225,10 +1240,14 @@ bool install() {
     if(!mod_features.auto_search && !mod_features.auto_reward)return true;
     const bool ok=install_layout_hooks();
     reward_ready=ok && mod_features.auto_reward;search_ready=ok && mod_features.auto_search;
+#ifdef SPLIT_PACKAGE
+    if(ok)package_ui::delegate_panel(&delegate_panel::gate,&delegate_panel::input);   // the same row; its draw is the convenience module's drawn_field::draw
+#else
     if(ok)services::delegate_panel={&delegate_panel::gate,&::drawn_field::draw,&delegate_panel::input};   // the overlay row "delegate_panel": input, and the drawn search field (local480)
+#endif
     return ok;
 }
-#if defined(SPLIT_BASE)
+#if defined(SPLIT_BASE) || defined(SPLIT_PACKAGE)
 // user 2026-11-09: "세이브가 달라져도 새 시나리오를 시작해도 그대로 켜져 있다" - the delegation settings belong to one save.
 // Sidecar <save>.<sha256>.autocmd: v2 since 2026-12-08 (위임 창: 의리 기준, 제외 무장·도시), format in auto_commands_policy.h
 // (side_encode/side_decode); a v1 file (44 bytes) still loads as "no exclusions, 의리 5단계". Every load (new scenario included:

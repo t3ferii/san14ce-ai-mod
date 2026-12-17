@@ -1,10 +1,11 @@
 """Create a short, read-only inventory for a new feature chat. No game access."""
+import sys as _s14sys,os as _s14os;_s14sys.path.insert(0,_s14os.path.dirname(_s14os.path.abspath(__file__)));from san14_paths import GAME as _S14_GAME,RUNTIME  # layout-sep 2026-12-11
 from pathlib import Path
 from datetime import datetime,timezone,timedelta
 import hashlib,json
 
 PROJECT=Path(__file__).resolve().parents[1]
-GAME=PROJECT.parent
+GAME=_S14_GAME
 def read_json(path):
     return json.loads(path.read_text(encoding='utf-8')) if path.exists() else {}
 def digest(path):
@@ -37,14 +38,14 @@ def write_current_split(manifest,state,share,share_check,pair):
         '| 원본 EXE/manifest 기준 해시 | '+str(digest(GAME/'SAN14CE_KO.exe') in set([manifest.get('supported_original_exe_sha256'),*manifest.get('supported_original_exe_sha256_all',[])]))+' |','',
         '설치 기록과 Apply 버전이 다르면 준비/승격 중 상태일 수 있다. 해시가 같아도 설치 완료로 추정하지 않는다.','',
         '## 현재 기능과 검사 기록','',
-        '- DLL '+str(len(manifest['split_modules']['files']))+'개(로더·Layout·전투·편의·조조전·시나리오 편집기; ModPack·Multiplay는 2026-12-04 퇴역). 설치기 기능 '+str(manifest.get('feature_switches',{}).get('count','미기록'))+'개, 종속 키는 부모와 AND.',
+        '- DLL '+str(len(manifest['split_modules']['files']))+'개(로더·Layout·Host·전투·편의·조조전·시나리오 편집기; ModPack·Multiplay는 2026-12-04 퇴역). 설치기 기능 '+str(manifest.get('feature_switches',{}).get('count','미기록'))+'개, 종속 키는 부모와 AND.',
         '- 최신 공유 ZIP 검사 기록: '+str(share_check.get('checks'))+'개 ('+str(share_check.get('status'))+'). 이번 생성에서 재실행하지 않음.',
         '- 사용자 설정 보존(해당 release proof 기록): '+str(proof.get('settings_preserved'))+'.','',
         '## 실게임 확인 범위','',
         '- 위 해시 일치는 파일 확인이다. 기능별 실게임 확인 상태는 development/USER_REQUESTS.md에 있다.',
         '- Computer Use 금지. 게임 실행·입력·화면 관찰은 사용자 직접 수행.','',
         '## 파일과 근거','',
-        '- Apply: build/input_package/manifest.json; 설치 기록: backup/input_state.json.',
+        '- Apply와 설치 기록: 게임 폴더 AI_TacticsMod 아래 build/input_package/manifest.json, backup/input_state.json.',
         '- Release proof: '+proof_path+' ('+str(proof.get('status'))+').',
         '- 해당 Apply 버전 ZIP: '+archive.name+'. 최신 공유 ZIP: '+shared.name+'.',
         '- 설치 백업: '+str(state.get('install_backup'))+'.',
@@ -63,8 +64,9 @@ def write_current_split(manifest,state,share,share_check,pair):
 def main():
     """Current release layout only (split modules + region_officers manifest). The per-version branches of v7..v12 handoffs were dead
     after the split manifests and were removed with the W7 tool retirement (docs/MODULARIZATION_PLAN.md)."""
-    package=PROJECT/'build/input_package'
-    state=read_json(PROJECT/'backup/input_state.json')
+    # s65: the installed runtime lives in the game folder since 2026-12-11; the dev main checkout's backup/ stopped at v18-local542.
+    package=RUNTIME/'build/input_package'
+    state=read_json(RUNTIME/'backup/input_state.json')
     manifest=read_json(package/'manifest.json')
     share=read_json(PROJECT/'build/share_package.json')
     share_check=read_json(PROJECT/'build/share_verification.json')

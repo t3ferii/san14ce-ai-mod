@@ -864,9 +864,218 @@ int main() {
         const Config def{};
         ok(def.dmg_num == 2 && def.dmg_den == 3 && def.round_cap == 30 && def.hit_limit == 50, "default config: scale 2/3, cap 30, hit limit 50");
     }
+    // ---- rps exchange (deviation, Config::rps; user 2026-12-11 six actions, 2026-12-17 five actions of two cells)
+    double rps_share[6] = {}, rps_gap[3] = {};
+    double rps_ko[3] = {}, rps_len[3] = {}, rps_win0[3] = {}, rps_fixed[6] = {}, rps_sp_haps = 0.0, rps_sp_dmg = 0.0;
+    {
+        // 1. no action is worse than another against every action (HP + 0.22 x 투지), and against the AI's base mix every action's
+        // expected value is within 5 HP a 합 (rps_share = that expected value, x10 for the summary)
+        const int NA = ActCount;
+        double M[6][6] = {};
+        for (int a = 0; a < NA; ++a) for (int b = 0; b < NA; ++b)
+            M[a][b] = (rps_deal(a, b) - rps_deal(b, a)) + 0.22 * (rps_gain(a, b) - rps_gain(b, a));
+        bool none_dominated = true, near_even = true;
+        for (int a = 0; a < NA; ++a) for (int c = 0; c < NA; ++c) {
+            if (a == c) continue;
+            bool worse = true;
+            for (int b = 0; b < NA; ++b) if (M[a][b] > M[c][b]) worse = false;
+            if (worse) none_dominated = false;
+        }
+        for (int a = 0; a < NA; ++a) {
+            double ev = 0.0;
+            for (int b = 0; b < NA; ++b) ev += M[a][b] * kRpsMix[b] / 100.0;
+            rps_share[a] = ev;
+            if (ev < -5.0 || ev > 5.0) near_even = false;
+        }
+        ok(none_dominated, "rps: no action is worse than another against every action");
+        ok(near_even, "rps: against the AI's base mix every action is within 5 HP a 합");
+        // 1b. the two-cell rules the user set (2026-12-17)
+        {
+            const RpsPlay qh = rps_play(ActQuick, ActHeavy), cq = rps_play(ActEvade, ActQuick), cc = rps_play(ActEvade, ActEvade);
+            const RpsPlay ch = rps_play(ActEvade, ActHeavy), hg = rps_play(ActHeavy, ActGuard), qq = rps_play(ActQuick, ActQuick);
+            ok(qh.cut[1] && qh.c[0].won[0] && qh.c[1].deal[1] == 0 && qh.c[1].kind[1] == CellGap, "cells: 빠른 공격 hits 준비 and cuts the 강공");
+            ok(cq.dodged[0] && cq.c[0].deal[1] == 0 && cq.c[1].won[0] && cq.c[1].deal[0] == kRpsCounter, "cells: 회피 avoids 공격, then 반격 lands in full");
+            ok(rps_deal(ActEvade, ActEvade) == 0 && cc.c[1].kind[0] == CellGap && cc.c[1].kind[1] == CellGap, "cells: 반격 vs 반격, no dodge so nobody strikes");
+            ok(!ch.dodged[0] && ch.c[1].deal[0] == 0 && ch.c[1].won[1] && ch.c[1].deal[1] == kRpsHeavy, "cells: 회피 does not avoid 강공, no 반격 goes out");
+            ok(hg.c[1].deal[0] == kRpsHeavy * kRpsGuardHeavyPct / 100 && !hg.c[1].won[0] && rps_deal(ActQuick, ActGuard) == 0, "cells: 막기 stops 공격 and part of 강공");
+            ok(qq.c[0].deal[0] == kRpsQuick * kRpsClashPct / 100 && qq.c[0].deal[1] == qq.c[0].deal[0] && !qq.c[0].won[0], "cells: 공격 vs 공격 clashes at half");
+            ok(rps_deal(ActGuard, ActFocus) == 0 && rps_deal(ActEvade, ActFocus) == kRpsPoke && !rps_play(ActEvade, ActFocus).c[1].won[0] &&
+               rps_gain(ActEvade, ActFocus) == 0 && rps_gain(ActFocus, ActGuard) == 2 * kGainFocus &&
+               rps_gain(ActFocus, ActEvade) == kGainFocus + kGainFocus / 2 && M[ActFocus][ActGuard] > 0 && M[ActFocus][ActEvade] > 0,
+               "cells: 기세 beats 수비 and 반격; the 반격 cell only pokes it (kRpsPoke, half of that cell's 투지)");
+            // a hit that is not won takes a quarter of the strength spread; 7 points of 무력 move a won hit by 1 point of weighting at most
+            ok(rps_soft(81) - 50 <= (rps_edge(81) - 50) / 4 && rps_soft(19) - 50 >= (rps_edge(19) - 50) / 4, "cells: a hit that is not won takes a quarter of the spread");
+            bool flat = true;
+            for (int base = 40; base <= 100; base += 5) { const int e = rps_edge(duel_advantage(base + 7, base)); if (e < 50 || e > 53) flat = false; }
+            ok(flat, "cells: 무력 +7 moves a won hit's weighting by at most 3 points (1 below 무력 80)");
+        }
+        // 2. every cell gives one of the original block's code pairs (2 / 3 on a side = the other dealt 0; 1 = that side dealt damage)
+        bool legal_codes = true, cell_dir = true;
+        Config rc; rc.rps = true; rc.dmg_num = rc.dmg_den = 1;
+        for (int a = 0; a < NA; ++a) for (int b = 0; b < NA; ++b) for (int k = 0; k < 40; ++k) {
+            Duel dd;
+            one_to_one(dd, 40 + (k % 5) * 15, 100 - (k % 5) * 15, k % 4, (k / 4) % 4, rc, sim_seed(k, a * 6 + b + 900));
+            dd.side[0].morale = (k * 37) % 301; dd.side[1].morale = (k * 53) % 301;
+            dd.side[0].f[0].hp = 1 + (k * 13) % 100; dd.side[1].f[0].hp = 1 + (k * 29) % 100;
+            const int cmd2[2] = {CmdAct0 + a, CmdAct0 + b};
+            const RoundResult r = step(dd, cmd2);
+            const SideResult &x = r.side[0], &y = r.side[1];
+            if (x.act != a || y.act != b) cell_dir = false;
+            for (int s = 0; s < 2; ++s) {
+                const SideResult &me = r.side[s], &ot = r.side[1 - s];
+                if ((me.code == CodeBlock || me.code == CodeCounter) && (ot.damage != 0 || ot.code != CodeNormal)) legal_codes = false;
+                if (me.code == CodeCrit && (me.damage <= 0 || ot.code != CodeNormal)) legal_codes = false;
+                if (me.code == CodeCounter && me.damage <= 0) legal_codes = false;
+                if (me.damage > 0 && rps_deal(s ? b : a, s ? a : b) == 0) cell_dir = false;
+                if (me.damage != me.cell_damage[0] + me.cell_damage[1] || me.cell[0] == CellNone) cell_dir = false;
+            }
+            if (x.damage == 0 && y.damage == 0 && !((x.code == CodeBlock) ^ (y.code == CodeBlock))) legal_codes = false;
+            if (x.damage > 0 && y.damage > 0 && (x.hp <= 0 || y.hp <= 0)) legal_codes = false;   // a trade never KOs
+        }
+        ok(legal_codes, "rps: every cell's code pair is one the original block has, and a trade never KOs");
+        ok(cell_dir, "rps: damage only where the cells deal it, act and cells reported per side");
+        {   // 2b. specials (user 2026-12-17): only 필살기 / 급소 (and 퇴각) are legal; 수비 halves a special, nothing else changes it
+            Duel dl;
+            one_to_one(dl, 80, 80, 0, 0, rc, sim_seed(1, 7700));
+            dl.side[0].morale = 300;
+            ok(legal(dl, 0, 0) && legal(dl, 0, 4) && !legal(dl, 0, 5) && !legal(dl, 0, 1) && !legal(dl, 0, 2), "rps: only 필살기 and 급소 are legal specials");
+            bool half = true, same = true, any = false;
+            for (int k = 0; k < 60; ++k) {
+                int dmg[3] = {0, 0, 0};
+                bool flag[3] = {false, false, false};
+                static const int kFoe[3] = {ActQuick, ActGuard, ActEvade};
+                for (int v = 0; v < 3; ++v) {
+                    Duel dd;
+                    one_to_one(dd, 85, 80, 0, 0, rc, sim_seed(k, 7800));
+                    dd.side[0].morale = 300;
+                    const int cmd2[2] = {k % 2 ? CmdSpecial2 : CmdSpecial1, CmdAct0 + kFoe[v]};
+                    const RoundResult r = step(dd, cmd2);
+                    dmg[v] = r.side[0].damage; flag[v] = r.side[1].special_guarded; if (r.side[1].special_foe_act != kFoe[v] || r.side[0].special_foe_act != -1) same = false;
+                }
+                if (dmg[0] != dmg[2] || flag[0] || flag[2]) same = false;
+                if (dmg[0] > 0) { any = true; if (dmg[1] != (dmg[0] / 2 > 1 ? dmg[0] / 2 : 1) || !flag[1]) half = false; }
+                else if (dmg[1] != 0 || flag[1]) half = false;
+            }
+            ok(any && half, "rps: 수비 takes half of a special's damage");
+            ok(same, "rps: 반격 does not dodge a special (same damage as against 빠른 공격)");
+            {   // local623: 급소 takes one bar of 투지 (all of it under one bar) and its hit gives none; 필살기 as before
+                int landed = 0;
+                bool took = true, plain = true;
+                for (int k = 0; k < 40; ++k) {
+                    for (int v = 0; v < 2; ++v) {
+                        Duel dd;
+                        one_to_one(dd, 85, 80, 0, 0, rc, sim_seed(k, 7900));
+                        dd.side[0].morale = 300; dd.side[1].morale = v ? 60 : 250;
+                        const int cmd2[2] = {CmdSpecial2, CmdAct0 + ActQuick};
+                        const RoundResult r = step(dd, cmd2);
+                        if (r.side[0].special != 4 || r.side[0].damage <= 0) { took = false; continue; }
+                        ++landed;
+                        if (r.side[1].special_drain != (v ? 60 : 100) || r.side[1].morale != (v ? 0 : 150)) took = false;
+                    }
+                    Duel de;
+                    one_to_one(de, 85, 80, 0, 0, rc, sim_seed(k, 7900));
+                    de.side[0].morale = 300; de.side[1].morale = 100;
+                    const int cmd3[2] = {CmdSpecial1, CmdAct0 + ActQuick};
+                    const RoundResult r3 = step(de, cmd3);
+                    if (r3.side[0].special != 0 || r3.side[1].special_drain != 0 || r3.side[1].morale < 100) plain = false;
+                }
+                ok(landed == 80 && took, "rps: 급소 takes one bar of 투지 from the other side, all of it under one bar");
+                ok(plain, "rps: 필살기 takes no 투지 from the other side");
+            }
+            {   // local623: a join opens by the 합 count too (수비 against 수비 lands nothing, so landed hits alone never opened it)
+                bool all = true;
+                int latest = 0;
+                for (int k = 0; k < 30; ++k) {
+                    Duel dj;
+                    dj.cfg = rc;
+                    dj.side[0].count = 2;
+                    dj.side[0].f[1].rel.sworn_or_spouse[0] = 1;
+                    start(dj, sim_seed(k, 8000));
+                    int at = -1;
+                    for (int n = 1; n <= 14 && at < 0; ++n) {
+                        const int cg[2] = {CmdAct0 + ActGuard, CmdAct0 + ActGuard};
+                        const RoundResult r = step(dj, cg);
+                        if (r.side[0].damage || r.side[1].damage) { all = false; break; }
+                        if (r.side[0].join_in == 1) at = n;
+                    }
+                    if (at < 3) all = false;
+                    if (at > latest) latest = at;
+                }
+                ok(all && latest <= 14, "rps: a sworn bench member joins by the 합 count when no hit lands (from 합 3)");
+            }
+        }
+        // 3. AI vs AI at the scene's settings (scale 1/1, cap 15 + 5 at 15%): KO share, length, side-0 wins; 4. a fixed action loses to the AI
+        static const int kRpsPair[3][2] = {{70, 70}, {80, 60}, {95, 50}};
+        const int kRpsN = 4000;
+        Config sc2; sc2.rps = true; sc2.dmg_num = sc2.dmg_den = 1; sc2.round_cap = 15; sc2.round_ext = 5; sc2.round_ext_pct = 15; sc2.retreat = true;
+        bool no_trade_ko = true;
+        long long sp_haps = 0, all_haps = 0, sp_dmg = 0, all_dmg = 0;
+        for (int p = 0; p < 3; ++p) {
+            Tally t;
+            for (int i = 0; i < kRpsN; ++i) {
+                Duel dd;
+                one_to_one(dd, kRpsPair[p][0], kRpsPair[p][1], i % 4, (i / 4) % 4, sc2, sim_seed(i, 7000 + p));
+                const int ai2[2] = {CmdAi, CmdAi};
+                while (!dd.finished) {
+                    const RoundResult r = step(dd, ai2);
+                    if (r.side[0].damage > 0 && r.side[1].damage > 0 && r.side[0].act >= 0 && (r.side[0].hp <= 0 || r.side[1].hp <= 0)) no_trade_ko = false;
+                    ++all_haps;
+                    const bool sp = r.side[0].special >= 0 || r.side[1].special >= 0;
+                    if (sp) ++sp_haps;
+                    for (int s2 = 0; s2 < 2; ++s2) { all_dmg += r.side[s2].damage; if (r.side[s2].special >= 0) sp_dmg += r.side[s2].damage; }
+                }
+                ++t.win[dd.winner]; ++t.n; t.rounds += dd.round;
+                if (dd.end_reason == EndKo) ++t.ko;
+            }
+            rps_ko[p] = pct(t.ko, t.n); rps_len[p] = static_cast<double>(t.rounds) / t.n; rps_win0[p] = pct(t.win[0], t.n);
+        }
+        ok(no_trade_ko, "rps: no 빠른 vs 빠른 trade leaves a fighter at 0 in full duels");
+        rps_sp_haps = all_haps ? 100.0 * static_cast<double>(sp_haps) / static_cast<double>(all_haps) : 0.0;
+        rps_sp_dmg = all_dmg ? 100.0 * static_cast<double>(sp_dmg) / static_cast<double>(all_dmg) : 0.0;
+        ok(rps_sp_haps < 34.0 && rps_sp_dmg < 34.0, "rps: specials take less than a third of the 합 and of the damage (the exchange stays the duel)");
+        ok(rps_win0[0] > 40.0 && rps_win0[0] < 60.0, "rps: equal 무력, AI vs AI, side 0 wins 40-60%");
+        ok(rps_win0[1] > rps_win0[0] && rps_win0[2] > rps_win0[1], "rps: the stronger side wins more as the gap grows");
+        ok(rps_ko[0] > 30.0, "rps: equal 무력, more than 30% of duels end by KO inside the cap");
+        // 3b. user 2026-12-17 「무력차이 +-7정도는 비슷하게 승률을 맞춰줘 상성이 우세하도록」: AI vs AI, both seats
+        {
+            static const int kGap[3][2] = {{78, 71}, {93, 86}, {85, 65}};
+            for (int g = 0; g < 3; ++g) {
+                int strong = 0, n = 0;
+                for (int i = 0; i < 4000; ++i) {
+                    Duel dd;
+                    const bool flip = ((i >> 4) & 1) != 0;
+                    one_to_one(dd, kGap[g][flip ? 1 : 0], kGap[g][flip ? 0 : 1], i % 4, (i / 4) % 4, sc2, sim_seed(i, 7500 + g));
+                    const int ai2[2] = {CmdAi, CmdAi};
+                    while (!dd.finished) step(dd, ai2);
+                    ++n; if (dd.winner == (flip ? 1 : 0)) ++strong;
+                }
+                rps_gap[g] = pct(strong, n);
+            }
+            ok(rps_gap[0] > 44.0 && rps_gap[0] < 56.0 && rps_gap[1] > 44.0 && rps_gap[1] < 56.0, "rps: 무력 +7 wins 44-56% (the matchup decides)");
+            ok(rps_gap[2] > 57.0, "rps: 무력 +20 wins more than 57%");
+        }
+        bool fixed_loses = true;
+        for (int a = 0; a < NA; ++a) {
+            int lost = 0, n = 0;
+            for (int i = 0; i < 2000; ++i) {
+                Duel dd;
+                one_to_one(dd, 70, 70, i % 4, (i / 4) % 4, sc2, sim_seed(i, 8000 + a));
+                const int c2[2] = {CmdAct0 + a, CmdAi};
+                while (!dd.finished) step(dd, c2);
+                ++n; if (dd.winner == 1) ++lost;
+            }
+            rps_fixed[a] = pct(lost, n);
+            if (rps_fixed[a] < 55.0) fixed_loses = false;
+        }
+        ok(fixed_loses, "rps: one action every 합 loses more than 55% to the AI (the AI reads it)");
+    }
     // ---- JSON summary (last line)
-    std::printf("{\"status\":\"%s\",\"checks\":%d,\"failures\":%d,\"stance_matchup\":{\"note\":\"row stance win %% vs column stance, equal strength, scale 1/1, both seats, %d duels per seat\"",
-                failures ? "duel_s11_fixture_failed" : "duel_s11_fixture_passed", checks, failures, kPairN);
+    std::printf("{\"status\":\"%s\",\"checks\":%d,\"failures\":%d,\"rps\":{\"ev_vs_mix\":[%.1f,%.1f,%.1f,%.1f,%.1f,%.1f],\"ko\":[%.1f,%.1f,%.1f],\"len\":[%.1f,%.1f,%.1f],\"win0\":[%.1f,%.1f,%.1f],\"fixed_lost\":[%.1f,%.1f,%.1f,%.1f,%.1f,%.1f],\"special_hap_pct\":%.1f,\"special_dmg_pct\":%.1f,\"gap_strong_win\":[%.1f,%.1f,%.1f]},",
+                failures ? "duel_s11_fixture_failed" : "duel_s11_fixture_passed", checks, failures,
+                rps_share[0], rps_share[1], rps_share[2], rps_share[3], rps_share[4], rps_share[5], rps_ko[0], rps_ko[1], rps_ko[2],
+                rps_len[0], rps_len[1], rps_len[2], rps_win0[0], rps_win0[1], rps_win0[2],
+                rps_fixed[0], rps_fixed[1], rps_fixed[2], rps_fixed[3], rps_fixed[4], rps_fixed[5], rps_sp_haps, rps_sp_dmg, rps_gap[0], rps_gap[1], rps_gap[2]);
+    std::printf("\"stance_matchup\":{\"note\":\"row stance win %% vs column stance, equal strength, scale 1/1, both seats, %d duels per seat\"", kPairN);
     for (int mode = 0; mode < 2; ++mode) {
         std::printf(",\"%s\":{", mode ? "ai_specials" : "no_specials");
         for (int si = 0; si < 3; ++si) {

@@ -30,7 +30,7 @@ static void log_bonus(const char *kind,unsigned force,unsigned opponent,int scor
         char line[256];SYSTEMTIME t;GetLocalTime(&t);
         int n=sprintf_s(line,"%04u-%02u-%02u %02u:%02u:%02u %s force=%u opponent=%u score=%d native=%.6f used=%.6f\r\n",
             t.wYear,t.wMonth,t.wDay,t.wHour,t.wMinute,t.wSecond,kind,force,opponent,score,native,used);
-        if(n>0)log_append.write(log_path,line,static_cast<DWORD>(n),reuse_log_handle!=0);
+        if(n>0)log_queue.push(log_path,line,static_cast<DWORD>(n),reuse_log_handle!=0);   // same queue, same order
     }
     ReleaseSRWLockExclusive(&log_lock);
 #endif

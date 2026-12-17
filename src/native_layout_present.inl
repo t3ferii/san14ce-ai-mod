@@ -62,7 +62,12 @@ static int fixture_present_fail;   // fixture seam: >0 = the next probes fail tr
 #ifdef LAYOUT_FIXTURE
 static void **fixture_table,**fixture_table1;
 #endif
-// Same probe as the former Convenience hook: a hidden temporary device exposes the swap-chain vtables.
+// compat1211 (user 2026-12-11 「sam14 모드만 설치」, crash dumps 12:25/12:31): no probe swap chain any more. Creating a 64x64 probe
+// device made the Steam overlay (gameoverlayrenderer64) take the Present slot of that moment as its own original; with the sam14
+// Chat/Fog Present hooks already on the slot this closed a ring Chat -> FogTrial -> overlay -> dxgi -> Chat (4,936 rounds, 0xC00000FD;
+// San14Library modder/hooks.md 8). The vtables now come from the game's own swap chain: the render device object variable 27DF718
+// (stored by 94E8F0), +0x3080 = IDXGISwapChain (9571D0 calls GetBuffer/ResizeBuffers on it; 3F7xxx/57xxxx call Present vt+0x40).
+// Not created yet (title still loading) = transient failure, re-armed by present_retry_tick like the old probe failures.
 static void present_transient_failure(unsigned stage) {
     LONG n=InterlockedIncrement(&present_retries);
     emit("layout_present_retry",stage,static_cast<unsigned>(n),0);
@@ -70,33 +75,30 @@ static void present_transient_failure(unsigned stage) {
     present_retry_at=GetTickCount64()+kPresentRetryMs;
     InterlockedExchange(&present_attempted,0);
 }
+static IDXGISwapChain *game_swap_chain() {
+    __try {
+        auto device=*reinterpret_cast<unsigned char *const *>(reinterpret_cast<unsigned char *>(GetModuleHandleW(nullptr))+GA(GA_27DF718));
+        if(!device)return nullptr;
+        return *reinterpret_cast<IDXGISwapChain *const *>(device+0x3080);
+    } __except(EXCEPTION_EXECUTE_HANDLER) {return nullptr;}
+}
 static void install_present_once() {
     if(InterlockedCompareExchange(&present_attempted,1,0)!=0)return;
 #ifdef LAYOUT_FIXTURE
     if(fixture_present_fail>0) {--fixture_present_fail;present_transient_failure(9);return;}
     if(fixture_table) {install_present_tables(fixture_table,fixture_table1);return;}
 #endif
-    HMODULE library=GetModuleHandleW(L"d3d11.dll");if(!library) {present_transient_failure(1);return;}
-    auto create=reinterpret_cast<decltype(&D3D11CreateDeviceAndSwapChain)>(GetProcAddress(library,"D3D11CreateDeviceAndSwapChain"));if(!create) {present_transient_failure(2);return;}
-    HWND probe=CreateWindowExW(0,L"STATIC",L"san14-layout-probe",WS_POPUP,0,0,64,64,nullptr,nullptr,nullptr,nullptr);if(!probe) {present_transient_failure(3);return;}
-    DXGI_SWAP_CHAIN_DESC desc={};desc.BufferCount=1;desc.BufferDesc.Width=64;desc.BufferDesc.Height=64;
-    desc.BufferDesc.Format=DXGI_FORMAT_R8G8B8A8_UNORM;desc.BufferUsage=DXGI_USAGE_RENDER_TARGET_OUTPUT;
-    desc.OutputWindow=probe;desc.SampleDesc.Count=1;desc.Windowed=TRUE;desc.SwapEffect=DXGI_SWAP_EFFECT_DISCARD;
-    IDXGISwapChain *chain=nullptr;ID3D11Device *temporary=nullptr;ID3D11DeviceContext *temporary_context=nullptr;
-    HRESULT result=create(nullptr,D3D_DRIVER_TYPE_HARDWARE,nullptr,0,nullptr,0,D3D11_SDK_VERSION,&desc,&chain,&temporary,nullptr,&temporary_context);
-    if(SUCCEEDED(result) && chain) {
-        auto table=*reinterpret_cast<void ***>(chain);
-        IDXGISwapChain1 *extended=nullptr;
-        void **extra=nullptr;
-        if(SUCCEEDED(chain->QueryInterface(__uuidof(IDXGISwapChain1),reinterpret_cast<void **>(&extended))) && extended) {
-            extra=*reinterpret_cast<void ***>(extended);
-        }
-        install_present_tables(table,extra);
-        if(extended)extended->Release();
-    } else emit("layout_present_probe_failed",static_cast<unsigned>(result),0,0);
-    const bool probe_failed=!(SUCCEEDED(result) && chain);
-    if(temporary_context)temporary_context->Release();if(temporary)temporary->Release();if(chain)chain->Release();DestroyWindow(probe);
-    if(probe_failed)present_transient_failure(4);
+    IDXGISwapChain *chain=game_swap_chain();
+    if(!chain) {present_transient_failure(5);return;}   // 5 = the game has no swap chain yet
+    auto table=*reinterpret_cast<void ***>(chain);
+    IDXGISwapChain1 *extended=nullptr;
+    void **extra=nullptr;
+    if(SUCCEEDED(chain->QueryInterface(__uuidof(IDXGISwapChain1),reinterpret_cast<void **>(&extended))) && extended) {
+        extra=*reinterpret_cast<void ***>(extended);
+    }
+    install_present_tables(table,extra);
+    if(extended)extended->Release();   // the game's own reference stays; only the QueryInterface reference is returned
+    emit("layout_present_game_chain",extra?1u:0u,0,0);
 }
 // Cheap check on the UI thread: re-arms a transient Present failure once the interval passed while someone still wants the overlay.
 static void present_retry_tick() {

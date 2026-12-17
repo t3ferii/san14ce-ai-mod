@@ -1,6 +1,7 @@
 """Read both E5 sources without executing them. Extract every nonempty full animation + standing preview.
 The game reads the directory only, then only requested animation/thumbnail bytes. Existing CCZU stays intact.
 """
+import sys as _s14sys;_s14sys.path.insert(0,str(__import__('pathlib').Path(__file__).resolve().parents[1]/'tools'));from san14_paths import GAME,RUNTIME  # layout-sep 2026-12-11
 from pathlib import Path
 import hashlib,json,struct,sys
 P=Path(__file__).resolve().parents[1]
@@ -14,7 +15,7 @@ def main():
         if not backup.exists():backup.write_bytes(OUT.read_bytes())
     palettes=[];blobs=[];sources={};totals={}
     for source_id,name in enumerate(('신조조전','조조전')):
-        ls12.G=str(P.parent/name);files=[ls12.load(n) for n,_,_ in units.SIZES]
+        ls12.G=str(P.parent/name)   # 조조전·신조조전 = dev reference, next to the repo (user 2026-12-11);files=[ls12.load(n) for n,_,_ in units.SIZES]
         counts=[len(entries) for _,entries in files];assert len(set(counts))==1
         pd,entries=ls12.load(units.palette_name());pal=ls12.unpack(pd,*entries[0]);assert len(pal)==768
         palettes.append(pal+units.team_mask(pal));selected=0

@@ -297,6 +297,20 @@ int main(int argc,char **argv){
         check(pointer(image,trace_nodes[i].slot)==reinterpret_cast<Obj>(ai_trace::replacement[i]),"slot owns its wrapper");
         if(i!=target_army)ai_trace::originals[i]=&mock_exec; // fixture only: the fake image has no code
     }
+    // compat1211-27 / compat1212-01: chain_cell leads to the wrapper's next cell; hold(true) puts each slot back to the function below
+    // its wrapper, the mod window changes one slot meanwhile, hold(false) wraps again over what it left.
+    {
+        Obj *slot=reinterpret_cast<Obj *>(image+trace_nodes[target_army].slot);
+        check(ai_trace::chain_cell(reinterpret_cast<unsigned char *>(slot))==reinterpret_cast<unsigned char *>(&ai_trace::originals[target_army]),"chain_cell: the wrapper's next cell");
+        ai_trace::hold(true);
+        check(*slot==reinterpret_cast<Obj>(&mod_hook) && !ai_trace::chain_cell(reinterpret_cast<unsigned char *>(slot)),"hold out: the slot holds the hook below the wrapper");
+        *slot=image+trace_nodes[target_army].execute;   // the mod window took that hook out
+        ai_trace::hold(false);
+        check(*slot==reinterpret_cast<Obj>(ai_trace::replacement[target_army]) &&
+              reinterpret_cast<Obj>(ai_trace::originals[target_army])==image+trace_nodes[target_army].execute && !ai_trace::chained[target_army],
+              "hold back: wrapped again over what the window left");
+        ai_trace::originals[target_army]=&mod_hook;ai_trace::chained[target_army]=true;   // the fixture's state for the checks below
+    }
     unsigned departure=index_of(0x2FE10),relay=index_of(0x6EE30),list=index_of(0x1FE00),purpose=index_of(0x6FE00),unwatched=index_of(0x84BC0);
     unsigned char target_city[0x60]{};put16(target_city,0x4E,12);unsigned char node[0x80]{};*reinterpret_cast<Obj *>(node+0x60)=target_city;
     unsigned char context[8]{},subject[8]{};

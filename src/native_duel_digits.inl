@@ -18,6 +18,7 @@
 #include <vector>
 #include "duel_digits_font.h"
 #include "duel_window_font.h"
+#include "duel_art.h"
 #include "duel_digits_vs.h"
 #include "duel_digits_ps.h"
 namespace duel_digits {
@@ -283,24 +284,40 @@ static void draw_number(ID3D11DeviceContext *c,const Screen &sc,LONG64 v) {
 // 퇴각(교대 횟수 다쓰면 퇴각으로 변하기)」, 「1B 2A 3A 4A」): the 교대 place reads 퇴각 while no 교대 can be made (red, blue pending,
 // dim 「투지 부족」), the 퇴각 hold's list is 퇴각 (gold picked), its hint and 「돌아가기」; a status line under the strip shows the
 // critical's charge (「크리티컬 n/6」 / 「크리티컬 가능」) and the guard timers (「견수 n합」 own, 「적 견수 n합」 the other side's).
-static const int kWinX=0,kWinY=520,kWinW=520,kWinH=560,kRowStep=58,kSlotX=36,kPlateW=214,kPlateH=52,kOptX=276,kOptSlant=5;
-static const int kStripY=818,kStripPanel[4]={0,760,520,320},kListY=548;
-static const float kHeadY=790.0f;
-static const float kStatY=1062.0f,kStatSpace=5.0f,kStatGap=18.0f;   // local306 status line (under the strip's last row, 1044)
-// strip place i: 0-3 the stances (left), 4 필살, 5 교대, 6 자동, 7 「확정」 (right, on a slant); list place k: 0-2 left, 3-5 right
-static void strip_rect(int i,int r[4]) {const int row=i&3;r[0]=i<4?kSlotX:kOptX-row*kOptSlant;r[1]=kStripY+row*kRowStep;r[2]=kPlateW;r[3]=kPlateH;}
+// rps 2026-12-11 (user 「일기토는 가위 바위 보구조」, 「6개 한번에 가자」): the four stances became six actions in three rows of two (빠른 /
+// 강한 공격, 수비 / 회피반격, 허초 / 기 모으기), 필살 / 교대 and 자동 / 「확정」 in the two rows under them; the strip grew one row upward
+// (everything above it moved up kRowStep, its bottom stays at 1044), the header reads 「다음 합 · <action>」 and the status line keeps
+// only the guard timers (crit 7 = hidden: the stances' critical charge is gone).
+// 2026-12-17 (user 「허초랑 기모으기를 하나로 합치고. 버튼을 좀 더 정갈하게」): five actions (빠른 / 강한 공격, 수비 / 반격, 기세) and 필살
+// beside 기세, 교대 / 자동 under them, 「확정」 where it was: nine places, the same panel.
+static const int kWinX=0,kWinY=462,kWinW=520,kWinH=618,kRowStep=58,kSlotX=36,kPlateW=214,kPlateH=52,kOptX=276,kOptSlant=5;
+static const int kStripY=760,kStripPanel[4]={0,702,520,316},kListY=490,kStripPlaces=9,kStripActs=5;
+// local616 (user 「아이콘이 위에 두개 아래 글자 이렇게 버튼이 시각적으로 직관적이게」, the user's plate art): five action cards in a row, the
+// four option plates (필살, 교대, 자동, 「확정」) in a row under them
+static const int kCardX=13,kCardY=756,kCardW=98,kCardH=116,kCardStep=100,kWideX=13,kWideY=884,kWideW=122,kWideH=53,kWideStep=126;
+static const float kHeadY=732.0f;
+static const float kStatY=994.0f,kStatSpace=5.0f,kStatGap=18.0f;   // local306 status line (under the strip's last row, 1044)
+// strip place i (2026-12-17 five actions): 0-4 the actions (rows 0-2, left / right; 기세 left on row 2), 5 필살 (row 2 right), 6 교대,
+// 7 자동 (row 3), 8 「확정」 (row 4 right, where it always was); the right column on a slant;
+// list place k: 0-2 left, 3-5 right
+static void strip_rect(int i,int r[4]) {
+    if(i<kStripActs){r[0]=kCardX+i*kCardStep;r[1]=kCardY;r[2]=kCardW;r[3]=kCardH;}
+    else {r[0]=kWideX+(i-kStripActs)*kWideStep;r[1]=kWideY;r[2]=kWideW;r[3]=kWideH;}
+}
 static void list_rect(int k,int r[4]) {const int row=k%3;r[0]=k<3?kSlotX:kOptX-row*kOptSlant;r[1]=kListY+row*kRowStep;r[2]=kPlateW;r[3]=kPlateH;}
-static const int kListSpc[6]={4,7,8,5,6,-1};   // the 필살 list: 필살기, 급소, 무쌍, 기합, 견수, 「돌아가기」 (commands, duel_manual kCmdName order)
+// the 필살 list (user 2026-12-17 「필살은 필살기 , 급소 두개 남기고」): 필살기, 급소, then empty places (-1), 「돌아가기」 on place 5
+static const int kListSpc[6]={4,7,-1,-1,-1,-1};
 // state (window_state packs a WinView): bit WOn | mode (0 the strip alone, else the full hold's kind 1-5) << WMode | list (0 none, 1
 // 필살, 2 교대 members, 3 퇴각) << WList | the 합 a hold is for (0 none) << WNext | stance in play << WNow | stance chosen << WStance |
 // 필살 (0 off, 1 on, 2 pending) << WSpc | 교대 (0 no member, 1 on, 2 pending, 3 used) << WSwap | 자동 << WAuto | 「확정」 << WOk | list
 // place k allowed << WItem + k | picked place + 1 << WPick | list member j + 1 (engine slot) << WMember + j * 2 | local306: 퇴각 on
 // the 교대 place (0 none: the 교대 plate, 1 on, 2 pending, 3 short of 투지) << WRet | the status line << WStat | critical charge (0-5
 // of 6, 6 ready) << WCrit | own guard 합 << WGuard | the other side's guard 합 << WFoe
-enum WinBit:int {WOn=0,WMode=1,WList=4,WNext=6,WNow=13,WStance=15,WSpc=17,WSwap=19,WAuto=21,WOk=22,WItem=23,WPick=29,WMember=32,WRet=36,
-                 WStat=38,WCrit=39,WGuard=42,WFoe=46};
+// rps: WNow / WStance are 3 bits (the action 0-5); every field after them moved up 2.
+enum WinBit:int {WOn=0,WMode=1,WList=4,WNext=6,WNow=13,WStance=16,WSpc=19,WSwap=21,WAuto=23,WOk=24,WItem=25,WPick=31,WMember=34,WRet=38,
+                 WStat=40,WCrit=41,WGuard=44,WFoe=48,WPlan=52};   // WPlan (local625, 3 bits): sc::plan_view, the next 합 is no action card's
 struct WinView {int mode=0,list=0,next=0,now=0,stance=0,spc=0,swp=0;bool autoplay=false,ok=false,item[6]={};int pick=-1,member[2]={-1,-1};
-                int ret=0;bool stat=false;int crit=0,guard=0,foe=0;};
+                int ret=0;bool stat=false;int crit=0,guard=0,foe=0,plan=0;};
 static volatile LONG64 win;
 static const int kNameCap=16,kNamePx=20,kLabelPx=22,kNameStroke=3;
 struct NameSet {wchar_t name[3][kNameCap];int hp[3];};
@@ -315,10 +332,10 @@ static const Rgb kTone[TTones][2]={{Rgb{43,25,19},Rgb{75,44,32}},{Rgb{122,30,20}
 static const int kPlatePad=12,kSlotSeed=11,kOptSeed=40,kOkSeed=90,kAutoSeed=91,kInkSeed=7,kInkHalf=2;
 static const float kInkFade=56.0f;   // the ink panel's top and right edges fade over this (1920 x 1080 units)
 struct Tex {ID3D11Texture2D *t;ID3D11ShaderResourceView *v;};
-static Tex slot_plate[4][2],opt_plate[6][TTones],ok_plate,ink_panel,strip_ink;
-// local306: GCmd / GCmdDim hold 11 commands (10 퇴각); GLack 「투지 부족」, GRetHint the 퇴각 hold's hint, GSt* the status line's
+static Tex opt_plate[6][TTones],ok_plate,ink_panel,strip_ink;
+// local306: GCmd / GCmdDim hold the commands (10 퇴각; rps 11-16 the actions, GNow the six 「다음 합 · action」); GLack 「투지 부족」, GRetHint the 퇴각 hold's hint, GSt* the status line's
 // pieces (GStD0 + d the digits).
-enum TextGroup:int {GHead=0,GNow=GHead+12,GCmd=GNow+4,GCmdDim=GCmd+11,GSpecial=GCmdDim+11,GSpecialDim,GBack,GNoMember,GSwapUsed,GOk,GAuto,GHint,
+enum TextGroup:int {GHead=0,GNow=GHead+12,GCmd=GNow+10,GCmdDim=GCmd+17,GSpecial=GCmdDim+17,GSpecialDim,GBack,GNoMember,GSwapUsed,GOk,GAuto,GHint,
                     GLack,GRetHint,GStCrit,GStReady,GStOf6,GStGuard,GStFoe,GStHap,GStD0,GTexts=GStD0+10};
 static Tex text_tex[GTexts];
 static Tex name_tex[3],label_tex[3];   // local301: member i's name / 「name  체력 N」 (the 교대 list)
@@ -340,12 +357,15 @@ static void drop_names() {
 // sticker_live holds a bit per kind made (duel_manual keeps the caption for a kind not made yet), a failed build sets sticker_dead.
 // local306 (user 「크리티컬이나 자동발동견수 퇴각 … 삼11 코드로 확인해서」): the stances' criticals 「연속 공격!」 (orange), 「자동 견수!」
 // (teal), 「투지 상승!」 (amber) and 「퇴각!」 (slate). local312 (user 「낮은 확률로 … 최대 35합까지」): 「연장!」 (crimson, centre) when the 합
-// cap's roll adds 합. 14 kinds: kind + 1 still fits the state's 4 bits.
-enum StickerKind:int {SJoin=0,SSwap,SSpecial,SCrit,SMusou,SKiai,SGuard,SWin,SDraw,SCombo,SAutoGuard,SSpirit,SRetreat,SExtend,SKinds};
+// cap's roll adds 합. rps 2026-12-11: each side's action of the 합 on its half (「빠른 공격!」 … 「기 모으기!」: attacks orange-red, 수비 /
+// 회피반격 blue / teal, 허초 / 기 모으기 violet / amber) and 「크리티컬!」 (gold to crimson) for a critical hit; 21 kinds, so a place
+// holds kind + 1 in 5 bits (local301-545: 4).
+enum StickerKind:int {SJoin=0,SSwap,SSpecial,SCrit,SMusou,SKiai,SGuard,SWin,SDraw,SCombo,SAutoGuard,SSpirit,SRetreat,SExtend,
+                      SCritHit,SKinds};   // 2026-12-17: the six action stickers went (the cells below show both sides' actions)
 static const int kStickerMs=1600,kPopMs=180,kSettleMs=110,kOutMs=150,kBurstPoints=16,kBurstSeed=23,kRim=6,kWhiteEdge=5;
 static const float kStickerTilt=-0.14f,kPopFrom=1.7f,kStickerX[3]={500.0f,1420.0f,960.0f},kStickerY=330.0f;
-static const int kStickerShift=13;   // the tick's place in the state
-static volatile LONG64 sticker;   // 0 none, else 1 | (kind + 1) left << 1 | right << 5 | centre << 9 (4 bits each, 0 none) | GetTickCount64 at the show << 13
+static const int kStickerShift=16,kStickerBits=5;   // the tick's place in the state, a place's width
+static volatile LONG64 sticker;   // 0 none, else 1 | (kind + 1) left << 1 | right << 6 | centre << 11 (5 bits each, 0 none) | GetTickCount64 at the show << 16
 static volatile LONG sticker_dead;
 static volatile LONG sticker_live;   // bit per kind made on the current device
 static Tex sticker_tex[SKinds];
@@ -363,8 +383,27 @@ static volatile LONG badge_live;   // the plate is made on the current device
 static Tex badge_tex;
 static int badge_wh[2];
 static bool badge_failed;   // Present thread: one try a device
+// ---- action cells (2026-12-17, user 「내행동과 상대행동을 보여줬으면 … 새로만든 아이콘으로 보여줘서 상성에서 이기면 그 아이콘을 크게 강조」) ----
+// local616 the action ribbon beside each fighter (user 「각 무장옆에 지난행동 현재행동 (크게) 다음행동 … 세로로 아이콘이」): three slots a
+// half, top the last 합's action (small), middle this 합's (large; a cell that won its exchange has the gold burst under its icon, the
+// red one on a critical; the cell it beat is dim), bottom the next (the player's pick from the window state, the other side's the
+// hidden mark). A new 합 slides the slots up one place (kRibbonMs). An action is its two cells as icons (kActIcon: 0 공격, 1 수비,
+// 2 회피, 3 기세, -1 an empty cell; user 「공격 수비 회피 기모으기 이 4개 아이콘만」).
+// State: 1 | per half 12 bits from bit 1 (this action + 1: 3 bits, won 0, won 1, lost 0, lost 1, last action + 1: 3 bits, critical,
+// special) | the player's half << 25 | GetTickCount64 at the show << kCellShift.
+static const int kIcons=5,kIconHidden=4,kCellShift=26,kRibbonMs=260;
+static const int kActIcon[5][2]={{0,-1},{-1,0},{1,1},{2,0},{3,3}};
+static const float kRibbonX[2]={236.0f,1684.0f},kRibbonY=356.0f,kRibbonStep=84.0f,kSlotW[2]={104.0f,54.0f},kSlotBigW[2]={156.0f,86.0f};
+static const Rgb kIconRgb[kIcons]={Rgb{255,122,92},Rgb{125,184,255},Rgb{127,224,160},Rgb{255,211,90},Rgb{206,196,176}};
+static volatile LONG64 cells;
+static int ribbon_last[2]={-1,-1};   // UI thread: each half's action of the 합 before
+static Tex card_tex[2],wide_tex[TTones],slot_tex[2],burst_tex[2],icon_tex[kIcons][2];   // icon: its colour, dim
 static void release_window_assets() {
-    for(auto &r:slot_plate)for(Tex &x:r)drop_tex(x);
+    for(Tex &x:card_tex)drop_tex(x);
+    for(Tex &x:wide_tex)drop_tex(x);
+    for(Tex &x:slot_tex)drop_tex(x);
+    for(Tex &x:burst_tex)drop_tex(x);
+    for(auto &r:icon_tex)for(Tex &x:r)drop_tex(x);
     for(auto &r:opt_plate)for(Tex &x:r)drop_tex(x);
     drop_tex(ok_plate);drop_tex(ink_panel);drop_tex(strip_ink);
     for(Tex &x:text_tex)drop_tex(x);
@@ -385,6 +424,29 @@ static bool make_tex(ID3D11Device *d,int W,int H,const unsigned *px,Tex &out) {
 static void rgb_of(Rgb x,float c[3]) {c[0]=static_cast<float>(x.r)/255.0f;c[1]=static_cast<float>(x.g)/255.0f;c[2]=static_cast<float>(x.b)/255.0f;}
 static unsigned pack(const float c[3],float a) {   // straight colour and alpha -> premultiplied RGBA
     return byte_of(c[0]*a)|(byte_of(c[1]*a)<<8)|(byte_of(c[2]*a)<<16)|(static_cast<unsigned>(byte_of(a))<<24);
+}
+// local616 the user's plate art (duel_art.h, straight RGBA) in a tone: TDark as painted, TLit the lit plate as painted, TGold it
+// brighter, TBlue / TPurple its red turned, TDim / TBack the plain plate darker
+static bool make_art(ID3D11Device *d,const duel_art::Img &im,int tone,Tex &out) {
+    std::vector<unsigned> px(static_cast<size_t>(im.w*im.h));
+    for(int i=0;i<im.w*im.h;++i) {
+        const unsigned char *q=im.px+i*4;
+        float c[3]={static_cast<float>(q[0])/255.0f,static_cast<float>(q[1])/255.0f,static_cast<float>(q[2])/255.0f},a=static_cast<float>(q[3])/255.0f;
+        if(tone==TGold){c[0]*=1.3f;c[1]*=1.25f;c[2]*=1.0f;}
+        else if(tone==TBlue){const float r=c[0];c[0]=c[2];c[2]=r;}
+        else if(tone==TPurple){const float r=c[0];c[0]=r*0.8f;c[1]*=0.6f;c[2]=r*0.85f+c[2]*0.3f;}
+        else if(tone==TDim){for(float &v:c)v*=0.55f;a*=0.85f;}
+        else if(tone==TBack){for(float &v:c)v*=0.8f;}
+        for(float &v:c)v=v>1.0f?1.0f:v;
+        px[static_cast<size_t>(i)]=pack(c,a);
+    }
+    return make_tex(d,im.w,im.h,px.data(),out);
+}
+static bool make_icon(ID3D11Device *d,const duel_art::Img &im,Rgb fill,float alpha,Tex &out) {
+    std::vector<unsigned> px(static_cast<size_t>(im.w*im.h));
+    float c[3];rgb_of(fill,c);
+    for(int i=0;i<im.w*im.h;++i)px[static_cast<size_t>(i)]=pack(c,static_cast<float>(im.px[i])/255.0f*alpha);
+    return make_tex(d,im.w,im.h,px.data(),out);
 }
 struct Rnd {double s;double operator()(){s=std::sin(s*9301.0+49297.0)*233280.0;return s-std::floor(s);}};   // the artifact's rnd()
 // Coverage of a closed polygon (even-odd) on a W x H grid: 4 sub-rows a pixel row, exact span coverage along each.
@@ -413,53 +475,7 @@ static float seg_dist2(float x,float y,float ax,float ay,float bx,float by) {   
     float t=l>0.0f?((x-ax)*dx+(y-ay)*dy)/l:0.0f;t=t<0.0f?0.0f:t>1.0f?1.0f:t;
     const float ex=ax+t*dx-x,ey=ay+t*dy-y;return ex*ex+ey*ey;
 }
-static float seg_dist(float x,float y,float ax,float ay,float bx,float by) {return std::sqrt(seg_dist2(x,y,ax,ay,bx,by));}
 // The artifact's brush(x, y, w, h, tone, seed) at the origin, kPlatePad around it.
-static bool make_plate(ID3D11Device *d,int w,int h,int tone,int seed,float alpha,Tex &out) {
-    Rnd r{static_cast<double>(seed)};
-    float px[40],py[40];int n=0;
-    const float fw=static_cast<float>(w),fh=static_cast<float>(h),p=static_cast<float>(kPlatePad);
-    auto pt=[&](float x,float y){px[n]=x+p;py[n]=y+p;++n;};
-    {const float x=static_cast<float>(r()*14.0),y=static_cast<float>(r()*4.0);pt(x,y);}
-    for(int i=1;i<=10;++i){const float x=fw*static_cast<float>(i)/10.0f-static_cast<float>(r()*6.0),y=static_cast<float>(r()*5.0);pt(x,y);}
-    for(int i=0;i<=6;++i)pt(fw-static_cast<float>(r()*16.0)+(i%2?8.0f:0.0f),fh*static_cast<float>(i)/6.0f);
-    for(int i=10;i>=0;--i){const float x=fw*static_cast<float>(i)/10.0f+static_cast<float>(r()*6.0),y=fh-static_cast<float>(r()*5.0);pt(x,y);}
-    for(int i=6;i>=0;--i)pt(static_cast<float>(r()*18.0)-(i%2?6.0f:0.0f),fh*static_cast<float>(i)/6.0f);
-    const int W=w+2*kPlatePad,H=h+2*kPlatePad;
-    std::vector<float> cov(static_cast<size_t>(W*H),0.0f);
-    fill_poly(px,py,n,W,H,cov.data());
-    float c0[3],c1[3];rgb_of(kTone[tone][0],c0);rgb_of(kTone[tone][1],c1);
-    std::vector<float> col(static_cast<size_t>(W*H*3));
-    for(int y=0;y<H;++y)for(int x=0;x<W;++x) {
-        const float u=static_cast<float>(x)+0.5f-p,v=static_cast<float>(y)+0.5f-p;
-        float t=(u*fw+v*fh)/(fw*fw+fh*fh);t=t<0.0f?0.0f:t>1.0f?1.0f:t;
-        for(int k=0;k<3;++k)col[(y*W+x)*3+k]=t<0.55f?c0[k]+(c1[k]-c0[k])*(t/0.55f):c1[k]+(c0[k]-c1[k])*((t-0.55f)/0.45f);
-    }
-    float lw=1.0f;
-    auto streak=[&](float ax,float ay,float bx,float by,float a,float to) {   // a line of width lw blended towards `to` (0 / 1) at a
-        const float lo=(ay<by?ay:by)+p-lw-1.0f,hi=(ay>by?ay:by)+p+lw+1.0f;
-        const int row0=lo<0.0f?0:static_cast<int>(lo),row1=hi>static_cast<float>(H)?H:static_cast<int>(hi)+1;
-        for(int y=row0;y<row1;++y)for(int x=0;x<W;++x) {
-            const float dd=seg_dist(static_cast<float>(x)+0.5f,static_cast<float>(y)+0.5f,ax+p,ay+p,bx+p,by+p);
-            float c=lw*0.5f+0.5f-dd;
-            if(c<=0.0f)continue;
-            c=(c>1.0f?1.0f:c)*a;
-            for(int k=0;k<3;++k){float &q=col[(y*W+x)*3+k];q=q+(to-q)*c;}
-        }
-    };
-    for(int i=0;i<14;++i) {
-        lw=1.0f+static_cast<float>(r()*2.0);
-        const float yy=static_cast<float>(r()*fh),end=yy+static_cast<float>((r()-0.5)*6.0);
-        streak(0.0f,yy,fw,end,0.18f,0.0f);
-    }
-    for(int i=0;i<6;++i) {
-        const float yy=static_cast<float>(r()*fh*0.5),end=yy+static_cast<float>((r()-0.5)*4.0);
-        streak(fw*0.1f,yy,fw*0.9f,end,0.12f,1.0f);
-    }
-    std::vector<unsigned> out_px(static_cast<size_t>(W*H));
-    for(int i=0;i<W*H;++i){const float a=(cov[i]>1.0f?1.0f:cov[i])*alpha;out_px[i]=pack(&col[i*3],a);}
-    return make_tex(d,W,H,out_px.data(),out);
-}
 // The artifact's ink(0, 520, 520, 560) at half size: 26 rotated ellipses of rgb(10, 7, 5), radial alpha 0.55 / 0.35 (0.7) / 0
 // (local305: also the strip's 520 x 320).
 static bool make_ink(ID3D11Device *d,int pw,int ph,Tex &out) {
@@ -599,14 +615,14 @@ static const Rgb kBright=Rgb{246,234,210},kDimText=Rgb{125,114,102},kBracket=Rgb
 static const Rgb kStReady=Rgb{255,214,102},kStGuard=Rgb{154,216,255},kStFoe=Rgb{255,160,140};   // local306 status line
 static unsigned build_window_assets(ID3D11Device *d) {   // 0 ok, else the step that failed
     namespace wf=duel_window_font;
-    for(int i=0;i<4;++i)for(int k=0;k<2;++k)if(!make_plate(d,kPlateW,kPlateH,k?TLit:TDark,kSlotSeed+i,1.0f,slot_plate[i][k]))return 1;
-    for(int j=0;j<6;++j)for(int t=0;t<TTones;++t)if(!make_plate(d,kPlateW,kPlateH,t,kOptSeed+j*3,t==TDim?0.75f:1.0f,opt_plate[j][t]))return 2;
-    if(!make_plate(d,kPlateW,kPlateH,TGold,kOkSeed,1.0f,ok_plate))return 3;
+    // local616: the list plates and 「확정」 from the user's plate art (the brushed plates stay for the strip's fallback only)
+    for(int j=0;j<6;++j)for(int t=0;t<TTones;++t)if(!make_art(d,t==TDark || t==TDim || t==TBack?duel_art::kListN:duel_art::kListL,t,opt_plate[j][t]))return 2;
+    if(!make_art(d,duel_art::kListL,TGold,ok_plate))return 3;
     if(!make_ink(d,kWinW,kWinH,ink_panel) || !make_ink(d,kStripPanel[2],kStripPanel[3],strip_ink))return 4;
     bool ok=true;
     for(int i=0;i<12;++i)ok=ok && make_text(d,wf::MHead0+i,kHeadText,false,text_tex[GHead+i]);
-    for(int i=0;i<4;++i)ok=ok && make_text(d,wf::MNow0+i,kNowText,false,text_tex[GNow+i]);
-    for(int i=0;i<11;++i)ok=ok && make_text(d,wf::MCmd0+i,kBright,false,text_tex[GCmd+i]) && make_text(d,wf::MCmd0+i,kDimText,false,text_tex[GCmdDim+i]);
+    for(int i=0;i<10;++i)ok=ok && make_text(d,wf::MNow0+i,kNowText,false,text_tex[GNow+i]);
+    for(int i=0;i<17;++i)ok=ok && make_text(d,wf::MCmd0+i,kBright,false,text_tex[GCmd+i]) && make_text(d,wf::MCmd0+i,kDimText,false,text_tex[GCmdDim+i]);
     ok=ok && make_text(d,wf::MSpecial,kBright,false,text_tex[GSpecial]) && make_text(d,wf::MSpecial,kDimText,false,text_tex[GSpecialDim]) &&
        make_text(d,wf::MBack,kBright,false,text_tex[GBack]) && make_text(d,wf::MNoMember,kBracket,false,text_tex[GNoMember]) &&
        make_text(d,wf::MSwapUsed,kBracket,false,text_tex[GSwapUsed]) && make_text(d,wf::MOk,Rgb{255,244,214},false,text_tex[GOk]) &&
@@ -617,7 +633,15 @@ static unsigned build_window_assets(ID3D11Device *d) {   // 0 ok, else the step 
        make_text(d,wf::MStOf6,kHeadText,false,text_tex[GStOf6]) && make_text(d,wf::MStGuard,kStGuard,false,text_tex[GStGuard]) &&
        make_text(d,wf::MStFoe,kStFoe,false,text_tex[GStFoe]) && make_text(d,wf::MStHap,kHeadText,false,text_tex[GStHap]);
     for(int i=0;i<10;++i)ok=ok && make_text(d,wf::MSt0+i,kHeadText,false,text_tex[GStD0+i]);
-    return ok?0u:5u;
+    if(!ok)return 5u;
+    // local616 the user's art: the cards, the option plates in every tone, the ribbon's slots and bursts, the icons in colour and dim
+    if(!make_art(d,duel_art::kCardN,TDark,card_tex[0]) || !make_art(d,duel_art::kCardS,TLit,card_tex[1]))return 6u;
+    for(int t=0;t<TTones;++t)if(!make_art(d,t==TDark || t==TDim || t==TBack?duel_art::kWideN:duel_art::kWideL,t,wide_tex[t]))return 6u;
+    if(!make_art(d,duel_art::kSlotS,TDark,slot_tex[0]) || !make_art(d,duel_art::kSlotL,TLit,slot_tex[1]) ||
+       !make_art(d,duel_art::kBurstGold,TDark,burst_tex[0]) || !make_art(d,duel_art::kBurstRed,TDark,burst_tex[1]))return 6u;
+    static const duel_art::Img *const kIconImg[kIcons]={&duel_art::kIcon0,&duel_art::kIcon1,&duel_art::kIcon2,&duel_art::kIcon3,&duel_art::kIconHidden};
+    for(int i=0;i<kIcons;++i)ok=ok && make_icon(d,*kIconImg[i],kIconRgb[i],1.0f,icon_tex[i][0]) && make_icon(d,*kIconImg[i],Rgb{132,124,112},0.85f,icon_tex[i][1]);
+    return ok?0u:7u;
 }
 // local301: member i's name and 「name  체력 N」 from a published set (an empty name: no texture). Returns the textures made.
 static unsigned build_names(ID3D11Device *d,const NameSet &ns) {
@@ -648,7 +672,8 @@ static float tex_sample(const std::vector<float> &a,int W,int H,float u,float v)
 static bool make_sticker(ID3D11Device *d,int kind) {
     namespace wf=duel_window_font;
     static const int kWord[SKinds]={wf::MJoin,wf::MStkSwap,wf::MStkSpecial,wf::MStkCrit,wf::MStkMusou,wf::MStkKiai,wf::MStkGuard,wf::MStkWin,wf::MStkDraw,
-                                    wf::MStkCombo,wf::MStkAutoGuard,wf::MStkSpirit,wf::MStkRetreat,wf::MStkExtend};
+                                    wf::MStkCombo,wf::MStkAutoGuard,wf::MStkSpirit,wf::MStkRetreat,wf::MStkExtend,
+                                    wf::MStkCritHit};
     static const float kBurst[SKinds][2][3]={   // the burst's centre -> its spikes
         {{1.0f,0.749f,0.243f},{0.851f,0.157f,0.106f}},   // 난입 #ffbf3e -> #d9281b (local301)
         {{0.784f,0.941f,0.431f},{0.122f,0.561f,0.235f}},   // 교대 #c8f06e -> #1f8f3c
@@ -663,7 +688,8 @@ static bool make_sticker(ID3D11Device *d,int kind) {
         {{0.604f,0.941f,0.878f},{0.122f,0.561f,0.612f}},   // 자동 견수 #9af0e0 -> #1f8f9c
         {{1.0f,0.886f,0.541f},{0.78f,0.49f,0.024f}},   // 투지 상승 #ffe28a -> #c77d06
         {{0.851f,0.824f,0.914f},{0.294f,0.247f,0.42f}},   // 퇴각 #d9d2e9 -> #4b3f6b
-        {{1.0f,0.761f,0.839f},{0.761f,0.122f,0.357f}}};   // 연장 #ffc2d6 -> #c21f5b (local312)
+        {{1.0f,0.761f,0.839f},{0.761f,0.122f,0.357f}},   // 연장 #ffc2d6 -> #c21f5b (local312)
+        {{1.0f,0.953f,0.541f},{0.8f,0.12f,0.2f}}};   // 크리티컬 #fff38a -> #cc1f33
     if(kind<0 || kind>=SKinds)return false;
     const wf::Mask &mk=wf::kMasks[kWord[kind]];
     const int mw=mk.w,mh=mk.h,tn=mw*mh;
@@ -765,9 +791,20 @@ static float badge_scale(unsigned age) {   // the sticker's pop, softer, then it
 }
 static bool badge_ready() {return InterlockedCompareExchange(&badge_live,0,0)!=0 && !sticker_broken();}
 static float snap(float v) {return std::floor(v+0.5f);}   // whole back buffer pixels: a 1:1 text texture stays sharp
-static void plate_at(ID3D11DeviceContext *c,const Screen &sc,const Tex &t,int x,int y,int w,int h) {
-    const float p=static_cast<float>(kPlatePad);
-    quad(c,t.v,snap(sc.ox+(static_cast<float>(x)-p)*sc.s),snap(sc.oy+(static_cast<float>(y)-p)*sc.s),(static_cast<float>(w)+2.0f*p)*sc.s,(static_cast<float>(h)+2.0f*p)*sc.s);
+static void art_at(ID3D11DeviceContext *c,const Screen &sc,const Tex &t,float x,float y,float w,float h) {
+    quad(c,t.v,snap(sc.ox+x*sc.s),snap(sc.oy+y*sc.s),w*sc.s,h*sc.s);
+}
+static void art_at(ID3D11DeviceContext *c,const Screen &sc,const Tex &t,int x,int y,int w,int h) {
+    art_at(c,sc,t,static_cast<float>(x),static_cast<float>(y),static_cast<float>(w),static_cast<float>(h));
+}
+static void icon_at(ID3D11DeviceContext *c,const Screen &sc,const Tex &t,float cx,float cy,float side) {   // not snapped: it slides
+    quad(c,t.v,sc.ox+(cx-side*0.5f)*sc.s,sc.oy+(cy-side*0.5f)*sc.s,side*sc.s,side*sc.s);
+}
+// a window text mask centred on (cx, cy) at k times its size
+static void text_scaled(ID3D11DeviceContext *c,const Screen &sc,int g,int m,float cx,float cy,float k) {
+    const duel_window_font::Mask &mk=duel_window_font::kMasks[m];
+    quad(c,text_tex[g].v,snap(sc.ox+(cx+(static_cast<float>(mk.lx)-static_cast<float>(mk.adv)*0.5f)*k)*sc.s),snap(sc.oy+(cy+static_cast<float>(mk.ty)*k)*sc.s),
+         static_cast<float>(mk.w)*k*sc.s,static_cast<float>(mk.h)*k*sc.s);
 }
 static void mask_at(ID3D11DeviceContext *c,const Screen &sc,int g,int m,float pen,float y) {   // pen / em middle in 1920 x 1080 units
     const duel_window_font::Mask &mk=duel_window_font::kMasks[m];
@@ -787,7 +824,7 @@ static void runtime_at(ID3D11DeviceContext *c,const Screen &sc,const Tex &t,cons
 static void draw_window(ID3D11DeviceContext *c,const Screen &sc,LONG64 st) {
     namespace wf=duel_window_font;
     const int mode=static_cast<int>((st>>WMode)&7),list=static_cast<int>((st>>WList)&3),next=static_cast<int>((st>>WNext)&127);
-    const int now=static_cast<int>((st>>WNow)&3),stance=static_cast<int>((st>>WStance)&3),spc=static_cast<int>((st>>WSpc)&3),swp=static_cast<int>((st>>WSwap)&3);
+    const int now=static_cast<int>((st>>WNow)&7)%kStripActs,stance=static_cast<int>((st>>WStance)&7),spc=static_cast<int>((st>>WSpc)&3),swp=static_cast<int>((st>>WSwap)&3);
     const bool autoplay=((st>>WAuto)&1)!=0,okb=((st>>WOk)&1)!=0;
     const int pick=static_cast<int>((st>>WPick)&7)-1;
     if(mode)quad(c,ink_panel.v,sc.ox+static_cast<float>(kWinX)*sc.s,sc.oy+static_cast<float>(kWinY)*sc.s,static_cast<float>(kWinW)*sc.s,static_cast<float>(kWinH)*sc.s);
@@ -800,36 +837,45 @@ static void draw_window(ID3D11DeviceContext *c,const Screen &sc,LONG64 st) {
         float pen=44.0f;
         for(int i=0;i<n;++i){mask_at(c,sc,GHead+ids[i]-wf::MHead0,ids[i],pen,kHeadY);pen+=static_cast<float>(wf::kMasks[ids[i]].adv);}
     }
-    text_at(c,sc,GNow+now,wf::MNow0+now,466.0f,kHeadY,2);
+    const int plan=static_cast<int>((st>>WPlan)&7),head=plan>=1 && plan<=5?kStripActs-1+plan:now;   // local625: what plays next, whatever it is
+    text_at(c,sc,GNow+head,wf::MNow0+head,466.0f,kHeadY,2);
     int r[4];
-    for(int i=0;i<4;++i) {
+    auto mid=[&](float &x,float &y){x=static_cast<float>(r[0])+static_cast<float>(r[2])*0.5f;y=static_cast<float>(r[1])+static_cast<float>(r[3])*0.5f;};
+    float cx=0.0f,cy=0.0f;
+    for(int i=0;i<kStripActs;++i) {   // a card: the action's two cells in its sockets, the name on its band
         strip_rect(i,r);
-        plate_at(c,sc,slot_plate[i][i==stance?1:0],r[0],r[1],r[2],r[3]);
-        text_at(c,sc,GCmd+i,wf::MCmd0+i,static_cast<float>(r[0])+107.0f,static_cast<float>(r[1])+27.0f,1);
+        const float x=static_cast<float>(r[0]),y=static_cast<float>(r[1]),w=static_cast<float>(r[2]),h=static_cast<float>(r[3]);
+        art_at(c,sc,card_tex[i==stance && !plan?1:0],x,y,w,h);
+        for(int j=0;j<2;++j) {
+            const int ic=kActIcon[i][j];
+            if(ic>=0)icon_at(c,sc,icon_tex[ic][0],snap(x+w*(j?0.705f:0.296f)),snap(y+h*0.36f),w*0.27f);
+        }
+        text_scaled(c,sc,GCmd+11+i,wf::MCmd11+i,x+w*0.5f,y+h*0.815f,0.72f);
     }
-    strip_rect(4,r);
-    plate_at(c,sc,opt_plate[0][spc==1?TGold:spc==2?TLit:TDim],r[0],r[1],r[2],r[3]);
-    text_at(c,sc,spc?GSpecial:GSpecialDim,wf::MSpecial,static_cast<float>(r[0])+107.0f,static_cast<float>(r[1])+27.0f,1);
-    strip_rect(5,r);
+    strip_rect(kStripActs,r);mid(cx,cy);
+    art_at(c,sc,wide_tex[spc==1?TLit:spc==2?TGold:TDim],r[0],r[1],r[2],r[3]);
+    text_at(c,sc,spc?GSpecial:GSpecialDim,wf::MSpecial,cx,cy,1);
+    strip_rect(kStripActs+1,r);mid(cx,cy);
+    const float under=static_cast<float>(r[1]+r[3])+14.0f;   // the plate's note (「투지 부족」, 「교대 없음」) under it
     const int ret=static_cast<int>((st>>WRet)&3);
     if(ret) {   // local306: 퇴각 on the 교대 place (red on, blue pending, dim short of 투지 with 「투지 부족」)
-        plate_at(c,sc,opt_plate[1][ret==1?TLit:ret==2?TBlue:TDim],r[0],r[1],r[2],r[3]);
-        text_at(c,sc,(ret==3?GCmdDim:GCmd)+10,wf::MCmd10,static_cast<float>(r[0])+107.0f,static_cast<float>(r[1])+27.0f,1);
-        if(ret==3)text_at(c,sc,GLack,wf::MLack,static_cast<float>(r[0])+107.0f,static_cast<float>(r[1])+47.0f,1);
+        art_at(c,sc,wide_tex[ret==1?TLit:ret==2?TGold:TDim],r[0],r[1],r[2],r[3]);
+        text_at(c,sc,(ret==3?GCmdDim:GCmd)+10,wf::MCmd10,cx,cy,1);
+        if(ret==3)text_at(c,sc,GLack,wf::MLack,cx,under,1);
     }
     else {
-        plate_at(c,sc,opt_plate[1][swp==1?TDark:swp==2?TBlue:TDim],r[0],r[1],r[2],r[3]);
-        text_at(c,sc,(swp==1 || swp==2?GCmd:GCmdDim)+9,wf::MCmd9,static_cast<float>(r[0])+107.0f,static_cast<float>(r[1])+27.0f,1);
-        if(swp==0)text_at(c,sc,GNoMember,wf::MNoMember,static_cast<float>(r[0])+107.0f,static_cast<float>(r[1])+47.0f,1);
-        else if(swp==3)text_at(c,sc,GSwapUsed,wf::MSwapUsed,static_cast<float>(r[0])+107.0f,static_cast<float>(r[1])+47.0f,1);
+        art_at(c,sc,wide_tex[swp==1?TLit:swp==2?TGold:TDim],r[0],r[1],r[2],r[3]);
+        text_at(c,sc,(swp==1 || swp==2?GCmd:GCmdDim)+9,wf::MCmd9,cx,cy,1);
+        if(swp==0)text_at(c,sc,GNoMember,wf::MNoMember,cx,under,1);
+        else if(swp==3)text_at(c,sc,GSwapUsed,wf::MSwapUsed,cx,under,1);
     }
-    strip_rect(6,r);
-    plate_at(c,sc,opt_plate[2][autoplay?TLit:TDark],r[0],r[1],r[2],r[3]);
-    text_at(c,sc,GAuto,wf::MAuto,static_cast<float>(r[0])+107.0f,static_cast<float>(r[1])+27.0f,1);
+    strip_rect(kStripActs+2,r);mid(cx,cy);
+    art_at(c,sc,wide_tex[autoplay?TGold:TDark],r[0],r[1],r[2],r[3]);
+    text_at(c,sc,GAuto,wf::MAuto,cx,cy,1);
     if(okb) {
-        strip_rect(7,r);
-        plate_at(c,sc,ok_plate,r[0],r[1],r[2],r[3]);
-        text_at(c,sc,GOk,wf::MOk,static_cast<float>(r[0])+107.0f,static_cast<float>(r[1])+27.0f,1);
+        strip_rect(kStripActs+3,r);mid(cx,cy);
+        art_at(c,sc,wide_tex[TGold],r[0],r[1],r[2],r[3]);
+        text_at(c,sc,GOk,wf::MOk,cx,cy,1);
     }
     static const int kSpcTone[6]={TLit,TLit,TPurple,TBlue,TBlue,TBack};
     if(((st>>WStat)&1)!=0) {   // local306 status line under the strip: 「크리티컬 n/6」 or 「크리티컬 가능」, 「견수 n합」, 「적 견수 n합」
@@ -838,42 +884,102 @@ static void draw_window(ID3D11DeviceContext *c,const Screen &sc,LONG64 st) {
         const float y=kStatY;
         auto piece=[&](int g,int m){mask_at(c,sc,g,m,pen,y);pen+=static_cast<float>(wf::kMasks[m].adv);};
         auto number=[&](int v){if(v>=10)piece(GStD0+v/10%10,wf::MSt0+v/10%10);piece(GStD0+v%10,wf::MSt0+v%10);};
-        piece(GStCrit,wf::MStCrit);pen+=kStatSpace;
-        if(crit>=6)piece(GStReady,wf::MStReady);
-        else {number(crit);piece(GStOf6,wf::MStOf6);}
-        if(guard>0){pen+=kStatGap;piece(GStGuard,wf::MStGuard);pen+=kStatSpace;number(guard);piece(GStHap,wf::MStHap);}
-        if(foe>0){pen+=kStatGap;piece(GStFoe,wf::MStFoe);pen+=kStatSpace;number(foe);piece(GStHap,wf::MStHap);}
+        bool first=true;
+        if(crit<7) {   // rps: 7 = hidden
+            piece(GStCrit,wf::MStCrit);pen+=kStatSpace;
+            if(crit>=6)piece(GStReady,wf::MStReady);
+            else {number(crit);piece(GStOf6,wf::MStOf6);}
+            first=false;
+        }
+        if(guard>0){if(!first)pen+=kStatGap;first=false;piece(GStGuard,wf::MStGuard);pen+=kStatSpace;number(guard);piece(GStHap,wf::MStHap);}
+        if(foe>0){if(!first)pen+=kStatGap;piece(GStFoe,wf::MStFoe);pen+=kStatSpace;number(foe);piece(GStHap,wf::MStHap);}
     }
     if(list==3) {   // local306 the 퇴각 hold: 퇴각 (picked gold), its hint, 「돌아가기」
         list_rect(0,r);
-        plate_at(c,sc,opt_plate[0][pick==0?TGold:TLit],r[0],r[1],r[2],r[3]);
+        art_at(c,sc,opt_plate[0][pick==0?TGold:TLit],r[0],r[1],r[2],r[3]);
         text_at(c,sc,GCmd+10,wf::MCmd10,static_cast<float>(r[0])+107.0f,static_cast<float>(r[1])+27.0f,1);
         text_at(c,sc,GRetHint,wf::MRetHint,44.0f,static_cast<float>(kListY+kRowStep)+27.0f,0);   // row 1: places 1 and 4 stay empty
         list_rect(5,r);
-        plate_at(c,sc,opt_plate[5][TBack],r[0],r[1],r[2],r[3]);
+        art_at(c,sc,opt_plate[5][TBack],r[0],r[1],r[2],r[3]);
         text_at(c,sc,GBack,wf::MBack,static_cast<float>(r[0])+107.0f,static_cast<float>(r[1])+27.0f,1);
     }
     else if(list==1 || list==2) {
         for(int k=0;k<6;++k) {
             list_rect(k,r);
-            const float cx=static_cast<float>(r[0])+107.0f,cy=static_cast<float>(r[1])+27.0f;
-            if(k==5){plate_at(c,sc,opt_plate[k][TBack],r[0],r[1],r[2],r[3]);text_at(c,sc,GBack,wf::MBack,cx,cy,1);continue;}
+            cx=static_cast<float>(r[0])+107.0f;cy=static_cast<float>(r[1])+27.0f;
+            if(k==5){art_at(c,sc,opt_plate[k][TBack],r[0],r[1],r[2],r[3]);text_at(c,sc,GBack,wf::MBack,cx,cy,1);continue;}
             const bool on=((st>>(WItem+k))&1)!=0;
             if(list==1) {
                 const int cmd=kListSpc[k];
-                plate_at(c,sc,opt_plate[k][!on?TDim:pick==k?TGold:kSpcTone[k]],r[0],r[1],r[2],r[3]);
+                if(cmd<0)continue;
+                art_at(c,sc,opt_plate[k][!on?TDim:pick==k?TGold:kSpcTone[k]],r[0],r[1],r[2],r[3]);
                 text_at(c,sc,(on?GCmd:GCmdDim)+cmd,wf::MCmd0+cmd,cx,cy,1);
             }
             else {
                 const int pm=k<2?static_cast<int>((st>>(WMember+k*2))&3)-1:-1;
                 if(pm<0)continue;
-                plate_at(c,sc,opt_plate[k][pick==k?TGold:TBlue],r[0],r[1],r[2],r[3]);
+                art_at(c,sc,opt_plate[k][pick==k?TGold:TBlue],r[0],r[1],r[2],r[3]);
                 runtime_at(c,sc,label_tex[pm],label_wh[pm],cx,cy,1);
             }
         }
     }
     else if(mode)text_at(c,sc,GHint,wf::MHint,44.0f,static_cast<float>(kListY)+60.0f,0);
 }
+static bool cells_on(LONG64 st,ULONGLONG) {return st!=0;}
+// one slot of the ribbon: the plate (big: the lit one) w wide on (cx, cy), the action's cells in its sockets
+static void ribbon_slot(ID3D11DeviceContext *c,const Screen &sc,float cx,float cy,float w,bool big,int act,unsigned won,unsigned lost,bool crit,bool special,bool hidden,float fade) {
+    if(fade<=0.02f)return;
+    const float h=w*(big?kSlotBigW[1]/kSlotBigW[0]:kSlotW[1]/kSlotW[0]);
+    art_at(c,sc,slot_tex[big?1:0],cx-w*0.5f,cy-h*0.5f,w,h);
+    if(special){icon_at(c,sc,burst_tex[1],cx,cy,h*1.0f);return;}
+    if(hidden){icon_at(c,sc,icon_tex[kIconHidden][big?0:1],cx,cy,h*0.62f);return;}
+    if(act<0 || act>=5)return;
+    for(int j=0;j<2;++j) {
+        const int ic=kActIcon[act][j];
+        if(ic<0)continue;
+        const float x=cx+(j?0.2f:-0.2f)*w;
+        const bool wn=big && ((won>>j)&1u)!=0,ls=!big || ((lost>>j)&1u)!=0;
+        if(wn)icon_at(c,sc,burst_tex[crit?1:0],x,cy,h*0.82f);
+        icon_at(c,sc,icon_tex[ic][ls && !wn?1:0],x,cy,w*(wn?0.3f:0.26f));
+    }
+}
+static void draw_cells(ID3D11DeviceContext *c,const Screen &sc,LONG64 st,ULONGLONG now,LONG64 wv) {
+    const unsigned age=static_cast<unsigned>(now-(static_cast<ULONGLONG>(st)>>kCellShift));
+    float e=age>=static_cast<unsigned>(kRibbonMs)?1.0f:static_cast<float>(age)/static_cast<float>(kRibbonMs);
+    e=1.0f-(1.0f-e)*(1.0f-e);
+    const int mine=static_cast<int>((st>>25)&1);
+    const int plan=(wv&1)?static_cast<int>((wv>>WPlan)&7):0;   // local625: a waiting 필살 shows its burst as the next one
+    const int pick=(wv&1) && !plan?static_cast<int>((wv>>WStance)&7):-1;
+    const bool burst=plan==1 || plan==2;
+    for(int p=0;p<2;++p) {
+        const unsigned v=static_cast<unsigned>(st>>(1+p*12))&0xFFFu;
+        const int act=static_cast<int>(v&7u)-1,last=static_cast<int>((v>>7)&7u)-1;
+        const unsigned won=(v>>3)&3u,lost=(v>>5)&3u;
+        const bool crit=((v>>10)&1u)!=0,special=((v>>11)&1u)!=0;
+        const float x=kRibbonX[p],slide=(1.0f-e)*kRibbonStep;
+        // the slots come up from one place lower: the last action shrinks into the top, this one grows into the middle
+        if(last>=0)ribbon_slot(c,sc,x,kRibbonY-kRibbonStep+slide,kSlotW[0]+(kSlotBigW[0]-kSlotW[0])*(1.0f-e),false,last,0,0,false,false,false,1.0f);
+        ribbon_slot(c,sc,x,kRibbonY+slide,kSlotW[0]+(kSlotBigW[0]-kSlotW[0])*e,true,act,won,lost,crit,special,false,1.0f);
+        const bool me=p==mine;
+        ribbon_slot(c,sc,x,kRibbonY+kRibbonStep+slide*0.5f,kSlotW[0],false,me && pick>=0 && pick<5?pick:-1,0,0,false,me && burst,!me || pick<0 || pick>=5,e);
+    }
+}
+// UI thread: both halves' action of the 합 shows now. act[p] the half's action (-1 none), won / lost its cells' looks, mine the
+// player's half.
+static void publish_cells(const int act[2],const bool won[2][2],const bool lost[2][2],const bool crit[2],const bool special[2],int mine) {
+    LONG64 x=0;
+    for(int p=0;p<2;++p) {
+        unsigned v=static_cast<unsigned>(act[p]>=0 && act[p]<5?act[p]+1:0);
+        for(int i=0;i<2;++i){if(won[p][i])v|=1u<<(3+i);if(lost[p][i])v|=1u<<(5+i);}
+        v|=static_cast<unsigned>(ribbon_last[p]>=0 && ribbon_last[p]<5?ribbon_last[p]+1:0)<<7;
+        if(crit[p])v|=1u<<10;
+        if(special[p])v|=1u<<11;
+        x|=static_cast<LONG64>(v)<<(1+p*12);
+        if(act[p]>=0 && act[p]<5)ribbon_last[p]=act[p];   // a 필살 / 교대 합 has no action: the last one stays (local619 「필살기 이후에 행동이 빈칸」)
+    }
+    InterlockedExchange64(&cells,1LL|x|(static_cast<LONG64>(mine&1)<<25)|(static_cast<LONG64>(GetTickCount64())<<kCellShift));
+}
+static void clear_cells() {InterlockedExchange64(&cells,0);ribbon_last[0]=ribbon_last[1]=-1;}
 static bool window_broken() {return InterlockedCompareExchange(&win_dead,0,0)!=0;}
 static LONG window_draws() {return InterlockedCompareExchange(&win_draws,0,0);}
 static void publish_window(LONG64 state) {InterlockedExchange64(&win,state);}   // UI thread; 0 = nothing
@@ -884,7 +990,7 @@ static void publish_names(const NameSet &ns) {   // UI thread, the only writer: 
 // The sticker state for a kind (-1 none) on the left half, the right half and the centre, shown at tick; nothing at all = 0.
 static LONG64 sticker_state(int left,int right,int centre,ULONGLONG tick) {
     auto k=[](int v){return v>=0 && v<SKinds?static_cast<LONG64>(v+1):0LL;};
-    const LONG64 kinds=k(left)|(k(right)<<4)|(k(centre)<<8);
+    const LONG64 kinds=k(left)|(k(right)<<kStickerBits)|(k(centre)<<(2*kStickerBits));
     return kinds?1LL|(kinds<<1)|(static_cast<LONG64>(tick)<<kStickerShift):0;
 }
 // UI thread: stickers show now (a kind or -1 per place); clear_sticker = none.
@@ -896,7 +1002,7 @@ static void clear_badge() {InterlockedExchange64(&badge,0);}
 static LONG64 window_state(const WinView &v) {
     LONG64 x=1LL<<WOn;
     x|=static_cast<LONG64>(v.mode&7)<<WMode;x|=static_cast<LONG64>(v.list&3)<<WList;x|=static_cast<LONG64>(v.next&127)<<WNext;
-    x|=static_cast<LONG64>(v.now&3)<<WNow;x|=static_cast<LONG64>(v.stance&3)<<WStance;x|=static_cast<LONG64>(v.spc&3)<<WSpc;
+    x|=static_cast<LONG64>(v.now&7)<<WNow;x|=static_cast<LONG64>(v.stance&7)<<WStance;x|=static_cast<LONG64>(v.spc&3)<<WSpc;
     x|=static_cast<LONG64>(v.swp&3)<<WSwap;
     if(v.autoplay)x|=1LL<<WAuto;
     if(v.ok)x|=1LL<<WOk;
@@ -904,9 +1010,10 @@ static LONG64 window_state(const WinView &v) {
     if(v.pick>=0 && v.pick<6)x|=static_cast<LONG64>(v.pick+1)<<WPick;
     for(int j=0;j<2;++j)if(v.member[j]>=0 && v.member[j]<3)x|=static_cast<LONG64>(v.member[j]+1)<<(WMember+j*2);
     x|=static_cast<LONG64>(v.ret&3)<<WRet;
+    x|=static_cast<LONG64>(v.plan&7)<<WPlan;
     if(v.stat) {
         x|=1LL<<WStat;
-        x|=static_cast<LONG64>((v.crit<0?0:v.crit>6?6:v.crit)&7)<<WCrit;
+        x|=static_cast<LONG64>((v.crit<0?0:v.crit==7?7:v.crit>6?6:v.crit)&7)<<WCrit;   // rps: 7 = hidden
         x|=static_cast<LONG64>((v.guard<0?0:v.guard>15?15:v.guard)&15)<<WGuard;
         x|=static_cast<LONG64>((v.foe<0?0:v.foe>15?15:v.foe)&15)<<WFoe;
     }
@@ -1023,7 +1130,9 @@ static void draw_raw(ID3D11Device *d,ID3D11DeviceContext *c,ID3D11Texture2D *bac
     const bool sk_on=sticker_on(sk,now);
     const bool chips_on=InterlockedCompareExchange(&chips_live,0,0)!=0;   // local308 helper chips
     const LONG64 bg=InterlockedCompareExchange64(&badge,0,0);   // local313 연장 badge
-    if((!v && !b && !wv && !sk_on && !chips_on && !bg) || broken() || !d || !c || !back || !desc.Width || !desc.Height)return;
+    const LONG64 cl=InterlockedCompareExchange64(&cells,0,0);
+    const bool cl_on=cells_on(cl,now);   // 2026-12-17 action cells
+    if((!v && !b && !wv && !sk_on && !chips_on && !bg && !cl_on) || broken() || !d || !c || !back || !desc.Width || !desc.Height)return;
     if(owner!=d){release_all();owner=d;owner->AddRef();}
     if(!built) {
         srgb=desc.Format==DXGI_FORMAT_R8G8B8A8_UNORM_SRGB || desc.Format==DXGI_FORMAT_B8G8R8A8_UNORM_SRGB || desc.Format==DXGI_FORMAT_B8G8R8X8_UNORM_SRGB;
@@ -1079,7 +1188,8 @@ static void draw_raw(ID3D11Device *d,ID3D11DeviceContext *c,ID3D11Texture2D *bac
     if(chips_on)chips_sync(d);
     const bool stick=sk_on && sticker_made>0;
     const bool badge_on=bg && badge_tex.v && !sticker_broken();
-    if(!v && !b && !window && !stick && !chips_on && !badge_on)return;
+    const bool cell_draw=cl_on && win_built && !window_broken();
+    if(!v && !b && !window && !stick && !chips_on && !badge_on && !cell_draw)return;
     Screen sc;
     const float sw=static_cast<float>(desc.Width)/1920.0f,sh=static_cast<float>(desc.Height)/1080.0f;
     sc.s=sw<sh?sw:sh;sc.ox=(static_cast<float>(desc.Width)-1920.0f*sc.s)*0.5f;sc.oy=(static_cast<float>(desc.Height)-1080.0f*sc.s)*0.5f;
@@ -1102,10 +1212,13 @@ static void draw_raw(ID3D11Device *d,ID3D11DeviceContext *c,ID3D11Texture2D *bac
         if(k==sc.s){x=snap(x);y=snap(y);}
         quad(c,badge_tex.v,x,y,w,h);
     }
+    if(cell_draw) {
+        draw_cells(c,sc,cl,now,wv);
+    }
     if(stick) {   // local301: the stickers over everything, centred on their half (local303: or the centre)
         const float k=sticker_scale(static_cast<unsigned>(now-(static_cast<ULONGLONG>(sk)>>kStickerShift)))*sc.s;
         for(int at=0;at<3;++at) {
-            const int kind=static_cast<int>((sk>>(1+at*4))&15)-1;
+            const int kind=static_cast<int>((sk>>(1+at*kStickerBits))&31)-1;
             if(kind<0 || kind>=sticker_made || !sticker_tex[kind].v)continue;
             const float w=static_cast<float>(sticker_wh[kind][0])*k,h=static_cast<float>(sticker_wh[kind][1])*k;
             quad(c,sticker_tex[kind].v,sc.ox+kStickerX[at]*sc.s-w*0.5f,sc.oy+kStickerY*sc.s-h*0.5f,w,h);
@@ -1119,7 +1232,7 @@ static void draw_raw(ID3D11Device *d,ID3D11DeviceContext *c,ID3D11Texture2D *bac
 static bool gate() {
     return (InterlockedCompareExchange64(&shown,0,0)!=0 || InterlockedCompareExchange64(&bars,0,0)!=0 || InterlockedCompareExchange64(&win,0,0)!=0 ||
             sticker_on(InterlockedCompareExchange64(&sticker,0,0),GetTickCount64()) || InterlockedCompareExchange(&chips_live,0,0)!=0 ||
-            InterlockedCompareExchange64(&badge,0,0)!=0) && !broken();
+            InterlockedCompareExchange64(&badge,0,0)!=0 || cells_on(InterlockedCompareExchange64(&cells,0,0),GetTickCount64())) && !broken();
 }
 static void draw(ID3D11Device *d,ID3D11DeviceContext *c,ID3D11Texture2D *back,const D3D11_TEXTURE2D_DESC &desc) {
     __try {draw_raw(d,c,back,desc);}

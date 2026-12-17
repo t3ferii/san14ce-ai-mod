@@ -1,0 +1,99 @@
+{
+ "schema": 2,
+ "id": "caravan-stay",
+ "title": "caravan-stay",
+ "host": "convenience",
+ "build": "split",
+ "status": "active",
+ "hub": false,
+ "alias_of": "",
+ "depends": [],
+ "conflicts": [],
+ "owns": [
+  "src/native_caravan_stay.inl",
+  "src/package_caravan_stay.cpp"
+ ],
+ "sources": [
+  "src/native_caravan_stay.inl",
+  "src/package_caravan_stay.cpp",
+  "src/package_core.h",
+  "src/native_core.inl",
+  "src/native_patch_core.inl",
+  "src/patch_journal.h"
+ ],
+ "tests": [
+  "split-module"
+ ],
+ "hook_owners": [],
+ "checks": [
+  "split-module"
+ ],
+ "ini": [
+  {
+   "section": "game_flow",
+   "key": "caravan_stay"
+  }
+ ],
+ "installer": {
+  "items": [
+   {
+    "section": "game_flow",
+    "key": "caravan_stay"
+   }
+  ]
+ },
+ "ui": [],
+ "provides": [],
+ "uses": [],
+ "hooks": [
+  {
+   "key": "GA_1DB8D2",
+   "kind": "call",
+   "via": "direct",
+   "dll": "SAN14F_caravan_stay",
+   "owner": "caravan_stay",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_caravan_stay.inl"
+  },
+  {
+   "key": "GA_1F5B6E",
+   "kind": "call",
+   "via": "direct",
+   "dll": "SAN14F_caravan_stay",
+   "owner": "caravan_stay",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_caravan_stay.inl"
+  },
+  {
+   "key": "GA_2950AE",
+   "kind": "call",
+   "via": "direct",
+   "dll": "SAN14F_caravan_stay",
+   "owner": "caravan_stay",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_caravan_stay.inl"
+  }
+ ],
+ "registry": {
+  "rows": [
+   {
+    "name": "caravan_stay",
+    "module": "caravan-stay",
+    "cond": "defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)",
+    "off_id": 0,
+    "wanted": "mod_features.caravan_stay",
+    "install": "(package_rows::install(\"caravan_stay\"),true)",
+    "refused": "",
+    "after": [],
+    "seq": 120
+   }
+  ],
+  "subscriptions": [],
+  "unity": [],
+  "flags": []
+ },
+ "notes": ""
+}

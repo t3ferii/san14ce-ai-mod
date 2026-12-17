@@ -21,6 +21,15 @@
  ],
  "sources": [
   "src/drawn_field.h",
+  "src/package_quick.cpp",
+  "src/package_core.h",
+  "src/package_save.h",
+  "src/package_ui_links.h",
+  "src/core_ext_save.h",
+  "src/save_host.h",
+  "src/native_layout_client.inl",
+  "src/service_contracts.h",
+  "src/native_split_install.inl",
   "src/native_auto_commands.inl",
   "src/auto_commands_policy.h",
   "tests/auto_commands_fixture.inl",
@@ -33,13 +42,19 @@
   "split-module"
  ],
  "hook_owners": [
-  "auto_buttons"
+  "auto_buttons",
+  "auto_reward",
+  "auto_search"
  ],
  "checks": [
   "auto-commands",
   "split-module"
  ],
  "ini": [
+  {
+   "section": "compat",
+   "key": "auto_personnel"
+  },
   {
    "section": "game_flow",
    "key": "auto_reward"
@@ -58,6 +73,11 @@
    {
     "section": "game_flow",
     "key": "auto_reward"
+   },
+   {
+    "section": "compat",
+    "key": "auto_personnel",
+    "retired": true
    }
   ]
  },
@@ -139,7 +159,7 @@
     "cond": "defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)",
     "off_id": 0,
     "wanted": "mod_features.auto_search || mod_features.auto_reward",
-    "install": "(auto_commands::install(),true)",
+    "install": "(package_rows::install(\"auto_commands\"),unified_overlay::install(),true)",
     "refused": "",
     "after": [],
     "seq": 390

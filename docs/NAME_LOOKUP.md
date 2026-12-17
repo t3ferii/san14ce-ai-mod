@@ -1,6 +1,6 @@
 # 원작 이름 탐색 E09910 가속
 
-현재 분리 배포에 포함된 편의 DLL 기능이다. `[performance] name_lookup`과 `progress_native.ini [name_lookup] enabled`를 함께 켜야 한다. 설치 해시는 [CURRENT](../development/CURRENT.md)가 기준이며 아래 v11.31 해시는 과거 측정 구성이다.
+현재 분리 배포에 포함된 기능이다. 2026-12-15(리팩토링 2단계 s52b)부터 코드는 기능 패키지 `SAN14F_name_lookup.dll`에 있고, 설치 줄은 편의 DLL 표에 남아 `core.module`로 부른다(docs/PACKAGE_RULES.md 1.6절). 패키지가 없거나 `load_list.ini`에서 꺼져 있으면 원작 탐색이 그대로 돈다. `[performance] name_lookup`과 `progress_native.ini [name_lookup] enabled`를 함께 켜야 한다. 설치 해시는 [CURRENT](../development/CURRENT.md)가 기준이며 아래 v11.31 해시는 과거 측정 구성이다.
 
 순수 원작 WPR 기록에서 턴 경계 로직 스레드 샘플의 30~50%를 차지한 `E09910`(핫 조각 `E09948`)을 결과 동일한 탐색으로 바꾼다. 근거: `REA_Analysis/perf_20261018/README.md` 발견 1, `data/performance/vanilla_20261018_functions.json`.
 

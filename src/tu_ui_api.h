@@ -31,6 +31,7 @@ void toast(const std::wstring &text);
 void toast_for(const std::wstring &text,unsigned ms);
 void hold_input(bool on);   // 위임 settings window: DirectInput wheel and left button held while it is open
 void hold_keys(bool on);    // officer search field: every DirectInput key dropped while it has the focus
+void hold_keys_by(int owner,bool on);   // owner 1 officer search field, 2 the 위임 windows (SAN14F_quick.dll, core.runtime ui_links)
 void hold_input_mode(int mode);   // 위임 window: 0 off, 1 wheel and left button, 2 wheel only (original-layout window)
 void publish_hidden();
 bool needs_draw();
@@ -65,36 +66,25 @@ bool ccz_sprites_guards_match();
 namespace ccz_combat {bool install(bool block,bool critical);}
 namespace ccz_title {bool install();}
 namespace ccz_bands {bool install(bool dev);extern const save_host::SidecarPlugin sidecar_plugin;}   // 종군 중립군 (native_ccz_bands.inl)
-namespace advisor_briefing {
-bool install();
-void hud(Obj layout,bool eligible,bool modal);
-bool add_item(const std::wstring &text);
-void publish_late();   // ic_gate: the 9332B0 text link after the IC check (native_adapter.cpp late worker)
-}
-bool advisor_briefing_guards_match();
-namespace diplomacy_intel {bool install();}
 bool diplomacy_intel_guards_match();
 namespace season_rules {
 bool can_run();
 void install();
 }
 namespace building_destruction {
-extern bool (*ticket_use)(Obj person,Obj region);     // set by ambush::install (main unit)
+extern bool (*ticket_use)(Obj person,Obj region);     // set by ambush::install (SAN14F_tactics.dll, core.runtime bridge_cell)
 extern bool (*ticket_ready)(Obj person,Obj region);
 bool install();
 }
-namespace ai_trace {bool install(bool original,bool cost);}
-namespace speed_buttons {bool install();}
+namespace ai_trace {bool install(bool original,bool cost);unsigned char *chain_cell(unsigned char *slot);void hold(bool out);}
 namespace save_codec_hook {bool install();}
-namespace caravan_stay {bool install();}
 namespace face_keep {
 bool install();
 void prefetch(Obj state);
 }
 namespace mediation_plus {bool install();}
-namespace drag_learn {bool install();unsigned slots_used(Obj person);bool can_learn(Obj person,Obj book);}   // the last two: sortie 「전법 추가」 (tactic_priority)
 namespace region_officers {bool install();}
-namespace layout_wait {bool install();}
+namespace layout_wait {bool install();void preload_tick();}
 namespace damage_forecast {bool install();}
 #ifdef RUNTIME_COST_PROFILE
 namespace face_timing {bool install();}

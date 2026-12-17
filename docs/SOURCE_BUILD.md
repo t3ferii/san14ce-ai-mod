@@ -1,6 +1,6 @@
 # 소스 수정·빌드
 
-v15(`SAN14_AI_v15`, 2026-11-01) 배포 DLL·설치기를 빌드한 작업 폴더의 소스를 그대로 옮겼다. 개인 PC 경로만 `<user>`로 가렸고 C/C++ 실행 토큰은 원본과 같다. 실게임 검증이 남은 개발 후보와 이전 설계도 포함되어 있다. 설치·사용은 기존 [릴리스](https://github.com/t3ferii/san14ce-ai-mod/releases)를 따른다.
+v18.6(`SAN14_AI_v18.6`, 2026-12-17) 배포 DLL·설치기를 빌드한 작업 폴더의 소스를 그대로 옮겼다. 개인 PC 경로만 `<user>`로 가렸고 C/C++ 실행 토큰은 원본과 같다. 실게임 검증이 남은 개발 후보와 이전 설계도 포함되어 있다. 설치·사용은 기존 [릴리스](https://github.com/t3ferii/san14ce-ai-mod/releases)를 따른다.
 
 원하는 기능을 fork해서 수정할 수 있다. 프로젝트가 권리를 가진 독자 코드의 수정·재배포 허용은 [LICENSE](../LICENSE), 외부 구성요소의 예외는 [THIRD_PARTY](../THIRD_PARTY.md)를 따른다. AI 작업자는 [AI_EDITING](AI_EDITING.md)과 루트 [AGENTS](../AGENTS.md)부터 읽는다.
 
@@ -39,7 +39,7 @@ python -m pip install capstone
 & .\tools\build_installer.ps1
 ```
 
-진단판은 `build/development/loader_split_diagnostic`, 일반판은 `build/development/loader_split`에 편의·전투·조조전 DLL을 만든다(로더 dinput8.dll 포함 네 개). 설치기는 `build/development/installer`에 생성된다. 필수 split 검사는 fixture와 일반판 빌드를 포함하며 원작 dump·외부 payload도 필요하다. 준비 도구는 `research/traits9`와 `build`에 파생 자료를 쓴다.
+진단판은 `build/development/loader_split_diagnostic`, 일반판은 `build/development/loader_split`에 고정 DLL 7개와 기능 패키지 `SAN14F_*.dll`(`src/package_*.cpp`마다 하나)을 만든다. 일기토 동작 자료(`duel_motion.*`)는 `tools/motion/duelbind.py`가 자신의 게임 파일에서 만든다(저장소에 없음). 설치기는 `build/development/installer`에 생성된다. 필수 split 검사는 fixture와 일반판 빌드를 포함하며 원작 dump·외부 payload도 필요하다. 준비 도구는 `research/traits9`와 `build`에 파생 자료를 쓴다.
 
 ## 설치와 검증 범위
 

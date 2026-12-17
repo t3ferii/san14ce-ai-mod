@@ -13,6 +13,7 @@ gpu_profile
 fast_save
 occupy_fast
 caravan_stay
+hire
 stat_exp
 dispatch_days
 fast_menu
@@ -28,6 +29,7 @@ diplomacy_intel
 advisor_briefing
 drag_learn
 lord_change
+domestic_shortcut
 officer_filter
 tactic_priority
 region_officers

@@ -10,7 +10,11 @@
 //    나머지 화면 9칸은 native_traits9_screens.inl(owner traits9_screens).
 //  - 5→9 값 패치 5곳(traits9_sites.h traits9_core).
 // 무장 저장 레코드 모양은 그대로다(+0x118 u16[9]는 원작에 있음). 자리 표: traits9_sites.h.
+// s57 (2026-12-15): 몸체는 SAN14F_modpack.dll에서 돈다(src/package_modpack.cpp, core.stage "traits9"). Convenience는 자리 표와
+// traits9_guards_match만 컴파일하고 준비·게시는 src/modpack_stage.h로 패키지를 부른다. 주소 가드 검사는 전부 컴파일한다.
+#include "person_list_tables.h"
 #include "traits9_sites.h"
+#if defined(SPLIT_PACKAGE) || defined(SPLIT_FIXTURE_MODPACK)
 struct Trait9Patch {unsigned rva,size;unsigned char before[32];};
 static Trait9Patch traits9_patches[T9_SITE_COUNT];   // before = 실행 중 이미지 바이트(traits9_copy_before)
 // local10 (2026-11-06, docs/HISTORY.md 4.1): 표의 원래 바이트는 기준 빌드 값이다. RIP 변위가 빌드마다 다른 자리가 있고 Layout
@@ -52,6 +56,7 @@ static Obj traits9_allocate(unsigned size) {
     }
     return nullptr;
 }
+#endif
 static bool traits9_guards_match() {
     unsigned index=0;
     for(const auto &p:traits9_core) {
@@ -64,6 +69,7 @@ static bool traits9_guards_match() {
     }
     return true;
 }
+#if defined(SPLIT_PACKAGE) || defined(SPLIT_FIXTURE_MODPACK)
 // 실행 중 이미지의 원래 바이트를 before 사본으로. traits9_guards_match() 바로 뒤에만 부른다.
 static bool traits9_copy_before() {
     unsigned core=0;
@@ -336,6 +342,10 @@ static bool prepare_traits9() {
     unsigned char *data=traits9_mem+kT9Code;
     memcpy(data+kT9BasicOff,kT9BasicIds,sizeof kT9BasicIds);memcpy(data+kT9AbilOff,kT9AbilIds,sizeof kT9AbilIds);
     traits9_list_ready=traits9_build_list(data);
+    if(traits9_list_ready) {   // ui1214-3: the officer filter's extra tabs build on these
+        person_list_tables::Published &t9=person_list_tables::traits9();
+        t9.cols=data+kT9ColsOff;t9.pages=data+kT9PagesOff;t9.col_count=kT9Cols+kT9NewCols;
+    }   // ui1214-3: the officer filter's extra tabs build on these
     traits9_edit_list_ready=traits9_build_edit_list(data);
     if(!traits9_emit(data))return false;
     DWORD old=0;
@@ -344,6 +354,75 @@ static bool prepare_traits9() {
 }
 // 2026-11-05 local3 (사용자: 실패한 선택 기능은 자기만 꺼짐): publish_traits9는 실패한 부분을 돌려준다(bit0 = 9칸). 실패하면 여기서
 // 관리자 등록을 거둬들이고 다른 기능은 그대로. local10: 포획 대화 부분(bit1)은 기능과 함께 없앰.
+// ---- compat1212-13 출진 무장선택 개성 탭 (사용자 2026-12-12 「무장선택 화면에선 개성5개만 보인다. 이것도 같이 고쳐줘 동적으로」).
+// 출진 무장 고르기 창(CStrategyUnitMakePersonSelectList, vtable 145C708)은 7D6F40에서 열 정의 표를 창 안(+0x3C8, 열 0~0xDC:
+// 원작 0~0xD3 복사 + 창 전용 0xD4~0xDC)에 만들고, 탭 표(+0x2F0, 6개 × 0x18)의 개성 탭(+0x368)은 원작 목록 1A2BCD8
+// [0,3D~41,-1]을 가리킨다. 두 표를 2C2BA0(7D791F 호출)에 넘기기 직전에 열 표를 창마다 한 벌 복사해 개성6~9 열(0xDD~0xE0,
+// 0xD4~0xDC는 이 창이 이미 씀)을 붙이고 개성 탭만 늘린 목록으로 바꾼다. 원작 목록 1A2BCD8은 고치지 않는다(다른 창이 같이 씀).
+// 2C1360은 열 레코드 +0x5C를 쓰므로 복사본은 쓰기 가능한 힙이며 창을 열 때마다 다시 채운다. 모양이 예상과 다르면 원작 5칸 그대로.
+namespace t9sortie {
+constexpr unsigned kPagesAt=0x2F0,kColsAt=0x3C8,kTraitTabAt=0x368,kCols=0xDD,kSlots=4;
+constexpr unsigned kBufSize=(kCols+kT9NewCols)*kT9ColRec;
+static const int kTab[11]={0,0x3D,0x3E,0x3F,0x40,0x41,0xDD,0xDE,0xDF,0xE0,-1};
+static unsigned char *bufs;          // kSlots × kBufSize (UI 스레드만)
+static Obj owners[kSlots];
+static unsigned next_slot;
+}
+using T9SortieBuild=uint64_t(__fastcall *)(Obj,Obj,uint64_t,uint64_t);
+static T9SortieBuild traits9_next_sortie;
+// 0 = 바꿈, 1 창 종류 다름, 2 표 자리 다름, 3 개성 탭 목록 다름, 4 개성 열 번호 다름, 5 메모리 없음, 6 예외, 8 마지막 열 번호 다름, 9 개성5 머리글 다름
+static unsigned traits9_sortie_extend(Obj dialog,Obj desc) {
+    namespace s=t9sortie;
+    auto qword=[](const void *p) {uint64_t v;memcpy(&v,p,8);return v;};
+    if(!dialog || !desc || pointer(dialog,0)!=image+GA(GA_145C708))return 1;
+    if(qword(desc+8)!=reinterpret_cast<uint64_t>(dialog+s::kPagesAt) || qword(desc+0x10)!=reinterpret_cast<uint64_t>(dialog+s::kColsAt))return 2;
+    static const int expect[7]={0,0x3D,0x3E,0x3F,0x40,0x41,-1};
+    const unsigned char *list=image+GA(GA_1A2BCD8);
+    if(qword(dialog+s::kTraitTabAt)!=reinterpret_cast<uint64_t>(list) || memcmp(list,expect,sizeof expect))return 3;
+    const unsigned char *cols=dialog+s::kColsAt;
+    // 열 번호는 +0 dword. 창 전용 열(0xD4~0xDC)은 7D6F40이 CONCAT44(쓰레기,번호)로 써서 위 4바이트가 0이 아니다
+    // (local564 실게임 army=4: qword 비교가 0xDC에서 실패).
+    for(unsigned i:{0x3Du,0x3Eu,0x3Fu,0x40u,0x41u,s::kCols-1}) {unsigned id;memcpy(&id,cols+i*kT9ColRec,4);if(id!=i)return i==s::kCols-1?8:4;}
+    unsigned header;memcpy(&header,cols+kT9BaseCol*kT9ColRec+0x48,4);
+    if(header!=0x3E6)return 9;
+    if(!s::bufs)s::bufs=static_cast<unsigned char *>(HeapAlloc(GetProcessHeap(),0,s::kSlots*s::kBufSize));
+    if(!s::bufs)return 5;
+    {person_list_tables::Published &t9=person_list_tables::traits9();   // ui1214-6: the officer filter adds its 연계 columns to these
+     t9.sortie_bufs=s::bufs;t9.sortie_slots=s::kSlots;t9.sortie_buf_size=s::kBufSize;t9.sortie_cols=s::kCols+kT9NewCols;}
+    unsigned slot=s::kSlots;
+    for(unsigned i=0;i<s::kSlots;++i)if(s::owners[i]==dialog)slot=i;
+    if(slot==s::kSlots){slot=s::next_slot;s::next_slot=(s::next_slot+1)%s::kSlots;}
+    s::owners[slot]=dialog;
+    unsigned char *out=s::bufs+slot*s::kBufSize;
+    memcpy(out,cols,s::kCols*kT9ColRec);
+    void *const value[kT9NewCols]={reinterpret_cast<void *>(&traits9_list_value<5>),reinterpret_cast<void *>(&traits9_list_value<6>),
+        reinterpret_cast<void *>(&traits9_list_value<7>),reinterpret_cast<void *>(&traits9_list_value<8>)};
+    void *const up[kT9NewCols]={reinterpret_cast<void *>(&traits9_list_sort<5,1>),reinterpret_cast<void *>(&traits9_list_sort<6,1>),
+        reinterpret_cast<void *>(&traits9_list_sort<7,1>),reinterpret_cast<void *>(&traits9_list_sort<8,1>)};
+    void *const down[kT9NewCols]={reinterpret_cast<void *>(&traits9_list_sort<5,0>),reinterpret_cast<void *>(&traits9_list_sort<6,0>),
+        reinterpret_cast<void *>(&traits9_list_sort<7,0>),reinterpret_cast<void *>(&traits9_list_sort<8,0>)};
+    for(unsigned n=0;n<kT9NewCols;++n) {
+        unsigned char *r=out+(s::kCols+n)*kT9ColRec;
+        memcpy(r,cols+kT9BaseCol*kT9ColRec,kT9ColRec);              // 개성5 열 레코드를 본뜸
+        const uint64_t number=s::kCols+n;memcpy(r,&number,8);         // +0 열 번호 0xDD~0xE0
+        memcpy(r+0x48,&kT9Headers[n],4);                            // +48 머리글 「개성6」~「개성9」
+        memcpy(r+0x18,&value[n],8);memcpy(r+0x30,&up[n],8);memcpy(r+0x38,&down[n],8);
+    }
+    const uint64_t cols_out=reinterpret_cast<uint64_t>(out),tab=reinterpret_cast<uint64_t>(s::kTab);
+    memcpy(desc+0x10,&cols_out,8);
+    memcpy(dialog+s::kTraitTabAt,&tab,8);
+    return 0;
+}
+static uint64_t __fastcall traits9_sortie_build(Obj dialog,Obj desc,uint64_t a,uint64_t b) {
+    unsigned why=5;
+    __try {why=traits9_sortie_extend(dialog,desc);}
+    __except(EXCEPTION_EXECUTE_HANDLER) {why=6;}
+    static unsigned logged;   // 판정마다 한 번: army = 이유(0 = 개성 9칸으로 바꿈), value = 창 열기 횟수
+    static unsigned opens;++opens;
+    if(why<32 && !(logged&(1u<<why))) {logged|=1u<<why;log_event("traits9_sortie_list",why,opens,0);}
+    return traits9_next_sortie(dialog,desc,a,b);
+}
+
 #ifdef LAYOUT_ROUTED
 // 설계 8.1 45~46행: 값 패치 5곳과 인라인 점프 8곳을 owner "traits9"(YIELD_IF_PEER, 잇지 않음: 통합패치 Traits9가 같은 바이트를 씀)로
 // 관리자에 등록. 16바이트보다 길거나 블록을 넘는 점프는 블록마다 쓴다(hook_span). before는 이미지에서 복사한 값.
@@ -360,9 +439,16 @@ static unsigned publish_traits9(bool slots) {
         if(layout_client::span("traits9",p.rva,p.before,p.size,traits9_mem+traits9_stub[i],LF_Y)<=0)ok=false;
     }
     if(!ok) {layout_client::rollback_to(mark);return 1;}
+    // compat1212-13: 출진 무장선택 개성 탭. 따로 실패해도 나머지 9칸은 그대로(로그만).
+    // fog1212: sam14 안개 INTEL104가 이 CALL을 먼저 쓰면
+    // 그 관문(48 B8 … FF E0) 뒤에 잇는다(등록표 행의 LAYOUT_CHAIN_RELAY, chain_rules가 안개가 쓸 때까지 기다림).
+    if(GA(GA_7D791F) && GA(GA_1A2BCD8) && GA(GA_145C708) &&
+       layout_client::call(GA(GA_7D791F),reinterpret_cast<void *>(&traits9_sortie_build),reinterpret_cast<void **>(&traits9_next_sortie))<=0)
+        log_event("traits9_sortie_list",7,0,0);
     return 0;
 }
 #else
 // Layout 관리자 없음(주소 가드 검사만 이 단위를 라우팅 없이 빌드하고, 게시하지 않음): 9칸을 걸지 않는다.
 static unsigned publish_traits9(bool slots) {return slots?1u:0u;}
+#endif
 #endif

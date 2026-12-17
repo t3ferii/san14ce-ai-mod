@@ -1,4 +1,5 @@
 """Read existing SAN14_AITactics.log; compare frame latency with terrain call and CPU cost."""
+import sys as _s14sys;_s14sys.path.insert(0,str(__import__('pathlib').Path(__file__).resolve().parents[1]/'tools'));from san14_paths import GAME,RUNTIME  # layout-sep 2026-12-11
 from pathlib import Path
 import argparse
 import json
@@ -55,7 +56,7 @@ def render_report(report, limit):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('log', nargs='?', type=Path, default=Path(__file__).resolve().parents[2]/'SAN14_AITactics.log')
+    parser.add_argument('log', nargs='?', type=Path, default=GAME/'SAN14_AITactics.log')
     parser.add_argument('--frames', type=int, default=3)
     parser.add_argument('--rows', type=int, default=12)
     parser.add_argument('--json', action='store_true')

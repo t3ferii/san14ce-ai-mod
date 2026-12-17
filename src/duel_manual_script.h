@@ -94,10 +94,15 @@ inline void force_targets(int *block,const int target[2]) {
 // Commands are the rules engine's (duel_s11_rules.h): 0..3 stances (공격 / 방어 / 투지 / 일발 중시), 4 필살기, 5 기합, 6 견수, 7 급소,
 // 8 무쌍, 9 교대, 10 퇴각 (local306, engine action 3 under Config::retreat; -1 = the engine's AI plays the side). kPlanCost = the
 // engine's 투지 cost of each command (kCost of command_action; the fixture checks they agree).
-constexpr int kPlanCommands=11;
-constexpr int kCmdRetreat=10;
-constexpr int kPlanCost[kPlanCommands]={0,0,0,0,100,100,100,200,300,0,100};
+// User 2026-12-11 (「일기토는 가위 바위 보구조」, 「6개 한번에 가자」, 「추천안대로 진행해」): the relay plays the engine's rps exchange
+// (s11::Config::rps); 11..16 are its six actions (s11::Act: 빠른 공격, 강한 공격, 수비, 회피반격, 허초, 기 모으기), the stances 0..3 stay
+// for the engine's own tests only.
+constexpr int kPlanCommands=17;
+// 2026-12-17 (user 「허초랑 기모으기를 하나로 합치고」): five actions of two cells (빠른 공격, 강한 공격, 수비, 반격, 기세); command 16 is unused.
+constexpr int kCmdRetreat=10,kCmdAct0=11,kActs=5;
+constexpr int kPlanCost[kPlanCommands]={0,0,0,0,100,100,100,200,300,0,100,0,0,0,0,0,0};
 constexpr bool plan_stance(int c) {return c>=0 && c<=3;}
+constexpr bool plan_act(int c) {return c>=kCmdAct0 && c<kCmdAct0+kActs;}
 constexpr bool plan_special(int c) {return c>=4 && c<=8;}
 constexpr bool plan_retreat(int c) {return c==kCmdRetreat;}
 // The side's members now (count 1..3, the fighter, HP, the engine's 참가 상태 0 fighting / 1 fought and waiting / 2 not entered).
@@ -147,26 +152,43 @@ inline bool join_accepts(std::uint32_t &st,unsigned step) {return step>=kJoinSte
 constexpr float kGapDist=1200.0f;
 // local306 HoldRetreat: 퇴각 pressed (its hold offers 퇴각 picked and 「확정」).
 enum HoldKind:int {HoldGap=0,HoldStart=1,HoldSpecial=2,HoldSwap=3,HoldJoin=4,HoldRetreat=5};
-struct FlowInput {int stance=2,pend=-1,who=-1;bool autoplay=false;};
-// The engine command of the next 합 (who: the 교대 member, -1 none): 자동 -> -1 (the AI); a pending 필살 / 교대 / 퇴각; else the stance.
+struct FlowInput {int act=2,pend=-1,who=-1;bool autoplay=false;};
+// The engine command of the next 합 (who: the 교대 member, -1 none): 자동 -> -1 (the AI); a pending 필살 / 교대 / 퇴각; else the action
+// kept (act 0..5; out of range -> 수비).
 inline int flow_command(const FlowInput &in,int &who) {
     who=-1;
     if(in.autoplay)return -1;
     if(plan_special(in.pend) || plan_retreat(in.pend))return in.pend;
     if(in.pend==9){who=in.who;return 9;}
-    return plan_stance(in.stance)?in.stance:2;
+    return kCmdAct0+(in.act>=0 && in.act<kActs?in.act:2);
 }
 // A command is looked ahead for a join when the side is not the AI and asks for no 필살 or 퇴각 (a special 합 has no joins); a join
 // hold's own 합 is not looked at again. The look-ahead is exact for a stance or a 교대: step() decides the AI's special roll and both
 // joins before it reads either (the fixture checks it); the AI's command rolls first, so 자동 is never looked ahead.
 inline bool flow_peeks(int cmd,bool join_hold) {return !join_hold && cmd>=0 && !plan_special(cmd) && !plan_retreat(cmd);}
-// The 합 of a join hold keeps the class looked ahead with: a stance takes the stance chosen in the hold, a 교대 stays a 교대.
-inline int join_command(int peeked,int stance) {return plan_stance(peeked)?(plan_stance(stance)?stance:peeked):peeked;}
+// The 합 of a join hold (local626, user 「교대버튼 눌렀을때 조작감이 뭔가 좀 어색했는데 관우 난입턴이라 그랬나?」): an action or a 교대, chosen
+// in the hold whatever the look-ahead ran with (step() reads neither before the joins). own = the player's side has the joiner: the
+// engine drops a 교대 there (Config::drop_swap_on_join), so the action plays. Any other plan (필살 / 퇴각, that 교대) waits for the 합
+// after this one.
+constexpr bool join_plays(int pend,bool own) {return pend==9 && !own;}
+inline int join_command(int pend,bool own,int act) {return join_plays(pend,own)?9:kCmdAct0+(act>=0 && act<kActs?act:2);}
 // The hold at the next gap: the duel's start, else a 필살 / 교대 / 퇴각 asked for during the 합 (not while 자동 plays), else the ride.
 inline int next_hold(bool first,int want,bool autoplay) {
     if(first)return HoldStart;
     return !autoplay && (want==HoldSpecial || want==HoldSwap || want==HoldRetreat)?want:HoldGap;
 }
+// local625 (user 「필살기나 교대 퇴각은 누르면 바로 반응하고 다음행동이 즉시 바뀌어야해」, 「퇴각 확정을 아무리 눌러도 다음행동에 퇴각이 올라가지
+// 않아」): a press of 필살 / 교대 / 퇴각 puts it on the next 합 at once and never takes it off again (local305-624 a second press did, so
+// repeated presses cancelled each other); an action card does. `choices` = what the press can mean now (필살 the engine allows, members
+// to bring in, 1 for 퇴각): with two or more the next hold shows the list, the first one already picked; with one nothing stops.
+struct Press {bool set,list;};
+constexpr Press press_plan(int choices) {return {choices>0,choices>1};}
+// The header's next 합 (duel_window_font MNow5 + plan - 1): 0 the action kept, 1 필살기, 2 급소, 3 교대, 4 퇴각, 5 자동.
+constexpr int plan_view(int pend,bool autoplay) {return autoplay?5:pend==7?2:plan_special(pend)?1:pend==9?3:plan_retreat(pend)?4:0;}
+// local625 (user 「승리모션 좋은데 카메라 줌아웃 조금만해서 덜답답하게」): the end scene's camera this much farther from the winner, back
+// along its own view (depth: the winner along the view, 0 = leave the shot).
+constexpr float kEndWide=1.3f;
+constexpr float end_pull(float depth) {return depth>=150.0f && depth<=3000.0f?depth*(kEndWide-1.0f):0.0f;}
 // Strip buttons. 필살: 0 off, 1 on (a 필살 the engine allows now), 2 pending. 교대: 0 no member, 1 on, 2 pending, 3 the side's
 // 교대 used (local305 Config::swap_limit 1).
 inline int special_button(bool any_legal,int pend) {return plan_special(pend)?2:any_legal?1:0;}
@@ -182,6 +204,7 @@ inline int retreat_button(int swap_state,bool legal,int pend) {
 // local306 status line under the strip: the critical's charge (San11 0x5072A0: a stance other than 일격 중시 needs 6 cycles without
 // a critical, a stance change or a switch; 일격 중시 always rolls one) as 0-5 of 6, 6 = ready; the guard timers 0-15.
 inline int crit_view(int stance,int charge) {return stance==3 || charge>=6?6:charge<0?0:charge;}
+constexpr int kCritHidden=7;   // rps: the stances' critical charge is gone, the status line shows only the guard timers
 inline int guard_view(int guard) {return guard<0?0:guard>15?15:guard;}
 // The first pair's entry cut (local301, user 「진입 무력차 데미지는 첫무장 대결에 한해서 … 데미지 약하게」): 3747A0 starts the weaker of
 // the two duelists at its HP minus the 무력 gap (231770(무장,1,0xFFF) each); the relay takes kEntryDen-th of the gap (rounded up),
@@ -197,6 +220,151 @@ inline int trait_power(int e1e,bool has1f,int age) {const int v=e1e+(has1f?age_s
 // dealt damage 회심 (1) and a 합 nobody attacked 막음 on both sides (2). Presentation (user 2026-11-22 「3. 4 둘다 A」): 급소 that dealt
 // damage plays as 반격 (3: 37A820 picks state 0xE, the code-3 side strikes) with 0 on the other side; 견수 shows 막음 on its own side
 // only (the other side's swing is stopped). Contract kept: a side with 2 or 3 means the other side dealt 0 (one side acts per special).
+// Action poses (user 2026-12-11 「지금은 공격중시 방어중시 투지중시 일격중시 넷다 모션이 똑같아서 조작감이 없거든」, local545 막기 seen in
+// game; rps 2026-12-11): the person motion the original asks for on a duelist in a 합, replaced by the action that side played. Ids are
+// the original's person motion ids (duel slot requests -> KIDSSystemResource 285cb0c3 pools, tools/motion duel-map); every replacement
+// is an id the original duel never asks for, 60 frames like the id it replaces, kept on the same side (the lower id of a pair is side
+// 0's). local545 confirmed 31 (막기) on the player's seat; the others are logged at each fire.
+//   빠른 공격: attack 13 / 15 -> 단타 12 / 14
+//   강한 공격: the original's own swing 13 / 15 (크게 휘두르기), nothing swapped
+//   수비: 막기 31 / 33
+//   반격: its 회피 avoided a 공격 -> 단타 12 / 14 (the strike back); else dodge 34 / 36
+//   기세: 48 (손을 위로, 120 frames: the 합 shows its first second); hit while gathering -> the hit reaction 35 / 37
+//   local615 game run (user 「동작이 지멋대로」, 「기모으기 눌러도 필살기 모션나가고」): a 합 is one request a seat and about 60 frames, the
+//   next 합's stance request (9 / 11) cuts whatever is longer, and 21 has only the 3-entry pool (not every weapon). So 21 (150 frames)
+//   and 26 (150) are out, and no action but 강한 공격 lets the original swing through.
+// local616 game run (user 「무기에 따라서 정말 달라지는거같네 장비는 뭐 아무행동도 안해버리네 장팔사모 무기때문인가?」): the person motion
+// sets are 25 lists (KIDSSystemResource 2082ad97; the model's set number 0..24 at model +0x40 -> +0x14: 관우 1, 장비 2, 조운 3, 조인 12,
+// plain officers 23 in the local617 log). 12 sets hold only the 21 ids the original duel asks for; the ids it never asks for (단타 12 /
+// 14, 막기 31 / 33, 회피 34 / 36, 48 ...) are in the other 13, so 장비 played nothing. Two tables since local618:
+//   bound (user 「자료 고쳐서 묶고」: tools/motion/duelbind.py gives all 25 sets the nodes of kBindIds; the installer puts the
+//   records in, native_duel_manual motion_bound() reads the index). local619 (user 「회피를 빠르게하고 반격이 일찍 나오면」, 「강한공격도
+//   너무늦어서」, 「일부 무기는 강한휘두르기 준비할때 어디로 가서 안보이더라」, 「기모으기에 이 파란색 이펙트를 넘겨주고 기세 모션을 빼고
+//   … 말만 타고 달리는게」): 16 / 17, 40, 44 / 45 are new nodes with retimed copies of the original clips
+//     빠른 공격: attack 13 / 15 -> 단타 12 / 14
+//     강한 공격: attack -> 16 / 17 (the set's own 길게 썰기 27 / 29, wind-up 20 frames, strike at 44)
+//     수비: any request with no damage taken -> 막기 31 / 33
+//     반격: after its 회피 avoided a 공격, or poking a 기세 -> 40 (회피반격 26 retimed: dodge 28, counter 50), the right-hand rider
+//       41 (its dodge 36 then its strike 14, counter 49); else dodge 34 / 36
+//     기세: 44 / 45 (손을 위로 48 with the gathering effects of 21 for the whole clip); hit (not a poke) -> 피격 39 / 43
+//     교대 (act 5, no action): the riding stance 9 / 11; hit -> 39 / 43. A 강한 공격 cut on its wind-up -> 39 / 43
+//   not bound (a game update put the index back, another mod's index) - only ids of all 25 sets (local617):
+//     빠른 공격 the original's swing; 강한 공격 27 / 29; 수비, 회피 35 / 37; 반격 after its 회피 the swing; 기세 49, hit -> 39 / 43
+constexpr int kPoseAttack0=13,kPoseAttack1=15,kPoseReact0=35,kPoseReact1=37,kPoseHeavyB0=16,kPoseHeavyB1=17,kPoseCounter=40,kPoseCounter1=41,kPoseFocus0=44,kPoseFocus1=45;
+constexpr int kPoseHeavy0=27,kPoseHeavy1=29,kPoseHit0=39,kPoseHit1=43,kPoseFocusAll=49,kPoseStance0=9,kPoseStance1=11;
+constexpr int kBindIds[]={12,14,31,33,34,36,16,17,40,41,44,45};   // tools/motion/duelbind.py WANT (duelbind --check compares)
+constexpr unsigned kBindKtid=0x2082AD97u,kBindBank=30,kBindRecord=15157;   // the bound index entry: bank and record size (duelbind --check)
+constexpr int kActIdle=5;   // s11::ActIdle: a 교대 합, no action
+inline bool pose_known(int id) {return id==kPoseAttack0 || id==kPoseAttack1 || id==kPoseReact0 || id==kPoseReact1;}
+inline int pose_side(int id) {return id==kPoseAttack1 || id==kPoseReact1?1:0;}
+// foe: the other side's action (-1 unknown); cut: this side's 강한 공격 was cut by a strike on its wind-up.
+// local620 (game run, bound): a 반격 that pokes a 기세 swings (40 / 41) and the 기세 keeps gathering; a hit 기세 / 교대 and a cut
+// 강한 공격 take the hit as 피격 39 / 43 (35 is a dodge clip in 7 sets), not their own swing; the right-hand rider's 회피반격 is 41.
+inline int act_pose(int act,int id,bool hurt,bool dodged=false,bool bound=true,int foe=-1,bool cut=false) {
+    const bool attack=id==kPoseAttack0 || id==kPoseAttack1,react=id==kPoseReact0 || id==kPoseReact1;
+    if(!attack && !react)return -1;
+    const int side=pose_side(id);
+    if(bound) {
+        const int hit=side?kPoseHit1:kPoseHit0;
+        if(act==5)return hurt?hit:side?kPoseStance1:kPoseStance0;
+        if(act==4)return hurt && foe!=3?hit:side?kPoseFocus1:kPoseFocus0;
+        if(act==1 && cut && hurt)return hit;
+        if(hurt && react)return -1;
+        if(act==0)return attack?(side?14:12):-1;
+        if(act==1)return attack?(side?kPoseHeavyB1:kPoseHeavyB0):-1;
+        if(act==2)return side?33:31;
+        if(act==3)return dodged || foe==4?(side?kPoseCounter1:kPoseCounter):(side?36:34);
+        return -1;
+    }
+    if(hurt && react)return -1;
+    if(act==5)return hurt?(side?kPoseReact1:kPoseReact0):side?kPoseStance1:kPoseStance0;   // 교대: no action (hurt: attack here)
+    if(act==0)return -1;
+    if(act==1)return attack?(side?kPoseHeavy1:kPoseHeavy0):-1;
+    if(act==2)return attack?(side?kPoseReact1:kPoseReact0):-1;
+    if(act==3)return dodged?(react?(side?kPoseAttack1:kPoseAttack0):-1):attack?(side?kPoseReact1:kPoseReact0):-1;
+    if(act==4)return hurt?(attack?(side?kPoseHit1:kPoseHit0):-1):kPoseFocusAll;
+    return -1;
+}
+// Round stretch (local618, user 「모든 동작이 짧아진탓인지 소리는 들리는데 모션은 안보이고 … 너무 짧게 잡은거같아 동작을 좀 늘리거나」):
+// the original 합 (state 0xB, 377350) runs its timer 0 -> 60 a second, hits once at 30 (flag +0x4BC) and ends at 60; no other timer
+// mark. Both seats' requests start at frame 0 and its own swing 13 / 15 strikes at frame 28 of 60. The long clips strike far later
+// (tools/motion, rotation speed of the clips, frames at 60 a second): 21 at 98 of 150, 26 dodges about 80 and counters at 108 of
+// 150, 27 / 29 at 68 of 120; 48 / 49 raise the weapon by 40 and hold it to about 84. So a 합 with one of them is planned: both clips
+// meet at the later contact frame (the earlier clip starts late; its rider keeps the riding stance 9 / 11, a 기세 its raised weapon,
+// until then), the state timer waits at kPoseHoldPre until the hit is due and at kPoseHoldPost until the longer clip is through.
+// A 합 of short clips only is not planned (the original's second).
+struct PoseTime {int contact,hit,end,len;};   // contact: where it meets the other side's clip (-1: none); hit: where the scene's hit belongs; end: its last moving frame; len: the clip's frames (it starts over there; 0 = a loop that may run on)
+inline PoseTime pose_time(int id) {
+    switch(id) {
+    case kPoseHeavyB0:case kPoseHeavyB1:return {44,44,62,96};   // local623: 96 frames in every weapon series (duelbind HEAVY_LEN)
+    case kPoseCounter:return {28,50,74,92};
+    case kPoseCounter1:return {14,49,70,82};
+    case kPoseHeavy0:case kPoseHeavy1:return {68,68,86,80};
+    case kPoseStance0:case kPoseStance1:return {-1,0,58,0};
+    case kPoseFocus0:case kPoseFocus1:case kPoseFocusAll:return {-1,0,84,120};
+    // 피격 39 / 43 recoils on its first frames (the bones turn fastest at 2..5 of 60): it starts when the strike lands (local621, user
+    // 「강공 때리기도전에 피격모션이 재생돼」, 「강공에 맞는 피격모션이 묘하게 느려서」)
+    case kPoseHit0:case kPoseHit1:return {2,2,40,60};
+    case 31:case 33:return {20,20,36,60};
+    case 34:case 36:return {14,14,58,60};
+    default:return {28,28,58,60};   // the original's pair: swing 13 / 15 and the stopped side 35 / 37 start together
+    }
+}
+inline bool pose_is_hit(int id) {return id==kPoseHit0 || id==kPoseHit1;}
+// One play a clip (local621, user 「프레임이 남으면 행동을 반복해버려. 딱 한번만 재생되게」): the game starts a person clip over when it
+// ends, so a 60-frame swing shows one and a half times in a 90-frame 합. The frames of the clips a duel scene shows (tools/motion,
+// the shortest of the weapon series); 0 = not a clip to end (the riding stance 9 / 11 runs on, a fall 46 / 47 stays down, unknown ids).
+// kPoseOnceLead frames before that the rider goes back to the riding stance.
+constexpr int kPoseOnceLead=3;
+inline int pose_len(int id) {
+    switch(id) {
+    case 12:case 13:case 14:case 15:case 31:case 33:case 34:case 35:case 36:case 37:case kPoseHit0:case kPoseHit1:return 60;
+    case kPoseHeavyB0:case kPoseHeavyB1:return 96;   // local621 ended it at 55 (the short series): the long one lost its follow-through and effects
+    case kPoseHeavy0:case kPoseHeavy1:return 80;
+    case kPoseCounter:return 92;
+    case kPoseCounter1:return 82;
+    case kPoseFocus0:case kPoseFocus1:case 48:case kPoseFocusAll:return 120;
+    // local624: the whole clip list of the 25 sets, the shortest series each (tools/motion/duelbind.py --check compares this table with
+    // the game's clips). 19 (필살 of the left seat) was missing: its swing began again. 46 / 47 (the falls) and the end scene's stay 0.
+    case 20:case 21:case 24:case 25:case 26:case 28:return 150;
+    case 19:case 23:return 180;
+    case 18:case 22:return 240;
+    case 30:case 32:case 38:case 42:return 60;
+    default:return 0;
+    }
+}
+constexpr int kPosePlain=40,kPoseDelayMin=12,kPoseSlack=6,kPoseEndMin=90,kPoseEndCap=190,kPoseHit=30,kPoseEnd=60;
+constexpr float kPoseHoldPre=20.0f,kPoseHoldPost=50.0f;
+struct RoundPlan {bool on;int delay[2],hit,end;};
+inline RoundPlan pose_plan(const int id[2]) {
+    RoundPlan p{false,{0,0},kPoseHit,kPoseEnd};
+    const PoseTime t[2]={pose_time(id[0]),pose_time(id[1])};
+    const int meet=t[0].contact>t[1].contact?t[0].contact:t[1].contact;
+    int delay[2]={0,0},hit=kPoseHit,through=0;
+    for(int s=0;s<2;++s) {
+        if((meet>kPosePlain || pose_is_hit(id[s])) && t[s].contact>=0 && meet-t[s].contact>=kPoseDelayMin)delay[s]=meet-t[s].contact;
+        if(delay[s]+t[s].hit>hit)hit=delay[s]+t[s].hit;
+        if(delay[s]+t[s].end>through)through=delay[s]+t[s].end;
+    }
+    int end=hit+(kPoseEnd-kPoseHit)>through?hit+(kPoseEnd-kPoseHit):through;
+    if(end>kPoseEndCap)end=kPoseEndCap;
+    if(!delay[0] && !delay[1] && meet<=kPosePlain && end<=kPoseEnd+kPoseSlack)return p;
+    if(end<kPoseEndMin)end=kPoseEndMin;   // a planned 합 keeps the pace the user found right (local618 「조금 느려진게 적당히」)
+    p.on=true;p.delay[0]=delay[0];p.delay[1]=delay[1];p.hit=hit<end-(kPoseEnd-kPoseHit)?hit:end-(kPoseEnd-kPoseHit);p.end=end;
+    return p;
+}
+// What a rider whose clip starts late shows until then: a 기세 its raised weapon (it is hit while gathering), anyone else the riding stance.
+inline int pose_meanwhile(int act,int id,bool bound) {return act==4?(bound?(pose_side(id)?kPoseFocus1:kPoseFocus0):kPoseFocusAll):pose_side(id)?kPoseStance1:kPoseStance0;}
+// The state timer to keep after this tick: elapsed = the 합's own frames (the timer's steps added up), timer = +0x4B0 as the tick left
+// it. It waits at a mark while running on from here would bring the hit (the end) before the plan's frame. Unplanned or outside the
+// marks the timer is the original's; a hitch that jumps a mark is not pulled back over the hit.
+inline float pose_timer(const RoundPlan &p,float elapsed,float timer) {
+    if(!p.on)return timer;
+    const float hit=static_cast<float>(kPoseHit),end=static_cast<float>(kPoseEnd);
+    if(timer>=kPoseHoldPre && timer<hit && elapsed+(hit-timer)<static_cast<float>(p.hit))return kPoseHoldPre;
+    if(timer>=kPoseHoldPost && timer<end && elapsed+(end-timer)<static_cast<float>(p.end))return kPoseHoldPost;
+    return timer;
+}
 inline void special_codes(const int special[2],const int damage[2],int code[2]) {
     for(int s=0;s<2;++s) {
         const int o=1-s;
@@ -403,6 +571,49 @@ inline FormSpot form_spot(unsigned n_player,unsigned n_enemy,bool enemy,unsigned
     return enemy?f.e[r]:f.p[r];
 }
 inline const CcView &form_cam(unsigned n_player,unsigned n_enemy) {return kForm[form_clamp(n_player)][form_clamp(n_enemy)].cam;}
+// local622 (user 「일기토 끝났을때 이긴팀 난입한 무장들 모두 보여야하는데 지금은 마지막 무장만 보이는거같아」): in the end scene the
+// winner's waiting riders (those who came in) close in from their formation spots (450..800 behind) to its flanks: place 0 on one
+// side, place 1 on the other, a little behind, in the winner's own heading (ahead along it, out to its (cos h, -sin h) side).
+constexpr FormSpot kEndSpot[2]={{-150.0f,180.0f},{-150.0f,-180.0f}};
+inline FormSpot end_spot(unsigned k) {return kEndSpot[k>1u?1u:k];}
+// local622 (user 「교대버튼 누르면 카메라 줌을 조금만 땡겨서 아군 무장들이 다보이게끔」): while the 교대 list is up the shot is kCcSwapWide
+// farther and aims back along the travel by half the farthest waiting rider of the player's side on stage (riders that have not come
+// in stay out of the scene: only those who came in can be switched to). 0 with nobody waiting.
+constexpr float kCcSwapWide=1.3f;
+inline float cc_swap_back(unsigned n_player,unsigned n_enemy) {
+    float back=0.0f;   // (not `far`: a Windows header macro)
+    for(unsigned k=0;k+1u<(n_player>3u?3u:n_player);++k){const float a=form_spot(n_player,n_enemy,false,k).ahead;if(a<back)back=a;}
+    return back*0.5f;
+}
+// local622 (user 「너무 사망과 포로가 많아지면 좀 그래」 → 「추천안대로」): the original rolls death and capture only for a loser at 0 HP
+// (375340 / 376540: +0xF1 == 0), and a 5-round original duel mostly ends on points, while about 90 % of the relay duels end at 0.
+// So a relay duel settles a loser that was not finished by a 필살 at 1 HP (the injury, the unit's 사기 and the record stay; no
+// death, no capture roll). The winner must be above 1 (3747A0 picks the winner by end HP); at 1 the loser stays at 0.
+inline bool spare_loser(int loser_hp,int winner_hp,bool special_finish) {return loser_hp==0 && winner_hp>1 && !special_finish;}
+// local623 (user 「일격 자체 빈도를 줄일수는 없나? 연속일기토한 무장들이 너무 자주 일격에 당하는거같아 … 일격조건도 그대로 두는데 일격 빈도를
+// 좀 조절하자」, 「일격에의한 사망, 포로 굴림을 원작에비해 1/10로 줄여줘 그래야 릴레이 일기토 의미가 사니까」): a duel shown as a scene keeps
+// an 일격 the original rolled one time in kOneHitKeepOf (the original roll is a hash of the two 무력 and two world counters, so one
+// pair gets the same answer again and again). The others go on as a duel without 일격 (a relay duel). The 일격 that stays is the
+// original scene with its own death / capture rolls. h: any number that differs from duel to duel.
+constexpr unsigned kOneHitKeepOf=10;
+// local624 (user 「일기토에서 졌다고 28로 시작하는건 말도안돼.. 90이나 70 이정도 선에서 움직이도록해야 수싸움이있지. 원작 일기토 체력조건을
+// 조금 완화해봐」, 「일기토 패배후 90 두번패배후 80 세번패배후 70」, 「패배횟수를 세이브에 남기면 안되고.. 원작에서 일기토 패배후 처리하는걸 우리
+// 릴레이 일기토에 맞게 체력을 조정하는거야」): a relay duel starts at the duel HP +0xF1, 70 at least. The original leaves the HP a duel
+// ended on in +0xF1 (a loser's is 0 or 1); after the relay's results it is at least 10 under the start instead, 70 at least. No record
+// of its own: +0xF1 is the original's, saved by the original, and the 순 recovery 2E9820 gives it back as before.
+constexpr int kStartHpMin=70,kDuelCost=10;
+inline int start_hp(int f1) {return f1<kStartHpMin?kStartHpMin:f1>100?100:f1;}
+inline int after_hp(int f1,int left) {   // f1: +0xF1 before the duel, left: what the original wrote
+    const int floor=start_hp(start_hp(f1)-kDuelCost);
+    return left>floor?start_hp(left):floor;
+}
+// 급소 plays the original 반격 scene (state 0xE), whose strike 27 / 29 is 80 or 120 frames by the weapon series. The even clip 16 / 17
+// (96 frames) starts kPoseLateHeavy frames later, so it lands on the same frame 68.
+constexpr float kPoseLateHeavy=24.0f;
+inline bool onehit_keep(unsigned h) {
+    h^=h>>16;h*=0x7FEB352Du;h^=h>>15;h*=0x846CA68Bu;h^=h>>16;
+    return h%kOneHitKeepOf==0u;
+}
 constexpr float kCcSmooth=0.3f,kCcDistMax=4000.0f,kCcWiden=1.25f,kCcSnap=600.0f;
 inline void cc_offset(float ux,float uz,float side,float azim,float pitch,float o[3]) {   // target -> eye, unit
     const float h=std::cos(pitch),b=-std::cos(azim),s=std::sin(azim)*side;

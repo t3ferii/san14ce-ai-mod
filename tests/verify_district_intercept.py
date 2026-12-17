@@ -1,8 +1,9 @@
+import sys as _s14sys;_s14sys.path.insert(0,str(__import__('pathlib').Path(__file__).resolve().parents[1]/'tools'));from san14_paths import GAME,RUNTIME  # layout-sep 2026-12-11
 import sys as _s, os as _o; _s.path.insert(0, _o.path.dirname(_o.path.abspath(__file__))); import ga_expand  # user 2026-11-05 patch resilience: sources spell addresses as GA(GA_x)
 """Current-build caller/ABI checks for the existing dispatcher policy gate."""
 from pathlib import Path
 import hashlib,json,struct
-P=Path(__file__).resolve().parents[1];ROOT=P.parent
+P=Path(__file__).resolve().parents[1];ROOT=GAME
 raw=(P/'build/ui_native_analysis/editor83_b25953386/game.exe.unpacked.exe').read_bytes()
 sha=lambda b:hashlib.sha256(b).hexdigest()
 assert sha(raw)=='1a4a447d14e68c40ad2a5107c29c7341c10eee8fc297a7b35032900c341dbcaa'

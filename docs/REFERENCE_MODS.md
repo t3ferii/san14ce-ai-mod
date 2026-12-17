@@ -17,6 +17,7 @@
 | 버튼·열·탭·마우스 설명·개성 표시 | [게임 화면](references/UI.md) | traits9ui/list·TraitHover·관계 탭 패키지 |
 | 명품창고·분배·저장·시나리오 | [데이터·저장](references/STORAGE.md) | schema·treasuresync·LWC·파일 맵 |
 | DLL 로더·후킹 충돌·업데이트·안개 | [로더·빌드](references/COMPATIBILITY.md) | gamebuild·패치 가드·안개 패키지 |
+| 갤 모드 4종 함께 쓰기(sam14·통합패치·기색·계절맵)·이어 붙이기·같은 기능 선택 | [갤 모드 호환 2026-12-10](references/gallery_compat_20261210.md) | `reference_mod/gallery_mods_20261210`, `tools/compat/gallery_sites.py`, Layout `chain_rules`·`compat_choices` |
 
 필요할 때만 원본 줄을 찾아본다. 게임 폴더에서:
 

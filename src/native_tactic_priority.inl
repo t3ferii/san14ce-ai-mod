@@ -15,6 +15,7 @@
 #include "tactic_priority_profile.h"
 #include "tactic_priority_io.h"
 #include "trait_hover_profile.h"   // pure tactic text tables shared with trait_hover (mouse-over text of the grid tiles)
+#include "pick_window.h"           // when a window of the game covers this screen (습득 button)
 #include "sortie_screen_bridge.h"  // another feature on this screen (ambush toggle) plugs into these three hooks
 #include <map>
 namespace tactic_priority {

@@ -30,6 +30,7 @@ static bool apply(Obj persons,int *block);               // true = 37AA90 handle
 static bool record(Obj a,Obj b,unsigned kind,int fate);  // true = 37BA10 handled (renamed to the final pair, or dropped)
 static bool injury_skip(Obj person);     // local308: true = leave out 37AD40's loser injury (37B016) in the relay's result calls
 static bool rider_hidden(Obj person);    // an extra of a relay scene the engine has not brought in yet
+static int end_winner();                 // the seat side that won a settled relay duel (-1 none)
 static bool bar_want(Obj who[2][2],int hp[2][2],bool show[2][2]); // true = a relay scene's waiting bars ([row][side], row 0 the most HP)
 static void owner_released();            // bar_release took every pane of the owner (the relay window too)
 static void scene_close(Obj manager);    // day close
@@ -47,6 +48,8 @@ static void cc_after(Obj manager);
 static void cc_frame(Obj manager);
 static bool cc_owns(Obj manager);
 }
+#include "compat_gallery.h"
+#include "compat_report.h"
 namespace duel_multi {
 static const unsigned kPoolCall=GA(GA_1C6B0F),kTickCall=GA(GA_44DF40),kCloseCall=GA(GA_44AEAF),kEntryCall=GA(GA_2CE966);
 static const unsigned kPoolInit=GA(GA_1C46E0),kTick=GA(GA_37D600),kClose=GA(GA_37D040),kEntry=GA(GA_376020);
@@ -146,6 +149,10 @@ static unsigned row_of[2];              // arg row of side 0 / 1 (slot +0xA4)
 static bool hooks_all;                  // round, effect and record hooks all published (the relay settlement needs them)
 static bool damage_hooked,onehit_hooked,injury_hooked;
 static unsigned damage_logs,onehit_logs;
+#ifndef NO_RUNTIME_LOG
+static int mute_last[2][2]={{-1,-1},{-1,-1}};static unsigned mute_logs;
+#endif
+static volatile DWORD scene_thread;static unsigned scene_entries;   // local623: inside the scene entry 376020 (its 3747A0 call), entries so far
 // local292: the extras' delayed actions (a short queue per rider of due frame and action, see riders_step)
 struct ActQ {unsigned due[8];int act[8];unsigned head,count;int last_src;unsigned last_from;};
 static ActQ act_q[2][2];               // [rank][side]
@@ -155,6 +162,7 @@ static const unsigned kActDelay[2]={18,10};   // frames late in the rounds: the 
 struct Rider {float x,z;bool ready;};
 static Rider riders[2][2];               // [rank][side]
 static bool fallen[2][2],eye_known,main_known,axis_known,lane_locked,round_locked,travel_known,travel_turned;
+static bool end_logged[2][2];            // local622: duel_multi_end_spot logged for the rider (a scene)
 static bool rider_away[2][2];             // relay scene: kept off stage last frame (duel_manual::rider_hidden)
 static float axis_u[2]={1.0f,0.0f},axis_p[2]={0.0f,1.0f},round_d[2]={1.0f,0.0f},last_eye[3],last_main[2][2];
 static float travel_acc[2],travel_f[2]={0.0f,1.0f};   // local287: the enemy duelist's travel in the rounds (smoothed steps)
@@ -214,6 +222,42 @@ static void put32(Obj p,unsigned off,unsigned v) {*reinterpret_cast<unsigned *>(
 static void putptr(Obj p,unsigned off,Obj v) {*reinterpret_cast<Obj *>(p+off)=v;}
 static bool call_to(unsigned site,unsigned target) {
     return site && target && image[site]==0xE8 && site+5+*reinterpret_cast<int *>(image+site+1)==target;
+}
+// compat1210 (user 2026-12-10 「상대모드에 훅을 걸어서 … 충돌부분만 동시에 돌아가게」, only when detected): the integrated patch's 19번
+// FPS120 owns the same duel-update CALL 44DF40 (its 60 Hz cap during duels). SAN14_FPS120Late.dll writes its call target at module
+// start or, with IC installed, right after the IC check, and gives up when it finds another target there. With FPS120 on, this row
+// installs late (split_foreign_late_row), waits for that target and calls through it (tick_next); FPS120 keeps its cap, we keep the
+// relay duels. FPS120 off / not installed: original behaviour (tick calls 37D600 directly).
+typedef void (__fastcall *TickFn)(Obj,unsigned long long);
+static TickFn tick_next;
+static const unsigned kFps120WaitMs=15000;
+static bool fps120_code(const void *target) {   // the call target lies in the FPS120 body or its late part
+    HMODULE m=nullptr;
+    if(!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,static_cast<const wchar_t *>(target),&m) || !m)
+        return false;
+    wchar_t path[MAX_PATH];
+    const DWORD n=GetModuleFileNameW(m,path,MAX_PATH);
+    if(!n || n>=MAX_PATH)return false;
+    const wchar_t *name=wcsrchr(path,L'\\');name=name?name+1:path;
+    return !_wcsicmp(name,L"SAN14_FPS120.dll") || !_wcsicmp(name,L"SAN14_FPS120Late.dll");
+}
+// Waits (on the late worker) for FPS120's target at 44DF40 and adopts it; true when the site may be hooked.
+static bool adopt_fps120_tick() {
+    tick_next=nullptr;
+    if(!compat_gallery::fps120_on())return call_to(kTickCall,kTick);
+    const ULONGLONG start=GetTickCount64();
+    while(call_to(kTickCall,kTick) && GetTickCount64()-start<kFps120WaitMs)Sleep(250);
+    if(call_to(kTickCall,kTick)) {   // FPS120 left the duel CALL alone (its duel cap off): plain install
+        compat_report::add_chain(L"duel_multi",kTickCall,false,L"FPS120이 일기토 자리를 안 걸어 원래대로 걸음",L"SAN14_FPS120Late.dll");
+        return true;
+    }
+    if(image[kTickCall]!=0xE8)return false;
+    Obj target=image+kTickCall+5+*reinterpret_cast<int *>(image+kTickCall+1);
+    if(!fps120_code(target)) {log_event("duel_multi_tick_foreign",kTickCall,0,0);return false;}
+    tick_next=reinterpret_cast<TickFn>(target);
+    compat_report::add_chain(L"duel_multi",kTickCall,true,L"FPS120 일기토 60프레임 훅 위에 이어 붙임",L"SAN14_FPS120.dll");
+    log_event("duel_multi_tick_chained",kTickCall,static_cast<unsigned>(GetTickCount64()-start),0);
+    return true;
 }
 static unsigned hex_distance(unsigned a,unsigned b) {   // same formula as ccz_bands / combat_v2 hex.h (220-wide offset grid)
     if(a>=kNoHex || b>=kNoHex)return ~0u;
@@ -974,6 +1018,13 @@ static bool riders_step(Obj m) {
                 const float bx=s?axis_u[0]:-axis_u[0],bz=s?axis_u[1]:-axis_u[1];   // away from the other side
                 tx=mx[s]+axis_p[0]*lane+bx*back;tz=mz[s]+axis_p[1]*lane+bz*back;
             }
+            if(relay && state>=0x11 && duel_manual::end_winner()==static_cast<int>(s)) {
+                // local622: the end scene, the winner's side: beside the winner (duel_manual_script end_spot), in its heading
+                const duel_manual_script::FormSpot es=duel_manual_script::end_spot(r==1u && !rider_on_stage(0,s)?0u:r);
+                const float h=flt(orig,0xF0),hx=std::sin(h),hz=std::cos(h);
+                tx=mx[s]+hx*es.ahead+hz*es.out;tz=mz[s]+hz*es.ahead-hx*es.out;
+                if(!end_logged[r][s]){end_logged[r][s]=true;log_event("duel_multi_end_spot",s|(r<<4)|((state&0xFF)<<8),id_of(pointer(mine,0xB0)),as_int(es.out)+100000u);}
+            }
             form_pt[r][s][0]=tx;form_pt[r][s][1]=flt(orig,0xC4);form_pt[r][s][2]=tz;form_ok[r][s]=true;
             Rider &d=riders[r][s];
             // relay scene (duel_manual): an extra the engine has not brought in stays far off and under the ground; when it comes in it
@@ -993,7 +1044,23 @@ static bool riders_step(Obj m) {
             {   // the own duelist's action (always on since v16.6); local292: late in the rounds, the opposite duelist's on a swap
                 const unsigned from=s;
                 int action=static_cast<int>(dword(slot_of(m,from),0x10));
-                if(relay && state>=0xB && state<=0xE)action=action==0x15?0x15:8;   // relay: a waiting member rides beside, no attack
+                // relay: a waiting member rides beside, no attack. local623 (user 「일기토 시작할때 이미 난입무장들 목소리가 들려서 … 1:1
+                // 무장들 목소리를 원작처럼 틀어주고 후에 난입하는 무장들은 목소리 틀지마」): a copied pose plays on the rider's own model, so
+                // the pose's shout comes in the rider's voice (37C0C0 itself calls no voice: the cause is read from the game run, not
+                // from the code). Before the rounds (states under 9: the intro, the challenge, the charge) a rider only stands
+                // (action 0, motion 0) or rides (8 / 0x15 / 0x16). local624: from the end scene (0x11) on it copies its duelist again
+                // (user 「뒤에 무장들도 같이 달리고 모션도 같이 승리모션(기합모션) 따라했는데」; local623 had them stand there too).
+                if(relay) {
+                    if(state>=0xB && state<=0xE)action=action==0x15?0x15:8;
+                    else if(state<9 && action!=8 && action!=0x15 && action!=0x16) {
+#ifndef NO_RUNTIME_LOG
+                        // duel_multi_mute: army side | rank << 4 | state << 8, value the duelist's action the rider did not copy
+                        if(action!=mute_last[r][s] && mute_logs<40u){++mute_logs;log_event("duel_multi_mute",s|(r<<4)|((state&0xFF)<<8),static_cast<unsigned>(action),0);}
+                        mute_last[r][s]=action;
+#endif
+                        action=0;
+                    }
+                }
                 ActQ &q=act_q[r][s];
                 int give=-1;
                 if(!delay_on){q.count=0;give=action;}   // outside the rounds: the same frame, anything still queued is dropped
@@ -1078,7 +1145,7 @@ static void create(Obj manager) {
     }
     if(relay && !picked[0][0] && !picked[0][1] && !picked[1][0] && !picked[1][1])ok=false;
     if(!ok) {log_event("duel_multi_skip",6,pool_calls,0);release_all(3);return;}   // pool still 2 (hook late) or full
-    for(unsigned r=0;r<2;++r)for(unsigned s=0;s<2;++s){riders[r][s].ready=false;fallen[r][s]=false;rider_away[r][s]=false;form_ok[r][s]=false;}
+    for(unsigned r=0;r<2;++r)for(unsigned s=0;s<2;++s){riders[r][s].ready=false;fallen[r][s]=false;rider_away[r][s]=false;form_ok[r][s]=false;end_logged[r][s]=false;}
     snap_seen=duel_manual::snap_serial();
     memset(act_q,0,sizeof act_q);motion_frames=motion_pushes=motion_applies=motion_full=swap_rounds=swap_logs=swap_round=swap_diff=0;
     eye_known=main_known=axis_known=lane_locked=round_locked=travel_known=travel_turned=false;lane_logs=0;
@@ -1257,6 +1324,9 @@ static void zoom_step(Obj manager) {
     zoom_hold_prev=hold_now;
     if(hold_now || hold_end) {zoom_back=0.0f;zoom_fresh=hold_end;return;}
     const bool rounds=state>=9 && state<=0xE;
+    // local625: the end scene of a settled relay duel: farther from the winner along the shot's own view (sc::end_pull), no crane
+    const int winner=state>=0x11?duel_manual::end_winner():-1;
+    const bool end=winner>=0;
     float c[80],f[3]={0.0f,0.0f,0.0f};unsigned vt=0,source=3;
     if(read_cam(c,vt)==0) {
         const float gap=zoom_dist(c,pos),*m=c+60;
@@ -1281,8 +1351,14 @@ static void zoom_step(Obj manager) {
             zoom_depth=depth;
             zoom_note(out_of_range?10u:target>0.0f?8u:9u);
         }
+        else if(end && zoom_fresh) {
+            Obj w=slot_of(manager,static_cast<unsigned>(winner));
+            depth=zoom_clip(c,flt(w,0xC0),flt(w,0xC4),flt(w,0xC8)).w;
+            target=duel_manual_script::end_pull(depth);zoom_depth=0.0f;
+            log_event("duel_multi_end_zoom",state,as_int(depth)+100000u,as_int(target));   // state, the winner's depth + 100000, the pull
+        }
     }
-    if(!rounds) {if(zoom_fresh){zoom_back=0.0f;zoom_fresh=false;}}   // outside the rounds: the pull stays until the next cut, then none
+    if(!rounds && !end) {if(zoom_fresh){zoom_back=0.0f;zoom_fresh=false;}}   // outside the rounds: the pull stays until the next cut, then none
     else if(zoom_fresh && source<3) {zoom_back=target;zoom_fresh=false;}   // a cut hides the change: the new shot's pull
     else if(zoom_fresh) {zoom_back=0.0f;zoom_note(11);}   // the block has not caught up with the cut yet: original until it does
     else target=zoom_back;   // inside a shot the pull stays as it was set at the cut (local295: no easing)
@@ -1297,7 +1373,15 @@ static void zoom_step(Obj manager) {
     bool ground_ok=false;
     const float ground=ground_at(manager,eye[0],eye[2],ground_ok);
     if(!ground_ok)++zoom_ground_miss;
-    else if(eye[1]<ground+kZoomClear){eye[1]=ground+kZoomClear;++zoom_clamps;}
+    else {
+        float clear=kZoomClear;
+        if(end && !crane) {   // a low end shot keeps its own height over the ground (no re-aim follows a lift)
+            bool here=false;
+            const float g0=ground_at(manager,pos[0],pos[2],here);
+            if(here && pos[1]-g0<clear)clear=pos[1]-g0>20.0f?pos[1]-g0:20.0f;
+        }
+        if(eye[1]<ground+clear){eye[1]=ground+clear;++zoom_clamps;}
+    }
     const bool aimed=crane && duel_manual::look_at(eye,aim,rot);
     alignas(16) float rot0[4];   // local299: the original rotation, put back if the aim reads back wrong
     if(aimed)zoom_vslot<void *(__fastcall *)(Obj,float *)>(cam,0x88)(cam,rot0);
@@ -1470,7 +1554,16 @@ static void onehit_note(Obj strong,Obj weak,int result) {
 // The relay settlement (duel_manual::force_onehit) skips the 일격 roll 376CC0 (374901) inside its own 3747A0 call.
 static int __fastcall onehit_hook(Obj strong,Obj weak) { COST_SCOPE("duel_multi::onehit");
     if(duel_manual::force_onehit())return 0;   // the manual gate's settlement test (same thread, inside its call only)
-    const int r=fn<int(__fastcall *)(Obj,Obj)>(kOneHit)(strong,weak);
+    int r=fn<int(__fastcall *)(Obj,Obj)>(kOneHit)(strong,weak);
+    if(r && mod_features.duel_relay && scene_thread==GetCurrentThreadId() && valid(strong) && valid(weak)) {
+        // local623 (duel_manual_script onehit_keep): a duel shown as a scene keeps one 일격 in ten. duel_onehit_thin: army kept | entry
+        // count << 16, value ids strong << 16 | weak
+        Obj w=world(),g=w?pointer(w,0x871E8):nullptr;
+        const unsigned h=id_of(strong)*0x9E3779B1u^id_of(weak)*0x85EBCA6Bu^scene_entries*0xC2B2AE35u^(g?dword(g,0x45C)*31u+dword(g,0x450):0u);
+        const bool keep=duel_manual_script::onehit_keep(h);
+        log_event("duel_onehit_thin",(keep?1u:0u)|((scene_entries&0xFFFFu)<<16),(id_of(strong)<<16)|id_of(weak),0);
+        if(!keep)r=0;
+    }
 #ifndef NO_RUNTIME_LOG
     if(diagnostic_logging && onehit_thread==GetCurrentThreadId() && !onehit_seen && valid(strong) && valid(weak))onehit_note(strong,weak,r);
 #endif
@@ -1488,14 +1581,18 @@ static char __fastcall pool_init(Obj pool,unsigned long long count,Obj allocator
     log_event("duel_multi_pool",asked,static_cast<unsigned>(count),++pool_calls);
     return fn<char(__fastcall *)(Obj,unsigned long long,Obj,unsigned long long)>(kPoolInit)(pool,count,allocator,flag);
 }
+// compat1212-06 (local556 CPU trace: this tick was the largest frame on the scene thread in both turn stalls; user 「수정해」): each
+// part has its own cost row (function_cost CSV), so the original duel tick and our relay parts are told apart in one run.
 static void __fastcall tick(Obj manager,unsigned long long a2) { COST_SCOPE("duel_multi::tick");
-    duel_manual::cc_before(manager);   // local447: the hit once-flags before the tick
-    fn<void(__fastcall *)(Obj,unsigned long long)>(kTick)(manager,a2);
-    duel_manual::cc_after(manager);    // local447: a hit this tick / a running hit-stop (before the riders follow the seats)
-    duel_manual::frame(manager);   // first: a relay scene is decided before create() picks its extras
+    {COST_SCOPE("duel_multi::tick:cc_before");duel_manual::cc_before(manager);}   // local447: the hit once-flags before the tick
+    {COST_SCOPE("duel_multi::tick:original");
+     if(tick_next)tick_next(manager,a2);   // compat1210: through R1 FPS120's duel hook
+     else fn<void(__fastcall *)(Obj,unsigned long long)>(kTick)(manager,a2);}
+    {COST_SCOPE("duel_multi::tick:cc_after");duel_manual::cc_after(manager);}    // local447: a hit this tick / a running hit-stop
+    {COST_SCOPE("duel_multi::tick:relay_frame");duel_manual::frame(manager);}   // first: a relay scene is decided before create() picks its extras
     // Only a relay scene runs this module now (its extras, until they are released).
-    if(alive || duel_manual::scene_on(manager))guarded(manager);
-    duel_manual::cc_frame(manager);    // local447: the combat camera, the last camera write of the tick
+    {COST_SCOPE("duel_multi::tick:extras");if(alive || duel_manual::scene_on(manager))guarded(manager);}
+    {COST_SCOPE("duel_multi::tick:cc_frame");duel_manual::cc_frame(manager);}    // local447: the combat camera, the last camera write
 }
 static void __fastcall close_day(Obj manager) { COST_SCOPE("duel_multi::close_day");
     duel_manual::scene_close(manager);
@@ -1505,10 +1602,12 @@ static void __fastcall close_day(Obj manager) { COST_SCOPE("duel_multi::close_da
 // local276: the only scene entry (2CE966 CALL 376020(manager, 0x40 B argument: +0 / +8 the two duelists)).
 static void __fastcall entry(Obj manager,Obj arg) { COST_SCOPE("duel_multi::entry");
     Obj a=arg?pointer(arg,0):nullptr,b=arg?pointer(arg,8):nullptr;
+    ++scene_entries;scene_thread=GetCurrentThreadId();   // local623: the 일격 roll of this scene's 3747A0 (onehit_hook)
 #ifndef NO_RUNTIME_LOG
     onehit_row=arg?dword(arg,0x1C):0xFFu;onehit_seen=false;++onehit_entries;onehit_thread=GetCurrentThreadId();   // local451 일격 diagnostic
 #endif
     fn<void(__fastcall *)(Obj,Obj)>(kEntry)(manager,arg);
+    scene_thread=0;
 #ifndef NO_RUNTIME_LOG
     onehit_thread=0;
     if(!onehit_seen)log_event("duel_onehit_roll",0xFFu|((onehit_row&0xFF)<<8)|((onehit_entries&0xFFFF)<<16),(id_of(a)<<16)|id_of(b),0);
@@ -1531,7 +1630,8 @@ static CallLink links[4],round_links[3],effect_links[3],damage_link,onehit_link,
 // duel_multi_round_rejected(site mask, resolved, published), duel_multi_chain_rejected(site mask, resolved, published),
 // duel_multi_bar_rejected(site is E8 to 8269A0, Layout handle).
 bool install() {
-    const unsigned mask=(call_to(kPoolCall,kPoolInit)?1u:0u)|(call_to(kTickCall,kTick)?2u:0u)|(call_to(kCloseCall,kClose)?4u:0u)|
+    const bool tick_ok=adopt_fps120_tick();   // compat1210: FPS120's target at 44DF40 counts as the tick call
+    const unsigned mask=(call_to(kPoolCall,kPoolInit)?1u:0u)|(tick_ok?2u:0u)|(call_to(kCloseCall,kClose)?4u:0u)|
                         (call_to(kEntryCall,kEntry)?8u:0u);
     const bool resolved=kSlotInit && kAction && kTiming && kModelSet && kRelease && GA(GA_21462A8) && GA(GA_22BAB0) && GA(GA_22E690);
     if(mask!=15 || !resolved) {log_event("duel_multi_guard_rejected",mask,resolved?1u:0u);return false;}

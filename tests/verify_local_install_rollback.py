@@ -40,9 +40,13 @@ def case(index):
          'before_hashes':hashes,'stage_backup':str(backup)})
     write(g/'SAN14CE_KO.exe',b'fixture original exe')
     write(p/'기능설정.ini',b'[groups]\nconvenience=1\n[diagnostics]\nenabled=1\n')
-    m.P=p;m.G=g;m.ORIGINAL_SHA=sha(b'fixture original exe');m.no_game=lambda:None
+    m.P=p;m.G=g;m.RT=p;m.ORIGINAL_SHA=sha(b'fixture original exe');m.no_game=lambda:None
     return g,p,backup
 
+# s57: the packages and the retired DLLs never share a name. SAN14F_modpack.dll is installed, SAN14_ModPack.dll is removed.
+check(m.NAMES['modpack']=='SAN14F_modpack.dll' and m.EXPORTS['modpack']==['SAN14FeatureDescribe'] and 'modpack' not in m.RETIRED)
+check(m.RETIRED_NAMES=={'SAN14_ModPack.dll','SAN14_Multiplay.dll'} and not m.RETIRED_NAMES&set(m.PACKAGES.values()))
+check(len(set(m.NAMES.values()))==len(m.NAMES) and set(m.PACKAGES)<=set(m.NAMES))
 try:
     g,p,b=case(1);settings=(p/'기능설정.ini').read_bytes()
     m.rollback(SimpleNamespace(version='new'))
@@ -119,6 +123,38 @@ try:
     try:m.rollback(SimpleNamespace(version='new'));raise RuntimeError('removed record accepted without state_version')
     except AssertionError:pass
     check((g/'SAN14_Convenience.dll').read_bytes()==b'new convenience')
+    # layout-sep 2026-12-11: dev checkout outside the game folder (P != RT); the rollback still restores the game and the runtime folder.
+    g,p,b=case(11);dev=root/'dev11'/'AI_TacticsMod';(dev/'build').mkdir(parents=True)
+    shutil.move(str(p/'build/new_installation.json'),str(dev/'build/new_installation.json'));m.P=dev
+    m.rollback(SimpleNamespace(version='new'))
+    check((g/'SAN14_Convenience.dll').read_bytes()==b'old convenience' and m.read(p/'build/input_package/manifest.json')['release_version']=='old')
+    check(m.read(dev/'build/new_installation.json')['status']=='rolled_back_user_report' and not (p/'build/new_installation.json').exists())
+    # 2026-12-11: game reinstalled from Steam, runtime folder empty -> bootstrap_runtime refills it from the dev copy, never overwrites.
+    g=root/'12';rt=g/'AI_TacticsMod';rt.mkdir(parents=True);src=root/'dev12'/'AI_TacticsMod'
+    write(src/'build/input_package/manifest.json',b'{}');write(src/'assets/ccz/ccz_units.bin',b'u');write(src/'data/merit/x.meritbond',b'm')
+    write(src/'data/ai_trace/big.log',b'log');write(src/'data/unified_personnel.ini',b'i');write(src/'기능설정.ini',b'user ini')
+    write(rt/'diagnostics.ini',b'keep');write(src/'diagnostics.ini',b'dev')
+    m.G=g;m.RT=rt
+    check(m.bootstrap_runtime(src) is True and m.read(rt/'backup/input_state.json')=={'installed':False,'installed_sha256':None,'previous_sha256':None,'exe_unchanged':True,'modules':{},'release_version':None,'install_backup':None})
+    check((rt/'기능설정.ini').read_bytes()==b'user ini' and (rt/'assets/ccz/ccz_units.bin').exists() and (rt/'data/merit/x.meritbond').exists() and (rt/'data/unified_personnel.ini').exists())
+    check(not (rt/'data/ai_trace').exists() and (rt/'diagnostics.ini').read_bytes()==b'keep' and m.bootstrap_runtime(src) is False)
+    # 2026-12-16 (refactor1214-57): the "modules to install" list compares code. A relink moves the link times and the PDB record only.
+    def dll(time=1,age=1,code=7,data=9,checksum=0):
+        b=bytearray(0x600); put=lambda at,v:b.__setitem__(slice(at,at+4),v.to_bytes(4,'little'))
+        b[:2]=b'MZ';put(0x3C,0x80);b[0x80:0x84]=b'PE\0\0';b[0x86]=2;b[0x94]=240;opt=0x98;put(0x88,time);put(opt+64,checksum)
+        for at,(va,raw) in zip((opt+240,opt+280),((0x1000,0x200),(0x2000,0x400))):put(at+12,va);put(at+16,0x200);put(at+20,raw)
+        put(opt+112,0x2000);put(opt+116,40);put(opt+160,0x2040);put(opt+164,56)          # export table, two debug rows
+        put(0x404,time);put(0x444,time);put(0x44C,2);put(0x450,32);put(0x458,0x500);put(0x460,time);put(0x468,12)
+        b[0x500:0x504]=b'RSDS';put(0x514,age);b[0x200]=code;b[0x5F0]=data
+        return bytes(b)
+    base=m.code_sha(dll())
+    check(base==m.code_sha(dll(time=0x6A5B04,age=31,checksum=5)) and base!=m.code_sha(dll(code=8)) and base!=m.code_sha(dll(data=8)))
+    check(m.code_sha(b'loader')==sha(b'loader'))
+    m.DIAG=root/'built';m.G=root/'installed'
+    write(m.DIAG/'SAN14_CombatAI.dll',dll(time=2,age=2));write(m.G/'SAN14_CombatAI.dll',dll())
+    write(m.DIAG/'SAN14_CCZ.dll',dll(code=8));write(m.G/'SAN14_CCZ.dll',dll());write(m.DIAG/'SAN14_Host.dll',dll())
+    write(m.DIAG/m.NAMES['retired-modpack'],dll())
+    check(sorted(m.changed_modules())==['ccz','host'])
     print(json.dumps({'status':'local_install_rollback_fixture_passed','checks':checks,'real_game_touched':False}))
 finally:
     assert root.is_relative_to((P/'build/development').resolve()) and root.name.startswith('rollback_fixture_')

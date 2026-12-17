@@ -122,7 +122,7 @@ static void front_cities(bool *front,unsigned *threat) {
             Obj tile=valid(b)?table(0xE270,word(b,0x3A),48399):nullptr;
             const unsigned owner=tile?tile[0x14]:0;
             // The original hostility test 2CC630: an ally, truce partner or vassal (force +0xEA+other / +0x194) is no front.
-            if(owner && owner<=45 && owner!=own && fn<int(__fastcall *)(unsigned,unsigned)>(GA(GA_2CC630))(owner,own)!=0) {front[city]=true;++threat[city];}
+            if(owner && (owner<=45 || compat_ijok::open(own,owner)) && owner!=own && fn<int(__fastcall *)(unsigned,unsigned)>(GA(GA_2CC630))(owner,own)!=0) {front[city]=true;++threat[city];}
         }
     }
 }

@@ -129,13 +129,23 @@ inline unsigned long long hash_expect(unsigned long long reference) {
 // bytes of the reference build): on the known build (and fixtures) this is memcmp, nothing is ignored, so another mod's edit of any byte
 // is seen. Only an UNKNOWN build ignores the relocatable fields (rel32 / RIP displacement, from the reference decode, ga_wild).
 // 0 = unresolved id: never equal.
+// compat1211-24: a late install from the title-screen mod window sets original_view on its thread, so the guards read the bytes this
+// module's own earlier hooks replaced as the game's bytes (patch_journal::original_byte); every other byte is read as it is.
+// view_miss: the first byte a guard found changed during such an install (logged with the refusal: which hook was in the way).
+inline thread_local unsigned char (*original_view)(const unsigned char *)=nullptr;
+inline thread_local const unsigned char *view_miss=nullptr;
+inline int view_cmp(const unsigned char *a,const unsigned char *e,size_t n) {
+    if(!original_view)return memcmp(a,e,n);
+    for(size_t k=0;k<n;++k) {const unsigned char v=original_view(a+k);if(v!=e[k]) {if(!view_miss)view_miss=a+k;return v<e[k]?-1:1;}}
+    return 0;
+}
 inline int mcmp(const unsigned char *code,unsigned id,unsigned off,const void *expected,size_t n) {
     unsigned rv=rva(id);
     if(!rv)return 1;
     const unsigned char *a=code+rv+off,*e=static_cast<const unsigned char *>(expected);
     int b=state().build;
     if(b==0 || (b<0 && !state().game_host)) {
-        int r=memcmp(a,e,n);
+        int r=view_cmp(a,e,n);
 #ifdef GA_EQUIV_DUMP
         dump_bytes("M",rv+off,n,e,r);
 #endif
@@ -145,7 +155,7 @@ inline int mcmp(const unsigned char *code,unsigned id,unsigned off,const void *e
     for(size_t k=0;k<n;++k) {
         unsigned bit=off+static_cast<unsigned>(k);
         if(bit<32 && ((wild>>bit)&1))continue;
-        if(a[k]!=e[k])return a[k]<e[k]?-1:1;
+        {const unsigned char v=original_view?original_view(a+k):a[k];if(v!=e[k]) {if(original_view && !view_miss)view_miss=a+k;return v<e[k]?-1:1;}}
     }
     return 0;
 }
@@ -157,7 +167,7 @@ inline int mcmp_at(const unsigned char *code,unsigned rv,const void *expected,si
     const unsigned char *a=code+rv,*e=static_cast<const unsigned char *>(expected);
     State &s=state();
     if(s.build==0 || (s.build<0 && !s.game_host)) {
-        int r=memcmp(a,e,n);
+        int r=view_cmp(a,e,n);
 #ifdef GA_EQUIV_DUMP
         dump_bytes("A",rv,n,e,r);
 #endif
@@ -175,7 +185,7 @@ inline int mcmp_at(const unsigned char *code,unsigned rv,const void *expected,si
     for(size_t k=0;k<n;++k) {
         unsigned bit=off+static_cast<unsigned>(k);
         if(bit<32 && ((wild>>bit)&1))continue;
-        if(a[k]!=e[k])return a[k]<e[k]?-1:1;
+        {const unsigned char v=original_view?original_view(a+k):a[k];if(v!=e[k]) {if(original_view && !view_miss)view_miss=a+k;return v<e[k]?-1:1;}}
     }
     return 0;
 }

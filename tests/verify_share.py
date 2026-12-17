@@ -1,10 +1,11 @@
 """Run the packaged CMD/Windows PowerShell installers in isolated game folders."""
+import sys as _s14sys;_s14sys.path.insert(0,str(__import__('pathlib').Path(__file__).resolve().parents[1]/'tools'));from san14_paths import GAME as _S14_GAME  # layout-sep 2026-12-11
 from pathlib import Path
 import hashlib,json,shutil,subprocess,tempfile,zipfile
 import configparser
 
 PROJECT=Path(__file__).resolve().parents[1]
-GAME=PROJECT.parent
+GAME=_S14_GAME
 def sha(path):return hashlib.sha256(path.read_bytes()).hexdigest() if path.exists() else None
 baseline={p.name:sha(p) for p in [GAME/'SAN14CE_KO.exe',GAME/'dinput8.dll',GAME/'SAN14_CombatAI.dll',GAME/'SAN14_Convenience.dll',GAME/'D3D11.dll']}
 import sys
@@ -24,6 +25,8 @@ def invoke(game,mode,success=True):
     # v15.10: the installer calls the same manager; packages contain no CMD launchers.
     run=subprocess.run(['powershell.exe','-NoProfile','-ExecutionPolicy','Bypass','-File',str(game/'AI_TacticsMod/관리.ps1'),mode,'-NonInteractive'],cwd=game,capture_output=True,timeout=30)
     check((run.returncode==0)==success,run.stdout.decode('utf-8',errors='replace')+run.stderr.decode('utf-8',errors='replace'))
+def saved_copy(game,name,data):   # a changed file of ours goes to AI_TacticsMod\\backup\\split_* before it is replaced or removed
+    return any(q.read_bytes()==data for q in (game/'AI_TacticsMod/backup').glob('split_*/'+name))
 try:
     for index,provider in enumerate([None,b'fixture original input provider']):
         game=fixture/str(index);game.mkdir()
@@ -111,20 +114,23 @@ try:
             check(sha(asset)==digest,'bad hover text payload preserves installation');asset_payload.write_bytes(data)
         if split:
             check(sha(combat)==combat_hash,'both DLLs installed')
-            combat.unlink();invoke(game,'Apply',False);invoke(game,'Restore',False)
-            check(sha(target)==new_hash,'missing combat module does not remove input DLL');combat.write_bytes(combat_bytes)
-            combat.write_bytes(b'changed combat');invoke(game,'Apply',False);invoke(game,'Restore',False)
-            check(combat.read_bytes()==b'changed combat' and sha(target)==new_hash,'foreign combat module preserved');combat.write_bytes(combat_bytes)
+            # v18.1 (docs/V18_1_FIX.md 1): a missing or changed module of ours no longer stops an update or a removal; it is repaired.
+            def repaired(path,digest):
+                path.unlink();invoke(game,'Apply')
+                check(sha(path)==digest and sha(target)==new_hash and sha(chain)==previous_hash,path.name+': a missing module is put back')
+                path.write_bytes(b'changed '+path.name.encode());invoke(game,'Apply')
+                check(sha(path)==digest and sha(target)==new_hash and saved_copy(game,path.name,b'changed '+path.name.encode()),path.name+': a changed module is backed up and replaced')
+            repaired(combat,combat_hash)
+            combat.write_bytes(b'changed before removal');invoke(game,'Restore')
+            check(not combat.exists() and sha(target)==previous_hash and saved_copy(game,combat.name,b'changed before removal'),'removal backs up a changed module first')
+            invoke(game,'Apply');check(sha(combat)==combat_hash and sha(target)==new_hash and sha(chain)==previous_hash,'apply after that removal')
             combat_payload.write_bytes(b'bad combat payload');invoke(game,'Apply',False)
             check(sha(target)==new_hash and sha(combat)==combat_hash,'bad combat payload leaves installed pair intact');combat_payload.write_bytes(combat_bytes)
             if split.get('loader_only'):
                 convenience=game/'SAN14_Convenience.dll';convenience_payload=game/'AI_TacticsMod/build/input_package/SAN14_Convenience.dll'
                 convenience_bytes=convenience_payload.read_bytes();convenience_hash=sha(convenience_payload)
                 check(sha(convenience)==convenience_hash,'convenience DLL installed separately')
-                convenience.unlink();invoke(game,'Apply',False);invoke(game,'Restore',False)
-                check(sha(target)==new_hash and sha(combat)==combat_hash,'missing convenience leaves other modules intact');convenience.write_bytes(convenience_bytes)
-                convenience.write_bytes(b'foreign convenience');invoke(game,'Apply',False);invoke(game,'Restore',False)
-                check(convenience.read_bytes()==b'foreign convenience','changed convenience preserved');convenience.write_bytes(convenience_bytes)
+                repaired(convenience,convenience_hash);check(sha(combat)==combat_hash,'repairing convenience leaves the other modules intact')
                 convenience_payload.write_bytes(b'bad convenience payload');invoke(game,'Apply',False)
                 check(sha(convenience)==convenience_hash,'bad convenience payload preserves installed module');convenience_payload.write_bytes(convenience_bytes)
         invoke(game,'Apply');check(sha(target)==new_hash and sha(chain)==previous_hash,'repeat apply cannot chain itself')
@@ -145,9 +151,14 @@ try:
                 check((retired.read_bytes() if retired.exists() else None)==contents,'retired text left untouched')
             check(not (game/'AI_TacticsMod/build/input_package'/retired.name).exists(),'retired text absent from package')
         target.write_bytes(b'external change')
-        invoke(game,'Restore',False);check(target.read_bytes()==b'external change','restore refuses external input change')
-        invoke(game,'Apply',False);check(target.read_bytes()==b'external change','apply refuses external input change')
-        target.write_bytes(new);payload.write_bytes(b'corrupt payload')
+        # v18.1: another mod's dinput8.dll written over our loader. Apply chains it; removal gives it back.
+        invoke(game,'Apply');check(sha(target)==new_hash and chain.read_bytes()==b'external change','another input DLL is chained, not lost')
+        invoke(game,'Restore');check(target.read_bytes()==b'external change' and not chain.exists(),'removal gives the other input DLL back')
+        invoke(game,'Apply');target.write_bytes(b'external change 2');invoke(game,'Restore')
+        check(target.read_bytes()==b'external change 2' and not chain.exists(),'removal leaves another input DLL where it is')
+        if provider is None:target.unlink()
+        else:target.write_bytes(provider)
+        invoke(game,'Apply');check(sha(target)==new_hash and sha(chain)==previous_hash,'back to the first installation');payload.write_bytes(b'corrupt payload')
         invoke(game,'Apply',False);check(sha(target)==new_hash,'payload failure leaves installed mod intact');payload.write_bytes(new)
         invoke(game,'Restore');check(sha(target)==previous_hash and not chain.exists(),'restore original provider or absence')
         for name in packaged_manifest.get('assets',{}):
@@ -158,7 +169,7 @@ try:
         check(not json.loads(state.read_text(encoding='utf-8'))['installed'],'restore state recorded')
         invoke(game,'Restore');invoke(game,'Apply')
         # Existing local installation state uses the same schema: exercise update.
-        old=b'fixture previous AI version';target.write_bytes(old)
+        old='SAN14_AI_PreviousInput.dll'.encode('utf-16-le')+b' fixture previous AI version';target.write_bytes(old)   # v18.1: our loader is known by this name inside it
         saved=json.loads(state.read_text(encoding='utf-8'));saved['installed_sha256']=hashlib.sha256(old).hexdigest()
         state.write_text(json.dumps(saved),encoding='utf-8')
         invoke(game,'Apply');check(sha(target)==new_hash and sha(chain)==previous_hash,'previous AI update preserves original provider')
@@ -172,9 +183,11 @@ try:
             invoke(game,'Apply');check(sha(target)==new_hash and sha(convenience)==convenience_hash and sha(chain)==previous_hash,'two-DLL to loader plus two feature DLLs upgrade')
             invoke(game,'Restore');check(sha(target)==previous_hash and not combat.exists() and not convenience.exists(),'upgraded three-DLL release restores original state')
         state.unlink();target.write_bytes(new)
-        invoke(game,'Apply',False);check(not chain.exists() and sha(target)==new_hash,'orphan AI loader cannot be chained into itself')
-        target.unlink();chain.write_bytes(b'existing reserved name')
-        invoke(game,'Apply',False);check(not target.exists() and chain.read_bytes()==b'existing reserved name','reserved chain name is preserved')
+        invoke(game,'Apply');check(not chain.exists() and sha(target)==new_hash,'our loader without a record is not chained into itself')
+        invoke(game,'Restore');check(not target.exists() and not chain.exists(),'nothing is left after that removal')
+        chain.write_bytes(b'existing reserved name')
+        invoke(game,'Apply');check(sha(target)==new_hash and chain.read_bytes()==b'existing reserved name','a kept previous DLL stays chained')
+        invoke(game,'Restore');check(target.read_bytes()==b'existing reserved name' and not chain.exists(),'removal puts it back as the input DLL');target.unlink()
         (game/'SAN14CE_KO.exe').write_bytes(b'unsupported exe')
         invoke(game,'Apply',False);check(not target.exists(),'unsupported executable receives no mod')
     check(all(sha(GAME/name)==digest for name,digest in baseline.items()),'actual local installation unchanged')

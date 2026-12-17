@@ -29,7 +29,7 @@ static bool hostile_city(Obj army, unsigned city) { COST_SCOPE("campaign:hostile
 // local47 no_tribe_target: a castle of a tribe force (46..50) is never a mod target either (the original never lets a
 // non-player force take one, 285DB0).
 static bool tribe_goal(unsigned city) { COST_SCOPE("campaign:tribe_goal");
-    if (!mod_features.no_tribe_target) return false;
+    if (!no_tribe_target_on()) return false;   // compat1210g-19: off while sam14 이민족 모드 runs
     Obj goal=campaign_goal(city);
     Obj force=goal ? fn<Obj(__fastcall *)(Obj)>(GA(GA_22E3E0))(goal) : nullptr;
     if (!valid(force)) return false;

@@ -461,6 +461,38 @@ static void portrait_tests(){
         put(4,2);check(!asset_entry(h.data(),h.size(),20000,7,10,off,len),"newer version refused");put(4,1);
         check(!asset_entry(h.data(),kAssetHead+kAssetRow,20000,7,11,off,len),"table cut short refused");
     }
+    // 2026-12-14 band1214-1: the waiting flag disc from a face kind 10 entry (unpack_entry + disc_from_entry, 128x128 RGBA).
+    {
+        const Size s=size_of(10);std::vector<unsigned char> ze(zp1_size(s));Place pl{};
+        check(build(p,s,ze.data(),ze.size()) && place(p,s,pl),"disc source entry builds");
+        std::vector<unsigned char> raw,disc;
+        check(unpack_entry(ze.data(),ze.size(),raw) && raw.size()==texture_size(s),"unpack_entry reads the raw chunk and the zlib chunk");
+        check(disc_from_entry(ze.data(),ze.size(),disc) && disc.size()==kDisc*kDisc*4,"disc 128x128 RGBA");
+        auto at=[&](unsigned x,unsigned y){return &disc[(y*kDisc+x)*4];};
+        check(at(0,0)[3]==0 && at(kDisc-1,kDisc-1)[3]==0,"outside the circle: clear");
+        check(at(kDisc/2,1)[3]==255 && at(kDisc/2,1)[0]==232 && at(kDisc/2,1)[1]==204,"rim: light ring");
+        const unsigned rx=(pl.x0+4)/4,ry=(pl.y0+pl.bh*pl.scale/2)/4,gx=(pl.x0+pl.bw*pl.scale-8)/4;
+        check(at(rx,ry)[0]==255 && at(rx,ry)[1]==0 && at(rx,ry)[3]==255,"left of the figure: red");
+        check(at(gx,ry)[1]>=250 && at(gx,ry)[0]==0,"right of the figure: green");
+        check(at(kDisc/2,10)[0]==34 && at(kDisc/2,10)[1]==28 && at(kDisc/2,10)[2]==24,"clear portrait part: dark ground");
+        std::vector<unsigned char> bad=ze;bad[16]^=1;
+        check(!disc_from_entry(bad.data(),bad.size(),disc) && disc.empty(),"broken entry: no disc (the old pixel disc stays)");
+        const Size big=size_of(11);std::vector<unsigned char> zb(zp1_size(big));
+        check(build(p,big,zb.data(),zb.size()) && !disc_from_entry(zb.data(),zb.size(),disc),"only the 512x512 face kind 10 makes a disc");
+        // The shipped asset: every kind 1..28 makes a disc (its first chunk is zlib-compressed, unlike the builder's above).
+        FILE *f=nullptr;
+        std::string asset=__FILE__;asset=asset.substr(0,asset.find_last_of("\\/")+1)+"..\\assets\\ccz\\band_portraits.bin";   // run from build\\development
+        if(!fopen_s(&f,asset.c_str(),"rb") && f) {
+            fseek(f,0,SEEK_END);const long n=ftell(f);fseek(f,0,SEEK_SET);std::vector<unsigned char> file(static_cast<size_t>(n));
+            const bool read=fread(file.data(),1,file.size(),f)==file.size();fclose(f);
+            unsigned made=0;
+            for(unsigned k=1;read && k<=28;++k) {
+                unsigned off=0,len=0;
+                if(asset_entry(file.data(),file.size(),file.size(),k,10,off,len) && disc_from_entry(file.data()+off,len,disc) && disc[(64*kDisc+64)*4+3]==255)++made;
+            }
+            check(made==28,"band_portraits.bin: all 28 kinds make a disc");
+        } else check(false,"band_portraits.bin present for the disc check");
+    }
     // The hook: without the portrait flag every call goes to the original with its own bytes.
     using namespace ccz_bands;
     unsigned char bytes[4]={};

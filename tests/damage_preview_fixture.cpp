@@ -34,7 +34,7 @@ static Obj allocate_near(Obj){return nullptr;}
 static void absolute_jump(Obj,void *){}
 static bool prepare_link(CodeLink &,unsigned,unsigned char,Obj){return false;}
 static bool publish_link(CodeLink &){return false;}
-static void log_event(const char *){}
+static void log_event(const char *,unsigned=0,unsigned=0,unsigned=0){}
 // 2026-11-05 user Layout compatibility design 8.3: refresh is registered at its two callers through the hook manager.
 template<class T> static T next_pick(T next,unsigned rva){return next?next:fn<T>(rva);}
 namespace layout_client {

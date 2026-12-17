@@ -15,7 +15,7 @@
 | 전체 함수·호출자 조회 | `AI_TacticsMod/tools/ghidra_full.py`, `AI_TacticsMod/research/ghidra_full/1a4a447d14e68c40/` |
 | 주소별 추가 추출 | `AI_TacticsMod/tools/decomp_cache.py`, `AI_TacticsMod/research/decomp_cache/` |
 | 현재 기준 원작 바이트 | `AI_TacticsMod/build/ui_native_analysis/editor83_b25953386/game.exe.unpacked.exe` |
-| 저장 Ghidra 프로젝트 | `C:\Users\<user>\Documents\Codex\analysis\SAN14CE_KO\1a4a447d14e68c40\SAN14CE_KO.gpr` 및 같은 위치의 `.rep` |
+| 저장 Ghidra 프로젝트 | `C:\SAN14Dev\ghidra\SAN14CE_KO\1a4a447d14e68c40\SAN14CE_KO.gpr` 및 같은 위치의 `.rep` |
 
 주소와 도구의 현행 기준은 [SESSION_RULES §7](SESSION_RULES.md)과 [GHIDRA_PERSISTENT](GHIDRA_PERSISTENT.md)다. 새 게임 패치·도구 변경이 있으면 실제 소유 소스와 해시를 확인하고 위 과거 경로만으로 성공을 가정하지 않는다. 설치된 EXE와 분석 사본의 해시는 구분한다.
 

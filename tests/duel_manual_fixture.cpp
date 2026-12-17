@@ -109,21 +109,21 @@ static void check_plan_list() {
         if(kPlanCost[c]!=(a>=0?s11::kCost[a]:0))cost_ok=false;
         if((plan_special(c) || plan_retreat(c))!=(a>=0))cost_ok=false;
     }
-    ok(cost_ok && kPlanCommands==11 && plan_retreat(kCmdRetreat) && kCmdRetreat==s11::CmdRetreat && s11::command_action(kCmdRetreat)==3,
+    ok(cost_ok && kPlanCommands==17 && plan_act(kCmdAct0) && plan_act(kCmdAct0+4) && !plan_act(kCmdAct0+5) && kCmdAct0==s11::CmdAct0 && plan_retreat(kCmdRetreat) && kCmdRetreat==s11::CmdRetreat && s11::command_action(kCmdRetreat)==3,
        "plan: costs = the engine's kCost by command_action, specials and 퇴각 (local306, action 3) = commands with an action");
     {
         int who=7;
-        FlowInput in;in.stance=1;
-        ok(flow_command(in,who)==1 && who==-1,"flow: no pending command -> the stance kept");
+        FlowInput in;in.act=1;
+        ok(flow_command(in,who)==kCmdAct0+1 && who==-1,"flow: no pending command -> the action kept");
         in.pend=7;ok(flow_command(in,who)==7 && who==-1,"flow: a pending 필살 goes first");
         in.pend=9;in.who=2;ok(flow_command(in,who)==9 && who==2,"flow: a pending 교대 with its member");
         in.autoplay=true;ok(flow_command(in,who)==-1 && who==-1,"flow: 자동 -> the engine's AI, nothing pending is sent");
-        FlowInput bad;bad.stance=5;ok(flow_command(bad,who)==2,"flow: a stance out of range -> 투지 중시");
-        ok(flow_peeks(0,false) && flow_peeks(3,false) && flow_peeks(9,false),"flow: a stance or a 교대 is looked ahead");
+        FlowInput bad;bad.act=7;ok(flow_command(bad,who)==kCmdAct0+2,"flow: an action out of range -> 수비");
+        ok(flow_peeks(kCmdAct0,false) && flow_peeks(kCmdAct0+5,false) && flow_peeks(9,false),"flow: an action or a 교대 is looked ahead");
         ok(!flow_peeks(4,false) && !flow_peeks(8,false) && !flow_peeks(-1,false) && !flow_peeks(1,true),
            "flow: a 필살, 자동 and a join hold's own 합 are not");
-        ok(join_command(0,3)==3 && join_command(2,0)==0 && join_command(9,1)==9 && join_command(1,6)==1,
-           "flow: a join hold's 합 takes the stance chosen in it, a 교대 stays a 교대");
+        ok(join_command(-1,false,3)==kCmdAct0+3 && join_command(9,false,1)==9 && join_command(9,true,1)==kCmdAct0+1 && join_command(4,false,0)==kCmdAct0 && join_command(-1,true,6)==kCmdAct0+2,
+           "local626: a join hold's 합 plays the action or the 교대 chosen in it; on the joiner's side, or with a 필살 / 퇴각 waiting, the action");
         ok(next_hold(true,HoldSwap,true)==HoldStart && next_hold(false,HoldSpecial,false)==HoldSpecial && next_hold(false,HoldSwap,false)==HoldSwap,
            "flow: the start hold first, then a 필살 / 교대 asked for");
         ok(next_hold(false,0,false)==HoldGap && next_hold(false,HoldSpecial,true)==HoldGap && next_hold(false,HoldJoin,false)==HoldGap,
@@ -201,10 +201,11 @@ static void check_plan_list() {
             for(int i=0;i<3;++i){d.side[0].f[i].str=62+12*i;d.side[1].f[i].str=88-9*i;}
             if(seed>200)for(int i=0;i<3;++i){d.side[0].f[i].str=84+4*i;d.side[1].f[i].str=58+5*i;}   // local306: a weaker computer side, so it retreats
             d.cfg.drop_swap_on_join=true;d.cfg.join_cut_den=kEntryDen;d.cfg.swap_limit=1;d.cfg.dmg_num=d.cfg.dmg_den=1;d.cfg.retreat=true;
+            d.cfg.rps=true;   // rps 2026-12-11: the scene plays actions
             s11::start(d,seed);
             for(int k=0;k<30 && !d.finished;++k) {
-                const int a=static_cast<int>((seed+k)%4),b=static_cast<int>((seed*3+k)%4);
-                const int look=k%3==1?s11::CmdSwap:a;
+                const int a=static_cast<int>((seed+k)%6),b=static_cast<int>((seed*3+k)%6);
+                const int look=k%3==1?s11::CmdSwap:kCmdAct0+a;
                 s11::Duel probe=d;
                 if(look==s11::CmdSwap)probe.swap_pick[0]=2;
                 const int cp[2]={look,s11::CmdAi};
@@ -213,7 +214,7 @@ static void check_plan_list() {
                 const int ca[2]={s11::CmdAi,s11::CmdAi};
                 const s11::RoundResult ar=s11::step(alt,ca);
                 if(ar.side[0].join_in!=pr.side[0].join_in || ar.side[1].join_in!=pr.side[1].join_in)++ai_differs;
-                const int real=join_command(look,b);
+                const int real=join_command((seed+k)%2?9:-1,false,b);   // local626: the hold may change between an action and a 교대
                 if(real==s11::CmdSwap)d.swap_pick[0]=2;
                 const int cr[2]={real,s11::CmdAi};
                 const s11::RoundResult rr=s11::step(d,cr);
@@ -225,8 +226,123 @@ static void check_plan_list() {
             }
         }
         std::printf("{\"look_ahead\":{\"looks\":%d,\"joins\":%d,\"ai_side_differs\":%d,\"ai_retreats\":%d}}\n",looks,joins,ai_differs,ai_retreats);
-        ok(same && joins>=20 && ai_retreats>0,"look-ahead (retreat on, the scene's config): a stance / 교대 copy brings in the same joiners with the same cuts, "
+        ok(same && joins>=20 && ai_retreats>0,"look-ahead (retreat on, rps, the scene's config): an action / 교대 copy brings in the same joiners with the same cuts, "
            "and the same computer retreat, as the real 합 (400 seeds)");
+    }
+    {
+        // bound table (local619: retimed copies; 「창을 들어서 막던 동작」, 「회피를 빠르게하고 반격이 일찍」, 「기세 모션을 빼고 … 말만 타고 달리는게」)
+        ok(act_pose(0,13,false)==12 && act_pose(0,15,true)==14 && act_pose(0,35,false)==-1 && act_pose(0,37,true)==-1,
+           "action poses (bound): 빠른 공격 the single strike on its own side");
+        ok(act_pose(1,13,false)==16 && act_pose(1,15,true)==17 && act_pose(1,35,false)==-1,
+           "action poses (bound): 강한 공격 the set's own long slash retimed (16 / 17)");
+        ok(act_pose(2,13,false)==31 && act_pose(2,15,false)==33 && act_pose(2,35,false)==31 && act_pose(2,37,false)==33 && act_pose(2,35,true)==-1,
+           "action poses (bound): 수비 raises the weapon to block (31 / 33); taking damage on the stopped side keeps the original");
+        ok(act_pose(3,13,false)==34 && act_pose(3,15,true)==36 && act_pose(3,13,false,true)==40 && act_pose(3,35,false,true)==40 && act_pose(3,15,false,true)==41 &&
+           act_pose(3,13,false,false,true,4)==40 && act_pose(3,15,false,false,true,4)==41 && act_pose(3,15,false,false,true,0)==36,
+           "action poses (bound): 반격 dodges (34 / 36); after a dodge or poking a 기세 it plays 회피반격 (40, the right-hand rider 41)");
+        ok(act_pose(4,35,false)==44 && act_pose(4,13,false)==44 && act_pose(4,15,false)==45 && act_pose(4,13,true)==39 && act_pose(4,15,true)==43 && act_pose(4,35,true)==39 &&
+           act_pose(4,13,true,false,true,3)==44 && act_pose(4,37,true,false,true,3)==45 && act_pose(1,13,true,false,true,0,true)==39 && act_pose(1,15,true,false,true,0,false)==17 &&
+           act_pose(6,13,false)==-1 && act_pose(0,39,false)==-1,
+           "action poses (bound): 기세 rides on with the gathering effect (44 / 45), hit while gathering it takes the hit; every other id keeps the original motion");
+        ok(s11::rps_gain(s11::ActIdle,s11::ActQuick)==0 && s11::rps_gain(s11::ActIdle,s11::ActFocus)==0 && s11::rps_deal(s11::ActIdle,s11::ActQuick)==0 &&
+           s11::rps_deal(s11::ActQuick,s11::ActIdle)==s11::kRpsQuick && s11::rps_deal(s11::ActHeavy,s11::ActIdle)==s11::kRpsHeavy,
+           "교대 합 (ActIdle): no 투지, deals nothing, and the other side's strikes land on open cells");
+        ok(act_pose(5,13,false)==9 && act_pose(5,15,false)==11 && act_pose(5,37,false)==11 && act_pose(5,13,true)==39 && act_pose(5,15,true)==43 && act_pose(5,35,true)==39 &&
+           act_pose(5,13,false,false,false)==9 && act_pose(5,15,true,false,false)==37 && kActIdle==s11::ActIdle,
+           "action poses: a 교대 합 (no action) rides on, and takes a hit as a hit (bound or not)");
+        {   // every id the bound table gives is in the bind list (tools/motion/duelbind.py WANT) or in all 25 sets
+            static const int kAll[]={9,11,13,15,27,29,35,37,39,43,49};
+            bool in_all=true;
+            for(int a=0;a<6;++a)for(int id:{13,15,35,37})for(int h=0;h<2;++h)for(int dg=0;dg<2;++dg) {
+                const int to=act_pose(a,id,h!=0,dg!=0);
+                bool in=to<0;
+                for(int k:kAll)in=in || to==k;
+                for(int k:kBindIds)in=in || to==k;
+                in_all=in_all && in;
+            }
+            ok(in_all,"action poses (bound): every replacement is a bound motion or one all 25 sets have");
+        }
+        // not bound (local617): only ids of all 25 sets
+        ok(act_pose(0,13,false,false,false)==-1 && act_pose(0,15,true,false,false)==-1 && act_pose(0,35,false,false,false)==-1,
+           "action poses (not bound): 빠른 공격 keeps the original swing");
+        ok(act_pose(2,13,false,false,false)==35 && act_pose(2,15,false,false,false)==37 && act_pose(2,13,true,false,false)==35 && act_pose(2,35,false,false,false)==-1 &&
+           act_pose(2,37,true,false,false)==-1,
+           "action poses (not bound): 수비 plays the original's stopped-side motion on its own side");
+        ok(act_pose(3,13,false,false,false)==35 && act_pose(3,15,true,false,false)==37 && act_pose(3,13,false,true,false)==-1 && act_pose(3,37,false,true,false)==15 &&
+           act_pose(3,35,false,true,false)==13,
+           "action poses (not bound): 반격 dodges, and swings back only after a dodge");
+        ok(act_pose(1,13,false,false,false)==kPoseHeavy0 && act_pose(1,15,true,false,false)==kPoseHeavy1 && act_pose(1,35,false,false,false)==-1 &&
+           act_pose(4,35,false,false,false)==kPoseFocusAll && act_pose(4,13,false,false,false)==kPoseFocusAll && act_pose(4,35,true,false,false)==-1 &&
+           act_pose(4,13,true,false,false)==kPoseHit0 && act_pose(4,15,true,false,false)==kPoseHit1 && act_pose(6,13,false,false,false)==-1,
+           "action poses (not bound): 강한 공격 the long slash, 기세 raises the weapon and takes a hit as a hit");
+        {   // only ids every weapon set has (duel-map: 25 tables; 12 / 14 / 31 / 33 / 34 / 36 / 48 are in 13 of them: local616, 장비)
+            static const int kAll[]={9,11,13,15,27,29,35,37,39,43,49};
+            bool all=true;
+            for(int a=0;a<5;++a)for(int id:{13,15,35,37})for(int h=0;h<2;++h)for(int dg=0;dg<2;++dg) {
+                const int to=act_pose(a,id,h!=0,dg!=0,false);
+                bool in=to<0;
+                for(int k:kAll)in=in || to==k;
+                all=all && in;
+                const int wait=pose_meanwhile(a,id,false);
+                bool win=false;
+                for(int k:kAll)win=win || wait==k;
+                all=all && win;
+            }
+            ok(all,"action poses (not bound): every replacement and every waiting pose is a motion all 25 weapon sets have");
+        }
+        {   // round stretch (local618, user 「소리는 들리는데 모션은 안보이고 … 동작을 좀 늘리거나」)
+            const int quick[2]={12,14},guard[2]={12,33},dodge[2]={34,14},orig[2]={13,37};
+            ok(!pose_plan(quick).on && !pose_plan(guard).on && !pose_plan(dodge).on && !pose_plan(orig).on,
+               "round stretch: a 합 of short clips is the original's second");
+            const int heavy[2]={16,14};
+            const RoundPlan h=pose_plan(heavy);
+            ok(h.on && h.delay[0]==0 && h.delay[1]==16 && h.hit==44 && h.end==kPoseEndMin,
+               "round stretch: the retimed long slash strikes at 44, the single strike starts 16 late to land with it, the 합 keeps the planned pace");
+            const int heavy_guard[2]={33,17};
+            const RoundPlan hg=pose_plan(heavy_guard);
+            ok(hg.on && hg.delay[0]==24 && hg.delay[1]==0 && hg.hit==44,"round stretch: the block is up when the long slash lands");
+            const int counter[2]={40,14};
+            const RoundPlan c=pose_plan(counter);
+            ok(c.on && c.delay[0]==0 && c.delay[1]==0 && c.hit==50 && c.end==kPoseEndMin,
+               "round stretch: the retimed 회피반격 dodges the strike at 28 and the hit lands on its counter at 50");
+            const int focus[2]={44,12},focus_all[2]={49,13};
+            const RoundPlan f=pose_plan(focus),fa=pose_plan(focus_all);
+            ok(f.on && f.end==kPoseEndMin && fa.on && fa.delay[0]==0 && fa.delay[1]==0 && fa.hit==30 && fa.end==kPoseEndMin,
+               "round stretch: 기세 is not delayed and the raised hand gets its time");
+            const int focus_hit[2]={39,16};
+            const RoundPlan fh=pose_plan(focus_hit);
+            const int quick_hit[2]={12,43},cut_heavy[2]={39,14};
+            const RoundPlan qh=pose_plan(quick_hit),ch=pose_plan(cut_heavy);
+            ok(fh.on && fh.delay[0]==42 && fh.delay[1]==0 && fh.hit==44 && qh.on && qh.delay[0]==0 && qh.delay[1]==26 && qh.hit==30 && qh.end==kPoseEndMin &&
+               ch.on && ch.delay[0]==26 && ch.delay[1]==0,
+               "round stretch (local621): 피격 39 / 43 starts when the strike lands (2 frames before the contact), after a single strike too");
+            // one play a clip (local621): every clip a 합 can show has its length, the riding stance and a fall have none
+            bool lens=true;
+            for(int id:{12,13,14,15,16,17,27,29,31,33,34,35,36,37,39,40,41,43,44,45,49})lens=lens && pose_len(id)>kPoseOnceLead && pose_len(id)==pose_time(id).len;
+            ok(lens && pose_len(9)==0 && pose_len(11)==0 && pose_len(46)==0 && pose_len(47)==0 && pose_len(0)==0 && pose_len(23)==180 && pose_len(16)==96 && pose_len(17)==96 &&
+               pose_len(12)==60 && pose_len(40)==92 && pose_len(41)==82,
+               "one play: the clips of a 합 end after their frames (a 60-frame swing in a 90-frame 합 plays once); the stance runs on, a fall stays");
+            ok(fh.on && pose_meanwhile(4,13,true)==44 && pose_meanwhile(4,15,true)==45 && pose_meanwhile(4,15,false)==49 && pose_meanwhile(0,13,true)==9 &&
+               pose_meanwhile(2,37,true)==11,
+               "round stretch: a 기세 hit by the long slash keeps gathering until the hit; other riders keep the riding stance");
+            const int both[2]={27,29};
+            const RoundPlan b=pose_plan(both);
+            ok(b.on && b.end<=kPoseEndCap && b.hit==68 && b.hit<=b.end-30,"round stretch: the unbound long slash 27 / 29 strikes at 68");
+            // the state timer: runs to 20, waits there until 10 frames before the hit, runs to 50, waits until 10 before the end
+            float timer=0.0f,elapsed=0.0f;
+            int hit_at=-1,end_at=-1,frames=0;
+            for(;frames<400 && end_at<0;++frames) {
+                timer+=1.0f;elapsed+=1.0f;                 // the scene tick
+                if(hit_at<0 && timer>=30.0f)hit_at=frames+1;
+                if(timer>=60.0f){end_at=frames+1;break;}
+                timer=pose_timer(h,elapsed,timer);
+            }
+            ok(hit_at==h.hit && end_at==h.end && h.end==90,"round stretch: the scene's hit lands at the plan's hit frame and the 합 ends at its end frame");
+            RoundPlan off{false,{0,0},30,60};
+            ok(pose_timer(off,5.0f,25.0f)==25.0f && pose_timer(h,10.0f,35.0f)==35.0f && pose_timer(h,10.0f,19.0f)==19.0f && pose_timer(h,200.0f,20.0f)==20.0f && pose_timer(h,21.0f,21.0f)==20.0f &&
+               pose_timer(h,50.0f,61.0f)==61.0f,
+               "round stretch: an unplanned 합, a timer between the marks, past the end or past the plan keeps the original timer");
+        }
     }
     {
         int sp[2]={4,-1},dm[2]={30,0},code[2]={1,0};special_codes(sp,dm,code);
@@ -327,6 +443,38 @@ static void check_combat_cam() {
                 const FormSpot f=form_spot(a,b,e!=0,r);
                 if(f.ahead!=f.ahead || f.out!=f.out)okf=false;
                 if(form_cam(a,b).dist<=0.0f)okf=false;
+            }
+            // local622: the end scene's spots, the 교대 list shot, the spared loser
+            ok(end_spot(0).out>0.0f && end_spot(1).out<0.0f && end_spot(0).ahead<0.0f && end_spot(7).out==end_spot(1).out &&
+               std::fabs(end_spot(0).out)>=150.0f && std::fabs(end_spot(0).ahead)<=200.0f,
+               "end scene: the winner's waiting riders stand on its two flanks, a little behind, near enough for the winner's shot");
+            ok(cc_swap_back(1,1)==0.0f && cc_swap_back(1,3)==0.0f && cc_swap_back(2,1)==-225.0f && cc_swap_back(3,1)==-337.5f && cc_swap_back(3,3)==-400.0f &&
+               kCcSwapWide>1.0f && kCcSwapWide<=1.5f,
+               "교대 list shot: a little farther, the aim half-way back to the player's farthest waiting rider; nobody waiting = the hold shot");
+            ok(spare_loser(0,40,false) && !spare_loser(0,40,true) && !spare_loser(0,1,false) && !spare_loser(3,40,false) && spare_loser(0,2,false),
+               "settlement: a loser at 0 HP not finished by a 필살 settles at 1 HP (no death / capture roll); the winner must stay above it");
+            {   // local623: one 일격 in kOneHitKeepOf stays (the others go on as a relay duel); the strong blow plays to its end
+                unsigned kept=0;
+                for(unsigned h=0;h<20000u;++h)kept+=onehit_keep(h*2654435761u+977u)?1u:0u;
+                ok(kOneHitKeepOf==10u && kept>1700u && kept<2300u,"relay: one 일격 in ten stays (onehit_keep)");
+                ok(!press_plan(0).set && press_plan(1).set && !press_plan(1).list && press_plan(2).set && press_plan(2).list,
+                   "local625: a press sets the next 합 at once; only a real choice opens the list");
+                ok(plan_view(-1,false)==0 && plan_view(4,false)==1 && plan_view(7,false)==2 && plan_view(9,false)==3 && plan_view(kCmdRetreat,false)==4 && plan_view(4,true)==5,
+                   "local625: the header names what plays next");
+                ok(end_pull(1000.0f)>299.0f && end_pull(1000.0f)<301.0f && end_pull(50.0f)==0.0f && end_pull(5000.0f)==0.0f,"local625: the end shot's pull-back");
+                ok(start_hp(0)==70 && start_hp(28)==70 && start_hp(85)==85 && start_hp(100)==100 && start_hp(-5)==70 && start_hp(300)==100,
+                   "relay: every member starts at its duel HP, 70 at least");
+                ok(after_hp(100,0)==90 && after_hp(90,1)==80 && after_hp(80,0)==70 && after_hp(70,0)==70 && after_hp(1,0)==70 && after_hp(100,97)==97 && after_hp(100,40)==90,
+                   "relay: a lost duel costs 10 of the start HP: 90, 80, 70, then 70");
+                ok(pose_len(19)==180 && pose_len(18)==240 && pose_len(22)==240 && pose_len(20)==150 && pose_len(24)==150 && pose_len(28)==150,
+                   "relay: the left seat's 필살 swing (19) ends after one play as the right one's (23)");
+                ok(pose_time(kPoseHeavyB0).hit+static_cast<int>(kPoseLateHeavy)==pose_time(kPoseHeavy0).hit,"relay: the late strike of a 급소 scene lands on the original's frame");
+                const PoseTime hv=pose_time(kPoseHeavyB0);
+                const int ids[2]={kPoseHeavyB0,kPoseHit1};
+                const RoundPlan pp=pose_plan(ids);
+                ok(hv.len==96 && hv.hit==44 && pose_len(kPoseHeavyB0)-kPoseOnceLead>=hv.end+25 && pp.on && pp.end>=90 && pp.delay[0]==0 &&
+                   pp.delay[1]==hv.contact-pose_time(kPoseHit1).contact,
+                   "relay: the strong blow's clip is 96 frames in every series and is not cut before its follow-through");
             }
             const FormSpot e12=form_spot(1,2,true,0),p31=form_spot(3,1,false,0),e33=form_spot(3,3,true,1);
             ok(okf && e12.ahead==-600.0f && e12.out==150.0f && p31.ahead==-675.0f && p31.out==-325.0f && e33.ahead==-375.0f && e33.out==300.0f

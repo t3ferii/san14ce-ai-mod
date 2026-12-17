@@ -1,3 +1,4 @@
+import sys as _s14sys;_s14sys.path.insert(0,str(__import__('pathlib').Path(__file__).resolve().parents[1]/'tools'));from san14_paths import GAME,RUNTIME  # layout-sep 2026-12-11
 import sys as _s, os as _o; _s.path.insert(0, _o.path.dirname(_o.path.abspath(__file__))); import ga_expand  # user 2026-11-05 patch resilience: sources spell addresses as GA(GA_x)
 """Offline CE KO evidence. Never starts a game or opens a process."""
 from pathlib import Path
@@ -15,7 +16,7 @@ def check(ok,label):
     checks+=1
     assert ok,label
 check(hashlib.sha256(b).hexdigest()=='1a4a447d14e68c40ad2a5107c29c7341c10eee8fc297a7b35032900c341dbcaa','decoded identity')
-check(hashlib.sha256((P.parent/'SAN14CE_KO.exe').read_bytes()).hexdigest() in ('87ed4e46590e0939c9efcaef14fa0f892917604dfda86e0a4be319fccffa2d6a','782cf229a56cdde2b95399e0e7536740b3f5e96bea702679365e4dad061abdce'),'original Steam identity') # Steam EXE: 87ed4e46 = before the 2026-11-05 update (the decoded evidence below), 782cf229 = buildid 25953386 (its decoded copy is checked at the end; nothing weakened)
+check(hashlib.sha256((GAME/'SAN14CE_KO.exe').read_bytes()).hexdigest() in ('87ed4e46590e0939c9efcaef14fa0f892917604dfda86e0a4be319fccffa2d6a','782cf229a56cdde2b95399e0e7536740b3f5e96bea702679365e4dad061abdce'),'original Steam identity') # Steam EXE: 87ed4e46 = before the 2026-11-05 update (the decoded evidence below), 782cf229 = buildid 25953386 (its decoded copy is checked at the end; nothing weakened)
 pe=struct.unpack_from('<I',b,60)[0]
 st=pe+24+struct.unpack_from('<H',b,pe+20)[0]
 sects=[struct.unpack_from('<IIII',b,st+i*40+8) for i in range(struct.unpack_from('<H',b,pe+6)[0])]
@@ -68,7 +69,8 @@ check(not re.search(r'diplomacy_overinvest',adapter),'archived key is not read (
 check('f.diplomacy_counterturn = on && feature_key' in adapter,'parent gate')
 # 2026-12-07 local431 regression: the briefing guard read diplomacy_intel::links[6] after the call sites shrank to 3; it must find the link by site
 advisor_src=(P/'src/native_advisor_briefing.inl').read_text(encoding='utf-8-sig')
-check('diplomacy_intel::links[' not in advisor_src and 'if(owned.site==' in advisor_src,'advisor briefing finds the diplomacy final-phase link by its call site, not a fixed slot')
+info_src=(P/'src/package_info.cpp').read_text(encoding='utf-8-sig')   # s60a: the links are SAN14F_info.dll's, the guard asks phase_link
+check('diplomacy_intel::links' not in advisor_src and 'FnCell<bool (*)(int)>{"diplomacy_intel.phase_link"}' in advisor_src and 'phase_link(phase_call)' in advisor_src and 'if(owned.site==0x813A6D)return owned.published' in info_src,'advisor briefing finds the diplomacy final-phase link by its call site, not a fixed slot')
 # ---- local10 G4 5.2 (2026-11-06): the same feature on the decoded 1a4a447d copy (static evidence, not the live game) ----
 nb=(P/'build/ui_native_analysis/editor83_b25953386/game.exe.unpacked.exe').read_bytes()
 check(hashlib.sha256(nb).hexdigest()=='1a4a447d14e68c40ad2a5107c29c7341c10eee8fc297a7b35032900c341dbcaa','1a4a447d decoded identity')

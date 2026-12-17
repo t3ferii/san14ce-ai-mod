@@ -1,4 +1,5 @@
 #include "game_addresses.h"
+#include "compat_gallery.h"   // compat1210c: 11번 FieldLeader3D detection (2AAF30 waits for it)
 /* One owner: SAN14_Convenience, alongside its existing combat-pair hook. */
 struct ExpertCall {unsigned site,size;unsigned char bytes[8];void *replacement;unsigned char opcode;};
 static const ExpertCall expert_calls[]={
@@ -29,7 +30,9 @@ static bool expert_routed_site(unsigned site) {return site==GA(GA_658DF0) || sit
 #else
 static bool expert_routed_site(unsigned) {return false;}
 #endif
-struct ExpertCode {CodeLink links[expert_call_count];Obj relay;};
+// compat1210c: power_late = links[3] (2AAF30) prepared but left to the FieldLeader3D wait (split_expert_power_worker).
+struct ExpertCode {CodeLink links[expert_call_count];Obj relay;bool power_late;};
+static constexpr unsigned expert_power_link=3;   // expert_calls[3] = 2AAF30 battle power entry
 // local101 (user 2026-11-13 "인연버프를 현행 2칸거리(3헥스)에서 5헥스까지 조절 ... 안행 사거리 현행 2헥스에서 3헥스"):
 // two battle rules, both edited in 설정3 and kept per save (local105: sidecar .ranges below, no ini).
 //  link_range  2..4 (2 = original): the distance inside which the link count 2B1B10 gathers friendly units. The original
@@ -45,7 +48,7 @@ static void __fastcall range_link_units(Obj army,int range,Obj list,Obj fourth) 
 }
 static int __fastcall range_attack_radius(Obj force,Obj formation) {
     if(!fn<int(__fastcall *)(Obj,Obj)>(GA(GA_2C9080))(force,formation))return 1;
-    if(range_rules::wedge_range==3 && formation && fn<int(__fastcall *)(Obj)>(GA(GA_22F7A0))(formation)==3)return 3;
+    if(range_rules::wedge_range==3 && !range_rules::wedge_yield && formation && fn<int(__fastcall *)(Obj)>(GA(GA_22F7A0))(formation)==3)return 3;
     return 2;
 }
 // guard = the CALL and the in-place arithmetic that the stub replaces; ops = how the stub hands the radius (eax) over.
@@ -63,7 +66,7 @@ static const RangeSite range_sites[]={
 };
 static constexpr unsigned range_site_count=sizeof(range_sites)/sizeof(range_sites[0]);
 static const unsigned char range_link_guard[]={0x8B,0x15,0xF1,0xB5,0x79,0x01,0x49,0x8B,0xCE,0xE8,0x3D,0x7A,0xFF,0xFF};   // mov edx,[range]; mov rcx,r14; call 2A9680
-struct RangeCode {CallLink link,sites[range_site_count];bool ready=false;};
+struct RangeCode {CallLink link,sites[range_site_count];unsigned site_count=0;bool ready=false;};
 static RangeCode range_code;
 // sub rsp,28h; mov rax,range_attack_radius; call rax; add rsp,28h; <ops>; add qword [rsp],skip; ret
 static unsigned range_emit_stub(Obj at,const RangeSite &s) {
@@ -82,12 +85,15 @@ static unsigned range_emit_stub(Obj at,const RangeSite &s) {
 // both rules original (range_rules_skipped) and never fails the expert hooks.
 static void prepare_range(Obj relay) {
     range_code=RangeCode{};
+    // compat1210g-10: 33번 Range keeps 안행 사거리 (choice row range_wedge = theirs, wedge_yield): the seven radius CALLs stay original so
+    // the jumps Range writes right after them (site+5, its C1..C7) run; ours would return past them. The link range CALL is not a Range site.
+    range_code.site_count=range_rules::wedge_yield?0u:range_site_count;
     if(ga::mcmp_at(image,GA(GA_2B1C3E)-9,range_link_guard,sizeof range_link_guard)) {log_event("range_rules_skipped",0,0,0);return;}
-    for(unsigned i=0;i<range_site_count;++i)
+    for(unsigned i=0;i<range_code.site_count;++i)
         if(ga::mcmp_at(image,range_sites[i].site,range_sites[i].guard,range_sites[i].guard_size)) {log_event("range_rules_skipped",i+1,0,0);return;}
     absolute_jump(relay+1024,reinterpret_cast<void *>(&range_link_units));
     bool ok=call_prepare(range_code.link,GA(GA_2B1C3E),relay+1024);
-    for(unsigned i=0;i<range_site_count && ok;++i) {
+    for(unsigned i=0;i<range_code.site_count && ok;++i) {
         range_emit_stub(relay+1088+i*64,range_sites[i]);
         ok=call_prepare(range_code.sites[i],range_sites[i].site,relay+1088+i*64);
     }
@@ -97,7 +103,7 @@ static void prepare_range(Obj relay) {
 static void publish_range() {
     if(!range_code.ready)return;
     bool ok=call_publish(range_code.link);
-    for(unsigned i=0;i<range_site_count && ok;++i)ok=call_publish(range_code.sites[i]);
+    for(unsigned i=0;i<range_code.site_count && ok;++i)ok=call_publish(range_code.sites[i]);
     log_event(ok?"range_rules_installed":"range_rules_partial",static_cast<unsigned>(range_rules::link_range),static_cast<unsigned>(range_rules::wedge_range),0);
 }
 // local105 (user 2026-11-13 "세이브 파일에 저장해야지"): sidecar <save>.<sha256>.ranges = "RNGR" + version 1 + 3 pad + 32-byte
@@ -200,8 +206,14 @@ static bool register_expert_routed() {
 }
 #endif
 static bool publish_expert(ExpertCode &code) {
-    for(unsigned i=0;i<expert_call_count;++i)
-        if(!expert_routed_site(expert_calls[i].site) && !publish_link(code.links[i]))return false;
+    // compat1210c: 통합패치 11번 FieldLeader3D compares 2AAF30+20 (its fl_guards row) once, when its runtime injects
+    // FieldLeader3D_PoC.dll after the field is ready, and refuses to load on any change. With it on, the 2AAF30 entry waits for
+    // that DLL (split_expert_power_worker); until then the original battle power runs (expert coefficients off for that time).
+    code.power_late=compat_gallery::field3d_on();
+    for(unsigned i=0;i<expert_call_count;++i) {
+        if(expert_routed_site(expert_calls[i].site) || (i==expert_power_link && code.power_late))continue;
+        if(!publish_link(code.links[i]))return false;
+    }
     publish_range();
 #ifdef LAYOUT_ROUTED
     return register_expert_routed();
@@ -209,6 +221,12 @@ static bool publish_expert(ExpertCode &code) {
     for(const auto &e:expert_pointers)if(!patch_pointer(e.slot,e.original,e.replacement))return false;
     return true;
 #endif
+}
+// compat1210c: the held 2AAF30 entry (CAS on its 16-byte block, no game call). A refusal leaves only that entry original.
+static bool publish_expert_power_late(ExpertCode &code) {
+    if(!code.power_late)return false;
+    code.power_late=false;
+    return publish_link(code.links[expert_power_link]);
 }
 static void restore_expert(ExpertCode &code) {
     restore_range();

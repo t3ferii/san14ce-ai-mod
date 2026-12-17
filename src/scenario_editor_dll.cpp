@@ -22,7 +22,7 @@
 // v4 (user 2026-12-02 「ui가 왜이렇게 허접해.. FRONTEND로 만들라니까」 -> 「추천대로 구현」, plus 「무장편집 무장개성편집등 그런게 내가 첨부했던
 //    에디터수준으로」 and 「시나리오 저장할때 시나리오 이름도 바꿀 수 있으면」): the panel is drawn by this DLL inside the game frame
 //    (scenario_editor_ui.inl), every left click in the session goes to the editor, the original strategy-screen parts are hidden, officer
-//    fields and the original new-force call are edit ops, painted cells are redrawn through Convenience (SAN14TerrainEditorMark).
+//    fields and the original new-force call are edit ops, painted cells are redrawn through Convenience (terrain.marks).
 // v6 (user 2026-12-03 「이대로 진행」, then 「바로 해」 for formations / officer formations / 정책): area list and area-to-area cell transfer
 //    (adjacency recomputed for the edited game only, fixdefs), base values, 등장 도시, treasures, formation stats (plain byte + encoded
 //    vector entry checked by the original getter), scenario intro / year / 사실·가상 (cache header + CWorldData at a new game), and the
@@ -45,6 +45,7 @@
 #include <vector>
 #include "game_addresses.h"
 #include "layout_api.h"
+#include "host_links.h"   // service_contracts.h: terrain.marks v2 (taken), editor.session / title.menu / item.extra_trait (offered)
 #include "scenario_editor_model.h"
 #include "scenario_editor_search.h"
 #include "scenario_editor_names.h"
@@ -561,57 +562,46 @@ static uint8_t area_home(unsigned hex) {   // home base of the cell's area (0 no
 // local379: the base a base-pick tool takes from a click: a city's or gate's own cells give that base, other cells the area's home city.
 static unsigned base_pick(unsigned hex) {return sedit::cell_base(game_world(),hex);}
 // ---- ground redraw of painted cells (v4). Convenience's terrain renderer redraws a cell when it gets the new and the original terrain
-// (export SAN14TerrainEditorMark, game UI thread; it runs its own world check and keeps the marks over its resyncs). Since 2026-12-04 the
+// (terrain.marks mark(), game UI thread; it runs its own world check and keeps the marks over its resyncs). Since 2026-12-04 the
 // editor itself is a user of that renderer: it draws with 부동산 개발 and the 편의성 group off. Without Convenience only the cell data changes. The original terrain of a cell = its value before the first
 // change in this world (reset at every new game / load). Marks made in a load hook wait for the next player-screen frame.
 // v10 (user 2026-12-04 「높이를 따로 지정할 수 있게」): a cell's own height (Terrain op c) goes with the mark; local385: one flush goes
-// over in one call (SAN14TerrainEditorMarks: the renderer works out the heights once for the whole flush, a whole scenario at a load);
+// over in one call (terrain.marks marks(): the renderer works out the heights once for the whole flush, a whole scenario at a load);
 // an older Convenience without it gets the plain marks one by one (no height).
+// 2026-12-12: the three calls come from the contract terrain.marks v2 on SAN14_Host.dll's service broker (service_contracts.h). The table is
+// looked up again whenever the broker changed, so a Convenience that registers after the editor's first flush is still found; the record
+// is the contract's San14TerrainMark. Without Host or without the provider only the cell data changes (host_links.h).
 namespace marks {
-using MarkFn=void(__cdecl *)(unsigned,unsigned,unsigned);
-using MarksFn=void(__cdecl *)(const void *,unsigned);
-using SyncFn=void(__cdecl *)(unsigned);
-static MarkFn mark_fn;
-static MarksFn marks_fn;
-static SyncFn sync_fn;
-static bool looked;
+static host_links::Terrain terrain;
+static void link_log(const char *event,unsigned a,unsigned b) {editor_log(event,a,b);}
 static uint8_t original[sedit::HexCount];
-struct Pending {uint32_t hex;uint8_t next,orig;int16_t height;};
-static_assert(sizeof(Pending)==8,"SAN14TerrainEditorMarks record: u32 hex, u8 next, u8 original, i16 height");
+using Pending=San14TerrainMark;
 static std::vector<Pending> pending;
 static unsigned logged;
-// 2026-12-04 standalone editor (SAN14TerrainEditorSync): without 부동산 개발 nothing else runs Convenience's world check, so once marks went
+// 2026-12-04 standalone editor (sync): without 부동산 개발 nothing else runs Convenience's world check, so once marks went
 // over in this process the editor keeps the drawing in step - about twice a second, and at once after a new game / load (the old world's
 // cells drawn back to the original before the new marks). An ordinary game that never had marks sends nothing.
 static bool sent;
 static volatile LONG world_changed;
 static ULONGLONG last_sync;
 static void reset_world() {memset(original,0xFF,sizeof(original));pending.clear();InterlockedExchange(&world_changed,1);}
-static bool resolve() {
-    if(!looked)if(HMODULE m=GetModuleHandleW(L"SAN14_Convenience.dll")) {
-        mark_fn=reinterpret_cast<MarkFn>(GetProcAddress(m,"SAN14TerrainEditorMark"));
-        marks_fn=reinterpret_cast<MarksFn>(GetProcAddress(m,"SAN14TerrainEditorMarks"));
-        sync_fn=reinterpret_cast<SyncFn>(GetProcAddress(m,"SAN14TerrainEditorSync"));looked=true;
-        editor_log("scenario_editor_terrain_link",(mark_fn?1u:0u)|(marks_fn?2u:0u)|(sync_fn?4u:0u),0);
-    }
-    return mark_fn || marks_fn;
-}
 static void note(unsigned hex,unsigned old) {if(hex<sedit::HexCount && original[hex]==0xFF)original[hex]=static_cast<uint8_t>(old);}   // before the change
 static void queue(unsigned hex,unsigned next,int height=0) {
     if(hex<sedit::HexCount && original[hex]!=0xFF)pending.push_back({hex,static_cast<uint8_t>(next),original[hex],static_cast<int16_t>(height)});
 }
 static void flush() {   // game UI thread only (every player-state frame, and after a brush step)
     const bool new_world=InterlockedExchange(&world_changed,0)!=0;
-    if(sent && sync_fn) {
+    const San14TerrainMarksV2 *t=terrain.resolve(&link_log);
+    if(sent && t && t->sync) {
         const ULONGLONG now=GetTickCount64();
-        if(new_world || now-last_sync>=500) {last_sync=now;sync_fn(new_world?1u:0u);}
+        if(new_world || now-last_sync>=500) {last_sync=now;t->sync(new_world?1u:0u);}
     }
     if(pending.empty())return;
-    const bool f=resolve();
-    if(marks_fn)marks_fn(pending.data(),static_cast<unsigned>(pending.size()));
-    else if(mark_fn)for(const Pending &p:pending)mark_fn(p.hex,p.next,p.orig);
+    const bool f=t && (t->marks || t->mark);
+    if(f && t->marks)t->marks(pending.data(),static_cast<unsigned>(pending.size()));
+    else if(f)for(const Pending &p:pending)t->mark(p.hex,p.next,p.original);
     if(f)sent=true;
-    if(logged<8) {++logged;editor_log("scenario_editor_terrain_marks",static_cast<unsigned>(pending.size()),(f?1u:0u)|(marks_fn?2u:0u)|(sync_fn?4u:0u));}
+    if(logged<8) {++logged;editor_log("scenario_editor_terrain_marks",static_cast<unsigned>(pending.size()),(f?1u:0u)|(t && t->marks?2u:0u)|(t && t->sync?4u:0u));}
     pending.clear();
 }
 // After the original read an edited body (new game / load hook): note the originals, apply the map ops, queue the changed cells (and the
@@ -979,6 +969,10 @@ static bool write(const sedit::Op &o) {
 // effect 0x20 + 2,000 + (size − 1) × 1,000 (then the 0x27 % and the 9999 clamp), so the base part is replaced by a difference; a gate's
 // troops are 50,000 + 27D56EC + the force effect 0x38, so its base part likewise. Those two need the live constants (GA data ids); without
 // them their cells are refused. Only while an edited game holds cap ops (load level; the flag drops at every new game / load first).
+// s68 (refactor1214-48): the four CALLs are hooked at the first cap op of the run, not when the editor starts. sam14's 이민족 모드 compares
+// the first 32 bytes of 22FF50 and 22FFC0 once, some seconds after the start, and gives up its own soldier cap of the tribe castles when
+// our CALL stands there; it then replaces a vtable slot that leads to 22FFC0, so a later hook of ours inside works together with it (for
+// a tribe castle its number is the last word). The sites are unchanged, and a game without cap ops has no hook here at all.
 namespace limits {
 static const char *const LimitOwner="scenario_editor_limits";
 using CapFn=void(__fastcall *)(Obj,int *,int *,int *,unsigned *);
@@ -1011,8 +1005,12 @@ static void reset() {InterlockedExchange(&active,0);memset(has,0,sizeof(has));me
 static void clear(unsigned cls,unsigned f) {if(cls<=sedit::CapClasses && f<sedit::CapFields)has[cls][f]=0;}   // undo of a first cap op
 static uint32_t read(unsigned cls,unsigned f) {return sedit::cap_cell_on(cls,f) && has[cls][f]?static_cast<uint32_t>(value[cls][f]):sedit::cap_original(cls,f);}
 static unsigned logged;
+static bool asked;   // the hooks were registered (the writers hold the edit lock)
+static void install();
 static bool write(const sedit::Op &o) {
-    if(!sedit::op_valid(o) || !cell_ok(o.a,o.b))return false;
+    if(!sedit::op_valid(o) || !sedit::cap_cell_on(o.a,o.b))return false;
+    install();
+    if(!cell_ok(o.a,o.b))return false;
     value[o.a][o.b]=static_cast<int32_t>(o.c);has[o.a][o.b]=1;
     InterlockedExchange(&active,1);   // after the value (AI threads read it)
     if(logged<12) {++logged;editor_log("scenario_editor_cap",o.a|(o.b<<8),o.c);}
@@ -1051,7 +1049,8 @@ template<int K> static void __fastcall hook(Obj base,int *gold,int *food,int *tr
     if(InterlockedCompareExchange(&active,0,0))adjust(base,gold,food,troops,dur);
 }
 static void install() {
-    if(!layout || !GA(GA_269760) || !GA(GA_234950))return;
+    if(asked || !layout || !GA(GA_269760) || !GA(GA_234950))return;
+    asked=true;
     static const unsigned sites[4]={GA_22E18D,GA_22FEFD,GA_22FF6D,GA_22FFDD};
     static void *const fns[4]={reinterpret_cast<void *>(&hook<0>),reinterpret_cast<void *>(&hook<1>),reinterpret_cast<void *>(&hook<2>),reinterpret_cast<void *>(&hook<3>)};
     for(unsigned k=0;k<4;++k) {
@@ -1059,6 +1058,8 @@ static void install() {
         next_cap[k]=reinterpret_cast<CapFn>(image+GA(GA_269760));
         handles[k]=layout->hook_call(LimitOwner,GA(sites[k]),GA(GA_269760),fns[k],reinterpret_cast<void **>(&next_cap[k]),LAYOUT_CHAIN_OK|LAYOUT_ALL_OR_NONE);
     }
+    unsigned bits=0;for(unsigned k=0;k<4;++k)bits|=(static_cast<unsigned>(handles[k]>0?layout->hook_state(handles[k]):7)&7u)<<(3*k);
+    editor_log("scenario_editor_limits_installed",hooked()?1u:0u,bits);
 }
 }
 // ---- v12 관직 효과 (user 2026-12-05 「관직 효과」 → 「개성은 시나리오 편집기에서 개성 리스트에서 부여할 수 있었으면해」): PostTrait ops make a
@@ -1071,9 +1072,10 @@ static void install() {
 // (2320AA cmp ebx,5 -> 9) and 2346A0 (234737), away from the entries; the slot limit here is read from that byte (5 or 9).
 // The empty slot is the stored +0x118 value 0 (the original also returns 0 for a slot whose trait object is dead; such a slot is
 // not used for the post trait). A trait the officer already holds is not given twice. The table is reset at every new game / load.
+// With the deputy mod loaded the extras start at slot 6 (sedit::extra_first_slot).
 namespace posts {
 static const char *const PostOwner="scenario_editor_posts";
-using TraitAt=uint16_t(__fastcall *)(Obj,int);
+using TraitAt=int(__fastcall *)(Obj,int);   // the original sets the whole eax and its callers compare all of it
 using HasTrait=uint64_t(__fastcall *)(Obj,unsigned);
 static TraitAt original_at;
 static HasTrait original_has;
@@ -1083,6 +1085,7 @@ static uint16_t items[sedit::MaxTreasure+1],item_ids[sedit::MaxTreasure+1];
 static volatile LONG item_n;
 constexpr unsigned kSlots=9;   // the most trait slots (traits9)
 static volatile LONG active;
+static volatile LONG deputy;   // s66: SAN14_Deputy.dll is loaded (looked up when a post / treasure trait is written, not in the hooks: AI threads)
 static int handles[2];
 static Obj relay;
 static const uint8_t kEntry[5]={0x48,0x89,0x5C,0x24,0x08};
@@ -1107,15 +1110,16 @@ static void clear_item(unsigned id) {if(id>=1 && id<=sedit::MaxTreasure){items[i
 static unsigned logged;
 static bool write(const sedit::Op &o) {
     if(!sedit::op_valid(o))return false;
+    InterlockedExchange(&deputy,GetModuleHandleW(L"SAN14_Deputy.dll")!=nullptr?1:0);
     if(o.kind==sedit::OpKind::TreasureTrait) {
         items[o.a]=static_cast<uint16_t>(o.c);list_items();
         InterlockedExchange(&active,1);
-        if(logged<12) {++logged;editor_log("scenario_editor_treasure_trait",o.a,o.c|(hooked()?1u<<16:0u));}
+        if(logged<12) {++logged;editor_log("scenario_editor_treasure_trait",o.a,o.c|(hooked()?1u<<16:0u)|(deputy?1u<<17:0u));}
         return hooked();
     }
     table[o.a]=static_cast<uint16_t>(o.c);
     InterlockedExchange(&active,1);   // after the value (AI threads read it)
-    if(logged<12) {++logged;editor_log("scenario_editor_post_trait",o.a,o.c|(hooked()?1u<<16:0u));}
+    if(logged<12) {++logged;editor_log("scenario_editor_post_trait",o.a,o.c|(hooked()?1u<<16:0u)|(deputy?1u<<17:0u));}   // bit 17: extras from slot 6 (nine slots)
     return hooked();
 }
 static unsigned slot_limit() {   // traits9 (Convenience) rewrites 232030's limit 5 -> 9 at 2320AA (cmp ebx,imm8)
@@ -1153,13 +1157,13 @@ static unsigned extras(Obj p,uint16_t out[kSlots]) {
     }
     return n;
 }
-static uint16_t __fastcall hook_at(Obj p,int slot) {
-    const uint16_t r=original_at(p,slot);
+static int __fastcall hook_at(Obj p,int slot) {
+    const int r=original_at(p,slot);
     if(r || !p || slot<0 || !InterlockedCompareExchange(&active,0,0))return r;
     uint16_t ex[kSlots];const unsigned n=extras(p,ex);
-    const uint16_t *s=reinterpret_cast<const uint16_t *>(p+0x118);const unsigned limit=slot_limit();unsigned k=0;
-    for(unsigned j=0;j<limit && k<n;++j)if(!s[j]) {if(static_cast<int>(j)==slot)return ex[k];++k;}
-    return 0;
+    const unsigned limit=slot_limit();
+    return sedit::extra_trait_at(reinterpret_cast<const uint16_t *>(p+0x118),limit,
+                                 sedit::extra_first_slot(limit,InterlockedCompareExchange(&deputy,0,0)!=0),ex,n,slot);
 }
 static uint64_t __fastcall hook_has(Obj p,unsigned t) {
     const uint64_t r=original_has(p,t);
@@ -1870,6 +1874,22 @@ static std::wstring free_file(const std::wstring &dir,const std::wstring &name) 
     for(unsigned k=2;GetFileAttributesW((dir+L"\\"+file).c_str())!=INVALID_FILE_ATTRIBUTES && k<100;++k)file=stem+L" ("+std::to_wstring(k)+L")"+ShareExtension;
     return file;
 }
+// s68: the saves of a renamed scenario keep following it (sedit::marker_renamed). Only our own marker files are written, never a save.
+static void rename_in_markers(const std::wstring &from,const std::wstring &name,bool only,int base,const std::wstring &to) {
+    const std::wstring dir=data_folder(L"saves");
+    std::vector<std::wstring> files;WIN32_FIND_DATAW fd{};
+    HANDLE h=FindFirstFileW((dir+L"\\*.mark").c_str(),&fd);
+    if(h==INVALID_HANDLE_VALUE)return;
+    do {if(!(fd.dwFileAttributes&FILE_ATTRIBUTE_DIRECTORY))files.push_back(dir+L"\\"+fd.cFileName);} while(FindNextFileW(h,&fd));
+    FindClose(h);
+    unsigned changed=0,failed=0;
+    for(const std::wstring &path:files) {
+        std::string text;sedit::EditSet mark;
+        if(!read_file(path,text) || !sedit::parse(text,mark) || !sedit::marker_renamed(mark,from,name,only,base,to))continue;
+        if(write_file(path,sedit::serialize(mark)))++changed;else ++failed;
+    }
+    editor_log("scenario_editor_markers_renamed",changed,failed);
+}
 // v10 as_new = 「새로 저장」 (user 2026-12-04 「새로운 슬롯으로 저장 … fork」): the edits so far go to a new file with a new list number and the
 // entry being edited stays as it was last saved; later saves go to the new file. Without an entry yet it is the same as 「시나리오로 저장」.
 static void save_scenario(bool as_new=false) {
@@ -1916,11 +1936,14 @@ static void save_scenario(bool as_new=false) {
         session::say(L"저장하지 못했습니다: "+failed);return;
     }
     if(!renamed_from.empty()) {   // the new file is written first: a failure below leaves two copies, never none
+        const std::vector<std::wstring> all=library::names();   // not scanned again yet: the entry is in it under its old name
+        rename_in_markers(renamed_from,forked_name,std::count(all.begin(),all.end(),forked_name)<=1,s.base,session::file);
         library::rename_entry(renamed_from,session::file);
         DeleteFileW((dir+L"\\"+renamed_from).c_str());
         verify::drop_expect(renamed_from);
     }
     edit::entry_file=session::file;   // the game's entry is the saved file now (a fork or a first save included)
+    edit::current.file=session::file;edit::current.name=s.name;
     library::scan();
     const unsigned number=library::number_of(session::file);
     session::title=s.name;session::name_edited=false;edit::dirty=0;
@@ -1940,7 +1963,7 @@ static bool delete_scenario() {
     if(!MoveFileExW((dir+L"\\"+session::file).c_str(),target.c_str(),0)) {session::say(L"파일을 옮기지 못했습니다: "+session::file);return false;}
     editor_log("scenario_editor_deleted",library::number_of(session::file),0);
     session::say(L"「"+session::title+L"」을 목록에서 지웠습니다 (파일은 시나리오\\삭제됨 폴더로 옮겼습니다).");
-    if(edit::entry_file==session::file)edit::entry_file.clear();
+    if(edit::entry_file==session::file) {edit::entry_file.clear();edit::current.file.clear();}
     session::file.clear();
     library::scan();
     edit::dirty=static_cast<unsigned>(edit::current.ops.size());
@@ -2220,7 +2243,7 @@ static int __fastcall hook_new_game(uint8_t *ctx,int id,const char *path) {
             const unsigned done=sedit::patch_world_data(pointer(w.root,sedit::off::WorldData),s.name.empty()?slot.name:s.name,s.year,original_year);
             editor_log("scenario_editor_world_data",done|(s.year<<8),original_year);
         }
-        edit::reset_current(s.base);edit::current=s.edits;edit::current.base=s.base;edit::current.name=s.name.empty()?slot.name:s.name;
+        edit::reset_current(s.base);edit::current=s.edits;edit::current.base=s.base;edit::current.name=s.name.empty()?slot.name:s.name;edit::current.file=slot.file;
         edit::entry_base=s.base;edit::entry_file=slot.file;
         editor_log("scenario_editor_new_game_applied",static_cast<unsigned>(id)|(static_cast<unsigned>(s.base)<<16),(a.applied|(a.refused<<8))|((m.applied&0xFFFF)<<16));
         if(a.refused || m.refused || d.refused || !deferred::ops.empty())
@@ -2253,6 +2276,40 @@ static std::wstring marker_path(const std::string &save) {
     wchar_t tail[24];swprintf_s(tail,L"_%016llX.mark",hash);
     return data_folder(L"saves")+L"\\"+name+tail;
 }
+// s68 (refactor1214-46): the scenario file a save was made from - by the file name in its marker, or for a marker from before that line by
+// the name and the original scenario together, when exactly one file has both (also when the named file is gone: renamed outside the game).
+// 0 found, 1 the named file is gone and no other fits, 2 it is another scenario now, 3 no file or several with that name, 4 an old-format
+// file (slot ids: the world it was made on is needed).
+static unsigned scenario_of(const sedit::EditSet &mark,std::wstring &file,sedit::Scenario &out) {
+    std::string text;
+    if(!mark.file.empty() && mark.file.find_first_of(L"\\/:")==std::wstring::npos && read_file(share_folder()+L"\\"+mark.file,text) && sedit::parse_scenario(text,out)) {
+        if(out.base!=mark.base)return 2;
+        file=mark.file;return out.edits.legacy_slots?4u:0u;
+    }
+    const unsigned none=mark.file.empty()?3u:1u;
+    if(mark.name.empty())return none;
+    unsigned n=0;WIN32_FIND_DATAW fd{};
+    HANDLE h=FindFirstFileW((share_folder()+L"\\*"+ShareExtension).c_str(),&fd);
+    if(h==INVALID_HANDLE_VALUE)return none;
+    do {
+        sedit::Scenario s;
+        if((fd.dwFileAttributes&FILE_ATTRIBUTE_DIRECTORY) || !read_file(share_folder()+L"\\"+fd.cFileName,text) || !sedit::parse_scenario(text,s))continue;
+        if(s.base==mark.base && s.name==mark.name) {++n;file=fd.cFileName;out=std::move(s);}
+    } while(FindNextFileW(h,&fd));
+    FindClose(h);
+    return n!=1?none:out.edits.legacy_slots?4u:0u;
+}
+static void follow_scenario(const sedit::World &w,sedit::EditSet &mark) {
+    std::wstring file;sedit::Scenario s;
+    const unsigned why=scenario_of(mark,file,s);
+    if(why) {editor_log("scenario_editor_follow_none",why,mark.file.empty()?0u:1u);return;}
+    refresh_stat_cap();   // an ability is clamped to the cap of now
+    const sedit::Followed r=sedit::follow_scenario(w,mark,s.edits);
+    mark.file=file;mark.name=s.name.empty()?mark.name:s.name;
+    // army = officer values written | refused << 16, value = trait and treasure values written | refused << 16; _common: edits of the common data that differ
+    editor_log("scenario_editor_followed",std::min(r.officers.applied,0xFFFFu)|(std::min(r.officers.refused,0xFFFFu)<<16),std::min(r.things.applied,0xFFFFu)|(std::min(r.things.refused,0xFFFFu)<<16));
+    if(r.common)editor_log("scenario_editor_followed_common",r.common,0);
+}
 static int __fastcall hook_load(uint8_t *ctx,int slot,const char *path) {
     int r=next_load(ctx,slot,path);
     if(r<0)return r;
@@ -2266,6 +2323,7 @@ static int __fastcall hook_load(uint8_t *ctx,int slot,const char *path) {
     if(!save.empty() && read_file(marker_path(save),text) && sedit::parse(text,set)) {
         std::vector<uint8_t *> index;index_world(w,index);
         const unsigned converted=sedit::convert_legacy(w,set);
+        follow_scenario(w,set);   // s68: before the original rebuild, like the officer ops of a new game; the save file itself is not touched
         sedit::Counts m=marks::apply_map_marked(w,set),d=fixdefs::apply(w,set);
         edit::reset_current(set.base);edit::current=set;
         editor_log("scenario_editor_save_applied",m.applied|(d.applied<<16),m.refused|(d.refused<<16));
@@ -2285,7 +2343,9 @@ static int __fastcall hook_save(uint8_t *ctx,int slot,const char *path) {
     if(r>=0 && !save.empty()) {
         EditGuard guard;
         std::wstring marker=marker_path(save);
-        if(!edit::current.ops.empty())write_file(marker,sedit::serialize(edit::current));
+        sedit::EditSet mark=edit::current;
+        if(edit::dirty) {mark.file.clear();mark.name.clear();}   // s68: edits the scenario file does not have: this save must not go back to the file's values
+        if(!mark.ops.empty() || !mark.file.empty())write_file(marker,sedit::serialize(mark));   // s68: a scenario file without edits yet too (its later edits follow)
         else DeleteFileW(marker.c_str());
     }
     return r;
@@ -2520,7 +2580,7 @@ static bool find_layout() {
     return true;
 }
 static volatile LONG states_logged;
-extern "C" __declspec(dllexport) bool __cdecl SAN14EditorReady() {
+static bool __cdecl SAN14EditorReady() {
     if(!image || !layout)return false;
     const int s=layout->hook_owner_state(Owner);
     if(!InterlockedExchange(&states_logged,1)) {   // first title frame: every hook's state, 3 bits each, 10 per line (one refusal rolls back the owner)
@@ -2533,13 +2593,13 @@ extern "C" __declspec(dllexport) bool __cdecl SAN14EditorReady() {
         unsigned cap_bits=0;for(unsigned k=0;k<sedit::FormationFields;++k)cap_bits|=(static_cast<unsigned>(caps::handles[k]>0?layout->hook_state(caps::handles[k]):7)&7u)<<(3*k);
         editor_log("scenario_editor_caps",caps::raised()?1u:0u,cap_bits);
         unsigned limit_bits=0;for(unsigned k=0;k<4;++k)limit_bits|=(static_cast<unsigned>(limits::handles[k]>0?layout->hook_state(limits::handles[k]):7)&7u)<<(3*k);
-        editor_log("scenario_editor_limits",(limits::hooked()?1u:0u)|(limits::constants()?2u:0u)|(palette::available()?4u:0u),limit_bits);   // v9
+        editor_log("scenario_editor_limits",(limits::hooked()?1u:0u)|(limits::constants()?2u:0u)|(palette::available()?4u:0u)|(limits::asked?8u:0u),limit_bits);   // v9; no 8 = not asked for yet (s68)
     }
     return s==LAYOUT_STATE_INSTALLED || s==LAYOUT_STATE_CHAINED;
 }
 // Title row pressed (Convenience title frame, title phase 0x13); the caller then runs the original new game handler 4A6140, whose list
 // enter (hook_list_enter) starts the chain.
-extern "C" __declspec(dllexport) bool __cdecl SAN14EditorTitleRequest() {
+static bool __cdecl SAN14EditorTitleRequest() {
     if(!SAN14EditorReady())return false;
     InterlockedExchange(&session::stage,0);
     InterlockedExchange64(&session::requested_at,static_cast<LONG64>(now_ms()));
@@ -2550,19 +2610,38 @@ extern "C" __declspec(dllexport) bool __cdecl SAN14EditorTitleRequest() {
 // Title menu idle: the title has been the top state in its menu phase 0x13 for 2 s without a break (native_ccz_title.inl). Between two
 // setup screens the title is the top state for a frame or two only, and during the game start its phase is 0xF, so the list was left,
 // never opened or the start failed: the next 새로시작 is a normal one.
-extern "C" __declspec(dllexport) void __cdecl SAN14EditorTitleIdle() {
+static void __cdecl SAN14EditorTitleIdle() {
     if(!InterlockedCompareExchange(&session::requested,0,0))return;
     if(now_ms()-static_cast<ULONGLONG>(InterlockedCompareExchange64(&session::requested_at,0,0))<500)return;
     drop_request(2);
 }
 // v4: true while an edit session's panel stands (the edit frame renews a 300 ms heartbeat; a fault, a dialog over the map or the session
 // end lets it lapse). Convenience hides its own strategy-screen parts (advisor briefing, 탐색/포상위임) while it is true.
-extern "C" __declspec(dllexport) bool __cdecl SAN14EditorSessionActive() {return panel::live();}
+static bool __cdecl SAN14EditorSessionActive() {return panel::live();}
 // ui1210-43 (user 2026-12-10 「역제안대로 해줘」): the trait a post (kind 0) or a treasure (kind 1) gives through the editor (PostTrait /
-// TreasureTrait), 0 = none; the 명품 board in SAN14_Convenience.dll shows it (looked up with GetProcAddress, absent = no trait).
-extern "C" __declspec(dllexport) unsigned __cdecl SAN14EditorExtraTrait(unsigned kind,unsigned id) {   // hooks not standing = the trait is not given
+// TreasureTrait), 0 = none; the 명품 board in SAN14_Convenience.dll shows it (item.extra_trait below; absent = no trait).
+static unsigned __cdecl SAN14EditorExtraTrait(unsigned kind,unsigned id) {   // hooks not standing = the trait is not given
     if(!posts::hooked())return 0;
     return kind==0?posts::read(id):kind==1?posts::read_item(id):0u;
+}
+// 2026-12-12: the editor's side of its links to Convenience, offered on SAN14_Host.dll's service broker (service_contracts.h); the tables
+// call the functions above, which were exports until public v18.4 (refactor stage 3). No C++ exception may leave a contract entry (another
+// DLL, another CRT): each catches and gives the contract's "nothing" answer.
+static bool __cdecl title_ready() {try {return SAN14EditorReady();} catch(...) {return false;}}
+static bool __cdecl title_request() {try {return SAN14EditorTitleRequest();} catch(...) {return false;}}
+static void __cdecl title_idle() {try {SAN14EditorTitleIdle();} catch(...) {}}
+static bool __cdecl session_active() {try {return SAN14EditorSessionActive();} catch(...) {return false;}}
+static unsigned __cdecl extra_trait(unsigned kind,unsigned id) {try {return SAN14EditorExtraTrait(kind,id);} catch(...) {return 0;}}
+static const San14EditorSessionV1 session_table={sizeof(San14EditorSessionV1),&session_active};
+static const San14TitleEntryV1 title_entry={sizeof(San14TitleEntryV1),&title_ready,&title_request,&title_idle};
+static const San14ItemTraitV1 trait_entry={sizeof(San14ItemTraitV1),&extra_trait};
+static void offer_services() {
+    const San14HostApiV1 *broker=host_services::host();
+    if(!host_services::available(broker)) {editor_log("scenario_editor_services_missing",0,0);return;}   // no SAN14_Host.dll: no title row, no marks, no traits in Convenience
+    const int a=broker->svc_provide(Owner,SAN14_SVC_EDITOR_SESSION,san14_editor_session_version,&session_table,sizeof(session_table));
+    const int b=broker->ext_add(Owner,SAN14_EXT_TITLE_MENU,san14_title_menu_version,&title_entry,sizeof(title_entry));
+    const int c=broker->ext_add(Owner,SAN14_EXT_ITEM_TRAIT,san14_item_trait_version,&trait_entry,sizeof(trait_entry));
+    editor_log("scenario_editor_services",(a>0?1u:0u)|(b>0?2u:0u)|(c>0?4u:0u),0);
 }
 extern "C" __declspec(dllexport) bool __cdecl SAN14EditorInitialize(uint32_t abi) {
     if(abi!=san14_layout_abi || image)return false;
@@ -2577,6 +2656,7 @@ extern "C" __declspec(dllexport) bool __cdecl SAN14EditorInitialize(uint32_t abi
         GA_2B24D0,GA_2B4AA0,GA_2B4A10,GA_2B4B30,GA_2AC010,GA_93480,GA_2AD340,GA_2AD3E0,GA_13DA3C0,GA_44BAD0,GA_28CBE0,GA_505E20,GA_505A10,GA_1BB6D48,
         GA_2DAB40,GA_335C20,GA_BDF60,GA_D4260,GA_3210E0,GA_32D2A0,GA_BB2E0,GA_D4210};
     for(unsigned id:ids)if(!GA(id)) {editor_log("scenario_editor_unresolved",id,0);image=nullptr;return false;}
+    offer_services();   // 2026-12-12: session, title row and item traits on SAN14_Host.dll's service broker (the loader starts Host before the editor)
     const uint32_t flags=LAYOUT_CHAIN_OK|LAYOUT_ALL_OR_NONE;
     unsigned ok=0;
     for(HookRow &r:hook_rows) {
@@ -2586,7 +2666,7 @@ extern "C" __declspec(dllexport) bool __cdecl SAN14EditorInitialize(uint32_t abi
         if(r.handle>0)++ok;
     }
     editor_log("scenario_editor_init",ok,static_cast<unsigned>(sizeof(hook_rows)/sizeof(hook_rows[0])));
-    if(ok==sizeof(hook_rows)/sizeof(hook_rows[0])) {caps::install();limits::install();posts::install();post_list::install();}   // v7/v9, own owners (a refusal keeps the editor)
+    if(ok==sizeof(hook_rows)/sizeof(hook_rows[0])) {caps::install();posts::install();post_list::install();}   // v7, own owners (a refusal keeps the editor); limits:: at its first op
     return ok==sizeof(hook_rows)/sizeof(hook_rows[0]);
 }
 BOOL WINAPI DllMain(HINSTANCE instance,DWORD reason,LPVOID) {

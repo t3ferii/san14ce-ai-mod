@@ -66,6 +66,26 @@ static void test_persistence() {
     DeleteFileW(path);archive_success=0;expect(merit_bonds.award(100,2,merit_context,nullptr));
     put32(save,0x470,1);merit_save_host(save);merit_save_host(save);
     expect(GetFileAttributesW(path)==INVALID_FILE_ATTRIBUTES);archive_success=1;
+    // s61b: the same plugin through core.save_plugin (package_save.h), as SAN14F_merit.dll hands it over: the file has the bytes of the
+    // store's own encoding, a load gives the bonds back, and a package that is not bound neither reads the game nor writes.
+    {
+        static bool bound_now;bound_now=true;package_save::ready=[]{return bound_now;};
+        const San14CoreSavePluginV1 e=package_save::entry<&merit_sidecar_plugin>(30);
+        expect(!strcmp(e.owner,"merit") && e.order==30 && !wcscmp(e.ext,L"meritbond") && e.active());
+        merit_bonds.clear();expect(merit_bonds.award(100,2,merit_context,nullptr));
+        const std::vector<uint8_t> want=merit_bonds.encode(hash);
+        San14SaveJobV1 j={sizeof(San14SaveJobV1),save_name,static_cast<uint32_t>(strlen(save_name)),hash.data()};
+        San14SaveWrittenV1 w={sizeof(San14SaveWrittenV1),0,0,{}};
+        expect(e.snapshot());merit_bonds.clear();expect(e.write(&j,&w) && w.length==want.size());
+        std::vector<uint8_t> got(want.size()+1);DWORD read=0;
+        HANDLE f=CreateFileW(path,GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);expect(f!=INVALID_HANDLE_VALUE);
+        expect(ReadFile(f,got.data(),static_cast<DWORD>(got.size()),&read,nullptr) && read==want.size() && !memcmp(got.data(),want.data(),want.size()));CloseHandle(f);
+        e.begin_load();expect(e.restore(&j) && merit_has(person,ruler));
+        expect(!e.restore(nullptr) && merit_bonds.size()==0);   // a load without a usable job empties the bonds
+        bound_now=false;expect(merit_bonds.award(100,2,merit_context,nullptr));
+        expect(!e.active() && !e.snapshot() && !e.restore(&j) && merit_bonds.size()==1);
+        package_save::ready=nullptr;merit_bonds.clear();DeleteFileW(path);
+    }
     // Only filenames accepted by the coordinator can be used as paths.
     job.name="../outside.s14";expect(!merit_sidecar_path(job,path,MAX_PATH,true));
     free(save);free(load);free(remote);

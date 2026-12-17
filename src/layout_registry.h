@@ -27,9 +27,19 @@ inline const LayoutRow layout_rows[]={
     // 5-6 lord_change
     {"lord_change",LR_CALL,GA(GA_5064FC),GA(GA_862220),LF_C},
     {"lord_change",LR_VT,  GA(GA_13E8118),GA(GA_535D90),LF_C},
+    // 내정 단축 (ui1213-1/2, native_domestic_shortcut.inl): area 지역내정 direct open, camera skip, picker first; 본성 내정 panel
+    {"domestic_shortcut",LR_CALL,GA(GA_76FC85),GA(GA_689820),LF_C},   // 76F930 index 0: CStrategyDomesticState {city,area}
+    {"domestic_shortcut",LR_VT,  GA(GA_1441688),GA(GA_72B800),LF_C},  // CStrategyDomesticState entry
+    {"domestic_shortcut",LR_CALL,GA(GA_72B892),GA(GA_110D0),LF_C},    // entry camera block (zoom read)
+    {"domestic_shortcut",LR_VT,  GA(GA_1441898),GA(GA_725350),LF_C},  // CStrategyAreaDomesticState entry (its picker in the same call, ui1213-59)
+    {"domestic_shortcut",LR_VT,  GA(GA_14418B8),GA(GA_7343D0),LF_C},  // CStrategyAreaDomesticState update (picker first, ui1213-12)
+    {"domestic_shortcut",LR_VT,  GA(GA_143F530),GA(GA_7235F0),LF_C},  // CStrategyUserCityHexState leave (내정 panel release, ui1213-11)
+    {"domestic_shortcut",LR_VT,  GA(GA_143F548),GA(GA_73A640),LF_C},  // CStrategyUserCityHexState update (내정 panel follows the 내정 group pane)
+    {"domestic_shortcut",LR_VT,  GA(GA_1441620),GA(GA_735720),LF_C},  // CStrategyCityDomesticState update (picker open)
     // officer_filter (2026-12-08, native_officer_filter.inl): CALL sites inside the officer select dialog (slots 63/50 = recruit_ui, slot 2 = unified_dialogs)
     {"officer_filter",LR_CALL,GA(GA_2C37B1),GA(GA_92F440),LF_C},
     {"officer_filter",LR_CALL,GA(GA_2FD856),GA(GA_87ABC0),LF_C},
+    {"officer_filter",LR_CALL,GA(GA_2C2CA2),GA(GA_931DA0),LF_C},   // ui1214-3/7: extra tabs before 2C2BA0 builds the tab bar and the list
     // 7-12 region_officers (fog 109-slot table: all six slots must live in our DLL; yields only for R1 RegionOfficer Face!=0)
     {"region_officers",LR_VT,GA(GA_139D378),GA(GA_1A9250),LF_CYW},
     {"region_officers",LR_VT,GA(GA_139D390),GA(GA_1A87D0),LF_CYW},
@@ -138,8 +148,9 @@ inline const LayoutRow layout_rows[]={
     // 49 collab (R1 ModPackBridge Collab) / 50 scenery (R1 SettingsHelpScenic): modpack record and scenery slots, Y only
     {"collab",LR_VT,GA(GA_13AA260),GA(GA_2404F0),LF_Y},
     {"collab",LR_VT,GA(GA_13A9E28),GA(GA_241530),LF_Y},
-    {"scenery",LR_VT,GA(GA_13D5F90),GA(GA_423D00),LF_Y},
-    {"scenery",LR_VT,GA(GA_144A278),GA(GA_724E40),LF_Y},
+    // compat1210g-13 (user 2026-12-11 「명승 연출 생략 우리껄로해」): chained after 통패 4번 SettingsHelpScenic (chain rule scenery), no yield.
+    {"scenery",LR_VT,GA(GA_13D5F90),GA(GA_423D00),LF_C},
+    {"scenery",LR_VT,GA(GA_144A278),GA(GA_724E40),LF_C},
     // 52 domestic_selection (domestic AI node slots)
     {"domestic_selection",LR_VT,GA(GA_1349E98),GA(GA_36E80),LF_CY},
     {"domestic_selection",LR_VT,GA(GA_134F918),GA(GA_7B0B0),LF_CY},
@@ -328,6 +339,11 @@ inline const LayoutRow layout_rows[]={
     {"award_board",LR_VT,GA(GA_1447278),GA(GA_721B50),LF_C},
     // ui1209-119: slot 1 enter (72D430) opens the board before the first frame, so the original item window never shows.
     {"award_board",LR_VT,GA(GA_1447270),GA(GA_72D430),LF_C},
+// refactor1214-19 layout_residue (native_layout_residue.inl mask_screen): the prepare slot (vt+0x140 = 8706D0: nodes ready, no control yet) of
+// the speed popup CChangeSpeedLayout, its HUD host and the main screen CGameLayout; a screen built with the feature off hides our nodes.
+{"layout_residue",LR_VT,GA(GA_1476F98),GA(GA_8706D0),LF_C},
+{"layout_residue",LR_VT,GA(GA_14772C8),GA(GA_8706D0),LF_C},
+{"layout_residue",LR_VT,GA(GA_13D9220),GA(GA_8706D0),LF_C},
 // local17 auto_buttons (PW36b, user 2026-11-09): the two toggles on the main screen 00_02_00_mein_pk (CGameLayout).
 // Slot 49 setup = 4452B0, slot 0 destroy = 43BE70, and the two native icon builds at 44616D / 445FA6 (8685C0).
 // Registered only while auto_search or auto_reward is on (native_auto_commands.inl install()).
@@ -337,7 +353,7 @@ inline const LayoutRow layout_rows[]={
 {"auto_buttons",LR_CALL,GA(GA_445FA6),GA(GA_8685C0),LF_C},
 // 2026-12-08 위임 창: the player strategy frame (17B990, clicks/menu/windows/award pass) and the 진행 call (453310, hide + search pass).
 {"auto_buttons",LR_CALL,GA(GA_44EDD1),GA(GA_17B990),LF_C},
-{"auto_buttons",LR_CALL,GA(GA_44F281),GA(GA_453310),LF_C},
+{"auto_buttons",LR_CALL,GA(GA_44F281),GA(GA_453310),LF_C|LAYOUT_CHAIN_RELAY},   // refactor1214-61: 통합편의 2번 is there first, through a ModCore relay
 // interop S7 (user 2026-11-16 "1+2단계"): advisor_briefing's 20 state slots (advisor_briefing_profile.h slots[], same order) move from
 // direct patch_pointer (original value required) to chained rows. Each replacement calls its slot_next[i]
 // (native_advisor_briefing.inl); all 20 publish or none (the briefing needs every state).
@@ -457,6 +473,13 @@ inline const LayoutRow layout_rows[]={
 // multiplay: 세력상세 창(CInfoDetailForceDlg 14AD048) 슬롯 81 8E0200 = 제목 11개(「2P 지정」 추가)로 같은 본문, 슬롯 79 8F76B0 = 값 10 가로채기(그 밖은 원작으로)
 {"multiplay",LR_VT,GA(GA_14AD2D0),GA(GA_8E0200),LF_C},
 {"multiplay",LR_VT,GA(GA_14AD2C0),GA(GA_8F76B0),LF_C},
+// compat1212-13 traits9 (user 2026-12-12 「무장선택 화면에선 개성5개만 보인다 … 고쳐줘 동적으로」): the sortie pick list 7D6F40 builds its
+// own column table inside the dialog (+0x3C8, columns 0..0xDC) and hands it to 2C2BA0 here; the replacement swaps in a per-dialog
+// copy with 개성6~9 (columns 0xDD..0xE0) and points the 개성 tab (+0x368) at the longer list (native_traits9.inl sortie_build).
+// fog1212 (user 2026-12-12 「안개모드도 호환코드에 작성해줘」): sam14 안개 (SAN14_FogTrial.dll, INTEL104) writes this CALL first; we
+// chain after it (chain_rules wait + LAYOUT_CHAIN_RELAY over its `48 B8 imm64 FF E0` gateway entry). Owner stays "traits9" (user
+// 「3번 되돌려」: no owner split; without 안개 nothing changes).
+{"traits9",LR_CALL,GA(GA_7D791F),GA(GA_2C2BA0),LF_CY|LAYOUT_CHAIN_RELAY},
 };
 static const unsigned layout_row_count=sizeof(layout_rows)/sizeof(layout_rows[0]);
 // Block / span / byte rows that are not a vtable slot or call site. expect[] is the original bytes.

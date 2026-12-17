@@ -49,7 +49,7 @@ static unsigned army_id(Obj army)
 }
 // [diagnostics] army_mod_label (user 2026-12-07 「부대 깃발 우측에다가 이 부대가 뭐때문에 출진했고 무슨기능으로 움직이는지 로그처럼」,
 // 「이동명령도 모드인지 원작인지 중계점도 어떻게 찍었고 벌점 상점으로 인한 그런거 다나오지?」): a small per-army journal the convenience
-// DLL shows beside the flag of the army under the mouse (native_army_journal.inl exports SAN14CombatDescribeArmy). It keeps the
+// DLL shows beside the flag of the army under the mouse (native_army_journal.inl SAN14CombatDescribeArmy, combat.links). It keeps the
 // departure reason, the last kJournalLines mod decisions with their scores, and a snapshot of the order the mod wrote last (action,
 // target, the five relays +0x2C), so the label can tell a mod order from one the original wrote afterwards. Memory only (a load
 // starts over: "불러오기 전 출진"). Written on the AI / main threads under its own lock, read by the UI thread; no game write.

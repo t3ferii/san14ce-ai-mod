@@ -5,6 +5,9 @@
 #include "native_progress_profile.h"
 #include "progress_distance_kernel.h"
 #include "strategy_chain.h"
+#include "ic_distance_table.h"
+#include <intrin.h>   // _ReturnAddress (ic_distance)
+#include <psapi.h>    // GetModuleInformation (ic_distance)
 using ProgressDistance=int(__fastcall *)(int,int);
 using ProgressAi=void(__fastcall *)(Obj);
 static ProgressDistance original_progress_distance;
@@ -405,5 +408,79 @@ static bool install() {
     }
     log_event(ok?"strategy_chain_installed":"strategy_chain_rejected",ok?2u:3u,slot?1u:0u,0);
     return ok;
+}
+}
+
+// compat1212-18 (lag1212 CPU trace, user 2026-12-12 「렉도 엄청심해」): the integrated patch's IC 2번 자동 인사 calls 2AEC00 (distance
+// between two cities) for every officer when progress starts (44F281). Without the city table 142147F38 - which the original builds
+// only while the 탐색 screen is open (2CF820 on enter, 2FCE60 on leave) - every call is a full 2B0CB0 route search: two frames of
+// 2.4 s and 2.6 s in that run. Calls returning into SAN14_IntegratedConvenience.dll only are answered from the same table
+// (ic_distance_table.h, the 2CF820 constants); every other caller, and any id outside 1..61, runs the original. The game global is
+// never touched (force AI threads call 2AEC00 too, 1F2630 / 1F3F50). IC compares the 2AEC00 body at start, so this publishes from
+// the IC late worker only (native_adapter.cpp ic_late_publish), with [performance] on, and passes through when the switch is off.
+namespace ic_distance {
+static CodeLink link;
+static Obj gate;
+static uintptr_t ic_low,ic_high;
+static volatile LONG answered,passed;
+using Distance=unsigned(__fastcall *)(Obj,Obj);
+// compat1212-19 diagnosis (local568 played: no ic_distance_answered at all, yet day_c00_events still 2.8 s): every call we do not
+// answer is timed; a call over 20 ms logs who called (EXE rva, or IC offset with 0x80000000) so the next run shows which path pays the
+// route search. Logs are capped (64 slow lines; the first passing call of each kind once).
+static volatile LONG slow_logged,first_kind[3];
+static LARGE_INTEGER qpc_rate;
+static unsigned timed(Distance original,Obj from,Obj to,uintptr_t back,unsigned kind) {
+    LARGE_INTEGER t0,t1;QueryPerformanceCounter(&t0);
+    const unsigned value=original(from,to);
+    QueryPerformanceCounter(&t1);
+    const unsigned k=kind&3u;
+    const unsigned where=back>=ic_low && back<ic_high?0x80000000u|static_cast<unsigned>(back-ic_low):
+        back>=reinterpret_cast<uintptr_t>(image) && back<reinterpret_cast<uintptr_t>(image)+0x4000000?static_cast<unsigned>(back-reinterpret_cast<uintptr_t>(image)):0xFFFFFFFFu;
+    const unsigned ids=(from?*reinterpret_cast<unsigned short *>(from+0x4E):0u)*10000u+(to?*reinterpret_cast<unsigned short *>(to+0x4E):0u);
+    const unsigned us=qpc_rate.QuadPart?static_cast<unsigned>((t1.QuadPart-t0.QuadPart)*1000000/qpc_rate.QuadPart):0u;
+#ifndef NO_RUNTIME_LOG
+    if(k<3 && !InterlockedExchange(&first_kind[k],1))log_event("ic_distance_first",where,us,k*100000000u+ids);
+    if(us>=20000 && InterlockedIncrement(&slow_logged)<=64)log_event("ic_distance_slow",where,us,k*100000000u+ids);
+#else
+    (void)k;(void)where;(void)ids;(void)us;
+#endif
+    return value;
+}
+static unsigned __fastcall distance(Obj from,Obj to) {
+    const auto back=reinterpret_cast<uintptr_t>(_ReturnAddress());
+    const Distance original=reinterpret_cast<Distance>(gate);
+    const bool from_ic=back>=ic_low && back<ic_high;
+    if(!from_ic || !mod_features.strategy_chain || !from || !to)return timed(original,from,to,back,from_ic?1u:0u);
+    const unsigned a=*reinterpret_cast<unsigned short *>(from+0x4E),b=*reinterpret_cast<unsigned short *>(to+0x4E);
+    if(a<1 || a>61 || b<1 || b>61) {InterlockedIncrement(&passed);return timed(original,from,to,back,2u);}
+    const LONG n=InterlockedIncrement(&answered);
+#ifndef NO_RUNTIME_LOG
+    if(n==1 || !(n&1023))log_event("ic_distance_answered",static_cast<unsigned>(n),static_cast<unsigned>(passed),a*100+b);
+#else
+    (void)n;
+#endif
+    return ic_distance_data::kTable[(a-1)*61+(b-1)];
+}
+static volatile bool kIcDistanceGivenUp=true;   // volatile: no C4702 on the dead path
+static void install() {
+    // compat1212-24 (사용자 「논공가챠 말고는 겹치는 코드 싹다 우리가 포기」): this IC compat hook is given up; kept compiled for the fixture.
+    if(kIcDistanceGivenUp)return;
+    if(!mod_features.strategy_chain || link.published)return;
+    HMODULE ic=GetModuleHandleW(L"SAN14_IntegratedConvenience.dll");
+    MODULEINFO info{};
+    if(!ic || !GetModuleInformation(GetCurrentProcess(),ic,&info,sizeof(info))) {log_event("ic_distance_skipped",1,0,0);return;}
+    static const unsigned char prologue[6]={0x40,0x57,0x48,0x83,0xEC,0x50};
+    const unsigned rva=GA(GA_2AEC00);
+    if(!rva || memcmp(image+rva,prologue,sizeof(prologue))) {log_event("ic_distance_skipped",2,rva,image[rva]);return;}
+    Obj relay=allocate_near(image+rva);
+    if(!relay) {log_event("ic_distance_skipped",3,0,0);return;}
+    absolute_jump(relay,reinterpret_cast<void *>(&distance));
+    gate=relay+32;memcpy(gate,prologue,sizeof(prologue));absolute_jump(gate+sizeof(prologue),image+rva+sizeof(prologue));
+    ic_low=reinterpret_cast<uintptr_t>(info.lpBaseOfDll);ic_high=ic_low+info.SizeOfImage;
+    QueryPerformanceFrequency(&qpc_rate);
+    DWORD old;
+    if(!VirtualProtect(relay,4096,PAGE_EXECUTE_READ,&old) || !FlushInstructionCache(GetCurrentProcess(),relay,64) ||
+       !prepare_link(link,rva,0xE9,relay) || !publish_link(link)) {log_event("ic_distance_skipped",4,0,0);return;}
+    log_event("ic_distance_installed",rva,static_cast<unsigned>(info.SizeOfImage),0);
 }
 }

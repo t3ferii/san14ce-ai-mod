@@ -1,8 +1,9 @@
 // [combat] wall_age_pick (wall_age_siege until local316), the save side (user 2026-11-21 「중립건물의 id 같은거에 우리 모드로 타겟된 횟수를 기억하고
 // 건설되고 경과된 순을 기록하는거야 (세이브 파일에 저장)」, docs/NEUTRAL_WALL_AGE.md A-2). SAN14_CombatAI.dll owns and writes the record
-// table (wall_age_shared.h) and exports it as SAN14CombatWallAge; this convenience module only saves and restores it in the
-// sidecar <save>.<sha256>.wallage (plugin order 90). No export (combat DLL absent, both switches off, other version) = the
+// table (wall_age_shared.h) and hands it over as combat.links wall_age; this convenience module only saves and restores it in the
+// sidecar <save>.<sha256>.wallage (plugin order 90). No table (combat DLL absent, both switches off, other version) = the
 // plugin is inactive and the records live in memory only; the original save is never touched.
+#include "host_links.h"   // combat.links (refactor stage 4.7)
 #include "wall_age_shared.h"
 namespace wall_age_save {
 static WallAgeTable *shared;
@@ -10,13 +11,12 @@ static bool looked;
 // The combat DLL is loaded before the first save or load; asked once, then kept.
 static WallAgeTable *table_now() {
     if (shared || looked) return shared;
-    HMODULE combat = GetModuleHandleW(L"SAN14_CombatAI.dll");
-    if (!combat) return nullptr;   // not loaded yet: ask again next time
+    const auto combat_link = host_links::combat_fn(&San14CombatLinksV1::wall_age);   // combat.links (stage 4.7)
+    if (!combat_link.loaded) return nullptr;   // not loaded yet: ask again next time
     looked = true;
-    auto get = reinterpret_cast<GetWallAgeTable>(GetProcAddress(combat, "SAN14CombatWallAge"));
-    WallAgeTable *t = get ? get(kWallAgeVersion) : nullptr;
+    WallAgeTable *t = combat_link.fn ? combat_link.fn(kWallAgeVersion) : nullptr;
     if (t && t->size == sizeof(WallAgeTable) && t->version == kWallAgeVersion) shared = t;
-    log_event(shared ? "wall_age_save_ready" : "wall_age_save_missing", get ? 1u : 0u, t ? 1u : 0u, 0);
+    log_event(shared ? "wall_age_save_ready" : "wall_age_save_missing", combat_link.fn ? 1u : 0u, t ? 1u : 0u, 0);
     return shared;
 }
 static std::vector<WallAgeRecord> saved;

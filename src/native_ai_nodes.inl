@@ -1,4 +1,5 @@
 #pragma once
+#include "hire_settings.h"   // 고용무장 편집기 trait pool (trade_hire)
 // Combat AI: behaviour-tree node wrappers (apply_priority, bt_condition, cut/city/retreat nodes), moved verbatim out of native_adapter.cpp (W6-D).
 // army_watch (user 2026-11-10 "장료·전풍이 남피↔북평 왕복", diagnostic build only): armies whose commander is listed in
 // [diagnostics] watch_officers=663,713 log their mission state once per day and around each node wrapper whenever the
@@ -853,11 +854,13 @@ static bool front_city(unsigned id,unsigned own) {
             Obj b=table(0x6CAF0,m,500);
             Obj tile=valid(b)?table(0xE270,word(b,0x3A),48399):nullptr;
             const unsigned owner=valid(tile)?tile[0x14]:0;
-            if(owner && owner<=45 && owner!=own && fn<int(__fastcall *)(unsigned,unsigned)>(GA(GA_2CC630))(owner,own)!=0)return true;
+            if(owner && (owner<=45 || compat_ijok::open(own,owner)) && owner!=own && fn<int(__fastcall *)(unsigned,unsigned)>(GA(GA_2CC630))(owner,own)!=0)return true;
         }
     }
     return false;
 }
+// hire1217: with 응원·악주·조타·모집 all switched off in 고용무장 편집기 no candidate can have one, and the choice below would hire nobody.
+static bool traits_gone() {return mod_features.hire_editor && hire_model::front_traits_gone(hire_settings::get());}
 static bool front_trait(Obj p) {for(unsigned t:kFrontTraits)if(has_trait(p,t))return true;return false;}
 static Obj best_hire(Obj force,GameList &listed) {
     GameList pool{nullptr,*reinterpret_cast<unsigned **>(force+0x250)};
@@ -879,7 +882,7 @@ static uint64_t __fastcall hire_node(Obj node,Obj context,Obj entity) { COST_SCO
     if(!blackboard || !read(blackboard,dword(node,0x38),&city,0) || !valid(city) || !read(blackboard,dword(node,0x3C),&people,0) || !people)
         return original(node,context,entity);
     const unsigned own=trade_hire::city_force(city),id=word(city,0x4E);
-    if(!trade_hire::computer_force(own) || !trade_hire::front_city(id,own))return original(node,context,entity);
+    if(!trade_hire::computer_force(own) || trade_hire::traits_gone() || !trade_hire::front_city(id,own))return original(node,context,entity);
     Obj force=trade_hire::force_obj(own);if(!valid(force))return original(node,context,entity);
     GameList &listed=*reinterpret_cast<GameList *>(people);
     unsigned swapped=0,kept=0;
@@ -916,10 +919,11 @@ static uint64_t __fastcall trade_node(Obj node,Obj context,Obj entity) { COST_SC
     --in_policy;
     return ok?1u:2u;
 }
+static BtCondition bt_condition_next;   // the function found in the slot when sam14 이민족 모드 was there first (ensure_bt_condition), nullptr = the original
 static uint64_t __fastcall bt_condition(unsigned op,unsigned char negate,Obj context,Obj entity,int *args,int count)
 { COST_SCOPE("bt_condition");
     if(mod_features.ai_max_aggression && op==0x73 && args)return args[0]==4?1u:0u;
-    auto original=fn<BtCondition>(GA(GA_C36A0));
+    auto original=bt_condition_next?bt_condition_next:fn<BtCondition>(GA(GA_C36A0));
     if(context){COST_SCOPE("bt_condition:retake_tick");retake_adjacent_tick(context);}
     uint64_t result;
     {COST_ORIG("bt_condition:original");result=original(op,negate,context,entity,args,count);}   // the original condition (C36A0)
@@ -1036,7 +1040,7 @@ static uint64_t __fastcall foothold_strength_node(Obj node,Obj context,Obj entit
         g_foothold_last=node;
         unsigned kind=foothold10_kind(node);
         uint64_t result=original(node,context,entity);
-        if(mod_features.no_tribe_target && foothold_computer_corps(context) && tribe_target_block(context))return result;
+        if(no_tribe_target_on() && foothold_computer_corps(context) && tribe_target_block(context))return result;   // compat1210g-19
         if(kind==1 && mod_features.attack_eval70 && foothold_computer_corps(context))foothold_scale(context,70,"attack_eval70");
         if(kind==2 && mod_features.retreat_eval60 && foothold_computer_corps(context))foothold_scale(context,60,"retreat_eval60");
         return result;
@@ -1102,6 +1106,9 @@ static void ensure_bt_condition()
     if(!current)return; // AI not initialised yet
     if(patch_pointer(GA(GA_1B98D10),GA(GA_C36A0),reinterpret_cast<void *>(&bt_condition))) {
         InterlockedExchange(&bt_condition_state,1);log_event("ai_max_aggression_installed",0,0,0);
+    } else if(compat_ijok::chain_slot(GA(GA_1B98D10),&bt_condition,&bt_condition_next)) {   // army 1 = in front of 이민족 모드's function
+        InterlockedExchange(&bt_condition_state,1);
+        log_event("ai_max_aggression_installed",1,static_cast<unsigned>(reinterpret_cast<uintptr_t>(bt_condition_next)),0);
     } else if(InterlockedCompareExchange(&bt_condition_state,2,0)==0)
         log_event("ai_max_aggression_unexpected_pointer",0,static_cast<unsigned>(reinterpret_cast<Obj>(current)-image),0);
 }

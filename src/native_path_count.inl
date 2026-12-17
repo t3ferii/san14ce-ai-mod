@@ -1,4 +1,4 @@
-// Sole owner SAN14_Convenience.dll. Diagnostic observation; native arguments/results unchanged.
+// Sole owner SAN14F_perf.dll (refactor s54d). Diagnostic observation; native arguments/results unchanged.
 #include "game_addresses.h"
 #ifndef NO_RUNTIME_LOG
 #include "path_count.h"
@@ -9,7 +9,7 @@ static bool matches(const unsigned char *code) {
     return !memcmp(code,prologue,sizeof(prologue)) &&
         path_count_core::bytes(path_count_core::basis,code,size)==GH(0x88d3021063886adbull);
 }
-#if defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)
+#if defined(SPLIT_PACKAGE) && !defined(SPLIT_MODULE_FIXTURE)   // s54d: was SPLIT_BASE (the convenience module)
 static bool guards_match() {return matches(image+entry);}
 using Search=Obj(__fastcall *)(Obj,unsigned,const int *,int,Obj,int,unsigned);
 static Search original;
@@ -108,7 +108,7 @@ static bool install(bool root_ready,bool (*scope)()) {
 #endif
 }
 #endif
-#if !defined(NO_RUNTIME_LOG) && defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)
+#if !defined(NO_RUNTIME_LOG) && defined(SPLIT_PACKAGE) && !defined(SPLIT_MODULE_FIXTURE)
 #define PATH_COUNT_FLUSH() path_count::flush()
 #else
 #define PATH_COUNT_FLUSH() ((void)0)

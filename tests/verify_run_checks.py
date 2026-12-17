@@ -101,9 +101,14 @@ def setup(routes, always=()):
     write('development/features.json', json.dumps({'schema': 2, 'always': list(always), 'routes': routes, 'modules': {}}))
 
 
+# The cap checks below expect the default cap of 4; a SAN14_CHECK_JOBS_MAX set in the caller's shell (faster runs) must not leak in.
+RUN_ENV = {k: v for k, v in os.environ.items() if k != 'SAN14_CHECK_JOBS_MAX'}
+
+
 def run(routes, *extra, root=None):
     p = subprocess.run([sys.executable, '-B', '-X', 'utf8', os.path.join(PROJECT, 'tools', 'run_checks.py'), '--root', root or BASE,
-                        '--routes', ','.join(routes)] + list(extra), capture_output=True, text=True, encoding='utf-8', errors='replace')
+                        '--routes', ','.join(routes)] + list(extra), capture_output=True, text=True, encoding='utf-8', errors='replace',
+                       env=RUN_ENV)
     return p.returncode, p.stdout + p.stderr
 
 

@@ -1,0 +1,43 @@
+{
+  "base": "s53-base.json (capture on dev main c0dd560, before s53)",
+  "new": "s53-new.json (capture on refactor/s53d-diag-backends, s53a..d); s53-new2.json (refactor/s53e-sortie-days-hub 2f2726f, diag rebuilt with build_split -Both)",
+  "allow": [
+    "string:8@HPXfps",
+    "string:8@HP^ps",
+    "string:8@HVps",
+    "string:8@Jp1",
+    "string:8@Nps",
+    "string:@8@HVps",
+    "string:@8@Nps",
+    "string:@8Fps",
+    "string:AO> q",
+    "string:W:9Noto Sans KR",
+    "string:W:rautocmd",
+    "string:`8Fps",
+    "string:W:섀뀂삸탈",
+    "string:8@HP^",
+    "string:@8@HV",
+    "string:@HPX`n",
+    "string:B>0W'",
+    "string:W:\"4R!",
+    "string:W:P엵Q밄먂"
+  ],
+  "reason": {
+    "layout runs": "check-result-15 (2026-12-15): the run rule (captures without one clean results commit) failed 12 release Convenience runs. Checked against the source literals of c0dd560 and 217f3b8 (feature_fingerprint.source_literals + explained): 10 end with no source literal (code constants and unwind bytes that moved with the merit code), and 2 end with a literal that is still there with another neighbour character: 'W:9Noto Sans KR' -> 'W:Noto Sans KR', 'W:rautocmd' -> 'W:autocmd'. The only literal that differs between the two commits is the added merit_save_host_kept. No literal is lost.",
+    "diag runs": "install-result-6 (2026-12-15): the first compare with freshly built diag DLLs failed 7 diag runs (CombatAI 1, Convenience 6). None ends with a source literal of c0dd560 (source_literals + explained), and the literal sets of c0dd560 and 2f2726f differ only by the added merit_save_host_kept, so these are code-constant runs that moved with the sortie days and merit code. Each has a near twin among the added runs (8@HP^ -> 8@HP^@, @8@HV -> @8@HV@, @HPX`n -> @HPX`n@)."
+  },
+  "expected_notes": {
+    "code bytes": "Convenience (merit save/gameplay split, split_publish_step 17) and CombatAI (sortie_days wanted() = move_estimate || route_display) change; the other DLLs keep their code.",
+    "added strings": "diag builds: merit_save_host_kept (Convenience). Release builds compile log lines out. Added strings are notes, never failures.",
+    "no lost strings": "no literal is removed by s53. A lost literal string is a real regression.",
+    "exports": "unchanged in every DLL.",
+    "hook sites": "unchanged: the same 16-byte blocks and slots; only when the sortie days hook and the merit links install changes.",
+    "settings": "unchanged keys. installer_map route_display note text changed (editing days need the combat package, not the performance group).",
+    "check steps": "split-module/r_opt-merit-gameplay added (note); module-manifests gains the switch_independence selftest and check steps."
+  },
+  "runtime_log_changes": {
+    "route_display on, move_estimate off": "the sortie days hook is now installed (CombatAI hook install lines for move_estimate appear) and the route editor day labels appear. No move_estimate_days lines (the screen keeps the original days).",
+    "both on or both off": "unchanged.",
+    "merit": "normal runs unchanged (no step 17 line on success). Only a refused merit gameplay link logs split_publish_step 17 0, feature_off 6 3 and merit_save_host_kept, and keeps the save host."
+  }
+}

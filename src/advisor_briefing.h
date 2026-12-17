@@ -408,7 +408,9 @@ inline bool starts_with(const std::wstring &s,const std::wstring &head){return s
 // local240 (user 2026-11-19 "량 부대가 공격온다 ... 이것도 로그처럼 지도로 이동"): the first city name standing as a word in a message,
 // or -1. A name must not continue a Hangul word on its left ("다가오" is not 오). A one-syllable name (오) must be followed by a
 // particle or a non-Hangul character (오에서, 오의, 오 방면; not 오고); longer names may run into any following text (광릉 방면으로).
-inline int city_in_text(const std::wstring &text,const std::vector<std::wstring> &names) {
+// refactor1214-28 (user 「군사보고 오의 장로에게 방문 지도이동 눌렀더니 엉뚱한곳으로 가버림」): person_at(at,longer) = a person's name longer than `longer` starts at `at`
+// ("오의, 장로의 등용에 실패": 오의 is an officer, not 오 + 의). Such a place, and one written in the person colour ^02, is skipped.
+template<class PersonAt> inline int city_in_text(const std::wstring &text,const std::vector<std::wstring> &names,PersonAt person_at) {
     auto hangul=[](wchar_t c){return c>=0xAC00 && c<=0xD7A3;};
     static const std::wstring particles=L"에의은는이가을를으로와과방성도";
     size_t best=std::wstring::npos;int found=-1;
@@ -416,6 +418,7 @@ inline int city_in_text(const std::wstring &text,const std::vector<std::wstring>
         const std::wstring &name=names[n];if(name.empty())continue;
         for(size_t at=text.find(name);at!=std::wstring::npos && at<=best;at=text.find(name,at+1)) {
             if(at && hangul(text[at-1]))continue;
+            if((at>=3 && text.compare(at-3,3,L"^02")==0) || person_at(at,name.size()))continue;
             const size_t end=at+name.size();
             if(name.size()==1 && end<text.size() && hangul(text[end]) && particles.find(text[end])==std::wstring::npos)continue;
             if(at==best && name.size()<=names[static_cast<size_t>(found)].size())break;   // same start: the longer name wins
@@ -423,6 +426,16 @@ inline int city_in_text(const std::wstring &text,const std::vector<std::wstring>
         }
     }
     return found;
+}
+inline int city_in_text(const std::wstring &text,const std::vector<std::wstring> &names){return city_in_text(text,names,[](size_t,size_t){return false;});}
+// The end of a person's name inside a sentence: the text's end, a mark, a colour code or a particle, or " 부대". A space before any other
+// word is no end: "오의 치안" is the city 오 with 의, "오의, 장로" and "오의가" name the officer 오의.
+inline bool name_ends_at(const std::wstring &text,size_t end) {
+    if(end>=text.size())return true;
+    const wchar_t c=text[end];
+    if(c==L' ')return text.compare(end+1,2,L"부대")==0;
+    static const std::wstring after=L"의에이가을를은는과와로도님";
+    return !(c>=0xAC00 && c<=0xD7A3) || after.find(c)!=std::wstring::npos;
 }
 // One word (a name): 1..16 characters, no space, comma or sentence mark.
 inline bool plain_name(const std::wstring &s){return !s.empty() && s.size()<=16 && s.find_first_of(L" ,.!?")==std::wstring::npos;}
@@ -441,6 +454,14 @@ inline bool before_suffix(const std::wstring &rest,const wchar_t *suffix,std::ws
     if(!ends_with(rest,tail) || rest.size()==tail.size())return false;
     name=rest.substr(0,rest.size()-tail.size());
     return plain_name(name);
+}
+// refactor1214-27 (user 「등용성공이 아닌데 방문이 성공으로 뜸」): 50101 "<official>, <person>에게 방문" = the visit only; its outcome follows as its own line.
+inline bool visit_line(const std::wstring &raw){std::wstring who,rest,name;return log_line(raw,who,rest) && before_suffix(rest,L"에게 방문",name);}
+// refactor1214-28: the person of a recruit outcome line (50065/50066/50161/50162), empty for any other text.
+inline std::wstring recruit_target(const std::wstring &raw) {
+    std::wstring who,rest,name;
+    if(log_line(raw,who,rest))for(const wchar_t *tail:{L"의 등용에 성공",L"의 등용에 실패"})if(before_suffix(rest,tail,name))return name;
+    return {};
 }
 // 50065/50066/50161/50162 "<official>, <person>의 등용에 성공|실패"; 50089 "<official>, <place>의 탐색에 실패"; 50100 "...의 탐색을 단념";
 // 111/50077/51579 "<official>, <thing> 발견" (not the gold line 50079); 12850 "<unit>, <reason>에 의해 퇴각"; 13508 "...에 의해 출진불가";
@@ -552,7 +573,15 @@ inline std::wstring card_body(const Card &card) {
 // [advisor_briefing] collect2; a save without collect2 gives each one the setting of the topic it came from.
 enum class Topic:unsigned {Treasure,Goods,Talent,Employ,Scenery,Advantage,Growth,Captive,Duel,Army,Plot,Weather,Disaster,Diplomacy,Income,Other,
     Gold,SearchFail,EmployFail,Intel,Season,Envoy,Death,Officer,Bond,Rise,Land,City,
-    MissionStop,Journey,Coalition,AttackRequest,Emperor,Omen,Shortage,Loyalty,Bandit,Proposal,Count};
+    MissionStop,Journey,Coalition,AttackRequest,Emperor,Omen,Shortage,Loyalty,Bandit,Proposal,
+    // compat1212-29 (user 「기존에 수집하던 항목들 세분화 제안 좋은거같아」): the five grouped topics split by the original message each sending
+    // function writes (msggame ids in docs/ADVISOR_BRIEFING.md). Appended so saved bits keep their meaning; each takes its group's saved
+    // setting (topic_parent) until the player sets it.
+    PlotTiger,PlotSabotage,PlotAmbush,PlotWinOver,PlotRumor,PlotDiscord,PlotRevolt,
+    ProposalTrade,ProposalPeople,ProposalFail,
+    RiseFall,RiseRevolt,RiseRuler,RiseMerge,
+    OfficerJoin,OfficerLeave,
+    CoalitionEnd,CoalitionWin,Count};
 // local222: Season is retired and never listed. Nothing produces a 계절 notice: the original message tables name the season only
 // in BGM and help texts, and the 4계절 news goes to the history log. Its bit (20) stays unused so saved values keep their meaning.
 inline const wchar_t *topic_name(Topic t) {
@@ -560,27 +589,89 @@ inline const wchar_t *topic_name(Topic t) {
     case Topic::Treasure:return L"명품 발견";case Topic::Goods:return L"물품 발견";case Topic::Talent:return L"인재 발견";
     case Topic::Employ:return L"등용 성공";case Topic::Scenery:return L"명승지 발견";case Topic::Advantage:return L"지리 이점";
     case Topic::Growth:return L"무장 성장";case Topic::Captive:return L"포로";case Topic::Duel:return L"일기토";
-    case Topic::Army:return L"부대 소식";case Topic::Plot:return L"계략 결과";case Topic::Weather:return L"천시";
+    case Topic::Army:return L"부대 소식";case Topic::Plot:return L"기타 계략";case Topic::Weather:return L"천시";
     case Topic::Disaster:return L"재해";case Topic::Diplomacy:return L"외교 보고";case Topic::Income:return L"수입과 지출";
     case Topic::Gold:return L"금 발견";case Topic::SearchFail:return L"탐색 실패";case Topic::EmployFail:return L"등용 실패";
     case Topic::Intel:return L"정찰·순시";case Topic::Season:return L"계절";case Topic::Envoy:return L"사자 방문";
-    case Topic::Death:return L"무장 사망";case Topic::Officer:return L"인사 이동";case Topic::Bond:return L"혼인·의형제";
-    case Topic::Rise:return L"세력 흥망";case Topic::Land:return L"영토 변화";case Topic::City:return L"도시·내정";
-    case Topic::MissionStop:return L"임무 중지·귀환";case Topic::Journey:return L"사절 여정";case Topic::Coalition:return L"반 연합";
+    case Topic::Death:return L"무장 사망";case Topic::Officer:return L"해임·방침 변경";case Topic::Bond:return L"혼인·의형제";
+    case Topic::Rise:return L"거병·전향·종속";case Topic::Land:return L"영토 변화";case Topic::City:return L"도시·내정";
+    case Topic::MissionStop:return L"임무 중지·귀환";case Topic::Journey:return L"사절 여정";case Topic::Coalition:return L"반 연합 결성";
     case Topic::AttackRequest:return L"공격요청";case Topic::Emperor:return L"황제·한실";case Topic::Omen:return L"인망·징조";
     case Topic::Shortage:return L"봉록 부족";case Topic::Loyalty:return L"충성·불만";case Topic::Bandit:return L"도적 출현";
-    case Topic::Proposal:return L"군사 제안 결과";
+    case Topic::Proposal:return L"제안 보급·회복";
+    case Topic::PlotTiger:return L"이호경식";case Topic::PlotSabotage:return L"건물파괴";case Topic::PlotAmbush:return L"매복공작";
+    case Topic::PlotWinOver:return L"지역회유";case Topic::PlotRumor:return L"비어";case Topic::PlotDiscord:return L"이간";
+    case Topic::PlotRevolt:return L"구호탄랑";
+    case Topic::ProposalTrade:return L"제안 군량 매매";case Topic::ProposalPeople:return L"제안 등용·연회";case Topic::ProposalFail:return L"제안 실패·중지";
+    case Topic::RiseFall:return L"세력 멸망";case Topic::RiseRevolt:return L"독립·반란";case Topic::RiseRuler:return L"군주 교체";
+    case Topic::RiseMerge:return L"세력 통합";
+    case Topic::OfficerJoin:return L"무장 사관";case Topic::OfficerLeave:return L"하야·이탈";
+    case Topic::CoalitionEnd:return L"반 연합 해산";case Topic::CoalitionWin:return L"반 연합 타도";
     default:return L"그 밖의 소식";
     }
 }
 // [수집 설정] list order: related topics next to each other.
 inline constexpr Topic topic_order[]={Topic::Treasure,Topic::Gold,Topic::Goods,Topic::Talent,Topic::Scenery,Topic::Advantage,Topic::SearchFail,
-    Topic::Employ,Topic::EmployFail,Topic::MissionStop,Topic::Growth,Topic::Captive,Topic::Duel,Topic::Army,Topic::Bandit,Topic::Plot,Topic::Intel,
-    Topic::Proposal,Topic::Death,Topic::Officer,Topic::Loyalty,Topic::Bond,Topic::Rise,Topic::Coalition,Topic::Emperor,Topic::Land,Topic::City,
+    Topic::Employ,Topic::EmployFail,Topic::MissionStop,Topic::Growth,Topic::Captive,Topic::Duel,Topic::Army,Topic::Bandit,
+    Topic::PlotTiger,Topic::PlotSabotage,Topic::PlotAmbush,Topic::PlotWinOver,Topic::PlotRumor,Topic::PlotDiscord,Topic::PlotRevolt,Topic::Plot,
+    Topic::Intel,Topic::Proposal,Topic::ProposalTrade,Topic::ProposalPeople,Topic::ProposalFail,Topic::Death,
+    Topic::OfficerJoin,Topic::OfficerLeave,Topic::Officer,Topic::Loyalty,Topic::Bond,
+    Topic::RiseFall,Topic::RiseRevolt,Topic::RiseRuler,Topic::RiseMerge,Topic::Rise,Topic::Coalition,Topic::CoalitionEnd,Topic::CoalitionWin,
+    Topic::Emperor,Topic::Land,Topic::City,
     Topic::Shortage,Topic::Omen,Topic::Weather,Topic::Disaster,Topic::Diplomacy,Topic::AttackRequest,Topic::Envoy,Topic::Journey,Topic::Income,
     Topic::Other};
 inline constexpr unsigned kTopicListed=sizeof(topic_order)/sizeof(*topic_order);
 static_assert(kTopicListed+1==static_cast<unsigned>(Topic::Count),"every topic but the retired Season appears once in the list");
+// compat1212-29: the group a split topic belongs to (its report tab and its saved setting before the split); other topics are their own.
+inline Topic topic_group(Topic t) {
+    switch(t) {
+    case Topic::PlotTiger:case Topic::PlotSabotage:case Topic::PlotAmbush:case Topic::PlotWinOver:case Topic::PlotRumor:case Topic::PlotDiscord:
+    case Topic::PlotRevolt:return Topic::Plot;
+    case Topic::ProposalTrade:case Topic::ProposalPeople:case Topic::ProposalFail:return Topic::Proposal;
+    case Topic::RiseFall:case Topic::RiseRevolt:case Topic::RiseRuler:case Topic::RiseMerge:return Topic::Rise;
+    case Topic::OfficerJoin:case Topic::OfficerLeave:return Topic::Officer;
+    case Topic::CoalitionEnd:case Topic::CoalitionWin:return Topic::Coalition;
+    default:return t;
+    }
+}
+inline bool plot_topic(Topic t){return topic_group(t)==Topic::Plot;}
+// compat1212-29: a group topic narrowed by the original wording (msggame frames of the sending functions: 12502-12607 plots,
+// 20357-20465 proposals, 24104-24242/12800-12880/10812-10888 rise, 23847-24089/12877 officers, 10805-10810/12802-12820/24211-24221 coalition).
+// A topic outside the five groups, or a wording none of the frames names, stays as it is.
+inline Topic split_topic(Topic t,const std::wstring &s) {
+    const auto any=[&](std::initializer_list<const wchar_t *> words){for(const wchar_t *w:words)if(s.find(w)!=std::wstring::npos)return true;return false;};
+    switch(t) {
+    case Topic::Plot:
+        if(any({L"이호경식"}))return Topic::PlotTiger;
+        if(any({L"건물파괴",L"파괴공작"}))return Topic::PlotSabotage;
+        if(any({L"매복공작",L"매복지독"}))return Topic::PlotAmbush;
+        if(any({L"지역회유"}))return Topic::PlotWinOver;
+        if(any({L"비어",L"유언비어"}))return Topic::PlotRumor;
+        if(any({L"이간"}))return Topic::PlotDiscord;
+        if(any({L"구호탄랑",L"독립을 부추기"}))return Topic::PlotRevolt;
+        return t;
+    case Topic::Proposal:
+        if(any({L"실패로 끝",L"실행 중지",L"실행할 수 없"}))return Topic::ProposalFail;
+        if(any({L"군량  구입",L"군량  매각",L"구입 (",L"매각 ("}))return Topic::ProposalTrade;
+        if(any({L"등용 성공",L"연회",L"건강을 회복",L"해방"}))return Topic::ProposalPeople;
+        return t;
+    case Topic::Rise:
+        if(any({L"멸망"}))return Topic::RiseFall;
+        if(any({L"독립",L"반란",L"반기"}))return Topic::RiseRevolt;
+        if(any({L"신군주",L"군주로 취임",L"하야"}))return Topic::RiseRuler;
+        if(any({L"통합",L"손을 잡"}))return Topic::RiseMerge;
+        return t;
+    case Topic::Officer:
+        if(any({L"사관"}))return Topic::OfficerJoin;
+        if(any({L"하야",L"떠났",L"추방",L"재야"}))return Topic::OfficerLeave;
+        return t;
+    case Topic::Coalition:
+        if(any({L"타도에 성공"}))return Topic::CoalitionWin;
+        if(any({L"해산",L"와해"}))return Topic::CoalitionEnd;
+        return t;
+    default:return t;
+    }
+}
 // The topic a split topic came from: a value saved before local220 gives the new topic the setting of that one.
 inline Topic topic_parent(Topic t) {
     switch(t) {
@@ -591,7 +682,7 @@ inline Topic topic_parent(Topic t) {
     case Topic::MissionStop:case Topic::Journey:case Topic::Loyalty:case Topic::Bandit:case Topic::Proposal:return Topic::Other;
     case Topic::Coalition:case Topic::Emperor:return Topic::Rise;
     case Topic::AttackRequest:return Topic::Diplomacy;case Topic::Omen:return Topic::Weather;case Topic::Shortage:return Topic::City;
-    default:return t;
+    default:return topic_group(t);   // compat1212-29: a split topic takes its group's setting
     }
 }
 inline constexpr unsigned kTopicFirst=28;              // topics 0..27 are the bits of collect, 28.. the bits of collect2 (local273)
@@ -612,14 +703,19 @@ inline unsigned collect_from_ini(unsigned value) {
 inline unsigned collect_to_ini(unsigned mask){return kTopicFormat|kTopicFormat2|(mask&kTopicAll);}
 // collect2 (local273): kTopicFormat | bits of topics kTopicFirst..; a value without the mark (the key is missing) takes each topic's
 // setting from the topic it came from in mask (the collect bits).
+// compat1212-29: kTopicFormat2 on collect2 marks a value that knows the split topics (PlotTiger..); a value with kTopicFormat only knows
+// topics kTopicFirst..Proposal, and the split topics take their group's bit (from mask or from that value).
+inline constexpr unsigned kTopicsLocal273=static_cast<unsigned>(Topic::Proposal)+1u;
 inline unsigned collect2_from_ini(unsigned value,unsigned mask) {
-    if(value&kTopicFormat)return value&kTopicAll2;
-    unsigned out=0;
-    for(unsigned i=kTopicFirst;i<static_cast<unsigned>(Topic::Count);++i)
-        if((mask>>static_cast<unsigned>(topic_parent(static_cast<Topic>(i))))&1u)out|=1u<<(i-kTopicFirst);
+    if((value&kTopicFormat) && (value&kTopicFormat2))return value&kTopicAll2;
+    const unsigned known=value&kTopicFormat?kTopicsLocal273:kTopicFirst;
+    unsigned out=value&kTopicFormat?value&((1u<<(known-kTopicFirst))-1u):0u;
+    const auto on=[&](Topic t){const unsigned b=static_cast<unsigned>(t);return b<kTopicFirst?((mask>>b)&1u)!=0:((out>>(b-kTopicFirst))&1u)!=0;};
+    for(unsigned i=known;i<static_cast<unsigned>(Topic::Count);++i)
+        if(on(topic_parent(static_cast<Topic>(i))))out|=1u<<(i-kTopicFirst);
     return out;
 }
-inline unsigned collect2_to_ini(unsigned mask2){return kTopicFormat|(mask2&kTopicAll2);}
+inline unsigned collect2_to_ini(unsigned mask2){return kTopicFormat|kTopicFormat2|(mask2&kTopicAll2);}
 // Result cell (the 4th) of a table row; empty when the row is not one.
 inline std::wstring row_result(const std::wstring &row) {
     if(row.size()<2 || row[1]!=L'\t')return {};
@@ -679,7 +775,7 @@ inline Topic news_topic(const std::wstring &s) {
     return Topic::Other;
 }
 // A plain notice has no type of its own: the topic comes from its wording (the same frames the report tables use).
-inline Topic topic_of_text(const std::wstring &raw) {
+inline Topic topic_of_text_group(const std::wstring &raw) {
     const std::wstring s=display_text(raw);
     if(capture_scene_line(s) || escape_scene_line(s))return Topic::Captive;
     const std::wstring row=parse_row(raw);
@@ -701,6 +797,7 @@ inline Topic topic_of_text(const std::wstring &raw) {
     default:return news_topic(s);
     }
 }
+inline Topic topic_of_text(const std::wstring &raw){return split_topic(topic_of_text_group(raw),display_text(raw));}   // compat1212-29
 // ---- local222 report view (user 2026-11-17 "디자인도 지금방식에서 저방식으로 바꿔야해. 저렇게 무장이름에 초상화나오는 방식이면 더좋아.
 // 지금처럼 색만 입히는게 아니라"): one row per message with the person's face, the name, boxed chips, a one-line summary and the day;
 // the selected row's whole text and the same name's other messages of the cycle fill the panel below. The reference screen's chart
@@ -717,9 +814,9 @@ inline bool operator==(const ReportChip &a,const ReportChip &b){return a.tone==b
 inline bool operator!=(const ReportChip &a,const ReportChip &b){return !(a==b);}
 // person: the original person id whose face goes in the square (0 = the drawn initial). named: the name is a person, force, unit or
 // corps the message is about, not the topic standing in for a missing name.
-struct ReportRow {std::wstring name,summary,day,detail,topic;std::vector<ReportChip> chips;unsigned person=0;bool unread=false,named=false,place=false;};   // place: local243 [지도 이동]
+struct ReportRow {std::wstring name,summary,day,detail,topic;std::vector<ReportChip> chips;unsigned person=0;bool unread=false,named=false,place=false,header=false;};   // place: local243 [지도 이동]; header: compat1212-29 section line (summary = its words)
 inline bool operator==(const ReportRow &a,const ReportRow &b) {
-    return a.person==b.person && a.unread==b.unread && a.named==b.named && a.name==b.name && a.summary==b.summary && a.day==b.day && a.detail==b.detail && a.topic==b.topic && a.chips==b.chips;
+    return a.person==b.person && a.unread==b.unread && a.named==b.named && a.header==b.header && a.name==b.name && a.summary==b.summary && a.day==b.day && a.detail==b.detail && a.topic==b.topic && a.chips==b.chips;
 }
 inline bool operator!=(const ReportRow &a,const ReportRow &b){return !(a==b);}
 // The topic of a stored message: its row first, then the income and gold kinds, then the wording, then the kind it was grouped under.
@@ -744,7 +841,7 @@ inline constexpr unsigned kTabReward=100;
 inline constexpr unsigned kTabLimit=16;   // topic tabs at most (with 전체 and local232's 로그, kReportTabs); past it the least-used fold into 기타
 inline unsigned report_tab(const Event &e) {
     if(e.kind==Kind::Reward)return kTabReward;
-    const Topic t=topic_of_event(e);
+    const Topic t=topic_group(topic_of_event(e));   // compat1212-29: a split topic stays in its group's tab
     return static_cast<unsigned>(t==Topic::EmployFail?Topic::Employ:t==Topic::Season?Topic::Weather:t);
 }
 inline const wchar_t *report_tab_caption(unsigned tab) {   // short: nine tabs share a 1112 px line
@@ -766,6 +863,11 @@ inline const wchar_t *report_tab_caption(unsigned tab) {   // short: nine tabs s
 inline std::wstring report_tab_title(unsigned tab) {   // the title band: the topic's full name (등용 holds its failures too)
     if(tab==kTabReward)return caption(Kind::Reward);
     if(tab==static_cast<unsigned>(Topic::Employ))return L"등용";
+    switch(static_cast<Topic>(tab)) {   // compat1212-29: the tab holds the whole group
+    case Topic::Plot:return L"계략";case Topic::Proposal:return L"군사 제안 결과";case Topic::Rise:return L"세력 흥망";
+    case Topic::Officer:return L"인사 이동";case Topic::Coalition:return L"반 연합";
+    default:break;
+    }
     return topic_name(static_cast<Topic>(tab));
 }
 inline unsigned tab_rank(unsigned tab) {   // list position: the [수집 설정] order, then 포상
@@ -828,15 +930,55 @@ inline ReportRow report_row(const Event &e,const std::wstring &speaker_name=std:
 }
 // local243 (user 2026-11-19 "실패 소식은 아래에 깔고 성공 소식을 위에"): a failure row = 등용 실패, 탐색 실패, or a result table row whose
 // result word is negative (계략 실패 ...). Report tabs list successes first, then failures, each newest first.
+// compat1212-29 (user 「등용 성공 위로 올려서 묶어 보여주고 등용시도 실패 로 아래에 또 따로 … 계략도 이런식으로」): a plot line is ours and
+// worked (0), ours and failed (1), or the other side's plot that hit us (2: 12506 "이호경식지계에 걸림", 12507 "으로 피해", 13318 "공작에 당함",
+// 12601/12603 "빼앗기고"/"상실", 13507/13508 출진 반대·불가, the "…듯합니다" warnings 12504/12505/12526/12527/12602/13317).
+inline unsigned plot_section(const std::wstring &raw) {
+    const std::wstring s=display_text(raw);
+    const auto any=[&](std::initializer_list<const wchar_t *> words){for(const wchar_t *w:words)if(s.find(w)!=std::wstring::npos)return true;return false;};
+    if(any({L"걸림",L"으로 피해",L"당함",L"빼앗기",L"상실",L"출진불가",L"출진을 반대",L"듯합니다"}))return 2;
+    return any({L"실패"})?1:0;
+}
+// compat1212-29: the section of a row in the 등용 and 계략 tabs (0 success, 1 failure, 2 the other side's plot); other tabs have one section.
+inline unsigned event_section(const Event &e,unsigned tab) {
+    if(tab==static_cast<unsigned>(Topic::Plot))return plot_section(e.text);
+    if(tab==static_cast<unsigned>(Topic::Employ))return topic_of_event(e)==Topic::EmployFail?1u:0u;
+    return 0;
+}
+inline bool sectioned_tab(unsigned tab){return tab==static_cast<unsigned>(Topic::Plot) || tab==static_cast<unsigned>(Topic::Employ);}
+inline std::wstring section_title(unsigned tab,unsigned section,size_t count) {
+    const std::wstring n=L"  ·  "+std::to_wstring(count)+L"건";
+    if(tab==static_cast<unsigned>(Topic::Employ))return (section?L"등용 시도 실패":L"등용 성공")+n;
+    return (section==0?L"계략 성공":section==1?L"계략 실패":L"적의 계략")+n;
+}
 inline bool event_failed(const Event &e) {
     const Topic t=topic_of_event(e);
     if(t==Topic::EmployFail || t==Topic::SearchFail)return true;
+    if(plot_topic(t))return plot_section(e.text)==1;
     const std::wstring row=event_row(e);
     return valid_row(row) && row[0]==L'P' && cell_tone(row_result(row))==2;
 }
 // local243 (user 2026-11-19 "일기토/등용성공/포박 은 항상 보임이고 설정으로 on off 할 수 없어"): these scenes always play natively and
 // the report always keeps a copy; the 수집 설정 list does not offer them.
 inline bool always_collected(Topic t){return t==Topic::Duel || t==Topic::Employ || t==Topic::Captive;}
+// compat1212-32 (user 2026-12-12 「제안, 해임 방침변경,혼인 의형제,충성 불만, 무장 사관도 빼도 될거같아 이건 진행턴에 일어나는일이 아니라
+// 플레이어 전략턴에 생기는거라서 수집하면 안돼 / 군주 교체도 … 세력 통합 세력 멸망 독립 반란 거병 전향 종속도 … 반연합도 … 봉록부족?도 …
+// 사자 방문도 수집하면 안돼」, 「도적 출현도 수집하면 안돼 플레이어 전략턴에 와서 발생하는 이벤트는 수집하면 안돼」): events the original
+// shows on the player's strategy turn. Never collected (the original plays them) and not in the [수집 설정] list.
+inline bool never_collected(Topic t) {
+    switch(t) {
+    case Topic::Proposal:case Topic::ProposalTrade:case Topic::ProposalPeople:case Topic::ProposalFail:
+    case Topic::Officer:case Topic::Bond:case Topic::Loyalty:case Topic::OfficerJoin:
+    case Topic::RiseRuler:case Topic::RiseMerge:case Topic::RiseFall:case Topic::RiseRevolt:case Topic::Rise:
+    case Topic::Coalition:case Topic::CoalitionEnd:case Topic::CoalitionWin:
+    case Topic::Shortage:case Topic::Envoy:case Topic::Bandit:return true;
+    default:return false;
+    }
+}
+// compat1212-32 (user 「인재 발견은 항상켜주고.. (알림함에선 off) 등용 성공 포로 이건 수정할 수 없게 off 된 상태로 보여주면 좀 더
+// 직관적일거 같아」): fixed rows shown switched off and not clickable. 인재 발견 is never collected (its scene always plays); 등용 성공·포로
+// play natively as before (always_collected only keeps the report copy). 일기토 stays out of the list as before.
+inline bool locked_topic(Topic t){return t==Topic::Talent || t==Topic::Employ || t==Topic::Captive;}
 // Info bar, "label\tvalue" each. total counts every message of the tab (rows may be capped). local228: no name count (it said little).
 inline std::vector<std::wstring> report_info(const std::vector<ReportRow> &rows,size_t total,unsigned first_day,unsigned last_day,std::uint64_t gold) {
     unsigned fresh=0;
@@ -851,7 +993,8 @@ inline std::wstring report_detail_title(const ReportRow &r){return r.named?r.nam
 inline std::wstring report_detail_caption(const ReportRow &r){return r.named?r.topic+L", "+r.day:r.day;}
 // local228 구분 column: shown only when the tab's rows have more than one topic (전체, 기타); one topic says nothing per row.
 inline bool report_kinds(const std::vector<ReportRow> &rows) {
-    for(const auto &r:rows)if(r.topic!=rows.front().topic)return true;
+    const ReportRow *first=nullptr;   // compat1212-29: section lines have no topic
+    for(const auto &r:rows){if(r.header)continue;if(!first)first=&r;else if(r.topic!=first->topic)return true;}
     return false;
 }
 // The chosen row's other messages this cycle under the same name, newest first, at most `limit`: "day\ttopic\tsummary".
@@ -1160,15 +1303,23 @@ inline int row_at(Rect p,float y,double scroll,unsigned count,unsigned tabs=0,bo
 inline constexpr int kCityColumns=3,kCityPitch=34;
 // local240 (user 2026-11-19 "카드 형식으로 ... 텍스트 느낌이 나면 클릭감이 없잖아"): each item is a card; few items get taller cards,
 // 51 cities still fit the 618px body without scrolling (17 rows x 36). The hit cell and the drawn card use this same pitch.
-inline int city_pitch(unsigned count){const int rows=static_cast<int>((count+kCityColumns-1)/kCityColumns);return rows?(std::max)(kCityPitch,(std::min)(56,612/rows)):kCityPitch;}
+// compat1212-31 (user 2026-12-12 「군사 수집함 항목이 늘어나면서 박스가 너무 작아진거 아닌가? 스크롤방식으로 하고 전처럼 박스 조금 키우면
+// 안되나」): the [수집 설정] cards keep at least kSettingsPitch (the 51px of the 34-topic list before e9ff6975, a little less) and the
+// body scrolls by wheel or drag when they do not fit; the city list keeps its fit-without-scrolling pitch.
+inline constexpr int kSettingsPitch=58;   // compat1212-32 (user 「수집 칸 크기 조금 더 키워도 될거같아 너무 작아보여서」): 48 -> 58, always (scrolls)
+inline int city_pitch(unsigned count,bool settings=false){
+    const int rows=static_cast<int>((count+kCityColumns-1)/kCityColumns),floor=settings?kSettingsPitch:kCityPitch;
+    if(settings)return kSettingsPitch;
+    return rows?(std::max)(floor,(std::min)(56,612/rows)):floor;
+}
 inline constexpr int kCardInsetX=8,kCardInsetY=4;
-inline Rect city_cell(Rect p,unsigned index,unsigned count){
+inline Rect city_cell(Rect p,unsigned index,unsigned count,bool settings=false){
     Rect body=body_rect(p);
     if(!count || index>=count)return {};
-    const float width=body.w/kCityColumns;const int pitch=city_pitch(count);
+    const float width=body.w/kCityColumns;const int pitch=city_pitch(count,settings);
     return {body.x+static_cast<float>(index%kCityColumns)*width,body.y+static_cast<float>(index/kCityColumns)*pitch,width,static_cast<float>(pitch)};
 }
-inline Rect city_card(Rect p,unsigned index,unsigned count){Rect c=city_cell(p,index,count);if(c.w<=0)return c;return {c.x+kCardInsetX,c.y+kCardInsetY,c.w-2*kCardInsetX,c.h-2*kCardInsetY};}
+inline Rect city_card(Rect p,unsigned index,unsigned count,bool settings=false){Rect c=city_cell(p,index,count,settings);if(c.w<=0)return c;return {c.x+kCardInsetX,c.y+kCardInsetY,c.w-2*kCardInsetX,c.h-2*kCardInsetY};}
 inline double ease_back(double t){if(t<=0)return 0;if(t>=1)return 1;double u=t-1;return 1+2.70158*u*u*u+1.70158*u*u;}
 inline Rect panel_transform(Rect p,float hx,float hy,double zoom){return {static_cast<float>(hx+(p.x-hx)*zoom),static_cast<float>(hy+(p.y-hy)*zoom),static_cast<float>(p.w*zoom),static_cast<float>(p.h*zoom)};}
 struct ScrollMotion {

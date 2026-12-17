@@ -1,0 +1,9 @@
+{
+ "repo": "https://github.com/t3ferii/san14-grand-library",
+ "commit": "d1dfbaf2f04741191b4e361bbb2d87079fa8b159",
+ "baseline_build": "1a4a447d14e68c40 (Steam buildid 25953386)",
+ "license": "docs CC BY 4.0 (San14 Grand Library contributors)",
+ "library_file": "docs/orig/structs.json",
+ "library_sha256": "d8e62f0225273f0eb061fe5a2b1f26c9b644b3a0bf587db9e291dafce744fd06",
+ "extract_sha256": "c15a5bcec231253c43edac022ab0fbf00e1af386cdd96142c008d156aba8928e"
+}

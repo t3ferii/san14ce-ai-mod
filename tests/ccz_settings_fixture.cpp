@@ -14,7 +14,7 @@ static bool remove_in_frame;static wchar_t ini_path[MAX_PATH];
 static std::array<unsigned char,0x700> fixture_state,fixture_root,fixture_new_root,fixture_object,fixture_peer;
 static std::array<unsigned char,0x300> child,peer_child;
 static bool fixture_bad_root,fixture_duplicate_last,fixture_new_root_state,callsite_prepare_fail,callsite_publish_fail,fixture_callsite_published;
-static Obj inserted;static void (*callback)(Obj);static std::wstring fixture_caption;
+static Obj inserted;static unsigned inserted_ids,registered_ids;static void (*callback)(Obj);static std::wstring fixture_caption;
 static void check(bool v,const char *why){++checks;if(!v){std::fprintf(stderr,"%s\n",why);std::exit(1);}}
 static void point(Obj p,unsigned off,Obj v){memcpy(p+off,&v,8);}
 static void number(Obj p,unsigned off,unsigned v){memcpy(p+off,&v,4);}
@@ -86,8 +86,34 @@ struct Transaction {
     }
 };
 }
+// compat1210: native_ccz_title.inl includes the mod window (native_mod_window.inl). These stand in for the Layout UI calls it makes:
+// no Layout API here (get() = nullptr, UiScope refused), so a 「모드」 click logs mod_window_no_owner and the title stays as it is.
+#include <algorithm>
+#include "../src/layout_api.h"
+static unsigned mod_window_input_blocks;
+namespace layout_client {
+static const San14LayoutApiV1 *get(){return nullptr;}
+struct UiScope {bool ok=false;explicit UiScope(const char *){}};
+static void *ui_sublayout(void *,const char *,float,float){return nullptr;}
+static int ui_activate(void *){return -1;}
+static int ui_node_text(void *,int,const wchar_t *){return -1;}
+static int ui_node_visible(void *,int,int){return -1;}
+static int ui_select(void *,int){return -1;}
+static int ui_release(const char *,void *){return 0;}
+static int ui_enable(void *,int){return -1;}
+static int input_block(const char *,int on){if(on)++mod_window_input_blocks;return -1;}
+static int ui_hover_reset(void *const *,int){return -1;}
+static int ui_cells(void *,const int *,int){return -1;}
+static int ui_cell_text(void *,int,const wchar_t *,int){return -1;}
+static void *ui_button(void *,int,int,int){return nullptr;}
+static int ui_text(void *,const wchar_t *){return -1;}
+static int ui_show(void *,int){return -1;}
+static int ui_click(void *,void (*)(void *,void *),void *){return -1;}
+}
 // 2026-12-02 scenario editor v2: ccz_title also installs for [scenario_editor] enabled, so the 조조전 row checks the feature itself.
 static struct {bool ccz_sprites=true;} mod_features;
+// compat1211-20: the live-settings links of the title and the mod window (src/settings_live.h), inert here.
+namespace settings_live {inline volatile LONG started=0,title_visits=0;inline bool now(const wchar_t *,const wchar_t *){return false;}inline bool later(const wchar_t *,const wchar_t *){return false;}inline bool sole(const wchar_t *,const wchar_t *){return false;}inline unsigned apply(LONG){return 0;}inline int current(const wchar_t *,const wchar_t *){return -1;}inline unsigned (*verify_all)(unsigned *)=nullptr;}
 #include "../src/native_ccz_title.inl"
 static unsigned long long __fastcall original_initialize(Obj s){
     number(fixture_peer.data(),0x40,3);
@@ -113,9 +139,9 @@ static void __fastcall invalidate(Obj p,int recursive){
 }
 static unsigned long long __fastcall load(Obj p,int x,int y,Obj parent,const char *name,int flag,unsigned long long extra){check(p==fixture_object.data() && x==0 && y==0 && (parent==fixture_root.data() || parent==fixture_new_root.data()) && !strcmp(name,"02_01_menu_btn_offset_00_cn") && flag==0 && extra==0,"exact seven-argument native template loading ABI");return 1;}
 static Obj __fastcall create(Obj table,int node,int style,int a,int b,int c){check(table==fixture_object.data()+0x130 && node==2 && style==0x1A && a==0 && b==1 && c==0,"original six-argument menu button builder ABI");return child.data();}
-static void __fastcall insert(Obj table,int id,Obj p,int kind,int active,int extra){check((table==fixture_root.data()+0x130 || table==fixture_new_root.data()+0x130) && id==37 && p==fixture_object.data() && kind==8 && active==1 && extra==0,"exact title layout attach ABI");inserted=p;}
+static void __fastcall insert(Obj table,int id,Obj p,int kind,int active,int extra){check((table==fixture_root.data()+0x130 || table==fixture_new_root.data()+0x130) && (id==37 || id==39 || id==41) && p==fixture_object.data() && kind==8 && active==1 && extra==0,"exact title layout attach ABI");inserted=p;inserted_ids|=1u<<(id-37);}
 static Obj __fastcall find(Obj table,int id){
-    if(table==fixture_root.data()+0x130 || table==fixture_new_root.data()+0x130)return id==37?inserted:id==32?fixture_peer.data():nullptr;
+    if(table==fixture_root.data()+0x130 || table==fixture_new_root.data()+0x130)return (id==37 || id==39 || id==41) && (inserted_ids>>(id-37)&1)?inserted:id==32?fixture_peer.data():nullptr;
     if(table==fixture_object.data()+0x130 && id==2)return child.data();
     if(table==fixture_peer.data()+0x130 && id==2)return peer_child.data();return nullptr;
 }
@@ -123,7 +149,7 @@ static void __fastcall text(Obj p,const wchar_t *s){check(p==child.data(),"nativ
 static void __fastcall setup(Obj p,int value){check(p==fixture_object.data() && value==0,"native pane setup ABI");}
 static void __fastcall destroy(Obj,int){check(false,"unexpected native pane destruction");}
 static void __fastcall register_pane(Obj p,int id,Obj o,int layer){
-    if(id==37){check((p==fixture_root.data() || p==fixture_new_root.data()) && o==fixture_object.data() && layer==-1,"native owns extra menu pane");++registered;return;}
+    if(id==37 || id==39 || id==41){check((p==fixture_root.data() || p==fixture_new_root.data()) && o==fixture_object.data() && layer==-1,"native owns extra menu pane");++registered;registered_ids|=1u<<(id-37);return;}
     check(id==13 || id==20 || id==22 || id==24 || id==26 || id==28 || id==30 || id==32,"native original title row id preserved");
     check(layer==-1 && o==fixture_peer.data(),"native original row attach arguments preserved");
 }
@@ -179,8 +205,27 @@ int wmain(int argc,wchar_t **argv){
     point(fixture_new_root.data(),0,image+ccz_title::kRoot);number(fixture_new_root.data()+0x130,0x10,39);registered=0;fixture_new_root_state=true;check(ccz_title::initialize(fixture_state.data())==0x1122334455667788ull && registered==1,"new title root gets one menu after prior initialization");fixture_new_root_state=false;point(fixture_state.data(),0x4B8,fixture_root.data());
     // 2026-12-02 scenario editor v2: the 41-node layout (editor row 39/40) keeps the 조조전 row; no editor row without SAN14_ScenarioEditor.dll.
     number(fixture_new_root.data()+0x130,0x10,41);registered=0;fixture_new_root_state=true;
-    check(ccz_title::initialize(fixture_state.data())==0x1122334455667788ull && registered==1 && ccz_title::pane && !ccz_title::editor_pane,"41-node title layout keeps the 조조전 row, no editor row without the editor DLL");
-    mod_features.ccz_sprites=false;registered=0;check(ccz_title::initialize(fixture_state.data())==0x1122334455667788ull && registered==0,"조조전 row only with the 조조전 feature");mod_features.ccz_sprites=true;
+    inserted_ids=registered_ids=0;
+    check(ccz_title::initialize(fixture_state.data())==0x1122334455667788ull && registered==2 && registered_ids==5u && ccz_title::pane && !ccz_title::editor_pane && ccz_title::mod_pane && fixture_caption==L"모드","41-node title: 조조전 at 37, 모드 at 39 above it, no editor row without the editor DLL (compat1210)");
+    mod_features.ccz_sprites=false;registered=0;inserted_ids=registered_ids=0;check(ccz_title::initialize(fixture_state.data())==0x1122334455667788ull && registered==1 && registered_ids==1u && !ccz_title::pane && ccz_title::mod_pane,"조조전 off: 모드 takes the lowest slot 37 (compat1210, user 2026-12-10)");mod_features.ccz_sprites=true;
+    number(fixture_new_root.data()+0x130,0x10,43);registered=0;inserted_ids=registered_ids=0;
+    check(ccz_title::initialize(fixture_state.data())==0x1122334455667788ull && registered==2 && registered_ids==5u && ccz_title::pane && ccz_title::mod_pane,"43-node title: rows packed bottom-up, the free slot 41 stays empty (compat1210)");
+    mod_features.ccz_sprites=false;registered=0;inserted_ids=registered_ids=0;check(ccz_title::initialize(fixture_state.data())==0x1122334455667788ull && registered==1 && registered_ids==1u && ccz_title::mod_pane,"43-node title without 조조전: 모드 alone at 37");mod_features.ccz_sprites=true;
+    {   // hire1217 (user 2026-12-17): 조조전 37, 고용무장 편집기 39, (no editor), 모드 41; the 45-node layout has the fourth slot free
+        static int hire_opened,hire_left;static bool hire_ready=true,hire_up;
+        static const hire_title_bridge::Window hire_window={sizeof(hire_title_bridge::Window),[]()->bool{return hire_ready;},[](void *)->bool{++hire_opened;hire_up=true;return true;},
+            []()->bool{return hire_up;},[](void *,unsigned,bool){},[](void *,void *){++hire_left;hire_up=false;}};
+        check(!ccz_title::hire_pane,"no 고용무장 편집기 row without its package");
+        hire_title_bridge::window=&hire_window;number(fixture_new_root.data()+0x130,0x10,45);registered=0;inserted_ids=registered_ids=0;
+        check(ccz_title::initialize(fixture_state.data())==0x1122334455667788ull && registered==3 && ccz_title::pane && ccz_title::hire_pane && ccz_title::mod_pane,"45-node title: 고용무장 편집기 row between 조조전 and 모드");
+        number(fixture_new_root.data()+0x130,0x10,41);registered=0;inserted_ids=registered_ids=0;
+        check(ccz_title::initialize(fixture_state.data())==0x1122334455667788ull && registered==2 && !ccz_title::hire_pane && ccz_title::mod_pane,"older 41-node layout: 모드 keeps its place, no 고용무장 편집기 row");
+        hire_ready=false;number(fixture_new_root.data()+0x130,0x10,45);registered=0;inserted_ids=registered_ids=0;
+        check(ccz_title::initialize(fixture_state.data())==0x1122334455667788ull && registered==2 && !ccz_title::hire_pane,"switch off: no 고용무장 편집기 row, the rows above move down");
+        hire_title_bridge::window=nullptr;
+    }
+    check(mod_window_input_blocks==0 && !mod_window::is_open(),"the mod window opens only on a 「모드」 click");
+    inserted_ids=registered_ids=0;
     number(fixture_new_root.data()+0x130,0x10,39);fixture_new_root_state=false;point(fixture_state.data(),0x4B8,fixture_root.data());
     check(ccz_title::initialize(fixture_state.data())==0x1122334455667788ull && ccz_title::pane && ccz_title::current==fixture_state.data(),"39-node layout rebuilds the 조조전 row after the editor checks");
     number(fixture_state.data(),0x470,0x13);ccz_title::intro_visibility(fixture_state.data());invalidations=0;
