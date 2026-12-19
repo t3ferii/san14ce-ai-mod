@@ -1017,7 +1017,7 @@
     },
     {
       "path": "docs/RELEASE_NOTES.md",
-      "sha256": "896d9c2ffc2505a512812c5b0d20431fd114b1a5966ef300dc27203be07bfc43"
+      "sha256": "ab05c60664406729b28958a32be91d8b5fee05a47873d72eae028593e98e7755"
     },
     {
       "path": "docs/RUNTIME_SMOKE.md",
