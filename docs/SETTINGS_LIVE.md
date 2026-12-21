@@ -36,7 +36,7 @@
 - 기록장 `src/patch_journal.h`: 모듈 행이 install()을 도는 동안 한 게임 코드 쓰기를 모두 적는다. 직접 훅은 `native_patch_core.inl`의 세 쓰기 함수(16바이트 교체 `replace_code16`, rel32 `call_write`, 포인터 칸 `patch_pointer`/`restore_pointer`)가, Layout 훅은 `layout_client::remember`가 알린다. 행 범위(`patch_journal::Scope`) 밖의 쓰기는 버린다. install 안에서 쓰고 되돌린 짝은 지우고, 실패한 install은 행 전체를 지운다.
 - 끄기 = 기록을 거꾸로(원래 값으로), 켜기 = 앞으로 다시 쓴다. 자리마다 「기록장이 아는 값일 때만」 쓴다(CMPXCHG16B, 포인터 CAS, rel32 비교). 하나라도 어긋나면 그 회차에 쓴 것을 되돌려 행은 그대로, 키도 이전 값(`settings_live_held`).
 - Layout `rehook(handle)`(API 끝에 추가, 크기로 확인): REMOVED는 unhook이 남긴 값에서 우리 값으로 같은 CAS(풀 중계는 다시 씀, 새로 잡지 않음), BYPASSED는 중계·썽크 칸을 다시 대체 함수로, STUCK·REFUSED·YIELDED는 거부. 자리가 바뀌었으면 쓰지 않고 `layout_rehook_changed`. 새 편의 DLL은 rehook 없는 옛 Layout에서도 UI 훅이 그대로 돈다(전환만 못 함).
-- 행 표 `kSplitLiveRows`(native_split_install.inl, 12행): speed_buttons, occupy_fast, caravan_stay, stat_exp, dispatch_days, route_display, lord_change, officer_filter, region_officers, damage_preview, diplomacy_intel, building_destruction. 조건: 쓰기가 모두 기록장 쓰기 함수(`tests/verify_settings_live.py`가 훅 지도로 확인), 다른 스레드가 나중에 거는 것 없음, 다른 행의 서비스를 맡지 않음, 세이브 곁파일 없음.
+- 행 표 `kSplitLiveRows`(native_split_install.inl, 12행): speed_buttons, occupy_fast, caravan_stay, stat_exp, dispatch_days, route_display, lord_change, officer_filter, region_officers, damage_preview, diplomacy_intel, building_destruction(뒤에 더한 줄은 소스가 기준; 2026-12-18 encircle은 훅이 없고 콜백이 스위치를 읽는다). 조건: 쓰기가 모두 기록장 쓰기 함수(`tests/verify_settings_live.py`가 훅 지도로 확인), 다른 스레드가 나중에 거는 것 없음, 다른 행의 서비스를 맡지 않음, 세이브 곁파일 없음.
 - 시작 때 꺼져 있던 행: 처음 켤 때 그 자리에서 설치한다. 주소 표 검사(`split_address_gates`)와 시작 검사 중 install 밖에 있는 것(외교 추가 대응 `diplomacy_intel_guards_match`)을 먼저 돌린다. 실패하면 행은 다시 시도하지 않는다(상태 3).
 - 공유 행(건물파괴 전체·1.5배): 행이 설치될 때 꺼져 있던 키는 그 행에 자기 훅이 없을 수 있어 다음 실행으로 둔다(`split_live_with`).
 - 설치 함수가 늘 「성공」을 돌려주는 행이 많다(`(x::install(),true)`). 그래서 기록장이 비어 있으면 실패로 본다: 시작 때는 그 행을 전환하지 않고(상태 3), 처음 켤 때는 키를 유지한다.
@@ -80,7 +80,7 @@
 | 군사 제안 | 다리 행(게임 쓰기 없음, 호스트 = 전법 우선순위) | 같은 설치 + 건물파괴 행 다시 맞춤 |
 | 게임 렉 제거([groups] performance) | 묶음 행 7개(area_index·path_fast·appear_batch·rank_fast·face_keep·strategy_chain + fast_menu keep) | 각 행 늦은 설치. fast_menu는 끄지 않고 스위치만 |
 | 담당관 개성 글 | 지역담당관 행의 동반 값 | 행이 설치돼 있으면 바로 |
-| 등용 보조, 안 될 등용 안 함, 명품 창고, 컴퓨터 명품 배분, 충성 숫자, 자동 내정, 인구 배율 | 공용 묶음 단계(기록 행 200+단계, `split_core_sync`) | 시작 검사 판정 + 지금 코드 재검사 뒤 늦은 설치 |
+| 등용 조언, 안 될 등용 안 함, 명품 창고, 컴퓨터 명품 배분, 충성 숫자, 자동 내정, 인구 배율 | 공용 묶음 단계(기록 행 200+단계, `split_core_sync`) | 시작 검사 판정 + 지금 코드 재검사 뒤 늦은 설치 |
 
 - **동반 값(`Key::also`):** 키와 함께 바뀌는 파생 값·자식(릴레이 난입 값, 의용병 수·사기, 렉 제거 하위 플래그, 파괴 공작 표, 자동 내정 무료, 인구 배율)은 새로 읽은 설정에서 함께 복사한다. 숫자만 바뀌어도 바로 반영(`settings_live_also`).
 - **늦은 설치 검사:** 시작 원본 검사는 첫 걸기 전에 모든 행·단계에 대해 한 번 판정해 둔다(`settings_live_judge`). 늦은 설치는 그 판정 + `ga::original_view`(우리 기록장이 쓴 자리는 원래 바이트로 읽음)로 다시 검사한다. 거부되면 처음 어긋난 주소를 `settings_live_late`·`settings_live_core_late` 로그에 적는다. Layout·전투 DLL 훅은 가리지 못한다.

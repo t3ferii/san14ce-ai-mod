@@ -19,7 +19,8 @@
   "src/package_core.h",
   "src/native_core.inl",
   "src/native_patch_core.inl",
-  "src/patch_journal.h"
+  "src/patch_journal.h",
+  "src/base_roster.h"
  ],
  "tests": [
   "split-module"

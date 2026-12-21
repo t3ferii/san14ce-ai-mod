@@ -172,6 +172,16 @@ struct San14OverlayFirstV1 {
     void (__cdecl *install)();
 };
 
+// ---- base.roster v1 (2026-12-18, baseid-10): provider the scenario editor, consumers every feature that asks whether a
+// base number is a city or a gate (base_roster.h). Any thread; the arrays stand for the whole process and change with the game in memory.
+#define SAN14_SVC_BASE_ROSTER "base.roster"
+static const uint32_t san14_base_roster_version=1;
+struct San14BaseRosterV1 {
+    uint32_t size;
+    const volatile unsigned char *kind;   // by number 0..255: 5 city, 6 gate, 0 neither
+    const volatile uint32_t *last;        // the highest number in use, 61 without new bases
+};
+
 // ---- core.module v1 + core.runtime v1 (2026-12-14, refactor stage 2 pilots; docs/PACKAGE_RULES.md 1.6).
 // core.module (extension point, Host owner = the package id): a feature package that moved a row of the convenience module table out
 // of SAN14_Convenience.dll registers that row's install here from its start(). The generated table keeps the row (name, place, wanted

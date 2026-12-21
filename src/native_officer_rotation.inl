@@ -26,6 +26,7 @@
 // governor) first hands the corps to its highest-통솔 idle officer, as the native corps edit (73ED40) does: corps +0x12 =
 // new governor, status (+0xE6) new 2 / old 4, both cities refreshed (284520). Each move costs the source corps the
 // original move cost while it has 명령서 left (a corps with none still swaps; the count never goes below 0).
+#include "base_roster.h"
 #include "game_addresses.h"
 #include <algorithm>
 #include <cmath>
@@ -46,7 +47,7 @@ namespace officer_rotation {
 //    the city has fewer officers than N, otherwise a swap with its weakest unprotected officer. Up to kStartMoves per force.
 //  front lost (a neighbour fell): for kDrainMonths, up to kDrainPerCity idle officers a month leave such a city one way for the
 //    front city they add most to, keeping kKeepRear officers there.
-static constexpr unsigned kPairs=4,kStartMoves=200,kStartTurns=2,kGap=10,kMaxCity=51;
+static constexpr unsigned kPairs=4,kStartMoves=200,kStartTurns=2,kGap=10,kMaxCity=base_roster::kSlots-1;   // the arrays; base_roster::city says which numbers are cities
 static constexpr unsigned kUnitTroops=5000,kMinUnits=5,kMaxUnits=10,kDrainPerCity=4,kKeepRear=3;
 static constexpr int kDrainMonths=6;
 static constexpr unsigned kScoreOfficers=24;   // 10.9: the strongest officers of a city that are scored (a roster seats at most 7)
@@ -67,7 +68,7 @@ static bool cooling(Obj p,int month) {
     for(const Moved &m:moved)if(m.id==word(p,0x10) && month-m.month<span(m))return true;
     return false;
 }
-static Obj city_of(unsigned id) {return id && id<=kMaxCity?fn<Obj(__fastcall *)(Obj,unsigned)>(GA(GA_32E3B0))(world(),id):nullptr;}
+static Obj city_of(unsigned id) {return base_roster::city(id)?fn<Obj(__fastcall *)(Obj,unsigned)>(GA(GA_32E3B0))(world(),id):nullptr;}
 static unsigned force_of_city(Obj city) {
     Obj f=valid(city)?fn<Obj(__fastcall *)(Obj)>(GA(GA_22E3E0))(city):nullptr;
     return valid(f)?(*reinterpret_cast<unsigned(__fastcall **)(Obj)>(pointer(f,0)+0x60))(f):0;
@@ -81,7 +82,7 @@ static Obj corps_at(unsigned index) {Obj c=index<0x34?table(0xE0D0,index,51):nul
 static int lead(Obj p) {return fn<int(__fastcall *)(Obj,unsigned,unsigned)>(GA(GA_231770))(p,0,0xFFD);}
 static bool idle_at_home(Obj p) {
     const unsigned home=word(p,0xE2);
-    if(!home || home>kMaxCity || word(p,0xE4)!=home || (word(p,0x15E)&0x4001))return false;
+    if(!base_roster::city(home) || word(p,0xE4)!=home || (word(p,0x15E)&0x4001))return false;
     if(fn<int(__fastcall *)(Obj)>(GA(GA_233BE0))(p)!=0 || fn<int(__fastcall *)(Obj,int)>(GA(GA_234AB0))(p,0)!=0)return false;
     if(valid(fn<Obj(__fastcall *)(Obj)>(GA(GA_22C4B0))(p)))return false;                    // already on a job
     return !valid(fn<Obj(__fastcall *)(Obj,int)>(GA(GA_22BAB0))(p,1));                     // not commanding an army
@@ -112,7 +113,7 @@ static void front_cities(bool *front,unsigned *threat) {
         Obj a=table(0x6CAF0,id,500);
         if(!valid(a))continue;
         const unsigned city=a[0x35];
-        if(!city || city>kMaxCity)continue;
+        if(!base_roster::city(city))continue;
         const unsigned own=force_of_city(city_of(city));
         if(!own)continue;
         for(unsigned i=0;i<8;++i) {
@@ -468,7 +469,7 @@ static unsigned rotate_force(unsigned force,const bool *front,const unsigned *th
         Obj p=table(0x158,id,6000);
         if(!valid(p) || fn<unsigned(__fastcall *)(Obj)>(GA(GA_22E870))(p)!=force)continue;
         const unsigned home=word(p,0xE2);
-        if(!home || home>kMaxCity || force_of_city(city_of(home))!=force)continue;
+        if(!base_roster::city(home) || force_of_city(city_of(home))!=force)continue;
         const bool movable=p[0xE6]!=1 && idle_at_home(p) && !cooling(p,month);
         // 10.9: the roster facts of sortie_departure_from (female officers only as the 1,000 support seat)
         const int capacity=fn<int(__fastcall *)(Obj)>(GA(GA_232C00))(p);

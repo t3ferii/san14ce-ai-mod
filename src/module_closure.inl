@@ -9,13 +9,14 @@ struct FeatureRequire {const char *child,*parent;bool ModFeatures::*c;bool ModFe
 static const FeatureRequire kFeatureRequires[]={
     {"domestic_free","domestic",&ModFeatures::domestic_free,&ModFeatures::domestic,13,10},
     {"stats200_growth","stats200",&ModFeatures::stats200_growth,&ModFeatures::stats200,29,26},
-    {"awards_horse","awards_ai",&ModFeatures::awards_horse,&ModFeatures::awards_ai,88,8},
-    {"awards_v16","awards_ai",&ModFeatures::awards_v16,&ModFeatures::awards_ai,89,8},
-    {"merit_bond16","merit",&ModFeatures::merit_bond16,&ModFeatures::merit,90,2},
-    {"briefing16","advisor_briefing",&ModFeatures::briefing16,&ModFeatures::advisor_briefing,91,35},
-    {"expert_ingame","battle_rules",&ModFeatures::expert_ingame,&ModFeatures::battle_rules,92,17},
-    {"drag_learn_multi","drag_learn",&ModFeatures::drag_learn_multi,&ModFeatures::drag_learn,93,44},
-    {"sprite_fallback","ccz_sprites",&ModFeatures::sprite_fallback,&ModFeatures::ccz_sprites,94,65},
+    {"awards_horse","awards_ai",&ModFeatures::awards_horse,&ModFeatures::awards_ai,89,8},
+    {"awards_v16","awards_ai",&ModFeatures::awards_v16,&ModFeatures::awards_ai,90,8},
+    {"merit_bond16","merit",&ModFeatures::merit_bond16,&ModFeatures::merit,91,2},
+    {"briefing16","advisor_briefing",&ModFeatures::briefing16,&ModFeatures::advisor_briefing,92,36},
+    {"recruit","advisor_briefing",&ModFeatures::recruit,&ModFeatures::advisor_briefing,4,36},
+    {"expert_ingame","battle_rules",&ModFeatures::expert_ingame,&ModFeatures::battle_rules,93,17},
+    {"drag_learn_multi","drag_learn",&ModFeatures::drag_learn_multi,&ModFeatures::drag_learn,94,45},
+    {"sprite_fallback","ccz_sprites",&ModFeatures::sprite_fallback,&ModFeatures::ccz_sprites,95,66},
 };
 // Transitive; returns the number of flags switched off. feature_off(100+flag index, reason 6 = parent off, 100+parent index) is
 // logged for each (reasons 1-5 are the install-time ones).

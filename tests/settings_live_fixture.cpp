@@ -85,11 +85,13 @@ struct FakeLayout {
     int own() const {return static_cast<int>(dword(const_cast<Obj>(obj),0x28));}
     void build(int slot) {CHECK(hooks_at[slot] && reinterpret_cast<unsigned long long(__fastcall *)(Obj,unsigned long long,unsigned long long,unsigned long long)>(hooks_at[slot])(obj,0,0,0)==1);}
 };
+static const char *refuse_row;static unsigned recruit_syncs;   // one row that cannot go in
 static bool ready=true,sync_ok=true;static unsigned syncs;
 static bool row_ready(const char *,bool ModFeatures::*) {return ready;}
 static bool hooks_in() {return mod_features.auto_search || mod_features.auto_reward;}
 static bool row_sync(const char *row) {
-    ++syncs;if(!sync_ok)return false;
+    ++syncs;if(!sync_ok || (refuse_row && !strcmp(row,refuse_row)))return false;
+    if(!strcmp(row,"recruit"))++recruit_syncs;
     if(!strcmp(row,"auto_commands") && auto_state!=LAYOUT_STATE_REFUSED)auto_state=hooks_in()?LAYOUT_STATE_INSTALLED:LAYOUT_STATE_REMOVED;
     return true;
 }
@@ -166,6 +168,18 @@ int main() {
     file.battle_rules=false;settings_live::apply(0);CHECK(!mod_features.battle_rules && side(0xDA74DA9Fu)==0);
     for(unsigned k=0;k<lr::record_count;++k)if(lr::records[k].group==lr::kAuto)lr::records[k].found=false;
     CHECK(!now(L"game_flow",L"auto_search") && !settings_live::later(L"game_flow",L"auto_search"));
+    // 9b. hireadv1218-20: 등용 조언 (recruit) and its parent, the report (advisor_briefing); load_mod_features gives recruit = parent && key
+    for(int round=0;round<2;++round) {
+        file.advisor_briefing=file.recruit=round==0;boot();settings_live::title_visits=2;
+        const auto set=[&](bool report,bool advice){file.advisor_briefing=report;file.recruit=report && advice;recruit_syncs=0;settings_live::apply(0);};
+        set(true,true);CHECK(mod_features.advisor_briefing && mod_features.recruit && recruit_syncs==(round?1u:0u));
+        set(true,false);CHECK(mod_features.advisor_briefing && !mod_features.recruit && recruit_syncs==1);   // the child alone
+        set(true,true);CHECK(mod_features.recruit && recruit_syncs==1);
+        set(false,true);CHECK(!mod_features.advisor_briefing && !mod_features.recruit && recruit_syncs==1);   // the parent takes it along
+        refuse_row="advisor_briefing";set(true,true);CHECK(!mod_features.advisor_briefing && !mod_features.recruit && !recruit_syncs);   // refused parent: no child
+        refuse_row=nullptr;set(true,true);CHECK(mod_features.advisor_briefing && mod_features.recruit);
+    }
+    file.advisor_briefing=file.recruit=false;
     // 10. the combat module has the same table and no screens: its copies follow the file, held by nothing
     boot();settings_live::record_allowed=nullptr;settings_live::record_set=nullptr;settings_live::record_known=nullptr;settings_live::title_visits=2;
     save(false,false);CHECK(!mod_features.auto_search && !mod_features.auto_reward && !settings_live::later(L"game_flow",L"auto_search"));

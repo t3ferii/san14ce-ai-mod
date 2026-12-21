@@ -13,6 +13,7 @@
 //    (corps index + world+0x454 + world+0x45C) % 3 <= min(level, 2), i.e. one turn in three at the lowest level. For a computer
 //    corps the next two condition-116 checks after N2507 (exactly those two gates; the decorator links its subtrees inline) pass,
 //    so the two officer bundles run every turn. Gold, troop and allowance rules of the bundles stay original.
+#include "base_roster.h"
 #include "game_addresses.h"
 #include "computer_tactics.h"
 namespace corps_domestic {
@@ -195,14 +196,14 @@ static uint64_t __fastcall learn_command(Obj node,Obj context,Obj subject) { COS
 // him flagged when his army enters the city. Several holders are ordered by 관직 in the original, so the governor becomes the
 // highest 관직 of them at the next original moment; with none at home the original order (관직) applies as before.
 // The governor is refused the search command (personnel_search_command). The switch stays in the save (off leaves it as last set).
-static constexpr unsigned kGovernorCities=51,kGovernorFlags=3;
+static constexpr unsigned kGovernorCities=base_roster::kSlots-1,kGovernorFlags=3;   // the arrays; base_roster::city says which numbers are cities
 static constexpr int kGovernorFloor=50;
 static int governor_day=-1;
 static Obj governor_world=nullptr;
 #ifndef NO_RUNTIME_LOG
 static uint16_t governor_seen[kGovernorCities+1];   // the governor the last tick saw (governor_change log only)
 #endif
-static Obj governor_city(unsigned id) {Obj c=id && id<=kGovernorCities?fn<Obj(__fastcall *)(Obj,unsigned)>(GA(GA_32E3B0))(world(),id):nullptr;return valid(c)?c:nullptr;}
+static Obj governor_city(unsigned id) {Obj c=base_roster::city(id)?fn<Obj(__fastcall *)(Obj,unsigned)>(GA(GA_32E3B0))(world(),id):nullptr;return valid(c)?c:nullptr;}
 static Obj governor_corps(Obj city) {
     Obj c=valid(city)?(*reinterpret_cast<Obj(__fastcall **)(Obj)>(pointer(city,0)+0x80))(city):nullptr;
     return valid(c)?c:nullptr;

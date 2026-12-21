@@ -43,6 +43,19 @@ struct FaceTurn {
         const bool mine=free;free=false;return mine;
     }
 };
+// report1220-7 (user 2026-12-20, photo: the 습득 button over the tactic description): the game's balloons of the info page are registered
+// once and then only shown and hidden, while our button is registered again after clicks, so it was drawn over them. A balloon goes to
+// the end of the draw list once each time it appears, and once more when the button was raised while it is shown.
+struct TipOver {
+    unsigned over=0;
+    bool raise(unsigned i,bool shown) {
+        const unsigned bit=1u<<i;
+        if(!shown) {over&=~bit;return false;}
+        if(over&bit)return false;
+        over|=bit;return true;
+    }
+    void button_raised() {over=0;}
+};
 // Is another state of the game (number pad 4603F0, question, list) over our screen's state? Only said of a screen that was seen on top
 // of the state stack once (572670), so a screen that never is on top keeps working as if nothing covered it.
 struct Cover {

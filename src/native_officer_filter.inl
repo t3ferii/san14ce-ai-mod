@@ -349,11 +349,15 @@ struct State {
     int moved=0;
     LONG revision=-1;int focus=0;  // last field revision / focus seen by the frame
     unsigned long long last_tick=0;   // last frame_work: a cached dialog opened again after a gap gets a fresh snapshot
-    bool last_visible=false;
+    bool last_visible=false,last_open=false;   // last_open: the dialog's +0x40 bit 0x20 (8637F0 clears it first when it closes)
     bool page_filtered=false;      // local484: apply() changed the page rows since the last snapshot
     Obj face=nullptr;int face_set_x=0x7FFFFFFF,face_set_y=0x7FFFFFFF;unsigned face_scans=0;bool face_logged=false;   // local484: the hover face window
 };
 static State state;
+// hireadv1218-14 (user 「검색기는 두창다 있었으면하는데」): the recruit screen keeps its 대상무장 window while 실행무장 is built anew, and the one
+// state above followed the newest window, so the kept window came back without its panel. The state before the newest is kept here and
+// taken back when its window shows again. Two windows at most: an older panel is forgotten in the Layout ledger (build).
+static State prior_window;
 static volatile LONG pending,pending_recent;   // pending_recent: one bit a recent-word button (ui1214-2)
 namespace field {static void request_value(){InterlockedOr(&pending,PStatValue);}static void request_ge(){InterlockedOr(&pending,PStatGe);}}
 
@@ -728,8 +732,9 @@ static void refresh_heads(Obj dialog) {
 }
 // ui1214-5 (튕김 06:43:35, officer_filter::apply -> list_first): config +0x38 is a list of the caller of 2C2BA0 (the sortie's own,
 // gone once the window is open). Its rows are copied while 2C2BA0 runs; apply greys those again.
-static std::vector<Obj> greyed;static Obj greyed_owner;
+static std::vector<Obj> greyed,kept_greyed;static Obj greyed_owner,kept_greyed_owner;   // kept_*: of the window before (see prior_window)
 static void capture_greyed(Obj dialog) {
+    if(greyed_owner!=dialog){kept_greyed.swap(greyed);kept_greyed_owner=greyed_owner;}
     greyed.clear();greyed_owner=dialog;
     Obj cfg=pointer(dialog,0x1A8);Obj g=cfg?pointer(cfg,0x38):nullptr;
     if(!g)return;
@@ -988,6 +993,9 @@ static void reset_conditions() {
 // v18.3.3: the pane each kept pick dialog got at its last open (forgotten in the Layout ledger at the next open)
 struct PaneOf {Obj dialog,pane;};constexpr unsigned kPaneOf=8;static PaneOf panes_of[kPaneOf];static unsigned next_pane_of;
 static void build(Obj dialog) {
+    const Obj older=prior_window.pane,before=state.dialog==dialog?state.pane:nullptr;
+    if(state.pane && state.dialog!=dialog)prior_window=std::move(state);
+    else if(prior_window.dialog==dialog)prior_window=State{};   // built anew at that address: its old panel is gone
     state=State{};state.dialog=dialog;InterlockedExchange(&pending,0);InterlockedExchange(&pending_recent,0);
     extra_tabs::back_dialog=nullptr;extra_tabs::back_tab=extra_tabs::landed_tab=-1;
     field::request(-1);field::clear();
@@ -1003,7 +1011,11 @@ static void build(Obj dialog) {
         // its ~50 controls. Before loading this open's pane, the last one is forgotten (not destroyed: the dialog still owns it).
         // v18.3.5 (user report: the game makes a new list window at every open, so the same-window lookup found nothing and 8 closed
         // windows x 36 entries filled the ledger again): forget every entry of this owner; only one list window is open at a time.
-        {const int gone=layout_client::ui_forget(nullptr);log_event("officer_filter_forget",static_cast<unsigned>(gone<0?0:gone));}
+        // hireadv1218-14: but the window before this one may be shown again (대상무장 behind 실행무장), so its panel stays.
+        {int gone=0;
+         if(!prior_window.pane)gone=layout_client::ui_forget(nullptr);
+         else for(Obj p:{older,before})if(p && p!=prior_window.pane)gone+=(std::max)(0,layout_client::ui_forget(p));
+         log_event("officer_filter_forget",static_cast<unsigned>(gone<0?0:gone));}
         for(PaneOf &o:panes_of)o=PaneOf{};
         Obj pane=static_cast<Obj>(layout_client::ui_sublayout(dialog,kPanelName,0,0));
         if(pane) {   // remember it whatever happens below (4/5 keep it tracked and hidden too)
@@ -1049,7 +1061,7 @@ static void build(Obj dialog) {
             state.texts=true;   // text records: no runtime label
             put_node(NSearchCap,L"검색창");   // local475 (ui1209-59): the caption on the copied delegate plate
             put_node(NRelCap,L"관계");put_node(NFieldHint,L"이름·개성·전법·정책·도시");
-            drawn_field::clear(drawn_field::SOfficerList);
+            drawn_field::clear(drawn_field::SOfficerList);drawn_field::fresh(dialog);
             set_menu(MNone);
             update_labels();
             if(made!=sizeof(buttons)/sizeof(buttons[0]))why=6;
@@ -1221,11 +1233,11 @@ static void frame_work(Obj dialog) {
     if(state.frames>1 && visible && (!state.last_visible || now-state.last_tick>400) && now>calc::guard_until) {
         snapshot(dialog);reset_conditions();set_menu(MNone);bits=0;state.revision=-1;
         state.face=nullptr;state.face_scans=0;state.face_logged=false;raise_page=nullptr;raise_pending=false;
-        make_room(dialog);update_labels();
+        make_room(dialog);update_labels();drawn_field::fresh(dialog);
         log_event("officer_filter_reopen",static_cast<unsigned>(state.all.size()),static_cast<unsigned>(now-state.last_tick));
         if(field::ready())field::request(field::Keyword);   // local469: no native click needed; local470: typing goes to the name field
     }
-    state.last_tick=now;state.last_visible=visible;
+    state.last_tick=now;state.last_visible=visible;state.last_open=(dword(dialog,0x40)&0x20)!=0;
     if(visible)InterlockedExchange64(&field::alive_until,static_cast<LONG64>(now+500));
     else if(InterlockedCompareExchange(&field::target,0,0))field::request(-1);
     layout_client::ui_follow(state.pane,dialog);   // the attached pane has no open animation of its own (ui_button_guide 2.4 step 8)
@@ -1240,6 +1252,14 @@ static void frame_work(Obj dialog) {
         int x=0,y=0;layout_client::ui_position(dialog,&x,&y);
         log_event("officer_filter_frame",state.frames,(static_cast<unsigned>(x)&0xFFFF)|(static_cast<unsigned>(y)<<16),
                   (dword(state.pane,0x40)&0xFF)|(dword(state.pane,0x30)<<8));
+#ifndef NO_RUNTIME_LOG
+        // report1220-8 (user 2026-12-20 「검색창이 저렇게 선택불가능할때가 있더라」): army = drawn_field::state_of, value = 1 the game window is
+        // bound (needs the Present hook) | 2 the field takes input, hex = screens drawn while a field was up
+        const unsigned field_state=drawn_field::state_of(drawn_field::SOfficerList,dialog);
+        const unsigned input_state=(unified_overlay::bound_window()?1u:0u)|(field::ready()?2u:0u);
+        log_event("officer_filter_field_state",field_state,input_state,
+                  static_cast<unsigned>(InterlockedCompareExchange(&drawn_field::presents,0,0)));
+#endif
     }
     bool changed=false,labels=bits!=0;
     // typed text (window thread) -> keyword / number, live filter
@@ -1341,8 +1361,21 @@ static void __fastcall tabs_prepare(Obj table,int node,int on) { COST_SCOPE("off
     }
     next_pick(next_tabs,GA(GA_931DA0))(table,node,on);
 }
+// The window before the newest is open again and the newest is closed (or stopped): its panel takes over. `dialog` is in its own frame, so
+// it is alive, and an equal address means the same window (a new one there would have gone through build).
+static void take_back(Obj dialog) {
+    if(!prior_window.pane || prior_window.dialog!=dialog || (dword(dialog,0x40)&0x21)!=0x21)return;
+    if(state.pane && state.last_open && GetTickCount64()-state.last_tick<=250)return;
+    std::swap(state,prior_window);
+    if(extra_tabs::kept_greyed_owner==dialog){extra_tabs::greyed.swap(extra_tabs::kept_greyed);std::swap(extra_tabs::greyed_owner,extra_tabs::kept_greyed_owner);}
+    extra_tabs::back_dialog=nullptr;extra_tabs::back_tab=extra_tabs::landed_tab=-1;
+    InterlockedExchange(&pending,0);InterlockedExchange(&pending_recent,0);
+    state.last_visible=false;state.frames=(std::max)(state.frames,2u);   // frame_work starts it over as a reopened window
+    log_event("officer_filter_back",static_cast<unsigned>(state.all.size()),prior_window.pane?1u:0u);
+}
 static void __fastcall frame(Obj dialog) { COST_SCOPE("officer_filter::frame");   // only CALL 2FD856 (all select dialogs)
     next_pick(next_frame,GA(GA_87ABC0))(dialog);
+    if(dialog!=state.dialog && dialog==prior_window.dialog && person_list(dialog))take_back(dialog);
     if(state.dialog && dialog==state.dialog && state.pane && person_list(dialog))frame_work(dialog);
 }
 static bool guards_match() {

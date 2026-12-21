@@ -106,6 +106,8 @@ NON_RVA = {
     ('scenario_editor_model.h', 0x1000): 'integrity rule id space (0x1000+base = city 규모 entry), no address',
     ('scenario_editor_model.h', 0xFFFFFF): '24-bit mask (integrity rule 9 detail clamp), no address',
     ('scenario_editor_model.h', 0x10000): 'Unicode supplementary plane base (UTF-16 <-> UTF-8)', ('scenario_editor_model.h', 0xD800): 'UTF-16 high surrogate base', ('scenario_editor_model.h', 0xDC00): 'UTF-16 low surrogate base',
+    ('native_base_wide.inl', 0x87288): 'byte size of the world object (335910 allocates it), no address',
+    ('base_ext_model.h', 0x17760): 'building block byte size (328390 asks the allocator for it), no address',
     ('native_layout_ui.inl', 0xFFFF): '16-bit mask', ('native_ccz_sprites.inl', 0x10000): 'size constant',
     ('native_terrain_foam.inl', 0xEC810E): 'foam record key (not an address)',
     ('native_ai_trace.inl', 0x7E838): 'army table offset in the game world object', ('native_ai_trace.inl', 0x7F8D8): 'troops table offset',

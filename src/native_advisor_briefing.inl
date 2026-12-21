@@ -1,4 +1,5 @@
 // SAN14F_advisor.dll (s63c; before: the convenience DLL); original UI callbacks only. No save writes or remote calls.
+#include "base_roster.h"
 #include "game_addresses.h"
 #include "advisor_briefing_profile.h"
 #include "advisor_terrain_bridge.h"
@@ -84,6 +85,11 @@ static bool guards_match() { COST_SCOPE("advisor_briefing:guards_match");
     for(const auto &g:guards) {
         const unsigned index=row++;
         if(scene_yield && (g.rva==GA(GA_6C6B10) || g.rva==GA(GA_6C6DD0)))continue;   // owned by the other mod's prologue hook
+#ifndef NO_RUNTIME_LOG
+        // Our own longer gate table (native_base_wide.inl, local builds): cmp eax,0Bh in place of 0Ah, in as soon as the game's world exists.
+        static const unsigned char wide_gates[]={0x83,0xF8,0x0B};
+        if(g.rva==GA(GA_44ED30) && !memcmp(image+g.rva+0x1F3,wide_gates,sizeof(wide_gates)))continue;
+#endif
         ga::ObserverSet used;   // local11: shared observer tolerance (ga::hash_ok); feature code 48 = advisor_briefing gate id
         if(!ga::hash_ok(image,g.rva,g.size,g.hash,&used)) {
             const Guard *head=nullptr;
@@ -199,6 +205,18 @@ static volatile LONG collect_mask=static_cast<LONG>(kTopicAll),native_item=0;   
 static volatile LONG collect_mask2=static_cast<LONG>(kTopicAll2);   // local273: topics kTopicFirst.. ([advisor_briefing] collect2)
 static bool settings=false,rendered_settings=false;
 static unsigned settings_revision=0,rendered_settings_revision=0;
+// 2026-12-18 [스킨 설정]: the window's background (advisor_skins.h number), one value for every save ([advisor_briefing] skin, 0 기본).
+static unsigned skin_choice=0;
+static bool skins=false,rendered_skins=false;
+static void skin_choose(unsigned index) {
+    if(index>=advisor_skins::kCount || index==skin_choice)return;
+    skin_choice=index;++settings_revision;
+#ifdef SPLIT_PACKAGE
+    wchar_t path[MAX_PATH],value[16];
+    if(mod_ini_path(path,L"기능설정.ini") && swprintf_s(value,L"%u",index)>0)WritePrivateProfileStringW(L"advisor_briefing",L"skin",value,path);
+    log_event("advisor_skin_chosen",index,0,0);
+#endif
+}
 static bool collects(Topic t) {   // local243: 일기토·등용 성공·포로 always
     const unsigned bit=static_cast<unsigned>(t);
     if(never_collected(t) || t==Topic::Talent)return false;   // compat1212-32: the original plays these
@@ -226,6 +244,7 @@ static void collect_load() {
     if(mod_ini_path(path,L"기능설정.ini")) {
         const LONG hud=GetPrivateProfileIntW(L"advisor_briefing",L"native_hud",0,path)?1:0;
         InterlockedExchange(&show_native_advice,hud);InterlockedExchange(&show_native_log,hud);
+        skin_choice=advisor_skins::checked(GetPrivateProfileIntW(L"advisor_briefing",L"skin",0,path));
         InterlockedExchange(&collect_mask,static_cast<LONG>(collect_from_ini(static_cast<unsigned>(GetPrivateProfileIntW(L"advisor_briefing",L"collect",static_cast<INT>(collect_to_ini(kTopicAll)),path)))));
         // local273: no collect2 yet (0 = no format mark) = each new topic follows the topic its notices were filed under before
         InterlockedExchange(&collect_mask2,static_cast<LONG>(collect2_from_ini(static_cast<unsigned>(GetPrivateProfileIntW(L"advisor_briefing",L"collect2",0,path)),static_cast<unsigned>(collect_mask))));
@@ -464,7 +483,7 @@ static void refresh_places() { COST_SCOPE("advisor_briefing:refresh_places");
 #endif
     Obj root=world();if(!root || (root==place_root && !place_names.empty()))return;
     place_names.clear();place_hexes.clear();place_root=root;
-    for(unsigned id=1;id<=51;++id) {
+    for(unsigned id=1;id<=base_roster::last_city();++id)if(base_roster::city(id)) {
         Obj city=fn<Obj(__fastcall *)(Obj,unsigned)>(GA(GA_32E3B0))(root,id);std::wstring name;
         if(!valid(city) || word(city,0x4E)!=id || !city_name(city,name))continue;
         const unsigned hex=fn<unsigned short(__fastcall *)(Obj)>(GA(GA_22F190))(city);
@@ -486,7 +505,7 @@ static void refresh_places() { COST_SCOPE("advisor_briefing:refresh_places");
 // refactor1214-28: the tile of the city a person belongs to (+0xE2, 1..51), 48400 when none.
 static unsigned person_place(Obj person) {
     if(!person)return 48400;
-    const unsigned id=word(person,0xE2);if(!id || id>51)return 48400;
+    const unsigned id=word(person,0xE2);if(!base_roster::city(id))return 48400;
     Obj city=fn<Obj(__fastcall *)(Obj,unsigned)>(GA(GA_32E3B0))(world(),id);
     const unsigned hex=city && valid(city)?fn<unsigned short(__fastcall *)(Obj)>(GA(GA_22F190))(city):48400u;
     return hex<48400?hex:48400u;
@@ -506,7 +525,7 @@ static std::vector<unsigned> shown_log_hex;   // local235: the 로그 rows last 
 static void refresh_cities() { COST_SCOPE("advisor_briefing:refresh_cities");
     city_ids.clear();city_names.clear();
     unsigned force=force_id();if(!force)return;
-    for(unsigned id=1;id<=51;++id) {
+    for(unsigned id=1;id<=base_roster::last_city();++id)if(base_roster::city(id)) {
         Obj city=fn<Obj(__fastcall *)(Obj,unsigned)>(GA(GA_32E3B0))(world(),id);
         if(!valid(city) || word(city,0x4E)!=id || !city_owned(city,force))continue;
         std::wstring name;if(!city_name(city,name))name=L"성 "+std::to_wstring(id);
@@ -1184,7 +1203,7 @@ static void restore_scene_calls() { COST_SCOPE("advisor_briefing:restore_scene_c
     clear_scene_pending();
 }
 static bool destiny_names(unsigned force,unsigned city,std::wstring &force_name,std::wstring &city_name) { COST_SCOPE("advisor_briefing:destiny_names");
-    if(!force || force>51 || !city || city>61)return false;
+    if(!force || force>51 || !base_roster::base(city))return false;
     Obj owner=table(0xDF30,force,51),building=table(0x6DA98,city,3000);
     if(!owner || !building || !copy(fn<const wchar_t *(__fastcall *)(Obj)>(GA(GA_230750))(owner),force_name,100) || force_name.empty())return false;
     // Reuse native_ai_trace's building -> centre hex -> area-name lookup.
@@ -1447,17 +1466,19 @@ void hud(Obj layout,bool eligible,bool modal) { COST_SCOPE("advisor_briefing:hud
         if(action==10 || action==11){if(ambush_offers())ambush_answer(action==10);}
         else if(action==12){}
         else if(action==1) {
-            open=!open;offer=false;advice=false;selected=~0u;fresh_keys.clear();
+            open=!open;offer=false;advice=false;skins=false;selected=~0u;fresh_keys.clear();
             if(open){for(const auto &c:cards)for(const auto &e:c.events)if(!e.read)fresh_keys.push_back(fresh_key(e));std::sort(fresh_keys.begin(),fresh_keys.end());}
         }
-        else if(action==2){open=false;city_list=false;offer=false;advice=false;settings=false;}
+        else if(action==2){open=false;city_list=false;offer=false;advice=false;settings=false;skins=false;}
         else if(offer && (action==5 || action==6)){ambush_answer(action==5);offer=false;open=false;}
         else if(offer){}   // the proposal has only 수락/거절/×
-        else if(action==8){advice=!advice;city_list=false;settings=false;}   // local68: [군사 제안] page next to [부동산 개발]
+        else if(action==8){advice=!advice;city_list=false;settings=false;skins=false;}   // local68: [군사 제안] page next to [부동산 개발]
         else if(advice){}
+        else if(action==14){skins=!skins;city_list=false;settings=false;}   // 2026-12-18: [스킨 설정] page
+        else if(skins){if(action>=100)skin_choose(action-100);}   // a picture: the window takes it at once
         else if(action==13){settings=!settings;city_list=false;}   // local99: [수집 설정] page
         else if(settings){if(action>=100)collect_toggle(action-100);}   // a row = one topic: 알림함 <-> 원작대로
-        else if(action==7){city_list=!city_list;if(city_list)refresh_cities();}
+        else if(action==7){city_list=mod_features.terrain_edit && !city_list;if(city_list)refresh_cities();}
         else if(city_list && action>=100 && action<100+city_ids.size()) {
             unsigned chosen=city_ids[action-100];
             Obj city=fn<Obj(__fastcall *)(Obj,unsigned)>(GA(GA_32E3B0))(world(),chosen);
@@ -1489,26 +1510,27 @@ void hud(Obj layout,bool eligible,bool modal) { COST_SCOPE("advisor_briefing:hud
         }
         else if(!city_list && action>=1000){const unsigned row=action-1000;if(row>=display_cache.rows.size() || !display_cache.rows[row].header)selected=row;}   // compat1212-29: a section line is not a row   // a row: its whole text and records fill the panel below
         if(!city_list && (action==5 || action==6))cards=inbox.tabs();
-        if(!city_list && !offer && !advice && open && !cards.empty()) {   // the open tab is read (전체: every message; 로그: lines are read)
+        if(!city_list && !offer && !advice && !skins && open && !cards.empty()) {   // the open tab is read (전체: every message; 로그: lines are read)
             if(log_count && page==report_pages(cards.size())){}
             else if(page>=cards.size()){bool any=false;for(auto &c:cards){any=any || c.unread;c.unread=0;}if(any)inbox.mark_all();}
             else if(cards[page].unread){inbox.mark_tab(cards[page].tab);cards[page].unread=0;}
         }
     }
-    if(inbox.collecting){open=false;city_list=false;offer=false;advice=false;settings=false;}
-    row_faces_tick(show && open && !city_list && !offer && !advice && !settings,display_cache,root);   // local222: faces of the rows on screen
+    if(inbox.collecting){open=false;city_list=false;offer=false;advice=false;settings=false;skins=false;}
+    row_faces_tick(show && open && !city_list && !offer && !advice && !settings && !skins,display_cache,root);   // local222: faces of the rows on screen
     const unsigned tickets_now=ambush_tickets(),offers_now=ambush_offers(),offer_kind_now=offers_now?ambush_offer_kind():0;
     std::wstring note_now;if(open && advice)ambush_status(note_now);
     AcquireSRWLockShared(&native_log_lock);log_gen=log_generation;log_count=native_log.size();ReleaseSRWLockShared(&native_log_lock);
-    if(rendered_generation==inbox.generation && rendered_log_generation==log_gen && rendered_page==page &&rendered_open==open && rendered_collecting==inbox.collecting && rendered_adviser==last_adviser && rendered_city_list==city_list && rendered_offer==offer && rendered_tickets==tickets_now && rendered_offers==offers_now && rendered_offer_kind==offer_kind_now && rendered_note==note_now && rendered_advice==advice && rendered_settings==settings && rendered_settings_revision==settings_revision && rendered_selected==selected) {
+    if(rendered_generation==inbox.generation && rendered_log_generation==log_gen && rendered_page==page &&rendered_open==open && rendered_collecting==inbox.collecting && rendered_adviser==last_adviser && rendered_city_list==city_list && rendered_offer==offer && rendered_tickets==tickets_now && rendered_offers==offers_now && rendered_offer_kind==offer_kind_now && rendered_note==note_now && rendered_advice==advice && rendered_settings==settings && rendered_skins==skins && rendered_settings_revision==settings_revision && rendered_selected==selected) {
         briefing_overlay::publish(display_cache,show,accepted_input);return;
     }
     if(!have_cards)cards=inbox.tabs();if(page>=pages_of(cards.size()))page=0;
     const bool log_tab=log_count>0,logs=log_tab && page==report_pages(cards.size());   // local232: 로그 is open
-    briefing_overlay::Model m;m.adviser=adviser_name();m.generation=inbox.generation;m.unread=inbox.unread();m.open=open;m.collecting=inbox.collecting;m.city_list=city_list;m.page=page;m.pages=pages_of(cards.size());
+    briefing_overlay::Model m;m.adviser=adviser_name();m.generation=inbox.generation;m.unread=inbox.unread();m.open=open;m.collecting=inbox.collecting;m.city_list=city_list;m.estate=mod_features.terrain_edit;m.page=page;m.pages=pages_of(cards.size());
     m.every_tab=cards.size()>1?static_cast<int>(cards.size()):-2;   // 전체 (no 지우기 there); -2: none, 지우기 on every tab
     m.tickets=tickets_now;m.offer=offer;m.offers=offers_now;m.offer_kind=offer_kind_now;m.advice=advice && !offer;
     m.settings=settings && !offer && !m.advice;if(m.settings)m.city_list=true;   // the topic rows use the city grid
+    m.skin=skin_choice;m.skins=skins && !offer && !m.advice && !m.settings;if(m.skins)m.city_list=true;
     if(offer && offer_kind_now==1) {   // destruction_ticket (user 2026-11-13)
         m.title=L"파괴공작 제안";
         m.body=L"주공, 적의 시설을 확실히 무너뜨릴 방도가 있습니다. 금 1000을 주시면 파괴공작을 준비해 두겠습니다.\n\n"
@@ -1524,6 +1546,9 @@ void hud(Obj layout,bool eligible,bool modal) { COST_SCOPE("advisor_briefing:hud
     } else if(advice) {
         m.title=L"군사 제안";
         m.body=note_now.empty()?std::wstring(L"지금은 올릴 계책이 없습니다."):note_now;
+    } else if(m.skins) {
+        m.title=L"보고 창의 배경";
+        for(const auto &each:advisor_skins::kSkins)m.cities.push_back(each.name);
     } else if(m.settings) {
         m.title=L"알림함에 모을 소식";
         m.cities=collect_labels();
@@ -1637,7 +1662,7 @@ void hud(Obj layout,bool eligible,bool modal) { COST_SCOPE("advisor_briefing:hud
         }
         m.rows=std::move(page_rows);
     }
-    display_cache=std::move(m);rendered_selected=selected;rendered_generation=inbox.generation;rendered_log_generation=log_gen;rendered_page=page;rendered_open=open;rendered_collecting=inbox.collecting;rendered_adviser=last_adviser;rendered_city_list=city_list;rendered_offer=offer;rendered_tickets=tickets_now;rendered_offers=offers_now;rendered_offer_kind=offer_kind_now;rendered_note=note_now;rendered_advice=advice;rendered_settings=settings;rendered_settings_revision=settings_revision;
+    display_cache=std::move(m);rendered_selected=selected;rendered_generation=inbox.generation;rendered_log_generation=log_gen;rendered_page=page;rendered_open=open;rendered_collecting=inbox.collecting;rendered_adviser=last_adviser;rendered_city_list=city_list;rendered_offer=offer;rendered_tickets=tickets_now;rendered_offers=offers_now;rendered_offer_kind=offer_kind_now;rendered_note=note_now;rendered_advice=advice;rendered_settings=settings;rendered_skins=skins;rendered_settings_revision=settings_revision;
     briefing_overlay::publish(display_cache,show,accepted_input);(void)layout;(void)eligible;(void)modal;
 }
 // interop S7 (user 2026-11-16 "1+2?④퀎"): the 20 state slots of slots[] are chained through the Layout manager (rows "advisor_briefing"
@@ -2870,7 +2895,9 @@ static std::wstring glyph_seed() {
         L"다음 진행부터 천시·재해·성장·인재와 탐색 소식을 이곳에서 확인하실 수 있습니다.",L"전체 소식 건 새 소식 기간 일차 금 합계 표시 최근 인물 구분 내용",
         L"지우기 모두 지우기 군사 제안 수집 설정 보고로 부동산 개발 수락 거절 알림함에 모을 소식 원작대로 보유한 성 지금은 올릴 계책이 없습니다.",
         L"매복 작전 제안 파괴공작 제안 포상 위임 주공을 대신해 에게 포상했습니다 외 명 장수 로그 위치 지도 이동 내정 ›",
-        L"등용 성공 등용 시도 실패 계략 성공 계략 실패 적의 계략 군사 제안 결과 세력 흥망 인사 이동 반 연합"})glyph_take(out,w);
+        L"등용 성공 등용 시도 실패 계략 성공 계략 실패 적의 계략 군사 제안 결과 세력 흥망 인사 이동 반 연합",
+        L"스킨 설정 보고 창의 배경 사용 중 불러오는 그림 없음 고르면 바로 바뀌고 모든 세이브에 적용됩니다"})glyph_take(out,w);
+    for(const auto &each:advisor_skins::kSkins)glyph_take(out,each.name);
     for(unsigned i=0;i<kTopicListed;++i){glyph_take(out,topic_name(topic_order[i]));glyph_take(out,report_tab_caption(static_cast<unsigned>(topic_order[i])));}
     for(unsigned k=0;k<=static_cast<unsigned>(Kind::Reward);++k){glyph_take(out,caption(static_cast<Kind>(k)));glyph_take(out,tab_caption(static_cast<Kind>(k)));}
     return out;

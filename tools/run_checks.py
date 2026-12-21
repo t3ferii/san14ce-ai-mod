@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """Data-driven check runner with a CPU budget (docs/MODULARIZATION_PLAN.md W3-2/3-3).
 
-  run_checks.py --routes a,b,c [--jobs 4] [--plan plan.json] [--priority belownormal|idle|normal] [--keep-going] [--verbose] [--list]
+  run_checks.py --routes a,b,c [--jobs 8] [--plan plan.json] [--priority belownormal|idle|normal] [--keep-going] [--verbose] [--list]
 
 Reads development/features.json routes.<name>.steps (or the older runner/args pair). A step is one process:
   {"py": "tests/x.py", "args": [..]}                       python -B -X utf8
@@ -12,7 +12,7 @@ Step keys: id, prio (higher starts first inside a route class, default 0), needs
 together, e.g. two compiles of the same object name), cwd (relative to the project).
 parallel_safe (route key, default false): only routes marked true share the pool; any other route runs alone (nothing else starts while
 one of its steps runs), because its outputs or processes were not verified to be independent.
-Scheduling: every step of every selected route is one task in a single pool of --jobs slots (default min(4, cpus)), so the whole run
+Scheduling: every step of every selected route is one task in a single pool of --jobs slots (default 8, 4 while the game runs, never more than half the CPUs), so the whole run
 never uses more than that many processes. Ready tasks are ordered always-routes first, then the longest estimate first. Children run at
 BELOW_NORMAL priority (--priority idle for IDLE). A failed step skips the rest of its route; unless --keep-going no new task starts
 after the first failure. A route that passes is recorded for the cache through select_checks.cmd_record after the run (keys
@@ -290,6 +290,14 @@ def schedule(root, tasks, jobs, priority, keep_going, verbose, on_route_done, re
     return failed, route_secs
 
 
+def game_running():
+    """4 slots while the game runs, 8 otherwise (2026-12-17; tools/build_split.ps1 uses 3/8 the same way)."""
+    if os.name != 'nt':
+        return False
+    r = subprocess.run(['tasklist', '/fi', 'imagename eq SAN14CE_KO.exe', '/nh'], capture_output=True)
+    return b'SAN14CE_KO' in r.stdout
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument('--root', default=os.path.dirname(HERE))
@@ -303,8 +311,8 @@ def main(argv=None):
     ap.add_argument('--results', help='append one JSON line per passed step (feature fingerprint input)')
     a = ap.parse_args(argv)
     root = os.path.abspath(a.root)
-    jobs = a.jobs if a.jobs > 0 else min(4, os.cpu_count() or 2)
-    jobs = max(1, min(jobs, 4 if not os.environ.get('SAN14_CHECK_JOBS_MAX') else int(os.environ['SAN14_CHECK_JOBS_MAX'])))
+    limit = int(os.environ.get('SAN14_CHECK_JOBS_MAX') or (4 if game_running() else 8))
+    jobs = max(1, min(a.jobs if a.jobs > 0 else limit, limit, max(2, (os.cpu_count() or 2) // 2)))
     data = load_routes(root)
     names = []
     for n in a.routes.split(','):

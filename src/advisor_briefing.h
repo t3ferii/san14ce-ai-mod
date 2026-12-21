@@ -1209,9 +1209,10 @@ inline Rect control(unsigned id,Rect panel=bubble,float drop=0) {
     case 4:return {panel.x+panel.w-156,panel.y+30,44,38};
     case 5:return {panel.x+panel.w-276,panel.y+panel.h-64,104,38};
     case 6:return {panel.x+panel.w-164,panel.y+panel.h-64,112,38};
-    case 7:return {panel.x+panel.w-160,panel.y+187+drop,112,30};   // local222: in the info bar (kInfoTop 178, 48 high)
-    case 8:return {panel.x+panel.w-280,panel.y+187+drop,112,30};   // [군사 제안] page, left of [부동산 개발] (local68)
-    case 13:return {panel.x+panel.w-400,panel.y+187+drop,112,30};  // [수집 설정] page, left of [군사 제안] (local99; 9 = body, 10..12 = balloon)
+    case 14:return {panel.x+panel.w-160,panel.y+187+drop,112,30};  // [스킨 설정] page, right of [부동산 개발]; 7, 8 and 13 moved one slot left for it (2026-12-18)
+    case 7:return {panel.x+panel.w-280,panel.y+187+drop,112,30};   // local222: in the info bar (kInfoTop 178, 48 high)
+    case 8:return {panel.x+panel.w-400,panel.y+187+drop,112,30};   // [군사 제안] page, left of [부동산 개발] (local68)
+    case 13:return {panel.x+panel.w-520,panel.y+187+drop,112,30};  // [수집 설정] page, left of [군사 제안] (local99; 9 = body, 10..12 = balloon)
     default:return {};
     }
 }
@@ -1320,6 +1321,10 @@ inline Rect city_cell(Rect p,unsigned index,unsigned count,bool settings=false){
     return {body.x+static_cast<float>(index%kCityColumns)*width,body.y+static_cast<float>(index/kCityColumns)*pitch,width,static_cast<float>(pitch)};
 }
 inline Rect city_card(Rect p,unsigned index,unsigned count,bool settings=false){Rect c=city_cell(p,index,count,settings);if(c.w<=0)return c;return {c.x+kCardInsetX,c.y+kCardInsetY,c.w-2*kCardInsetX,c.h-2*kCardInsetY};}
+// [스킨 설정] page (2026-12-18): four columns of a small picture with its name under it; three lines fill the body without scrolling.
+inline constexpr int kSkinColumns=4,kSkinPitch=206,kSkinPictureX=10,kSkinPictureY=6;
+inline Rect skin_cell(Rect p,unsigned index){const Rect body=body_rect(p);const float width=body.w/kSkinColumns;
+    return {body.x+static_cast<float>(index%kSkinColumns)*width,body.y+static_cast<float>(index/kSkinColumns)*kSkinPitch,width,static_cast<float>(kSkinPitch)};}
 inline double ease_back(double t){if(t<=0)return 0;if(t>=1)return 1;double u=t-1;return 1+2.70158*u*u*u+1.70158*u*u;}
 inline Rect panel_transform(Rect p,float hx,float hy,double zoom){return {static_cast<float>(hx+(p.x-hx)*zoom),static_cast<float>(hy+(p.y-hy)*zoom),static_cast<float>(p.w*zoom),static_cast<float>(p.h*zoom)};}
 struct ScrollMotion {

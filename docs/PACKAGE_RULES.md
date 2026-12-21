@@ -225,6 +225,7 @@ ai_trace의 `mod_module`과 path_fast 호출자 범위도 패키지 DLL을 받�
 | `SAN14_CCZ.dll` | ccz-sprites | 그대로 | 고정 |
 | `SAN14_ScenarioEditor.dll` | scenario-editor | 1단계에 연결만 바꿈 | 고정 |
 | `SAN14F_caravan_stay.dll` | caravan-stay | 2단계 시범, 옮김(s51b) | 말단. 설치 줄은 Convenience 표에 남고 `core.module`로 부른다(1.6절) |
+| `SAN14F_encircle.dll` | encircle-helper | 새로 만듦(2026-12-18, encircle1218) | 포위점령 도우미. 자기 훅 없음: 지도 틱(`core.map_tick`), 덧그림·입력(`core.overlay`), 입력 막기(`package_ui_links.h`)만 쓴다. 포위 계산은 상태 없는 공용 헤더 `src/encircle_core.h`라서 다른 DLL은 이 DLL을 부르지 않고 헤더를 포함한다 |
 | `SAN14F_hire.dll` | hire-editor | 새로 만듦(2026-12-17, hire1217) | 고용무장 편집기. 규칙 훅 8자리(원작 호출 자리)는 이 DLL 소유. 시작 화면 줄은 Convenience(`native_ccz_title.inl`)가 만들고, 창은 이름 붙은 칸 `hire.title`(`hire_title_bridge.h`)로 부른다 |
 | `SAN14F_name_lookup.dll` | name-lookup | 2단계 시범, 옮김(s52b) | 말단. 설치 줄은 Convenience 표에 남고 `core.module`로 부른다(1.6절) |
 | `SAN14F_tactics.dll` | tactic-priority, trait-hover, drag_learn, ambush | 5단계, 옮김(s62c, 1.16절) | tactic-priority가 trait-hover(13곳)·drag_learn(6곳)을, ambush가 tactic-priority(4곳)를 부른다. ambush → advisor-briefing은 이름 붙은 칸으로 끊었다. trait-hover → modpack-v16은 s57에 끊었다(1.12절) |

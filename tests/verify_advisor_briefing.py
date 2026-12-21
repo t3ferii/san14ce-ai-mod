@@ -194,7 +194,10 @@ check('memcpy' not in picture_prepare and 'absolute_jump(at,hook)' in picture_pr
 check('fn<void(__fastcall *)(Obj,int,int)>(0x844F70)(pointer(object,0x1B8),id,0)' in code and
       'fn<void(__fastcall *)(Obj)>(0x837710)(pointer(object,0x1B8))' in code,'original picture route reconstructs both tail-wrapper ABIs')
 split=(P/'src/native_split_install.inl').read_text(encoding='utf-8')
-check('if(f.advisor_briefing && !advisor_briefing_stage::guards_match())split_disable(f.advisor_briefing,26);' in split,'existing split compatibility gate disables all stage4 hooks on fingerprint mismatch')
+check('if(f.advisor_briefing && !advisor_briefing_stage::guards_match()){split_disable(f.advisor_briefing,26);split_disable(f.recruit,8);}' in split,'existing split compatibility gate disables all stage4 hooks on fingerprint mismatch')
+# hireadv1218-20: 등용 조언 never stays without the report: start guards, a refused row, and the mod window (tests/settings_live_fixture.cpp 9b).
+check('split_disable(mod_features.advisor_briefing,26);split_recruit_follows()' in (P/'src/module_table_convenience.inl').read_text(encoding='utf-8'),'a refused report row takes its child recruit along')
+check('{"recruit","advisor_briefing",' in (P/'src/module_closure.inl').read_text(encoding='utf-8'),'recruit is a registered child of advisor_briefing')
 # s63c (2026-12-16): the report runs in SAN14F_advisor.dll; the hub asks the same start check through core.stage and reaches it by a table.
 package=(P/'src/package_advisor.cpp').read_text(encoding='utf-8')
 hub_stage=(P/'src/advisor_briefing_stage.h').read_text(encoding='utf-8')
@@ -206,7 +209,7 @@ hangs=set();found={'advisor_briefing'}   # every switch that follows the report,
 while found:
     hangs|=found;found={m[1] for m in re.finditer(r'\n    f\.(\w+) = f\.(\w+)\b',core) if m[2] in hangs}-hangs
 dropped=re.search(r'\n    ((?:f\.\w+=)+)false;',hub_stage)
-check(hangs=={'advisor_briefing','briefing16','scenery_skip','terrain_edit','ambush','destruction_ticket'} and
+check(hangs=={'advisor_briefing','briefing16','scenery_skip','terrain_edit','ambush','destruction_ticket','recruit'} and
       dropped and set(re.findall(r'f\.(\w+)=',dropped[1]))==hangs,'without the package every switch that follows the report is off')
 check('SPLIT_BASE' not in code,'a package never defines SPLIT_BASE: such a block would be left out silently')
 # 사용자 2026-10-28 설계 정정 replaces the earlier overly strict no-hook assertion.

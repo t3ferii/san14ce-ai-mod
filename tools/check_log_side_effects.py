@@ -21,6 +21,10 @@ Second check (hire1217-28, user 2026-12-17: 「배포용 코드에는 진단이 
 write stands where the release build has no code (#ifndef NO_RUNTIME_LOG, RUNTIME_COST_PROFILE, `if(diagnostic_logging`) while released
 code reads it. There the feature works in the diagnostic build and stays at its start value for every player. The ones that were read
 and found harmless (counters, a second write) are in tools/log_only_writes.txt as file:name.
+Third check (report1220-11, user 2026-12-20 「비슷한 다른 버그도 있을 수 있나 점검해줘」): a conditional on NO_RUNTIME_LOG whose two halves return
+different things (a return only in the diagnostic half is not listed: those are the log writers). v18.2..v18.8 had `probe_enabled()` (true / false) decide whether the hooks
+that retry the Present connection exist, so the retry lived only in our own builds. Each one that was read is in
+tools/log_split_returns.txt as `file | first return line of the released half (or of the other half when it has none)`.
 Exit code 0 when clean, 1 for every hit. Read-only game getters in PURE_GETTERS are allowed
 (they only compute the logged value; skipping them in a release build changes nothing).
 """
@@ -207,6 +211,29 @@ def log_only_writes(texts):
     return hits
 
 
+SPLIT_FILE = os.path.join(ROOT, 'tools', 'log_split_returns.txt')
+ONLY_IF = re.compile(r'#\s*(?:ifndef\s+NO_RUNTIME_LOG|if\s+!\s*defined\s*\(?\s*NO_RUNTIME_LOG\b|ifdef\s+RUNTIME_COST_PROFILE)')
+REL_IF = re.compile(r'#\s*(?:ifdef\s+NO_RUNTIME_LOG|if\s+defined\s*\(?\s*NO_RUNTIME_LOG\b)')
+
+
+def split_returns(text):
+    """[(line, key)]: conditionals on NO_RUNTIME_LOG whose released half returns."""
+    hits, stack = [], []
+    for i, line in enumerate(text.splitlines(), 1):
+        t = line.strip()
+        if re.match(r'#\s*if', t):
+            stack.append(['log' if ONLY_IF.match(t) else 'rel' if REL_IF.match(t) else '', {'log': [], 'rel': []}])
+        elif re.match(r'#\s*el', t) and stack:
+            stack[-1][0] = {'log': 'rel', 'rel': 'log'}.get(stack[-1][0], '')
+        elif re.match(r'#\s*endif', t) and stack:
+            rows = stack.pop()[1]
+            if rows['rel']:
+                hits.append(rows['rel'][0])
+        elif stack and stack[-1][0] and re.search(r'\breturn\b', re.sub(r'//.*', '', line)):
+            stack[-1][1][stack[-1][0]].append((i, ' '.join(t.split())[:100]))
+    return hits
+
+
 def main():
     files = []
     for folder, _, names in sorted(os.walk(SRC)):
@@ -222,6 +249,7 @@ def main():
               'src/y.h': 'inline volatile LONG visits=0;\n', 'src/y.inl': 'void f(){if(diagnostic_logging)InterlockedIncrement(&visits);}\n',
               'src/z.inl': 'int g(){return visits;}\nstatic int good=0;\n#ifndef NO_RUNTIME_LOG\nstatic int seen;seen=1;good=2;\n#endif\nvoid h(){good=1;good=3;use(good);}\n'}
     assert [h[2] for h in log_only_writes(sample)] == ['ready', 'visits'], log_only_writes(sample)
+    assert split_returns('static bool p(){\n#ifdef NO_RUNTIME_LOG\nreturn false;\n#else\nreturn true;\n#endif\n}') == [(3, 'return false;')]
     total = 0
     for path in files:
         for line, args, what in scan(path, pure):
@@ -237,6 +265,13 @@ def main():
         if '%s:%s' % (path, name) not in known:
             total += 1
             print('%s:%d: %s is written only in code the release build drops, but released code reads it -> %s' % (path, line, name, code))
+    with open(SPLIT_FILE, encoding='utf-8') as f:
+        split_known = {line.split('  #')[0].strip() for line in f} - {''}
+    for path, text in sorted(texts.items()):
+        for line, key in split_returns(text):
+            if '%s | %s' % (path, key) not in split_known:
+                total += 1
+                print('%s:%d: the release build returns something else here than the diagnostic build -> %s' % (path, line, key))
     print('%d file(s) scanned, %d hit(s)' % (len(files), total))
     return 1 if total else 0
 

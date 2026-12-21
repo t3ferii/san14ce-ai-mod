@@ -112,6 +112,15 @@ static void clear(int i) {
     ReleaseSRWLockExclusive(&lock);
     if(was)log_event("drawn_field_show",static_cast<unsigned>(i),0u);
 }
+// A list window that has just opened (report1220-8): the game may build it at the address of the one that closed last, and a class that
+// does not set bit 0x20 would stay refused for good.
+static void fresh(Obj owner) {
+    AcquireSRWLockExclusive(&lock);if(closed_owner==owner)closed_owner=nullptr;ReleaseSRWLockExclusive(&lock);
+}
+[[maybe_unused]] static unsigned state_of(int i,Obj owner) {   // diagnostics: 1 drawn, 2 refused as closed, 4 the owner's open bit
+    AcquireSRWLockShared(&lock);const unsigned s=(slot[i].on?1u:0u)|(owner && closed_owner==owner?2u:0u);ReleaseSRWLockShared(&lock);
+    return s|(owner_bit(owner)?4u:0u);
+}
 static bool active(){return InterlockedCompareExchange(&any_on,0,0)!=0;}
 // present thread: 0 = every window of the chain still shown and linked; else level<<4 | 2 vtable / 3 hidden / 4 parent changed
 static unsigned chain_down(const Slot &f) {

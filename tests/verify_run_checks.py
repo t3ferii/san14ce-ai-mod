@@ -101,7 +101,7 @@ def setup(routes, always=()):
     write('development/features.json', json.dumps({'schema': 2, 'always': list(always), 'routes': routes, 'modules': {}}))
 
 
-# The cap checks below expect the default cap of 4; a SAN14_CHECK_JOBS_MAX set in the caller's shell (faster runs) must not leak in.
+# The cap checks below expect the default cap (8, 4 while the game runs); a SAN14_CHECK_JOBS_MAX set in the caller's shell must not leak in.
 RUN_ENV = {k: v for k, v in os.environ.items() if k != 'SAN14_CHECK_JOBS_MAX'}
 
 
@@ -122,8 +122,9 @@ code, out = run(['dag'])
 check('needs graph: d3 waits for d1 and d2, d1/d2 overlap', code == 0 and spans('d3')[0] >= max(spans('d1')[1], spans('d2')[1]) - 0.001 and max_overlap() >= 2, out[-300:])
 check('success output is the last two lines only', 'result-d3' in out and out.count('line-a') <= 3)
 
-# 2. CPU budget: never more than --jobs, never more than 4
-for jobs, expect, count in (('2', 2, 5), ('9', 4, 8)):
+# 2. CPU budget: never more than --jobs, never more than the cap
+CAP = min(4 if rc.game_running() else 8, max(2, (os.cpu_count() or 2) // 2))
+for jobs, expect, count in (('2', 2, 5), ('12', CAP, 12)):
     setup({'wide': {'parallel_safe': True, 'steps': [step('w%d' % i, 0.9, needs=[]) for i in range(count)]}})
     code, out = run(['wide'], '--jobs', jobs)
     check('--jobs %s runs at most %d at once and uses all of them' % (jobs, expect), code == 0 and max_overlap() == expect, 'overlap=%d' % max_overlap())

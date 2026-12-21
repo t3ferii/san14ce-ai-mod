@@ -35,7 +35,8 @@
   "distribution/FeatureSelect.ps1",
   "tests/damage_preview_fixture.cpp",
   "tools/verify_damage_preview_native.py",
-  "tools/current_image.py"
+  "tools/current_image.py",
+  "src/base_roster.h"
  ],
  "tests": [
   "damage-preview",

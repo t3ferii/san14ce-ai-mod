@@ -103,6 +103,11 @@ static std::vector<unsigned> intercept_ring(unsigned c,int r) {
     return out;
 }
 static void intercept_tests() {
+    // 2026-12-19: gate, the castle it belongs to (any distance), then the nearest other castle within reach
+    check(intercept::source_order(true,false,0,30)<intercept::source_order(false,true,60,30) &&
+          intercept::source_order(false,true,60,30)<intercept::source_order(false,false,1,30) &&
+          intercept::source_order(false,false,5,30)<intercept::source_order(false,false,30,30) &&
+          !intercept::source_order(false,false,31,30),"gate intercept leaves from the gate, then its own castle");
     for(unsigned c:{100u*220u+100u,100u*220u+101u})for(unsigned d=0;d<6;++d) {
         const unsigned a2=sortie::neighbor(sortie::neighbor(c,d),d),m2=sortie::neighbor(sortie::neighbor(c,(d+3)%6),(d+3)%6);
         check(intercept::distance(c,a2)==sortie_hex_distance(static_cast<int>(c),static_cast<int>(a2)) &&

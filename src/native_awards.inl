@@ -415,7 +415,7 @@ const int kRows=10,kCats=8,kThumbs=9,kHeadI=4,kHeadP=7,kCellsI=4,kCellsP=8,kX=20
 // local506 (ui1210-11/13, mockup v2 「제안대로 진행」): three framed columns (items, the trade column, officers), keyword chips on face-frame
 // copies, the chosen item over the chosen officer's square portrait in the middle, 수여 / 해제 / 모두 해제 and 닫기 there; ten rows per list.
 enum : int {
-    nFrameI=37,nFrameM=38,nFrameP=39,nChipOrders=40,nChipICap=41,nChipIEff=42,nChipIHold=43,nChipPCap=44,nChipPChg=45,nChipPSlot=46,nChipCost=47,nPicFrameI=48,nPicFrameP=49,nPic=50,nTaker=51,nDivL=52,nDivR=53,nTitle=54,nOrders=55,nICap=56,nIName=57,nIEff=58,nIHold=59,nArrow=60,nPCap=61,nPName=62,nPChg=63,nPSlot=64,nCost=65,nNote=66,nListCap=67,nTrackI=68,nTrackP=69,nThumbI0=70,nThumbP0=79,nCat0=88,nHeadI0=96,nHeadP0=100,nRowI0=107,nRowP0=117,nGo=127,nClose=128,nNodes=129
+    nFrameI=37,nFrameM=38,nFrameP=39,nBack=40,nChipOrders=41,nChipICap=42,nChipIEff=43,nChipIHold=44,nChipPCap=45,nChipPChg=46,nChipPSlot=47,nChipCost=48,nPicFrameI=49,nPicFrameP=50,nPic=51,nTaker=52,nDivL=53,nDivR=54,nTitle=55,nOrders=56,nICap=57,nIName=58,nIEff=59,nIHold=60,nArrow=61,nPCap=62,nPName=63,nPChg=64,nPSlot=65,nCost=66,nNote=67,nListCap=68,nTrackI=69,nTrackP=70,nThumbI0=71,nThumbP0=80,nCat0=89,nHeadI0=97,nHeadP0=101,nRowI0=108,nRowP0=118,nGo=128,nClose=129,nNodes=130
 };
 static_assert(nThumbI0+kThumbs==nThumbP0 && nThumbP0+kThumbs==nCat0 && nCat0+kCats==nHeadI0 && nHeadI0+kHeadI==nHeadP0 &&
               nHeadP0+kHeadP==nRowI0 && nRowI0+kRows==nRowP0 && nRowP0+kRows==nGo && nGo+1==nClose && nClose+1==nNodes,"BOARD_PRESETS order");
@@ -423,6 +423,7 @@ static_assert(nThumbI0+kThumbs==nThumbP0 && nThumbP0+kThumbs==nCat0 && nCat0+kCa
 // 꺼버림」, 통솔 read as 무력): 수여 / 닫기 were made with their node numbers 102 / 103 as click codes, the codes of the 무력 / 지력 category tabs
 // (cCat0+2 / +3), and handle() checked them first: 무력 ran 수여 (nothing chosen: nothing), 지력 pressed the back button (award_board_close).
 // Every click code has its own range now.
+const int kBackArt=149;   // title1217-5: the trade column's picture (item picture no item uses, tools/build_native_panels.py BACK_*)
 enum : int {cCat0=100,cHeadI0=200,cHeadP0=300,cRowI0=1000,cRowP0=2000,cGo=900,cClose=901,cDeco0=950};
 const int kDeco=7;   // ui1210-30: nChipICap..nChipCost, the caption tabs (명품 / 받을 무장 / 명령서) and the keyword bars
 // Font colour preset (931710(node, preset) -> 32E350 table 141A29E60, 0x4E presets; the fc number of the layout text records).
@@ -655,6 +656,14 @@ void thumb(int track,int first,int &shown,size_t n,int top) {
 // Portrait (kind 10, art = person +0xA6, the square face of list_re's dummy_face) and the item picture (kind 0x11) of the trade column.
 // ui1210-13 (local506): the item art number as the original item pane 79F720 (also 6EE3B0): +0x51, plus 0xC9 when +0x4F bit 0x10 is set.
 // local504/505 read +0x53 (the 탐색 발견 path 6EE150 for another object): award_board_picture logged art 0 for every item.
+// title1217-5 (user 「이미지도 나노바나나한테서왔어 이대로 해보자」): the user's picture behind the trade column. It has its own ornament where
+// the ▼ line was, so the line shows only when the picture could not be loaded.
+void background() {
+    const int r=layout_client::ui_node_image(b.pane,nBack,0x11,kBackArt);
+    layout_client::ui_node_visible(b.pane,nBack,r==0?1:0);
+    for(int n:{nArrow,nDivL,nDivR})layout_client::ui_node_visible(b.pane,n,r==0?0:1);
+    log_event("award_board_back",static_cast<unsigned>(kBackArt),static_cast<unsigned>(r));
+}
 void picture(int node,Obj &shown,Obj what,int kind) {
     if(b.pic_known && shown==what)return;
     shown=what;
@@ -728,10 +737,10 @@ void show() {
         layout_client::ui_text(b.head_p[c],(std::wstring(kHeadPNames[c])+(c==b.sort_p?(b.asc_p?L" ▲":L" ▼"):L"")).c_str());
         layout_client::ui_select(b.head_p[c],c==b.sort_p?1:0);
     }
-    for(int r=0;r<kRows;++r) {   // empty rows stay as disabled bars
+    for(int r=0;r<kRows;++r) {   // title1217-6: empty rows are hidden (disabled they were black bars)
         const size_t i=static_cast<size_t>(b.top_i+r);const ItemRow *row=i<b.items.size()?&b.items[i]:nullptr;
         const bool on=row && row->item==b.item;
-        layout_client::ui_enable(b.row_i[r],row?1:0);layout_client::ui_select(b.row_i[r],on?1:0);
+        layout_client::ui_show(b.row_i[r],row?1:0);layout_client::ui_enable(b.row_i[r],row?1:0);layout_client::ui_select(b.row_i[r],on?1:0);
         cell(b.row_i[r],0,row?row->name:L"",on);cell(b.row_i[r],1,row?row->effect:L"",on);
         cell(b.row_i[r],2,row?std::to_wstring(row->price):L"",on);cell(b.row_i[r],3,row?row->holder_name:L"",on);
     }
@@ -739,7 +748,7 @@ void show() {
     for(int r=0;r<kRows;++r) {
         const size_t i=static_cast<size_t>(b.top_p+r);const PersonRow *row=i<b.people.size()?&b.people[i]:nullptr;
         const bool on=row && row->p==b.person;
-        layout_client::ui_enable(b.row_p[r],row?1:0);layout_client::ui_select(b.row_p[r],on?1:0);
+        layout_client::ui_show(b.row_p[r],row?1:0);layout_client::ui_enable(b.row_p[r],row?1:0);layout_client::ui_select(b.row_p[r],on?1:0);
         cell(b.row_p[r],0,row?row->name:L"",on);
         for(int k=0;k<5;++k)cell(b.row_p[r],1+k,!row?L"":k==raise?raised(row->stat[k]+row->gain,row->gain,on):std::to_wstring(row->stat[k]),on);
         cell(b.row_p[r],6,row?loyalty_text(*row,it,on):L"",on);
@@ -894,12 +903,13 @@ bool build() {
         if(b.close)layout_client::ui_text(b.close,L"닫기");
         text(nTitle,L"명품 수여");
         text(nArrow,L"▼");
-        for(int n:{nPic,nTaker,nTrackI,nTrackP})layout_client::ui_node_visible(p,n,0);
+        for(int n:{nBack,nPic,nTaker,nTrackI,nTrackP})layout_client::ui_node_visible(p,n,0);
         for(int k=0;k<kThumbs;++k){layout_client::ui_node_visible(p,nThumbI0+k,0);layout_client::ui_node_visible(p,nThumbP0+k,0);}
         if(layout_client::ui_activate(p)<0)why=5;
         else if(made!=static_cast<unsigned>(kCats+kHeadI+kHeadP+2*kRows+kDeco+2))why=6;
         else if(cells!=static_cast<unsigned>(2*kRows))why=7;   // rows without their texts: the original window instead
     }
+    if(why)fail_note::add("award_board","why=%u made=%u cells=%u",why,made,cells);
     log_event("award_board_build",why,made|(cells<<16),p?dword(p,0x40):0u);
     if(why){if(p)layout_client::ui_show(p,0);return false;}
     b.built=true;b.cells=true;
@@ -912,7 +922,7 @@ void open() {
     layout_client::ui_show(b.pane,1);
     b.open=true;b.item=b.person=nullptr;b.note.clear();b.top_i=b.top_p=0;b.pic_known=false;
     InterlockedExchange(&wheel_i,0);InterlockedExchange(&wheel_p,0);
-    hold(true);
+    hold(true);background();
     read_lists();sort_lists();show();
     log_event("award_board_open",static_cast<unsigned>(b.all.size()),static_cast<unsigned>(b.people.size()));
 }
@@ -1005,7 +1015,16 @@ void tick(Obj state) {
     if(!b.layout || b.broken)return;
     if(!b.open && (dword(b.layout,0x180)!=0 || b.built))return;   // fallback: opens on the first idle frame when the enter hook is absent
     layout_client::UiScope scope("award_board");
-    if(!scope.ok){b.broken=true;hold(false);log_event("award_board_no_owner");return;}
+    if(!scope.ok) {   // report1220-11: our hooks lost the screen while the board was up: the original window comes back (876580, as Layout calls it)
+        b.broken=true;hold(false);
+        if(b.open) {
+            b.open=false;
+            if(b.pane)fn<void(__fastcall *)(Obj,int)>(GA(GA_876580))(b.pane,0);
+            fn<void(__fastcall *)(Obj,int)>(GA(GA_876580))(b.layout,1);
+        }
+        fail_note::add("award_board","no_scope");
+        log_event("award_board_no_owner");return;
+    }
     if(!b.open){open();return;}
     bool dirty=false;
     if(pending_count) {
@@ -1154,26 +1173,43 @@ static int __fastcall award_post_select(Obj state,Obj person,Obj post) { COST_SC
     }
     return original_post_select(state,person,post);
 }
-static void award_guard_post_tree(Obj node,Obj head,unsigned &count) { COST_SCOPE("awards:award_guard_post_tree");
+static void award_collect_post_tree(Obj node,Obj head,unsigned &count,std::vector<Obj> &nodes) { COST_SCOPE("awards:award_collect_post_tree");
     if(!node || node==head || node[0x19] || ++count>6000)return;
-    award_guard_post_tree(pointer(node,0),head,count);
-    Obj person=pointer(node,0x20);unsigned post=dword(node,0x28);
-    Obj occupant=nullptr;
-    if(valid(person) && post<=255 && post!=73)for(unsigned id=1;id<=6000;++id) {
-        Obj p=table(0x158,id,6000);
-        if(p!=person && award_serving(p,award_force_id(person)) && p[0xE7]==post && award_deployed(p)){occupant=p;break;}
+    award_collect_post_tree(pointer(node,0),head,count,nodes);
+    if(valid(pointer(node,0x20)) && dword(node,0x28)<=255)nodes.push_back(node);
+    award_collect_post_tree(pointer(node,0x10),head,count,nodes);
+}
+// An officer in the field keeps a post that would shrink his army, and then so does everyone the batch gave a kept post to
+// (awards::settle_posts): one post, one officer.
+static void award_guard_posts(Obj map) { COST_SCOPE("awards:award_guard_posts");
+    Obj head=pointer(map,8);if(!head)return;
+    unsigned count=0;std::vector<Obj> nodes;award_collect_post_tree(pointer(head,8),head,count,nodes);
+    if(nodes.empty())return;
+    const unsigned force=award_force_id(pointer(nodes[0],0x20));
+    std::vector<awards::PostMove> moves(nodes.size());
+    for(size_t i=0;i<nodes.size();++i) {
+        Obj p=pointer(nodes[i],0x20);awards::PostMove &m=moves[i];m.now=p[0xE7];m.next=dword(nodes[i],0x28);
+        m.held=!awards::may_post(award_active(p),award_deployed(p),m.next,award_post_capacity(m.next),award_post_capacity(m.now),mod_features.awards_v16);
     }
-    if(valid(person) && post<=255 && (!awards::may_post(award_active(person),award_deployed(person),post,award_post_capacity(post),award_post_capacity(person[0xE7]),mod_features.awards_v16) ||
-        (valid(occupant) && occupant!=person && award_deployed(occupant)))) {
-        *reinterpret_cast<unsigned *>(node+0x28)=person[0xE7];log_event("active_post_reduction_blocked",word(person,0x10),post,person[0xE7]);
+    bool outside[256]={};
+    for(unsigned id=1;id<=6000;++id) {
+        Obj p=table(0x158,id,6000);if(!award_serving(p,force) || p[0xE7]==73)continue;
+        bool in_batch=false;for(Obj n:nodes)if(pointer(n,0x20)==p) {in_batch=true;break;}
+        if(!in_batch)outside[p[0xE7]]=true;
+    }
+    awards::settle_posts(moves,[&outside](unsigned post) {return post<256 && outside[post];});
+    for(size_t i=0;i<nodes.size();++i) {
+        const unsigned asked=dword(nodes[i],0x28);if(asked==moves[i].next)continue;
+        *reinterpret_cast<unsigned *>(nodes[i]+0x28)=moves[i].next;
 #ifndef NO_RUNTIME_LOG
-        log_event("award_post_busy",word(person,0x10),post,award_busy_bits(person)|(valid(occupant) && occupant!=person && award_deployed(occupant)?64u:0u));
+        Obj p=pointer(nodes[i],0x20);
+        log_event("active_post_reduction_blocked",word(p,0x10),asked,moves[i].next);
+        log_event("award_post_busy",word(p,0x10),asked,award_busy_bits(p));   // 0 = not busy: the asked post stays with its holder
 #endif
     }
-    award_guard_post_tree(pointer(node,0x10),head,count);
 }
 static void __fastcall award_post_batch(Obj map) { COST_SCOPE("award_post_batch");
-    if(enabled && map && pointer(map,8)) {Obj head=pointer(map,8);unsigned count=0;award_guard_post_tree(pointer(head,8),head,count);}
+    if(enabled && map)award_guard_posts(map);
     original_post_batch(map);
 }
 static uint64_t __fastcall award_native_ai_command(Obj node,Obj context,Obj subject) { COST_SCOPE("award_native_ai_command");

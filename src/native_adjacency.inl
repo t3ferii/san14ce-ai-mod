@@ -1,3 +1,4 @@
+#include "base_roster.h"
 #include "game_addresses.h"
 /* Keep native unit stats and change only their regional multiplier.
  * 2A8D40 serves unit estimates as well as the combat score stage; 16B880
@@ -47,8 +48,8 @@ static unsigned combat_record_force(Obj record) {
         return valid(building)?building[0x13]:0;
     }
     if(kind==5 || kind==6) {
-        if(kind==6) {if(!id || id>10)return 0;id+=51;}
-        else if(!id || id>51)return 0;
+        if(kind==6) {if(!base_roster::gate(id+51))return 0;id+=51;}
+        else if(!base_roster::city(id))return 0;
         Obj goal=fn<Obj(__fastcall *)(Obj,unsigned)>(GA(GA_32E3B0))(world(),id);
         Obj owner=valid(goal)?fn<Obj(__fastcall *)(Obj)>(GA(GA_22E3E0))(goal):nullptr;
         if(!valid(owner))return 0;

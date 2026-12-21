@@ -1,9 +1,10 @@
+#include "base_roster.h"
 #include "game_addresses.h"
 /* Run only in the existing controlled AI callback, under policy_lock.
  * 42E70's first parameter is unused in the captured native body. We reuse
  * command preparation/dispatch; we do not forge a native behaviour node. */
 struct CampaignReinforcementAudit {Obj root;int day;};
-static CampaignReinforcementAudit campaign_reinforcement_attempt[52][52],campaign_reinforcement_source[52];
+static CampaignReinforcementAudit campaign_reinforcement_attempt[52][base_roster::kSlots],campaign_reinforcement_source[base_roster::kSlots];
 static unsigned campaign_city_owner(Obj city) { COST_SCOPE("campaign_reinforcements:campaign_city_owner");
     Obj force=valid(city)?fn<Obj(__fastcall *)(Obj)>(GA(GA_22E3E0))(city):nullptr;if(!valid(force))return 0;
     auto id=*reinterpret_cast<unsigned(__fastcall **)(Obj)>(pointer(force,0)+0x60);return id(force);
@@ -34,7 +35,7 @@ static bool campaign_request_reinforcements(Obj army,Progress &p,uint64_t needed
     audit={world(),day};
     Obj origin=fn<Obj(__fastcall *)(Obj)>(GA(GA_22BFE0))(army);unsigned target_hex=fn<unsigned(__fastcall *)(Obj)>(GA(GA_22F190))(target);
     std::vector<Obj> sources;
-    for(unsigned id=1;id<=51;++id) {
+    for(unsigned id=1;id<=base_roster::last_city();++id) {
         Obj c=campaign_goal(id);if(!c || campaign_city_owner(c)!=force || distance(fn<unsigned(__fastcall *)(Obj)>(GA(GA_22F190))(c),target_hex)>60)continue;
         const auto &used=campaign_reinforcement_source[id];if(used.root==world() && used.day==day)continue;
         if(protector) {
@@ -137,7 +138,7 @@ static bool campaign_request_companion(Obj army,Progress &p,unsigned target) { C
         int d=distance(word(army,0x2A),h);if(d<range) {range=d;secondary=h;}
     }
     if(!secondary)return false;
-    for(unsigned id=1;id<=51;++id) {
+    for(unsigned id=1;id<=base_roster::last_city();++id) {
         Obj source=campaign_goal(id);if(!source || campaign_city_owner(source)!=army_force(army) || campaign::available(dword(source,0x3C))<1000 ||
            distance(fn<unsigned(__fastcall *)(Obj)>(GA(GA_22F190))(source),target)>60)continue;
         GameList people;list_init(people,GA(GA_13466B0));fn<void(__fastcall *)(Obj,GameList *)>(GA(GA_2D9530))(source,&people);

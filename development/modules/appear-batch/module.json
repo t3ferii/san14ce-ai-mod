@@ -30,7 +30,8 @@
   "src/native_split_install.inl",
   "tests/appear_batch_fixture.cpp",
   "tests/verify_appear_batch.py",
-  "tools/build_appear_batch_fixture.ps1"
+  "tools/build_appear_batch_fixture.ps1",
+  "src/base_roster.h"
  ],
  "tests": [
   "appear-batch",

@@ -97,6 +97,7 @@ bool take_click(){return InterlockedExchange(&requested,0)!=0;}
 HWND bound_window(){return window;}   // officer_filter search field: the game window the overlay subclassed (swap chain OutputWindow)
 }
 #include "native_advisor_overlay.inl"
+#include "native_advisor_companion.inl"   // 등용 조언: the adviser beside a recruit window
 namespace unified_overlay {
 // Overlay service (core_services.h): subscribers draw in services::overlay order; the generated registry joins them.
 static bool overlay_input(HWND hwnd,UINT message,WPARAM wparam,LPARAM lparam) {

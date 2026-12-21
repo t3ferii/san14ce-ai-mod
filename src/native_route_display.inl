@@ -42,6 +42,7 @@
 #include "move_days_core.inl"
 #include "route_display_vs.h"
 #include "route_display_ps.h"
+#include "build_retry.h"
 namespace route_display {
 static constexpr unsigned kArmies=500,kLegs=7,kMaxCells=4096,kMaxVerts=6000,kSubmitCells=40000;
 struct Label {float pos[3];unsigned cell;unsigned char kind;wchar_t text[64];};   // kind 0 relay, 1 arrival, 2 editing, 3 arrival (bright)
@@ -432,7 +433,7 @@ static void note_leg_raw(unsigned start,unsigned goal) {   // UI thread, inside 
 static void note_leg(Obj result,Obj ctx,unsigned start,Obj goals) {   // ui_route::site, inside 7C5000
     if(!mod_features.route_display || broken || !result || !ctx || !goals)return;
     __try {note_leg_raw(start,*reinterpret_cast<const unsigned *>(goals));}
-    __except(EXCEPTION_EXECUTE_HANDLER) {if(!InterlockedExchange(&broken,1))log_event("route_display_broken",1,0,0);}
+    __except(fail_note::fault("route_display.leg",GetExceptionInformation())) {if(!InterlockedExchange(&broken,1))log_event("route_display_broken",1,0,0);}
 }
 static void publish_edit(std::vector<Label> &&out) {
     const bool any=!out.empty();
@@ -948,7 +949,7 @@ static void map_tick() {
     note_thread(tick_thread);
 #endif
     __try {tick_locked(GetTickCount64());}
-    __except(EXCEPTION_EXECUTE_HANDLER) {if(!InterlockedExchange(&broken,1))log_event("route_display_broken",2,0,0);}
+    __except(fail_note::fault("route_display.editor",GetExceptionInformation())) {if(!InterlockedExchange(&broken,1))log_event("route_display_broken",2,0,0);}
 }
 static bool seen(volatile LONG64 &at);
 static void scene_locked() {
@@ -963,7 +964,7 @@ static void __fastcall scene_draw(Obj owner) {   // 44D210 +0x516: 1887C0(441FE0
     note_thread(scene_thread);
 #endif
     __try {scene_locked();}
-    __except(EXCEPTION_EXECUTE_HANDLER) {if(!InterlockedExchange(&broken,1))log_event("route_display_broken",3,0,0);}
+    __except(fail_note::fault("route_display.map",GetExceptionInformation())) {if(!InterlockedExchange(&broken,1))log_event("route_display_broken",3,0,0);}
 }
 // ---------------------------------------------------------------- Present thread
 static bool seen(volatile LONG64 &at) {return GetTickCount64()-static_cast<ULONGLONG>(InterlockedCompareExchange64(&at,0,0))<=250;}
@@ -1006,16 +1007,18 @@ static void release_all() {
     atlas_reset();drop(vb);drop(layout);drop(vs);drop(ps);drop(sampler);drop(blend);drop(raster);drop(depth);
     device=nullptr;atlas_generation=~0u;
 }
+static BuildRetry retry{"route_display.device"};   // report1220-11: one failure is not the end of the run
 static bool build_device(ID3D11Device *d) {
-    if(FAILED(d->CreateVertexShader(route_display_vs,sizeof(route_display_vs),nullptr,&vs)) ||
-       FAILED(d->CreatePixelShader(route_display_ps,sizeof(route_display_ps),nullptr,&ps)))return false;
+    retry.begin();
+    if(FAILED(retry.keep(d->CreateVertexShader(route_display_vs,sizeof(route_display_vs),nullptr,&vs))) ||
+       FAILED(retry.keep(d->CreatePixelShader(route_display_ps,sizeof(route_display_ps),nullptr,&ps))))return false;
     const D3D11_INPUT_ELEMENT_DESC el[3]={{"POSITION",0,DXGI_FORMAT_R32G32B32A32_FLOAT,0,0,D3D11_INPUT_PER_VERTEX_DATA,0},
                                           {"COLOR",0,DXGI_FORMAT_R32G32B32A32_FLOAT,0,16,D3D11_INPUT_PER_VERTEX_DATA,0},
                                           {"TEXCOORD",0,DXGI_FORMAT_R32G32_FLOAT,0,32,D3D11_INPUT_PER_VERTEX_DATA,0}};
-    if(FAILED(d->CreateInputLayout(el,3,route_display_vs,sizeof(route_display_vs),&layout)))return false;
+    if(FAILED(retry.keep(d->CreateInputLayout(el,3,route_display_vs,sizeof(route_display_vs),&layout))))return false;
     D3D11_BUFFER_DESC bd{};bd.ByteWidth=kMaxVerts*sizeof(V);bd.Usage=D3D11_USAGE_DYNAMIC;bd.BindFlags=D3D11_BIND_VERTEX_BUFFER;
     bd.CPUAccessFlags=D3D11_CPU_ACCESS_WRITE;
-    if(FAILED(d->CreateBuffer(&bd,nullptr,&vb)))return false;
+    if(FAILED(retry.keep(d->CreateBuffer(&bd,nullptr,&vb))))return false;
     D3D11_SAMPLER_DESC sd{};
     sd.Filter=D3D11_FILTER_MIN_MAG_MIP_POINT;sd.AddressU=sd.AddressV=sd.AddressW=D3D11_TEXTURE_ADDRESS_CLAMP;sd.MaxLOD=D3D11_FLOAT32_MAX;
     D3D11_BLEND_DESC bl{};D3D11_RENDER_TARGET_BLEND_DESC &rt=bl.RenderTarget[0];
@@ -1024,8 +1027,8 @@ static bool build_device(ID3D11Device *d) {
     rt.RenderTargetWriteMask=D3D11_COLOR_WRITE_ENABLE_ALL;
     D3D11_RASTERIZER_DESC rd{};rd.FillMode=D3D11_FILL_SOLID;rd.CullMode=D3D11_CULL_NONE;rd.DepthClipEnable=TRUE;
     D3D11_DEPTH_STENCIL_DESC dd{};dd.DepthEnable=FALSE;dd.StencilEnable=FALSE;
-    if(FAILED(d->CreateSamplerState(&sd,&sampler)) || FAILED(d->CreateBlendState(&bl,&blend)) || FAILED(d->CreateRasterizerState(&rd,&raster)) ||
-       FAILED(d->CreateDepthStencilState(&dd,&depth)))return false;
+    if(FAILED(retry.keep(d->CreateSamplerState(&sd,&sampler))) || FAILED(retry.keep(d->CreateBlendState(&bl,&blend))) || FAILED(retry.keep(d->CreateRasterizerState(&rd,&raster))) ||
+       FAILED(retry.keep(d->CreateDepthStencilState(&dd,&depth))))return false;
     device=d;return true;
 }
 // Every label of the drawn snapshot into one atlas: the military report colours (먹갈색 box, gold border); relay days in gold,
@@ -1169,7 +1172,12 @@ static void draw_raw(ID3D11Device *d,ID3D11DeviceContext *c,ID3D11Texture2D *bac
 #ifndef NO_RUNTIME_LOG
     LARGE_INTEGER t0,t1,freq;QueryPerformanceCounter(&t0);
 #endif
-    if(device!=d) {release_all();if(!build_device(d)) {release_all();InterlockedExchange(&broken,1);log_event("route_display_broken",3,0,0);return;}}
+    if(device!=d) {
+        if(retry.waiting())return;
+        release_all();
+        if(!build_device(d)) {release_all();const unsigned n=retry.failed_on(d);log_event("route_display_retry",n,0,0);(void)n;return;}
+        retry.made();
+    }
     const unsigned g=static_cast<unsigned>(InterlockedCompareExchange(&generation,0,0)),eg=static_cast<unsigned>(InterlockedCompareExchange(&edit_generation,0,0));
     const bool zoomed_out=InterlockedCompareExchange(&zoom_far,0,0)!=0;   // zoomed out: no labels (hl1210-51)
     const bool live=map_live() && !zoomed_out,edit=edit_live() && !zoomed_out;
@@ -1258,6 +1266,6 @@ static void draw_raw(ID3D11Device *d,ID3D11DeviceContext *c,ID3D11Texture2D *bac
 static void draw(ID3D11Device *d,ID3D11DeviceContext *c,ID3D11Texture2D *back,const D3D11_TEXTURE2D_DESC &desc,bool) {
     if(broken || !needs())return;
     __try {draw_raw(d,c,back,desc);}
-    __except(EXCEPTION_EXECUTE_HANDLER) {InterlockedExchange(&broken,1);log_event("route_display_broken",4,0,0);}
+    __except(fail_note::fault("route_display.draw",GetExceptionInformation())) {InterlockedExchange(&broken,1);log_event("route_display_broken",4,0,0);}
 }
 }   // namespace route_display

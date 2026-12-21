@@ -1,4 +1,5 @@
 #define WIN32_LEAN_AND_MEAN
+#pragma warning(disable:4459)   // the mock nodes a and b share their names with parameters of included headers
 #include <windows.h>
 #include "../src/advisor_briefing.h"
 #include "../src/advisor_overlay_model.h"
@@ -403,6 +404,23 @@ static void native_hud_checks() {
         briefing_overlay::ticket=inbox.generation;briefing_overlay::action=1;hud(nullptr,true,false);
         check(open && d.tabs.size()==2 && d.tabs[1]==L"로그 75" && d.pages==2 && d.every_tab==-2,"one topic and 로그: two tabs, 지우기 on both");
         const unsigned unread=inbox.unread();
+        {   // 2026-12-18 [스킨 설정]: its page, a choice that shows at once, and the way back
+            auto press=[&](unsigned id){briefing_overlay::ticket=inbox.generation;briefing_overlay::action=id;hud(nullptr,true,false);};
+            if(!open)press(1);
+            {   // report1220-4: [부동산 개발] only with its switch
+                const bool kept=mod_features.terrain_edit;
+                mod_features.terrain_edit=false;press(7);check(!city_list && !briefing_overlay::displayed.estate && !briefing_overlay::displayed.city_list,"switched off: no button, a press opens nothing");
+                mod_features.terrain_edit=true;press(7);check(city_list && briefing_overlay::displayed.estate && briefing_overlay::displayed.city_list,"switched on: the city list");press(7);
+                check(!city_list,"and back");mod_features.terrain_edit=kept;
+            }
+            press(13);check(settings && !skins,"[수집 설정] is open");press(13);
+            press(14);check(skins && !settings && !city_list && briefing_overlay::displayed.skins && briefing_overlay::displayed.city_list && briefing_overlay::displayed.cities.size()==advisor_skins::kCount && briefing_overlay::displayed.cities[0]==L"기본","[스킨 설정] lists 기본 and the pictures");
+            press(109);check(skin_choice==9 && skins && briefing_overlay::displayed.skin==9,"a picture is taken at once and the page stays");
+            press(100+advisor_skins::kCount);check(skin_choice==9,"a number past the list changes nothing");
+            press(14);check(!skins && !briefing_overlay::displayed.skins && !briefing_overlay::displayed.city_list && briefing_overlay::displayed.skin==9,"보고로: the report with the new picture");
+            press(14);press(2);check(!open && !skins,"closing the window leaves the page");
+            press(1);check(open && !briefing_overlay::displayed.skins,"it opens on the report again");press(14);press(100);press(14);check(skin_choice==0 && briefing_overlay::displayed.skin==0,"기본 again");
+        }
         briefing_overlay::ticket=inbox.generation;briefing_overlay::action=41;hud(nullptr,true,false);
         check(page==1 && d.report && d.rows.size()==75 && has(d.title,L"로그") && inbox.unread()==unread,"로그 lists the original log's lines and reads no message");
         hud_queue({L"새 줄"});log_frame(hud_log.data());hud(nullptr,true,false);

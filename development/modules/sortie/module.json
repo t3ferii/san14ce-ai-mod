@@ -16,7 +16,8 @@
   "src/sortie_policy.h",
   "src/tribe_sortie_policy.h",
   "src/computer_tactics.h",
-  "src/native_campaign_departures.inl"
+  "src/native_campaign_departures.inl",
+  "src/base_roster.h"
  ],
  "tests": [
   "sortie",

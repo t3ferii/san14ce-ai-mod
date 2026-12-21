@@ -18,7 +18,8 @@
   "src/native_split_install.inl",
   "tests/advisor_briefing_fixture.cpp",
   "tools/build_advisor_briefing_fixture.ps1",
-  "tests/split_module_fixture.cpp"
+  "tests/split_module_fixture.cpp",
+  "src/base_roster.h"
  ],
  "tests": [
   "advisor-briefing",

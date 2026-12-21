@@ -84,7 +84,7 @@ for key in ('departures','group_advance','support'):
     ok(not re.search(r'feature_key\(config, L"combat", L"%s"'%key,adapter),'retired combat key is not read: '+key)
 ok('retired 2026-10-28 (mission_v2 conflict); keys no longer read' in adapter,'DLL combat retirement decision recorded')
 ok('diplomacy_overinvest' not in adapter,'archived diplomacy key is not read (2026-12-07)')
-ok('Catalog.Counted(f) && !Catalog.Retired.Contains(f.Id)' in gui and 'public static bool Counted(Feature f) { return !f.IsMaster || !Items.Any(c => !c.IsMaster && c.Group == f.Key && !Retired.Contains(c.Id)); }' in gui,'tab denominator excludes retired rows and group masters, counts a standalone master (맵에디터) and a master whose children are all retired (게임 렉 제거, 2026-12-09)')
+ok(gui.count('Catalog.Counted(f) && Catalog.Listed(f)')==2 and 'public static bool Listed(Feature f) { return !Retired.Contains(f.Id) && f.Section != "compat"; }' in gui and 'public static bool Counted(Feature f) { return !f.IsMaster || !Items.Any(c => !c.IsMaster && c.Group == f.Key && !Retired.Contains(c.Id)); }' in gui,'tab denominator excludes retired rows and group masters, counts a standalone master (맵에디터) and a master whose children are all retired (게임 렉 제거, 2026-12-09)')
 ok(menu.count("Retired=$true;")==118 and   # 2026-12-16 +2 (ai_search2, officer_first);   # 2026-12-12 +8 compat choice rows (compat1212-22);   # 2026-12-11 +3 compat fixed rows (collab, drag_learn, stats200)
      # 2026-12-09 +15 게임 렉 제거 children;   # +1 injury_herbal;   # +1 destruction_ticket;   # 2026-12-07 +14 folded children / choice keys;   # 2026-12-07 +1 domestic_direct;   # 2026-12-07 +3 (merit_friendship, merit_bond16, stats200_growth); 2026-12-07 +23 (combat switch consolidation); 2026-12-06 +2 (traits9, stats200 into the scenario editor); 10.9 stage 1 +5 (build keys)
      # 2026-11-22 +1 extensions.duel_multi (multi-duel removed); v16.7 +2 relay dev keys moved; local316 +1 combat.wall_age_siege; 2026-11-30 stage 1 +5; 2026-12-04 +10 (멀티플레이·180 tabs)
@@ -151,6 +151,7 @@ expected_requires={
  ('diagnostics','ai_trace_capture'):'diagnostics.ai_trace_original',   # local343
  ('diagnostics','ai_trace_seed'):'diagnostics.ai_trace_original',      # local371
  ('real_estate','terrain_edit'):'game_flow.advisor_briefing',
+ ('personnel','recruit'):'game_flow.advisor_briefing',   # hireadv1218-3
  ('extensions','duel_relay_gap'):'extensions.duel_relay',   # v16.7
  ('extensions','duel_relay_join'):'extensions.duel_relay',   # local313
  ('extensions','duel_relay_cam'):'extensions.duel_relay',   # local447
@@ -196,7 +197,7 @@ ok(all(i['retired'] for i in imap_data['items'] if (i['section'],i['key']) in ((
 ok(any(i['section']=='groups' and i['key']=='combat' and '삼갤 주딱' in i['note'] for i in imap_data['items']),'search rule credit stays in the combat description')
 ok(cs.get(('stratagem','building_destruction_all'))==('convenience',0,'','','게임성'),'area building destruction must be an opt-in convenience gameplay option')
 # Dependent rows: the checkbox starts after the measured width of the "└ 종속" tag (any DPI), and the tag toggles it too.
-ok('int tagWidth = nested ? TextRenderer.MeasureText(tag.Text, tag.Font).Width : 0;' in gui and 'nested ? 28 + tagWidth + 16' in gui,'dependent tag must not overlap its checkbox')
+ok('int tagWidth = nested ? TextRenderer.MeasureText(tag.Text, tag.Font).Width : 0;' in gui and 'nested ? Skin.S(28) + tagWidth + Skin.S(16)' in gui,'dependent tag must not overlap its checkbox')
 ok('tag.Click += (s, e) => { if (Box.Enabled) Box.Checked = !Box.Checked; };' in gui,'dependent tag click toggles its checkbox')
 # user 2026-12-04: [scenario_editor] enabled is its own master on the 맵에디터 tab (not under the convenience group).
 ok(masters=={'combat','convenience','performance','diagnostics','ccz','modpack','enabled'},'master switches %s'%sorted(masters))
@@ -217,7 +218,7 @@ exe=Path(sys.argv[1]) if len(sys.argv)>1 else None
 credits=[line for line in (P/'docs/CREDITS.md').read_text(encoding='utf-8-sig').splitlines() if line.startswith('- ')]
 credits_body=re.search(r'static class Credits \{.*?string\[\] Lines = \{(.*?)\};',gui,re.S)
 ok(len(credits)==17 and credits_body is not None and re.findall(r'"([^"]+)"',credits_body[1])==credits,'credits tab matches all seventeen canonical lines in order')   # v17: + scenario editor (SAN14CE Editor, Noto Sans KR)
-ok('pages["출처"] = creditsPage;' in gui and 'new[] { "출처", "업데이트", "작업 기록" }' in gui,'credits page registered as a peer tab')
+ok('pages["출처"] = creditsPage;' in gui and 'new[] { ReportTab, "업데이트", "출처", "작업 기록" }' in gui,'credits page registered as a peer tab')
 for key,source in re.findall(r'^\* `(\w+)` = (.+)$',(P/'docs/CREDITS.md').read_text(encoding='utf-8-sig'),re.M):
     ok(any('"'+key+'",' in row and '출처: '+source in row for row in gui.splitlines()),'GUI credit note: '+key)
     ok(any("Key='"+key+"';" in row and '출처: '+source in row for row in menu.splitlines()),'PS credit note: '+key)
@@ -265,6 +266,11 @@ for _id in _choice_ids:
     ok(("'%s'"%_key) in _ps_read,"%s: value list without a range in FeatureSelect.ps1's value reader (Key -eq '%s'): the installer would write 2+ as 1 - FEATURE_CHANGE_CHECKLIST 2-1"%(_id,_key))
     if _id in _switch:
         ok(("Id='%s'"%_id) in _rt,'%s: switch + value list without a range case in tests/installer_gui_roundtrip.ps1 - FEATURE_CHANGE_CHECKLIST 2-1'%_id)
+# 사용자 2026-12-21: 설치 관리자(루트 .exe)는 게임 폴더로 복사하지 않고 실행한 자리에서만 바꾼다(회귀 고정).
+ok('Folders.PackageFiles' in gui or 'public static List<string> PackageFiles' in gui,'PackageFiles present')
+_pf=gui[gui.index('public static List<string> PackageFiles'):gui.index('public static int Changed')]
+ok('.exe' in _pf and 'continue' in _pf,'PackageFiles skips the root installer .exe (never copied into the game folder)')
+ok('gameInstaller' not in gui,'no relaunch of an installer copy in the game folder (update replaces the running installer in place)')
 print(json.dumps({'status':'installer_gui_static_verified' if not fail else 'failed','checks':checks,'items':len(rows),
                   'failures':fail,'ui_verified':False},ensure_ascii=False))
 sys.exit(1 if fail else 0)

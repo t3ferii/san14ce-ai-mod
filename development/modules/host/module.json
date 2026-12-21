@@ -19,7 +19,8 @@
   "src/service_contracts.h",
   "tests/host_fixture.cpp",
   "src/host_links.h",
-  "tests/host_consumers_fixture.cpp"
+  "tests/host_consumers_fixture.cpp",
+  "src/base_roster.h"
  ],
  "sources": [
   "src/host_api.h",
@@ -37,7 +38,8 @@
   "src/host_links.h",
   "tests/host_consumers_fixture.cpp",
   "src/package_rows.h",
-  "src/package_entry.h"
+  "src/package_entry.h",
+  "src/base_roster.h"
  ],
  "tests": [
   "split-module"

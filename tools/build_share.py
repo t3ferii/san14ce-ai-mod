@@ -48,6 +48,11 @@ for name,digest in manifest.get('ccz_assets',{}).items():
     data=(PROJECT/name).read_bytes();assert hashlib.sha256(data).hexdigest()==digest,name
     files['AI_TacticsMod/'+name]=data
 assert 'SAN14_CCZ.dll' not in manifest['split_modules']['files'] or manifest.get('ccz_assets'),'SAN14_CCZ.dll needs its asset'
+# 2026-12-18: the report window's skins (SAN14_Convenience.dll; a missing file only leaves the default look).
+for name,digest in manifest.get('advisor_assets',{}).items():
+    assert name=='assets/advisor/skins.bin',name
+    data=(PROJECT/name).read_bytes();assert hashlib.sha256(data).hexdigest()==digest,name
+    files['AI_TacticsMod/'+name]=data
 # v15.17: SAN14_ModPack.dll and the season bake read AI_TacticsMod/data/season (4계절 패치 data, wprkfdid12-ux; our compiled shaders).
 for name,digest in manifest.get('season_assets',{}).items():
     assert name.startswith('data/season/') and name.lower().endswith(('.dds','.cso','.dat')),name
@@ -139,6 +144,10 @@ if manifest.get('gui_installer') and not WITHOUT_GUI:
 target=(PROJECT/'build/local_candidates' if ARGS.local_diagnostic_candidate else PROJECT/'dist')/('SAN14_AI_'+manifest['release_version']+'_integrated.zip')
 target.parent.mkdir(parents=True,exist_ok=True)
 if target.exists():raise FileExistsError('Existing dist archives are protected: '+str(target))
+# user 2026-12-19: no token or key in a release (checked on the exact bytes that go into the ZIP).
+import check_secrets
+leaks=[hit for name,data in files.items() for hit in check_secrets.scan(name,data)]
+if leaks:raise RuntimeError('Secret in the release: '+', '.join(name+' ('+kind+')' for name,kind in leaks))
 with zipfile.ZipFile(target,'w',zipfile.ZIP_DEFLATED) as archive:
     for name,data in files.items():archive.writestr(name,data)
 with zipfile.ZipFile(target) as archive:

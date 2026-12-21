@@ -198,10 +198,13 @@ static bool ccz_dialog_slots_owned() {
            pointer(image,0x1478268)==image+0x896710 && pointer(image,0x14751C8)==image+0x87E3D0 && pointer(image,0x1478280)==image+0x87A690 &&
            pointer(image,0x13AF618)!=image+0x2FD830 && pointer(image,0x13AF608)!=image+0x2583C0 && pointer(image,0x13AF640)!=image+0x259B10;
 }
+// hireadv1218-5: 등용 조언 (personnel.recruit) is the report's child, on by default, and speaks from the dialog slots.
+static bool advisor_dialogs_owned(bool on) {
+    return (pointer(image,0x13AF618)!=image+0x2FD830)==on && (pointer(image,0x13AF608)!=image+0x2583C0)==on && (pointer(image,0x13AF640)!=image+0x259B10)==on;
+}
 static bool advisor_hud_owned() {
     return pointer(image,0x145B8D8)==image+0x7E18E0 && pointer(image,0x145B8C0)==image+0x7DC200 &&
-           pointer(image,0x1478268)!=image+0x896710 && pointer(image,0x1478280)!=image+0x87A690 &&
-           pointer(image,0x13AF618)==image+0x2FD830 && pointer(image,0x13AF608)==image+0x2583C0 && pointer(image,0x13AF640)==image+0x259B10;
+           pointer(image,0x1478268)!=image+0x896710 && pointer(image,0x1478280)!=image+0x87A690;
 }
 // User/Claude 2026-10-29: tree slot/start mismatches isolate only placement edits.
 static void terrain_trees_guard_tests() {
@@ -385,6 +388,33 @@ int main(int argc,char **argv) {
         check(area_index_guards_match(),"path clear mismatch preserves independent area guard");
         image[path_fast::clear_site+offset]^=1;
     }
+    // 2026-12-17: the scenario editor's entry patch (base number extension, native_base_ext.inl) on 233FF0 and 234570 is read through; a
+    // jump without its tag, or a change behind the seven bytes, still refuses.
+    {
+        Obj near_page=allocate_near(image+GA(GA_233FF0));check(near_page!=nullptr,"relay page near the image");
+        memcpy(near_page,base_ext_site::kTag,base_ext_site::kTagBytes);
+        for(unsigned rva:{GA(GA_233FF0),GA(GA_234570)}) {
+            unsigned char saved[7];memcpy(saved,image+rva,7);
+            for(unsigned i=0;i<7;++i)check(base_ext_site::original_byte(rva,GA(GA_2780F60),i)==saved[i],"original entry instruction rebuilt");
+            const int to=static_cast<int>(near_page+base_ext_site::kTagBytes-(image+rva+5));
+            image[rva]=0xE9;memcpy(image+rva+1,&to,4);image[rva+5]=image[rva+6]=0x90;
+            check(path_fast_guards_match(),"base number entry patch keeps path_fast on");
+            image[rva+7]^=1;check(!path_fast_guards_match(),"a change behind the entry patch refuses");image[rva+7]^=1;
+            near_page[0]^=1;check(!path_fast_guards_match(),"a jump without the tag refuses");near_page[0]^=1;
+            memcpy(image+rva,saved,7);
+        }
+        {   // 2026-12-18: 32E3B0 (number -> base), six bytes
+            const unsigned rva=GA(GA_32E3B0);unsigned char saved[7];memcpy(saved,image+rva,7);
+            check(!memcmp(saved,base_ext_site::kBaseBytes,base_ext_site::kBaseHead),"32E3B0 starts with the bytes that are put back");
+            const int to=static_cast<int>(near_page+base_ext_site::kTagBytes-(image+rva+5));
+            image[rva]=0xE9;memcpy(image+rva+1,&to,4);image[rva+5]=0x90;
+            check(path_fast_guards_match(),"number to base patch keeps path_fast on");
+            image[rva+6]^=1;check(!path_fast_guards_match(),"a change behind it refuses");image[rva+6]^=1;
+            near_page[0]^=1;check(!path_fast_guards_match(),"its jump without the tag refuses");near_page[0]^=1;
+            memcpy(image+rva,saved,7);
+        }
+        VirtualFree(near_page,0,MEM_RELEASE);
+    }
     check(path_fast_guards_match() && code_ready(),"path guard checks preserve original code");
     // User decision 2026-10-25: area_index has an independent compatibility guard.
     check(area_index_guards_match(),"area index five fingerprints and three E8 callers match");
@@ -490,6 +520,7 @@ int main(int argc,char **argv) {
         for(unsigned i=0;i<sizeof(optionals)/sizeof(optionals[0]);++i)if(!strcmp(mode,optionals[i].mode))optional=static_cast<int>(i);
         unsigned char loyalty_before[4];memcpy(loyalty_before,image+0x34CB96,sizeof(loyalty_before));
         bool briefing=!strcmp(mode,"--briefing"),briefing_guard=!strcmp(mode,"--briefing-guard"),briefing_pointer_guard=!strcmp(mode,"--briefing-pointer-guard");
+        if(optional>=0)disable(8);   // 등용 조언 is the report's child: --opt-recruit needs the report on
         if(briefing || briefing_guard)disable(1|8); // 2026-10-26: HUD can serve briefing with unified personnel OFF.
         if(ccz || ccz_guard || recheck)disable(16);
         if(briefing_guard)image[0x9332B0]^=1;
@@ -520,7 +551,8 @@ int main(int argc,char **argv) {
             if(briefing)check(advisor_hud_owned(),"advisor briefing owns HUD slots without enabling CCZ dialogs or tactic selection");
             else if(briefing_pointer_guard)check(pointer(image,0x1478268)==image+0x1234 && (features()&32)==0,"user decision 2026-11-03: advisor HUD pointer mismatch preserves foreign owner and disables advisor only");
             else if(briefing_guard)check(pointer(image,0x1478268)==image+0x896710 && (features()&32)==0,"advisor byte guard disables only briefing and leaves HUD slots native");
-            check(pointer(image,0x145B8D8)==image+0x7E18E0 && pointer(image,0x13AF618)==image+0x2FD830,"briefing leaves removed tactic and CCZ dialog slots native");
+            check(pointer(image,0x145B8D8)==image+0x7E18E0 && advisor_dialogs_owned((features()&64)!=0),"briefing leaves the removed tactic slot native; the dialog slots follow 등용 조언 alone");
+            if(!briefing)check((features()&64)==0,"without the report no 등용 조언");
             check(base_owned && combat_owned,"briefing guard failure preserves independent convenience and combat features");
         }
         if(ccz || ccz_guard) {

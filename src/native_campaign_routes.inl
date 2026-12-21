@@ -64,7 +64,7 @@ static CampaignMovement campaign_movement(Obj army) { COST_SCOPE("campaign_route
         fn<float(__fastcall *)(Obj,Obj,int,int,Obj)>(GA(GA_2B2550))(m.army,m.formation,1,0,tile);
 #endif
     Obj terrain=fn<Obj(__fastcall *)(Obj)>(GA(GA_233310))(tile);
-    if(!(there>0) || !valid(terrain))return 1.0e9f;
+    if(!(there>0) || !valid(terrain) || gate_wall_cell(tile,hex))return 1.0e9f;
     int cost=fn<int(__fastcall *)(Obj)>(GA(GA_BF1B0))(terrain);
     return cost>0?static_cast<float>(cost)*m.here/(m.daily*there):1.0e9f;
 }

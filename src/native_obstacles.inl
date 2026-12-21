@@ -1,5 +1,6 @@
 // Evidence: research/v9. This callback observes the native DAMAGE application,
 // not the earlier score/forecast stage. It only records; AI nodes issue orders.
+#include "base_roster.h"
 #include "game_addresses.h"
 static unsigned campaign_area_id(unsigned hex);
 using ApplyDamage=uint64_t(__fastcall *)(Obj,Obj,Obj);
@@ -35,7 +36,7 @@ static uint64_t __fastcall combat_apply_damage(Obj manager,Obj pair,Obj output) 
     Obj attacker=aid?table(0x7E838,aid,500):nullptr,victim=vid?table(0x7E838,vid,500):nullptr;
     unsigned source_kind=source?dword(source,4):0;
     unsigned source_city=source && (source_kind==5 || source_kind==6)?word(source,0):0;
-    bool castle_kind=source_kind==5?source_city<=51:source_kind==6 && source_city>51 && source_city<=61;
+    bool castle_kind=source_kind==5?!source_city || base_roster::city(source_city):source_kind==6 && base_roster::gate(source_city);
     Obj firing_city=source_city && castle_kind?fn<Obj(__fastcall *)(Obj,unsigned)>(GA(GA_32E3B0))(world(),source_city):nullptr;
     Obj firing_force=valid(firing_city) && word(firing_city,0x4E)==source_city?fn<Obj(__fastcall *)(Obj)>(GA(GA_22E3E0))(firing_city):nullptr;
     unsigned city_force=valid(firing_force)?(*reinterpret_cast<unsigned(__fastcall **)(Obj)>(pointer(firing_force,0)+0x60))(firing_force):0;
@@ -175,7 +176,7 @@ static bool path_wall_city(unsigned city) { COST_SCOPE("obstacles:path_wall_city
 // an army field: read it from the army's commander. A city id 1..61 (51 castles
 // + 10 gates) is resolved through the city table and checked by its +0x4E id.
 static bool path_wall_city_id(unsigned id) { COST_SCOPE("obstacles:path_wall_city_id");
-    if(id<1 || id>61)return false;
+    if(!base_roster::base(id))return false;
     Obj b=fn<Obj(__fastcall *)(Obj,unsigned)>(GA(GA_32E3B0))(world(),id);
     return valid(b) && word(b,0x4E)==id;
 }

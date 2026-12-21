@@ -51,6 +51,7 @@ template<class T> static T fn(unsigned rva){return reinterpret_cast<T>(function(
 static bool patch_pointer(unsigned slot,unsigned original,void *replacement){
     ++patches;if(patches==fail_at)return false;
     if(slot==0x13E7EA0)check(pointer(image,0x13E7EA8)!=image+0x4FBB70 && pointer(image,0x13E7EC0)!=image+0x50DEC0,"publish native initialization only after both lifetime handlers");
+    if(slot==0x13E7EA0)check(pointer(image,0x13E7D20)!=image+0x875170,"publish native initialization only after the submit slot");
     if(slot==0x13E7EA0)check(fixture_callsite_published,"publish initialize only after callsite publication");
     if(pointer(image,slot)!=image+original)return false;point(image,slot,reinterpret_cast<Obj>(replacement));return true;
 }
@@ -129,19 +130,24 @@ static void __fastcall noop(Obj){}
 // User 2026-11-02: title button visibility must recover after the logo phase.
 static unsigned invalidations;
 static unsigned alpha_updates;
+static std::array<unsigned char,0x180> fold_row[5],fold_key[5];   // title1217: five rows of their own for the fold checks
+static bool fold_object(Obj p){for(auto &r:fold_row)if(p==r.data())return true;for(auto &r:fold_key)if(p==r.data())return true;return false;}
+static bool out_playing,in_playing;static unsigned submits;
+static int __fastcall is_playing(Obj root,const char *name){check(root==fixture_root.data(),"animation query on the title root");return !strcmp(name,"menu_out")?out_playing:!strcmp(name,"menu_in")?in_playing:(check(false,"known animation names"),0);}
+static void __fastcall original_submit(Obj root,Obj arg){check(root==fixture_root.data() && arg==fixture_object.data(),"original submit arguments preserved");++submits;}
 static void __fastcall set_alpha(Obj p,int value){
-    check((p==fixture_object.data() || p==child.data()) && value>=0 && value<=255,"native alpha setter ABI and range");
+    check((fold_object(p) || p==fixture_object.data() || p==child.data()) && value>=0 && value<=255,"native alpha setter ABI and range");
     number(p,0x30,static_cast<unsigned>(value));++alpha_updates;
 }
 static void __fastcall invalidate(Obj p,int recursive){
-    check((p==fixture_object.data() || p==child.data() || p==fixture_peer.data()) && recursive==1,"native recursive visibility invalidation ABI");
+    check((fold_object(p) || p==fixture_object.data() || p==child.data() || p==fixture_peer.data()) && recursive==1,"native recursive visibility invalidation ABI");
     number(p,0x10,~0u);++invalidations;
 }
 static unsigned long long __fastcall load(Obj p,int x,int y,Obj parent,const char *name,int flag,unsigned long long extra){check(p==fixture_object.data() && x==0 && y==0 && (parent==fixture_root.data() || parent==fixture_new_root.data()) && !strcmp(name,"02_01_menu_btn_offset_00_cn") && flag==0 && extra==0,"exact seven-argument native template loading ABI");return 1;}
 static Obj __fastcall create(Obj table,int node,int style,int a,int b,int c){check(table==fixture_object.data()+0x130 && node==2 && style==0x1A && a==0 && b==1 && c==0,"original six-argument menu button builder ABI");return child.data();}
-static void __fastcall insert(Obj table,int id,Obj p,int kind,int active,int extra){check((table==fixture_root.data()+0x130 || table==fixture_new_root.data()+0x130) && (id==37 || id==39 || id==41) && p==fixture_object.data() && kind==8 && active==1 && extra==0,"exact title layout attach ABI");inserted=p;inserted_ids|=1u<<(id-37);}
+static void __fastcall insert(Obj table,int id,Obj p,int kind,int active,int extra){check((table==fixture_root.data()+0x130 || table==fixture_new_root.data()+0x130) && id>=37 && id<=45 && (id&1) && p==fixture_object.data() && kind==8 && active==1 && extra==0,"exact title layout attach ABI");inserted=p;inserted_ids|=1u<<(id-37);}
 static Obj __fastcall find(Obj table,int id){
-    if(table==fixture_root.data()+0x130 || table==fixture_new_root.data()+0x130)return (id==37 || id==39 || id==41) && (inserted_ids>>(id-37)&1)?inserted:id==32?fixture_peer.data():nullptr;
+    if(table==fixture_root.data()+0x130 || table==fixture_new_root.data()+0x130)return id>=37 && id<=45 && (id&1) && (inserted_ids>>(id-37)&1)?inserted:id==32?fixture_peer.data():nullptr;
     if(table==fixture_object.data()+0x130 && id==2)return child.data();
     if(table==fixture_peer.data()+0x130 && id==2)return peer_child.data();return nullptr;
 }
@@ -149,7 +155,7 @@ static void __fastcall text(Obj p,const wchar_t *s){check(p==child.data(),"nativ
 static void __fastcall setup(Obj p,int value){check(p==fixture_object.data() && value==0,"native pane setup ABI");}
 static void __fastcall destroy(Obj,int){check(false,"unexpected native pane destruction");}
 static void __fastcall register_pane(Obj p,int id,Obj o,int layer){
-    if(id==37 || id==39 || id==41){check((p==fixture_root.data() || p==fixture_new_root.data()) && o==fixture_object.data() && layer==-1,"native owns extra menu pane");++registered;registered_ids|=1u<<(id-37);return;}
+    if(id>=37 && id<=45 && (id&1)){check((p==fixture_root.data() || p==fixture_new_root.data()) && o==fixture_object.data() && layer==-1,"native owns extra menu pane");++registered;registered_ids|=1u<<(id-37);return;}
     check(id==13 || id==20 || id==22 || id==24 || id==26 || id==28 || id==30 || id==32,"native original title row id preserved");
     check(layer==-1 && o==fixture_peer.data(),"native original row attach arguments preserved");
 }
@@ -158,7 +164,7 @@ static std::array<unsigned char,0x180> trace_node;
 static std::array<unsigned char,0x80> trace_matrix,trace_resource,trace_model;
 static bool trace_lookup_missing;
 static Obj __fastcall lookup_node(Obj model,int id){
-    check(model==trace_model.data() && id==37,"same native node lookup ABI as 866230");++trace_queries;
+    check(model==trace_model.data() && (id==37 || id==32),"same native node lookup ABI as 866230");++trace_queries;
     return trace_lookup_missing?nullptr:trace_node.data();
 }
 static void *function(unsigned rva){
@@ -176,24 +182,26 @@ static void *function(unsigned rva){
     case 0x875720:return reinterpret_cast<void *>(&invalidate);
     case 0x875800:return reinterpret_cast<void *>(&set_alpha);
     case 0x1A4FB0:return reinterpret_cast<void *>(&bind);
+    case 0x871190:return reinterpret_cast<void *>(&is_playing);
+    case 0x875170:return reinterpret_cast<void *>(&original_submit);
     case 0xAD44E0:return reinterpret_cast<void *>(&lookup_node);
     default:check(false,"unexpected game function");return nullptr;
     }
 }
 static bool title_slots_original(){
-    return pointer(image,ccz_title::kVtable+8)==image+0x506ED0 && pointer(image,ccz_title::kVtable+16)==image+0x4FBB70 && pointer(image,ccz_title::kVtable+40)==image+0x50DEC0;
+    return pointer(image,ccz_title::kVtable+8)==image+0x506ED0 && pointer(image,ccz_title::kVtable+16)==image+0x4FBB70 && pointer(image,ccz_title::kVtable+40)==image+0x50DEC0 && pointer(image,0x13E7D20)==image+0x875170;
 }
 int wmain(int argc,wchar_t **argv){
     check(argc==4,"fixture takes running text, isolated ini, preview bitmap");self_module=GetModuleHandleW(nullptr);wcscpy_s(ini_path,argv[2]);
     image=static_cast<Obj>(VirtualAlloc(nullptr,0x2800000,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE));check(image!=nullptr,"synthetic image");
     FILE *f=nullptr;_wfopen_s(&f,argv[1],L"rb");check(f!=nullptr,"retained actual running code");fread(image+0x1000,1,0x1300000,f);fclose(f);
-    point(image,ccz_title::kVtable+8,image+0x506ED0);point(image,ccz_title::kVtable+16,image+0x4FBB70);point(image,ccz_title::kVtable+40,image+0x50DEC0);
+    point(image,0x13E7D20,image+0x875170);point(image,ccz_title::kVtable+8,image+0x506ED0);point(image,ccz_title::kVtable+16,image+0x4FBB70);point(image,ccz_title::kVtable+40,image+0x50DEC0);
     check(ccz_title::guards_match(),"all guards match independent retained running code");
     for(auto &g:ccz_title::guards){image[g.rva]^=1;check(!ccz_title::guards_match(),"foreign native code rejected");image[g.rva]^=1;}
-    for(unsigned fail:{1u,2u}){fail_at=fail;callsite_prepare_fail=false;callsite_publish_fail=false;patches=0;check(!ccz_title::install(),"injected lifetime publication failure rejected");check(ccz_title::guards_match() && title_slots_original(),"earlier title slots rolled back");}
+    for(unsigned fail:{1u,2u,3u}){fail_at=fail;callsite_prepare_fail=false;callsite_publish_fail=false;patches=0;check(!ccz_title::install(),"injected lifetime publication failure rejected");check(ccz_title::guards_match() && title_slots_original(),"earlier title slots rolled back");}
     fail_at=0;callsite_prepare_fail=true;callsite_publish_fail=false;patches=0;check(!ccz_title::install(),"callsite preparation failure rejected");check(ccz_title::guards_match() && title_slots_original(),"prepare failure leaves title slots unchanged");
     callsite_prepare_fail=false;callsite_publish_fail=true;patches=0;check(!ccz_title::install(),"callsite publication failure rejected");check(ccz_title::guards_match() && title_slots_original() && !fixture_callsite_published,"callsite failure rolls back title slots");
-    callsite_publish_fail=false;fail_at=3;patches=0;check(!ccz_title::install(),"initialize publication failure rejected");check(ccz_title::guards_match() && !fixture_callsite_published,"initialize failure rolls back callsite and title slots");
+    callsite_publish_fail=false;fail_at=4;patches=0;check(!ccz_title::install(),"initialize publication failure rejected");check(ccz_title::guards_match() && !fixture_callsite_published,"initialize failure rolls back callsite and title slots");
     fail_at=0;patches=0;check(ccz_title::install(),"title hooks publish");
     check(pointer(image,ccz_title::kVtable+8)==reinterpret_cast<Obj>(&ccz_title::initialize) && pointer(image,ccz_title::kVtable+16)==reinterpret_cast<Obj>(&ccz_title::leave),"title hooks single owner");
     point(fixture_root.data(),0,image+ccz_title::kRoot);number(fixture_root.data()+0x130,0x10,37);
@@ -201,51 +209,49 @@ int wmain(int argc,wchar_t **argv){
     number(fixture_root.data()+0x130,0x10,39);point(image+ccz_title::kPane,0,reinterpret_cast<Obj>(&destroy));point(image+ccz_title::kPane,0xA0,reinterpret_cast<Obj>(&setup));
     point(child.data(),0,image+0x1400000);point(image+0x1400000,0x1D8,reinterpret_cast<Obj>(&text));
     fixture_bad_root=true;check(ccz_title::initialize(fixture_state.data())==0x1122334455667788ull && registered==0 && !ccz_title::button,"foreign title root does not receive ninth menu");fixture_bad_root=false;point(fixture_state.data(),0x4B8,fixture_root.data());
-    fixture_duplicate_last=true;check(ccz_title::initialize(fixture_state.data())==0x1122334455667788ull && fixture_caption==L"조조전" && registered==1,"duplicate last row does not duplicate ninth menu in one initialization");fixture_duplicate_last=false;
+    fixture_duplicate_last=true;check(ccz_title::initialize(fixture_state.data())==0x1122334455667788ull && fixture_caption==L"모드" && registered==1,"duplicate last row does not duplicate ninth menu in one initialization");fixture_duplicate_last=false;
     point(fixture_new_root.data(),0,image+ccz_title::kRoot);number(fixture_new_root.data()+0x130,0x10,39);registered=0;fixture_new_root_state=true;check(ccz_title::initialize(fixture_state.data())==0x1122334455667788ull && registered==1,"new title root gets one menu after prior initialization");fixture_new_root_state=false;point(fixture_state.data(),0x4B8,fixture_root.data());
     // 2026-12-02 scenario editor v2: the 41-node layout (editor row 39/40) keeps the 조조전 row; no editor row without SAN14_ScenarioEditor.dll.
-    number(fixture_new_root.data()+0x130,0x10,41);registered=0;fixture_new_root_state=true;
-    inserted_ids=registered_ids=0;
-    check(ccz_title::initialize(fixture_state.data())==0x1122334455667788ull && registered==2 && registered_ids==5u && ccz_title::pane && !ccz_title::editor_pane && ccz_title::mod_pane && fixture_caption==L"모드","41-node title: 조조전 at 37, 모드 at 39 above it, no editor row without the editor DLL (compat1210)");
-    mod_features.ccz_sprites=false;registered=0;inserted_ids=registered_ids=0;check(ccz_title::initialize(fixture_state.data())==0x1122334455667788ull && registered==1 && registered_ids==1u && !ccz_title::pane && ccz_title::mod_pane,"조조전 off: 모드 takes the lowest slot 37 (compat1210, user 2026-12-10)");mod_features.ccz_sprites=true;
-    number(fixture_new_root.data()+0x130,0x10,43);registered=0;inserted_ids=registered_ids=0;
-    check(ccz_title::initialize(fixture_state.data())==0x1122334455667788ull && registered==2 && registered_ids==5u && ccz_title::pane && ccz_title::mod_pane,"43-node title: rows packed bottom-up, the free slot 41 stays empty (compat1210)");
-    mod_features.ccz_sprites=false;registered=0;inserted_ids=registered_ids=0;check(ccz_title::initialize(fixture_state.data())==0x1122334455667788ull && registered==1 && registered_ids==1u && ccz_title::mod_pane,"43-node title without 조조전: 모드 alone at 37");mod_features.ccz_sprites=true;
-    {   // hire1217 (user 2026-12-17): 조조전 37, 고용무장 편집기 39, (no editor), 모드 41; the 45-node layout has the fourth slot free
+    // title1217-1 (user 2026-12-17 「우측하단에 모드 버튼하나만 남기고 … 아래에서 위로 펼쳐지는 드롭다운식으로」): 모드 in the lowest slot, above it 설정,
+    // 시나리오 편집 (no editor DLL here), 고용무장 편집기, 조조전 without gaps, folded at first.
+    fixture_new_root_state=true;
+    auto rows=[&](unsigned nodes){number(fixture_new_root.data()+0x130,0x10,nodes);registered=0;inserted_ids=registered_ids=0;
+        check(ccz_title::initialize(fixture_state.data())==0x1122334455667788ull,"title initialize result");return registered_ids;};
+    check(rows(47)==(1u|1u<<2|1u<<4) && ccz_title::fold_pane && ccz_title::mod_pane && ccz_title::pane && !ccz_title::editor_pane && !ccz_title::hire_pane && fixture_caption==L"조조전" && !ccz_title::unfolded,"47-node title: 모드 37, 설정 39, 조조전 41, folded");
+    mod_features.ccz_sprites=false;check(rows(47)==(1u|1u<<2) && !ccz_title::pane && fixture_caption==L"설정","조조전 off: 모드 and 설정 only");mod_features.ccz_sprites=true;
+    check(rows(39)==1u && !ccz_title::fold_pane && ccz_title::mod_pane && fixture_caption==L"모드" && ccz_title::unfolded,"one slot: 모드 opens the mod window itself");
+    check(rows(41)==(1u|1u<<2) && ccz_title::fold_pane && ccz_title::mod_pane && !ccz_title::pane,"older 41-node layout: the upper rows are left out");
+    {   // hire1217 (user 2026-12-17)
         static int hire_opened,hire_left;static bool hire_ready=true,hire_up;
         static const hire_title_bridge::Window hire_window={sizeof(hire_title_bridge::Window),[]()->bool{return hire_ready;},[](void *)->bool{++hire_opened;hire_up=true;return true;},
             []()->bool{return hire_up;},[](void *,unsigned,bool){},[](void *,void *){++hire_left;hire_up=false;}};
-        check(!ccz_title::hire_pane,"no 고용무장 편집기 row without its package");
-        hire_title_bridge::window=&hire_window;number(fixture_new_root.data()+0x130,0x10,45);registered=0;inserted_ids=registered_ids=0;
-        check(ccz_title::initialize(fixture_state.data())==0x1122334455667788ull && registered==3 && ccz_title::pane && ccz_title::hire_pane && ccz_title::mod_pane,"45-node title: 고용무장 편집기 row between 조조전 and 모드");
-        number(fixture_new_root.data()+0x130,0x10,41);registered=0;inserted_ids=registered_ids=0;
-        check(ccz_title::initialize(fixture_state.data())==0x1122334455667788ull && registered==2 && !ccz_title::hire_pane && ccz_title::mod_pane,"older 41-node layout: 모드 keeps its place, no 고용무장 편집기 row");
-        hire_ready=false;number(fixture_new_root.data()+0x130,0x10,45);registered=0;inserted_ids=registered_ids=0;
-        check(ccz_title::initialize(fixture_state.data())==0x1122334455667788ull && registered==2 && !ccz_title::hire_pane,"switch off: no 고용무장 편집기 row, the rows above move down");
+        hire_title_bridge::window=&hire_window;
+        check(rows(47)==(1u|1u<<2|1u<<4|1u<<6) && ccz_title::hire_pane && ccz_title::pane && fixture_caption==L"조조전","모드, 설정, 고용무장 편집기, 조조전 bottom-up");
+        hire_ready=false;check(rows(47)==(1u|1u<<2|1u<<4) && !ccz_title::hire_pane,"switch off: no 고용무장 편집기 row, the row above moves down");
         hire_title_bridge::window=nullptr;
     }
     check(mod_window_input_blocks==0 && !mod_window::is_open(),"the mod window opens only on a 「모드」 click");
     inserted_ids=registered_ids=0;
     number(fixture_new_root.data()+0x130,0x10,39);fixture_new_root_state=false;point(fixture_state.data(),0x4B8,fixture_root.data());
-    check(ccz_title::initialize(fixture_state.data())==0x1122334455667788ull && ccz_title::pane && ccz_title::current==fixture_state.data(),"39-node layout rebuilds the 조조전 row after the editor checks");
+    check(ccz_title::initialize(fixture_state.data())==0x1122334455667788ull && ccz_title::mod_pane && ccz_title::current==fixture_state.data(),"39-node layout rebuilds its row");
     number(fixture_state.data(),0x470,0x13);ccz_title::intro_visibility(fixture_state.data());invalidations=0;
     number(fixture_peer.data(),0x40,3);number(peer_child.data(),0x40,3);number(fixture_object.data(),0x40,0);number(child.data(),0x40,0);
     number(fixture_object.data(),0x10,0);number(child.data(),0x10,0);
     ccz_title::frame(fixture_state.data(),fixture_object.data(),fixture_peer.data());check(dword(fixture_object.data(),0x40)==3 && dword(child.data(),0x40)==3,"visible/enabled flags satisfy native visibility predicate");
     check(invalidations==2 && dword(fixture_object.data(),0x10)==~0u && dword(child.data(),0x10)==~0u,"cached hidden state invalidated when title becomes visible");
-    ccz_title::sync(fixture_object.data(),fixture_peer.data());check(invalidations==2,"unchanged visibility does not traverse descendants every frame");
-    number(fixture_peer.data(),0x40,0);number(peer_child.data(),0x40,0);ccz_title::sync(fixture_object.data(),fixture_peer.data());ccz_title::sync(child.data(),peer_child.data());check(dword(fixture_object.data(),0x40)==0 && dword(child.data(),0x40)==0,"hidden native menu propagates to added pane and button");
-    number(fixture_peer.data(),0x40,3);number(peer_child.data(),0x40,3);ccz_title::sync(fixture_object.data(),fixture_peer.data());ccz_title::sync(child.data(),peer_child.data());check(dword(fixture_object.data(),0x40)==3 && dword(child.data(),0x40)==3,"visible native menu restores added pane and button");
+    ccz_title::sync(fixture_object.data(),fixture_peer.data(),true,dword(fixture_peer.data(),0x30));check(invalidations==2,"unchanged visibility does not traverse descendants every frame");
+    number(fixture_peer.data(),0x40,0);number(peer_child.data(),0x40,0);ccz_title::sync(fixture_object.data(),fixture_peer.data(),true,dword(fixture_peer.data(),0x30));ccz_title::sync(child.data(),peer_child.data(),true,dword(peer_child.data(),0x30));check(dword(fixture_object.data(),0x40)==0 && dword(child.data(),0x40)==0,"hidden native menu propagates to added pane and button");
+    number(fixture_peer.data(),0x40,3);number(peer_child.data(),0x40,3);ccz_title::sync(fixture_object.data(),fixture_peer.data(),true,dword(fixture_peer.data(),0x30));ccz_title::sync(child.data(),peer_child.data(),true,dword(peer_child.data(),0x30));check(dword(fixture_object.data(),0x40)==3 && dword(child.data(),0x40)==3,"visible native menu restores added pane and button");
     // User 2026-11-03 live evidence: visible flags and render binding, alpha zero.
     number(fixture_peer.data(),0x40,7);number(fixture_object.data(),0x40,7);
     number(peer_child.data(),0x40,7);number(child.data(),0x40,7);
     number(fixture_peer.data(),0x30,255);number(peer_child.data(),0x30,255);
     number(fixture_object.data(),0x30,0);number(child.data(),0x30,0);alpha_updates=0;
-    ccz_title::sync(fixture_object.data(),fixture_peer.data());ccz_title::sync(child.data(),peer_child.data());
+    ccz_title::sync(fixture_object.data(),fixture_peer.data(),true,dword(fixture_peer.data(),0x30));ccz_title::sync(child.data(),peer_child.data(),true,dword(peer_child.data(),0x30));
     check(alpha_updates==2 && dword(fixture_object.data(),0x30)==255 && dword(child.data(),0x30)==255,"alpha recovers even when visibility flags were already equal");
-    number(fixture_peer.data(),0x30,64);ccz_title::sync(fixture_object.data(),fixture_peer.data());check(dword(fixture_object.data(),0x30)==64,"added row follows native partial fade");
-    number(fixture_peer.data(),0x30,0);ccz_title::sync(fixture_object.data(),fixture_peer.data());check(!dword(fixture_object.data(),0x30),"native alpha hide remains effective");
-    number(fixture_peer.data(),0x30,255);ccz_title::sync(fixture_object.data(),fixture_peer.data());ccz_title::sync(fixture_object.data(),fixture_peer.data());
+    number(fixture_peer.data(),0x30,64);ccz_title::sync(fixture_object.data(),fixture_peer.data(),true,dword(fixture_peer.data(),0x30));check(dword(fixture_object.data(),0x30)==64,"added row follows native partial fade");
+    number(fixture_peer.data(),0x30,0);ccz_title::sync(fixture_object.data(),fixture_peer.data(),true,dword(fixture_peer.data(),0x30));check(!dword(fixture_object.data(),0x30),"native alpha hide remains effective");
+    number(fixture_peer.data(),0x30,255);ccz_title::sync(fixture_object.data(),fixture_peer.data(),true,dword(fixture_peer.data(),0x30));ccz_title::sync(fixture_object.data(),fixture_peer.data(),true,dword(fixture_peer.data(),0x30));
     check(dword(fixture_object.data(),0x30)==255 && alpha_updates==5,"native alpha restores once without redundant setter calls");
     // User 2026-11-02: diagnose a valid control with a missing render binding.
     point(fixture_root.data(),0x98,trace_resource.data());point(trace_resource.data(),0x10,trace_model.data());
@@ -278,8 +284,31 @@ int wmain(int argc,wchar_t **argv){
     ccz_title::callback_delete(&source,false);check(ccz_title::callback_get(&source)==&source.callback,"diagnostic target query preserves original pointer");
     for(unsigned n:ui_callable::forwarded)check(n==1,"each of six callable operations is forwarded exactly once");
 #endif
-    callback(child.data());check(ccz_title::requested,"native button queues editing on title frame");ccz_title::requested=false;
-    number(child.data(),0x40,10);callback(child.data());check(!ccz_title::requested,"paused title cannot open another settings dialog");
+    callback(child.data());check(ccz_title::mod_requested,"native button queues its window on title frame");ccz_title::mod_requested=false;
+    number(child.data(),0x40,10);callback(child.data());check(!ccz_title::mod_requested,"paused title cannot open another window");
+    {   // title1217-1/2: the fold and the common fade, five rows of their own
+        Obj root=fixture_root.data();for(auto &o:fold_row)o.fill(0);for(auto &o:fold_key)o.fill(0);
+        point(root,0x98,trace_resource.data());point(trace_resource.data(),0x10,trace_model.data());
+        ccz_title::fold_pane=fold_row[0].data();ccz_title::fold_button=fold_key[0].data();ccz_title::mod_pane=fold_row[1].data();ccz_title::mod_button=fold_key[1].data();
+        ccz_title::editor_pane=fold_row[2].data();ccz_title::editor_button=fold_key[2].data();ccz_title::hire_pane=fold_row[3].data();ccz_title::hire_button=fold_key[3].data();
+        ccz_title::pane=fold_row[4].data();ccz_title::button=fold_key[4].data();ccz_title::unfolded=false;ccz_title::menu_gone=false;
+        number(fixture_state.data(),0x470,0x13);number(fixture_peer.data(),0x40,3);number(peer_child.data(),0x40,3);number(fixture_peer.data(),0x30,255);number(peer_child.data(),0x30,255);
+        auto shown=[&]{unsigned v=0;for(int i=0;i<5;++i)if((dword(fold_row[i].data(),0x40)&3)==3 && dword(fold_row[i].data(),0x30))v|=1u<<i;return v;};
+        auto submit=[&]{ccz_title::submit(root,fixture_object.data());};
+        submit();check(shown()==1u && submits==1,"folded: 모드 alone, the original submit runs");
+        callback(fold_key[0].data());check(ccz_title::fold_requested && !ccz_title::mod_requested,"모드 only folds and unfolds");
+        ccz_title::unfolded=true;submit();check(shown()==31u,"unfolded: all five rows");
+        ccz_title::fold_requested=false;callback(fold_key[4].data());check(ccz_title::requested,"조조전 row keeps its own press");ccz_title::requested=false;
+        out_playing=true;trace_node[0x113]=100;submit();for(auto &o:fold_row)check(dword(o.data(),0x30)==100,"every row has the alpha the original rows have while the menu goes out");
+        trace_node[0x113]=0;submit();check(shown()==0,"gone in the frame the original rows are gone");
+        out_playing=false;trace_node[0x113]=255;submit();check(shown()==0 && !ccz_title::unfolded,"stays out after the animation, folded");
+        in_playing=true;submit();check(shown()==1u,"menu_in: 모드 comes back, folded");in_playing=false;submit();check(shown()==1u,"and stays");
+        number(fixture_peer.data(),0x40,2);submit();check(shown()==0,"rows hidden under a window hide ours");number(fixture_peer.data(),0x40,3);
+        number(fixture_state.data(),0x470,5);number(fold_row[0].data(),0x30,7);submit();check(dword(fold_row[0].data(),0x30)==7,"nothing is touched before the menu phases");number(fixture_state.data(),0x470,0x13);
+        point(root,0x98,nullptr);
+        ccz_title::fold_pane=ccz_title::fold_button=ccz_title::editor_pane=ccz_title::editor_button=ccz_title::hire_pane=ccz_title::hire_button=ccz_title::pane=ccz_title::button=nullptr;
+        ccz_title::mod_pane=fixture_object.data();ccz_title::mod_button=child.data();
+    }
     remove_in_frame=true;ccz_title::frame(fixture_state.data(),fixture_object.data(),fixture_peer.data());check(!ccz_title::current && leaves==1 && frames==2,"frame transition destroys title without post-native fixture_state access");
     VirtualFree(image,0,MEM_RELEASE);std::printf("{\"status\":\"ccz_settings_fixture_passed\",\"checks\":%u,\"live_game\":false}\n",checks);return 0;
 }

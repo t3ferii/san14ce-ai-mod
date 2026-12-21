@@ -21,6 +21,7 @@
   "src/native_path_fast.inl",
   "src/path_fast.h",
   "src/path_core.h",
+  "src/base_ext_site.h",
   "src/package_perf.cpp",
   "src/package_core.h",
   "src/patch_journal.h",
@@ -38,7 +39,8 @@
   "tools/build_path_fast_fixture.ps1",
   "installer/InstallerGui.cs",
   "distribution/FeatureSelect.ps1",
-  "FeatureSelect.ps1"
+  "FeatureSelect.ps1",
+  "src/base_roster.h"
  ],
  "tests": [
   "path-fast"

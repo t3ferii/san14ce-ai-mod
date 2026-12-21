@@ -17,7 +17,7 @@ def fnv(b):
     for c in b:h=(h^c)*0x100000001b3&0xffffffffffffffff
     return h
 guards=re.findall(r'\{0x([0-9A-F]+),(0x[0-9A-F]+|64),0x([0-9A-F]+)ull\}',source)
-check(len(guards)==12,'all native guards parsed')
+check(len(guards)==14,'all native guards parsed')
 for a,n,h in guards:
     a=int(a,16);n=int(n,0);b=pe.read(a,n)
     check(b==running[a-0x1000:a-0x1000+n] and fnv(b)==int(h,16),'guard vs independent executable + running code '+hex(a))
@@ -28,15 +28,16 @@ for site in ('004EAB5D	00870470','004EAB81	009309C0','004EABAE	00930640','004EAC
 stage=P/'build/input_package';j=json.loads((stage/'traits9_layout.json').read_text(encoding='utf-8-sig'));bank=(stage/'traits9_layout.bin').read_bytes()
 check(hashlib.sha256(bank).hexdigest()==j['bank_sha256'],'merged layout bank hash')
 original=(P/'research/ui_atlas/layout_bodies/E7A28866.lcsk').read_bytes();check(hashlib.sha256(original).hexdigest()==layout.ORIGINAL,'retained original title layout identity')
-body=layout.patch(original);three_rows=layout.patch(original,hire=False);editor_only=layout.patch(original,mod=False);ccz_only=layout.patch(original,editor=False,mod=False);record=next(r for r in j['records'] if r['ktid']==layout.K)
+body=layout.patch(original);four_rows=layout.patch(original,top=False);three_rows=layout.patch(original,hire=False);editor_only=layout.patch(original,mod=False);ccz_only=layout.patch(original,editor=False,mod=False);record=next(r for r in j['records'] if r['ktid']==layout.K)
 staged=layout.g1t.decompress(bank[record['offset']:record['offset']+record['size']])
 # 2026-12-02 scenario editor v2: the 41-node title (editor row 39/40) reaches build/input_package with the next layout install
 # (local_install -Layout); until then the staged package may still hold the 39-node 조조전-only title. Both are checked.
 # compat1210: the 43-node title (「모드」 row 41/42) comes with tools/build_native_panels.py (--layout build/native_panels).
 # hire1217: the 45-node title (fourth slot 43/44) comes the same way.
-check(staged in (body,three_rows,editor_only,ccz_only),'staged title matches deterministic patch')
+check(staged in (body,ccz_only,*(layout.patch(original,step=100.0,**k) for k in ({},dict(top=False),dict(hire=False),dict(mod=False)))),'staged title matches deterministic patch')
+check(layout.STEP==84.5,'title1217-7: our rows stand as far apart as the original menu rows')
 _,_,_,original_records,_=layout.split(original)
-for title,total in ((body,45),(three_rows,43),(editor_only,41),(ccz_only,39)):
+for title,total in ((body,47),(four_rows,45),(three_rows,43),(editor_only,41),(ccz_only,39)):
     parsed,nodes=parse_layout(title,layout.K)
     check(parsed['node_count']==total and parsed['parent_tree_status']=='all_indices_and_child_counts_consistent','all title parent/child links and counts '+str(total))
     check(nodes[37]['parent_id']==12 and nodes[38]['parent_id']==37 and nodes[37]['x']==400 and nodes[37]['y']==-400,'CCZ row independent bottom-right placement')
@@ -47,9 +48,10 @@ for title,total in ((body,45),(three_rows,43),(editor_only,41),(ccz_only,39)):
     check(struct.unpack_from('<4H',title,24)==counts,'title header record counts match all actual node types')
     check(struct.unpack_from('<H',title,20)[0]==total and title[22:24]==original[22:24]==b'\x04\x00','16-bit node count preserves adjacent nonzero original header field (user 2026-11-02)')
     check(title[12:20]==original[12:20] and title[32:76]==original[32:76],'unrelated title header and animation declarations preserved')
-    if total>=41:check(nodes[39]['parent_id']==12 and nodes[40]['parent_id']==39 and nodes[39]['x']==400 and nodes[39]['y']==-300 and nodes[0]['y']-nodes[39]['y']==840 and new_records[39][16:]==new_records[37][16:],'editor row directly above the CCZ row, same native row record (user 2026-12-02)')
-    if total>=43:check(nodes[41]['parent_id']==12 and nodes[42]['parent_id']==41 and nodes[41]['x']==400 and nodes[41]['y']==-200 and nodes[0]['y']-nodes[41]['y']==740 and new_records[41][16:]==new_records[37][16:],'모드 row slot above the editor slot, same native row record (compat1210, user 2026-12-10)')
-    if total==45:check(nodes[43]['parent_id']==12 and nodes[44]['parent_id']==43 and nodes[43]['x']==400 and nodes[43]['y']==-100 and nodes[0]['y']-nodes[43]['y']==640 and new_records[43][16:]==new_records[37][16:],'fourth row slot above the third, same native row record (hire1217, user 2026-12-17)')
+    if total>=41:check(nodes[39]['parent_id']==12 and nodes[40]['parent_id']==39 and nodes[39]['x']==400 and nodes[39]['y']==-400+1*layout.STEP and nodes[0]['y']-nodes[39]['y']==940-1*layout.STEP and new_records[39][16:]==new_records[37][16:],'editor row directly above the CCZ row, same native row record (user 2026-12-02)')
+    if total>=43:check(nodes[41]['parent_id']==12 and nodes[42]['parent_id']==41 and nodes[41]['x']==400 and nodes[41]['y']==-400+2*layout.STEP and nodes[0]['y']-nodes[41]['y']==940-2*layout.STEP and new_records[41][16:]==new_records[37][16:],'모드 row slot above the editor slot, same native row record (compat1210, user 2026-12-10)')
+    if total>=45:check(nodes[43]['parent_id']==12 and nodes[44]['parent_id']==43 and nodes[43]['x']==400 and nodes[43]['y']==-400+3*layout.STEP and nodes[0]['y']-nodes[43]['y']==940-3*layout.STEP and new_records[43][16:]==new_records[37][16:],'fourth row slot above the third, same native row record (hire1217, user 2026-12-17)')
+    if total==47:check(nodes[45]['parent_id']==12 and nodes[46]['parent_id']==45 and nodes[45]['x']==400 and nodes[45]['y']==-400+4*layout.STEP and new_records[45][16:]==new_records[37][16:],'fifth row slot above the fourth, same native row record (title1217, user 2026-12-17)')
 ranges=sorted((r['offset'],r['offset']+r['size']) for r in j['records'])
 check(sum(r['ktid']==layout.K for r in j['records'])==1 and all(x[1]<=y[0] for x,y in zip(ranges,ranges[1:])) and ranges[-1][1]<=len(bank),'title record once and all layout records disjoint inside the bank')
 appearance=(P/'src/ccz_appearance.h').read_text(encoding='utf-8')
@@ -61,7 +63,7 @@ check(all(c*3 in cells for c in range(190)),'every selectable common class exist
 check('ccz_module_abi=10' in (P/'src/ccz_module_api.h').read_text(encoding='utf-8').replace(' ',''),'CCZ API ABI 10 (2026-11-22 band duel entry 2CCC60; 2026-11-20 band capture entry 2801C0 + exchange/fire; band max morale entry + power; 2026-11-19 command-window entry; install_idle_flags; local17 sprite_fallback flag, 2026-11-17 bands, 2026-11-18 band face texture)')
 check(source.index('current=pane=button=editor_pane=editor_button=nullptr')<source.index('next_pick(next_leave,0x4FBB70)'),'clear title references (조조전 and editor rows) before native destruction')
 check('mod_window::leave(state,arg);' in source and source.index('mod_window::leave(state,arg);')<source.index('next_pick(next_leave,0x4FBB70)'),'mod window pane released before the native title destruction (compat1210)')
-check('const unsigned slots[]={kButton,kEditorButton,kModButton,kHireNode};' in source and source.index('L"조조전",p,b')<source.index('L"고용무장 편집기",hp,hb')<source.index('L"시나리오 편집",ep,eb')<source.index('L"모드",mp,mb'),'present rows fill the slots bottom-up: 조조전, 고용무장 편집기, 시나리오 편집, 모드 (compat1210 user 2026-12-10, hire1217 user 2026-12-17)')
+check('const unsigned slots[]={kButton,kEditorButton,kModButton,kHireNode,kTopNode};' in source and source.index('row(L"모드",fp,fb,32)')<source.index('row(have>1?L"설정":L"모드",mp,mb,16)')<source.index('row(L"시나리오 편집",ep,eb,8)')<source.index('row(L"고용무장 편집기",hp,hb,24)')<source.index('row(L"조조전",p,b,0)'),'모드 at the bottom, above it 설정, 시나리오 편집, 고용무장 편집기, 조조전 (title1217-1, user 2026-12-17)')
 check(source.index('window->leave(state,arg);')<source.index('mod_window::leave(state,arg);'),'고용무장 편집기 window closed before the native title destruction (hire1217)')
 check('cover(state,mod_window::is_open() || hire_open());' in source and '#include "native_mod_window.inl"' in source,'title menu rows hidden while the mod window is up (compat1210)')
 check('ccz_settings::show();' in source and 'GetForegroundWindow' not in source,'native asynchronous title entry without Windows popup')

@@ -13,6 +13,7 @@
  "conflicts": [],
  "owns": [
   "src/layout_api.h",
+  "src/fail_note.h",
   "src/layout_main.cpp",
   "src/native_layout_client.inl",
   "src/native_layout_core.inl",
@@ -27,6 +28,7 @@
  ],
  "sources": [
   "src/layout_api.h",
+  "src/fail_note.h",
   "src/layout_registry.h",
   "src/native_layout_client.inl",
   "src/layout_main.cpp",

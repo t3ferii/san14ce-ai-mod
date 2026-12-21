@@ -39,6 +39,7 @@
 ## 3. 로그는 공용 기록기로
 
 - 진단은 `log_event("이벤트명", 숫자, 숫자, 숫자)` 하나로 남긴다(줄마다 `day=`). 새 로그 파일·형식·기록기가 필요하면 만들지 말고 사용자에게 제안한다.
+- 공개판에도 남는 기록은 `fail_note::add`(`src/fail_note.h`) 하나뿐이다(사용자 2026-12-20). 플레이어가 알아볼 만한 실패가 났을 때만 부른다. 경로·이름·게임 상태는 적지 않는다. 제보에 함께 온다([REPORTS](REPORTS.md) 2절).
 - 진단 전용 코드는 `#ifndef NO_RUNTIME_LOG`로 감싼다. 배포 빌드에서 빠진다.
 - **로컬 설치본은 진단판, 공개판은 진단이 빠진 판이다**(사용자 2026-12-17). `log_event` 인자 안의 호출·쓰기와 진단 구역에서만 쓰는 값은 공개판에서 사라진다. 실제 동작은 로그 밖에 둔다. `tools/check_log_side_effects.py`가 설치·배포 전에 막는다([MOD_DEV_LESSONS](MOD_DEV_LESSONS.md) G47).
 
@@ -66,6 +67,7 @@
 - 작업 트리에서는 위 순서를 한 번에: `powershell -File tools/local_install.ps1 -Version <버전> -Modules <바뀐 모듈 전부> [-Gui] -Note "무엇을"`(정합성 경로 → 빌드(캐시) → 본 폴더 동기화·빌드 복사 → `install_local.py prepare/install` → handoff → CURRENT.md 커밋 → 본 폴더 detach, 단계별 시간 출력). 검사는 먼저 돌린다.
 - 설치 직전 점검은 `powershell -File tools/local_install.ps1 -CheckOnly [-Gui]` 한 번(커밋 확인 → 미추적 소스 경고 → 정합성 경로 → `check_feature.ps1 -Feature dll-split` → `build_split.ps1 -Both`, 설치·본 폴더 변경 없음, 마지막에 요약 한 줄 `handoff draft:`). Claude Code 스킬 `san14-handoff`가 등록 누락 확인부터 설치까지 이 순서를 안내한다(2026-11-18). 설치는 변경을 만든 세션이 직접 한다 — 다른 세션에 넘기지 않는다(사용자 2026-11-22, 설치 담당 세션 규칙 폐지).
 - `development/installer_map.json`(설치기 항목·설명)을 바꾼 설치는 반드시 `-Gui`. 없으면 게임 폴더 설치기가 옛 빌드로 남아 새 항목이 안 보인다(MOD_DEV_LESSONS G29). `install_local.py`가 설치기에 없는 키가 있으면 거절한다.
+- 설치 백업은 최신 15개만 둔다(사용자 2026-12-17 「백업본은 15개까지만 보관하는걸로하자 최신순으로」). `install_local.py`가 설치에 성공하면 게임 폴더 `backup\`의 `local_install_*`·`split_install_*`를 종류마다 최신 15개와 지금 설치 기록이 가리키는 것만 남기고 지운다. 목록만 보기: `python -B -X utf8 tools/install_local.py prune runtime --dry-run`. 다른 이름의 백업은 건드리지 않는다.
 - 세션 전용 설치 스크립트를 만들지 않는다(`tools/local_install.ps1`은 공용 `install_local.py`를 그대로 부르는 공용 순서다).
 - SAN 프로젝트의 조정(총괄) 세션 지시는 사용자 지시와 같다(사용자 2026-12-08 「총괄세션 말은 내말과 똑같이 취급해」). 로컬 빌드·설치는 미리 승인된 것이다. 푸시·병합·공개 배포는 여전히 사용자에게 묻는다.
 

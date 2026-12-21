@@ -212,6 +212,24 @@ static void test_posts(Obj p,Obj q) {
     expect(!award_post_select(nullptr,p,table(0x784F8,3,255)));
     unsigned char map[24]={},head[48]={},node[48]={};putptr(map,8,head);putptr(head,8,node);head[0x19]=1;
     putptr(node,0x20,p);put32(node,0x28,0);award_post_batch(map);expect(dword(node,0x28)==1);
+    {   // one post, one officer (demo 2026-12-19): p keeps post 1, so the officer the batch gave post 1 to keeps his own too.
+        unsigned char next_node[48]={};putptr(next_node,0x20,q);putptr(node,0x10,next_node);
+        Obj q_army=armies[q];armies[q]=nullptr;q[0xE7]=3;
+        put32(node,0x28,0);put32(next_node,0x28,1);award_post_batch(map);
+        expect(dword(node,0x28)==1);expect(dword(next_node,0x28)==3);
+        put32(node,0x28,2);put32(next_node,0x28,1);award_post_batch(map);   // p moves up and frees post 1
+        expect(dword(node,0x28)==2);expect(dword(next_node,0x28)==1);
+        putptr(node,0x10,nullptr);armies[q]=q_army;
+    }
+    {
+        std::vector<awards::PostMove> m={{1,0,true},{3,1,false},{5,3,false},{73,5,false},{6,73,false}};
+        awards::settle_posts(m,[](unsigned) {return false;});
+        expect(m[0].next==1 && m[1].next==3 && m[2].next==5 && m[3].next==73 && m[4].next==73);   // the whole chain stays
+        m={{4,7,false},{73,4,false}};awards::settle_posts(m,[](unsigned post) {return post==7;});
+        expect(m[0].next==4 && m[1].next==73);                               // post 7 is held by an officer outside the batch
+        m={{4,7,false},{7,4,false}};awards::settle_posts(m,[](unsigned) {return false;});
+        expect(m[0].next==7 && m[1].next==4);                                // a plain swap goes through
+    }
     armies[p]=object(2);put32(node,0x28,73);award_post_batch(map);expect(dword(node,0x28)==1);
     busy[p]=0;armies[p]=nullptr;put32(node,0x28,0);award_post_batch(map);expect(dword(node,0x28)==0);
     put32(node,0x28,3);award_post_batch(map);expect(dword(node,0x28)==1);

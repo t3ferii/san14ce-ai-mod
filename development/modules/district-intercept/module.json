@@ -27,7 +27,8 @@
   "tests/district_intercept_fixture.inl",
   "tests/verify_district_intercept.py",
   "src/native_district_intercept.inl",
-  "src/native_split_install.inl"
+  "src/native_split_install.inl",
+  "src/base_roster.h"
  ],
  "tests": [
   "district-intercept",

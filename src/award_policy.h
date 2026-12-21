@@ -22,6 +22,21 @@ inline bool may_post(bool active,bool deployed,unsigned post,unsigned capacity,u
     if(post==73 && release73)return true;
     return !active || capacity>=previous;
 }
+// One force's whole post batch (1F2B10 writes next for every entry). A post other than 73 (none) has one holder, so an entry
+// that keeps its post also keeps out the entry that was to take it, and that one keeps its own in turn. The demo of 2026-12-19
+// found two officers on one post: only the kept officer was put back. held = may not move; outside(post) = held by an officer
+// who is not in the batch. Every step turns one entry into a kept one, so it ends.
+struct PostMove {unsigned now=73,next=73;bool held=false;};
+template<class Outside> inline void settle_posts(std::vector<PostMove> &moves,Outside outside) {
+    std::array<bool,256> kept{};
+    auto keep=[&kept](PostMove &m) {m.held=true;m.next=m.now;if(m.now<kept.size() && m.now!=73)kept[m.now]=true;};
+    for(PostMove &m:moves)if(m.held || m.next==m.now)keep(m);
+    for(bool changed=true;changed;) {
+        changed=false;
+        for(PostMove &m:moves)
+            if(!m.held && m.next!=73 && m.next<kept.size() && (kept[m.next] || outside(m.next))) {keep(m);changed=true;}
+    }
+}
 // Retreat-certain horses (item ids 1..10) go to a fixed priority list first
 // (user 2026-11-09). people is that list in priority order; horses is the
 // force's horse list: stored ones are warehouse stock, the others are held by

@@ -36,6 +36,7 @@ static void fresh() {
     };
     add(kExt,0x60000,L"fog_fake.dll");add(kPkg,0x20000,L"SAN14F_quick.dll");add(kOurs,0x40000,L"SAN14_Convenience.dll");add(kDxgi,0x40000,L"dxgi.dll");
     fixture_root[0]=0;events.clear();ring_count=0;sink=nullptr;set_sink(capture);
+    observation_registered=1;   // report1220-11: publish adds the two observation hooks to any hook of ours; layout_p4 / layout_release_fixture test them, this one counts its own
 }
 static void publish_now() {publish_hooks();}
 static void fresh_published() {fresh();publish_now();}
@@ -517,6 +518,24 @@ int main() {
         check(!unpack_ready(buffer,st),"a changing mask resets readiness");
         check(!unpack_ready(nullptr,st) && !st.sampled,"unreadable memory is handled");
         VirtualFree(buffer,0,MEM_RELEASE);
+    }
+    // ===== baseid-133: typing keeps Shift (double consonants) and Caps Lock, every other key reads up =====
+    {
+        BYTE was[256];GetKeyboardState(was);
+        InterlockedExchange(&layout::input_on,1);
+        strcpy_s(layout::input_owners[0].name,"t");layout::input_owners[0].until=GetTickCount64()+60000;
+        auto down=[](int vk,BYTE value) {BYTE k[256];GetKeyboardState(k);k[vk]=value;SetKeyboardState(k);};
+        auto state=[](int vk) {BYTE k[256];GetKeyboardState(k);return k[vk];};
+        BYTE none[256]={};SetKeyboardState(none);
+        down(VK_SHIFT,0x80);down(VK_LSHIFT,0x80);
+        check(layout::input_eat(WM_KEYDOWN,VK_SHIFT) && (state(VK_SHIFT)&0x80) && (state(VK_LSHIFT)&0x80),"Shift is eaten for the game but stays down for the IME");
+        down('T',0x80);
+        check(layout::input_eat(WM_KEYDOWN,'T') && !(state('T')&0x80) && (state(VK_SHIFT)&0x80),"a letter reads up, Shift still down");
+        down(VK_BACK,0x80);
+        check(layout::input_eat(WM_KEYDOWN,VK_BACK) && !(state(VK_BACK)&0x80),"Backspace still reads up");
+        down(VK_CAPITAL,0x81);
+        check(layout::input_eat(WM_KEYDOWN,VK_CAPITAL) && state(VK_CAPITAL)==0x01,"Caps Lock stays on");
+        layout::input_owners[0].name[0]=0;InterlockedExchange(&layout::input_on,0);SetKeyboardState(was);
     }
     // ===== publish line carries hook count and peer mask =====
     fresh();

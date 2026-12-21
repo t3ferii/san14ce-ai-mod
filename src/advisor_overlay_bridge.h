@@ -27,7 +27,8 @@ struct ModelView {
     const Row *rows;uint32_t row_count;
     Text detail_title,detail_caption,detail_body;
     int every_tab;
-    bool log_view;
+    unsigned skin;
+    bool skins,estate,log_view;
 };
 struct Overlay {
     uint32_t size;
@@ -76,7 +77,7 @@ inline const ModelView *flatten(const briefing_overlay::Model &m,Flat &f) {
     }
     f.view={sizeof(ModelView),text(m.adviser),text(m.title),text(m.body),text(m.note),m.unread,m.page,m.pages,m.generation,m.tickets,m.offers,m.offer_kind,
         m.collecting,m.open,m.city_list,m.offer,m.advice,m.settings,list(m.names),list(m.cities),m.report,m.kinds,m.selected,list(m.tabs),list(m.facts),list(m.records),
-        f.rows.data(),static_cast<uint32_t>(f.rows.size()),text(m.detail_title),text(m.detail_caption),text(m.detail_body),m.every_tab,m.log_view};
+        f.rows.data(),static_cast<uint32_t>(f.rows.size()),text(m.detail_title),text(m.detail_caption),text(m.detail_body),m.every_tab,m.skin,m.skins,m.estate,m.log_view};
     return &f.view;
 }
 // The report hands its model over every frame; only a changed one is copied across. last = what the overlay side was given.
@@ -111,6 +112,6 @@ inline void rebuild(const ModelView &v,briefing_overlay::Model &m) {
         to.chips.resize(from.chip_count);for(uint32_t k=0;k<from.chip_count;++k){put(to.chips[k].text,from.chips[k].text);to.chips[k].tone=from.chips[k].tone;}
         to.person=from.person;to.unread=from.unread;to.named=from.named;to.place=from.place;to.header=from.header;
     }
-    put(m.detail_title,v.detail_title);put(m.detail_caption,v.detail_caption);put(m.detail_body,v.detail_body);m.every_tab=v.every_tab;m.log_view=v.log_view;
+    put(m.detail_title,v.detail_title);put(m.detail_caption,v.detail_caption);put(m.detail_body,v.detail_body);m.every_tab=v.every_tab;m.skin=v.skin;m.skins=v.skins;m.estate=v.estate;m.log_view=v.log_view;
 }
 }

@@ -19,7 +19,7 @@ static const char kOwner[]="ccz_title";        // UI owner = the title hooks (la
 static const char kInputOwner[]="mod_window";
 const int kRows=11,kTabs=8,kThumbs=9,kX=320,kY=80;
 enum : int {
-    nFrame=37,nChipState=38,nChipDesc=39,nTitle=40,nState=41,nDesc=42,nHint=43,nTrack=44,nThumb0=45,nTab0=54,nRow0=62,nSave=73,nClose=74,nBar=75,nNodes=96
+    nFrame=37,nChipState=38,nChipDesc=39,nTitle=40,nState=41,nDesc=42,nHint=43,nTrack=44,nThumb0=45,nTab0=54,nRow0=62,nSave=73,nClose=74,nBar=75,nNodes=100
 };
 static_assert(nThumb0+kThumbs==nTab0 && nTab0+kTabs==nRow0 && nRow0+kRows==nSave && nSave+1==nClose && nClose+1==nBar,"MOD_PRESETS order");
 static_assert(kTabs==cat::TabCount,"window tabs = catalog tabs");

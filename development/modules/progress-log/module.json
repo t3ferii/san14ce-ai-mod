@@ -26,7 +26,8 @@
   "src/native_save_host.inl",
   "src/log_append.h",
   "distribution/diagnostics.ini",
-  "distribution/progress_native.ini"
+  "distribution/progress_native.ini",
+  "src/base_roster.h"
  ],
  "tests": [
   "log",

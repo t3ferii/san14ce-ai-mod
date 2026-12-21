@@ -35,7 +35,8 @@
   "tests/auto_commands_fixture.inl",
   "tests/auto_commands_policy_fixture.cpp",
   "tools/build_auto_commands_fixture.ps1",
-  "src/delegate_model.h"
+  "src/delegate_model.h",
+  "src/base_roster.h"
  ],
  "tests": [
   "auto-commands",

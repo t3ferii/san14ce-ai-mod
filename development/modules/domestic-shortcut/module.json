@@ -25,7 +25,8 @@
   "src/native_layout_client.inl",
   "src/native_ui_callable.inl",
   "src/service_contracts.h",
-  "src/native_split_install.inl"
+  "src/native_split_install.inl",
+  "src/base_roster.h"
  ],
  "tests": [
   "layout-registry",

@@ -8,15 +8,23 @@
 // 「모드」 above 「시나리오 편집」, node42 its art. hire1217 (user 2026-12-17 「모드와 시나리오편집기 버튼보단 아래에」): 43 -> 45 nodes, node43 = the
 // fourth slot, node44 its art. The present rows fill the slots 37, 39, 41, 43 bottom-up (조조전 if on, 고용무장 편집기 while SAN14F_hire.dll's
 // rules run, 시나리오 편집 if the editor is ready, 모드 always), so 「모드」 alone sits where 조조전 would. Pressing it opens the mod window (native_mod_window.inl).
+// title1217-1 (user 2026-12-17 「우측하단에 모드 버튼하나만 남기고 … 나머지 버튼을 아래에서 위로 펼쳐지는 드롭다운식으로」): 45 -> 47 nodes, node45 = a
+// fifth slot, node46 its art. 「모드」 sits in the lowest slot and only folds / unfolds the rows above it: 설정 (the mod window), 시나리오 편집,
+// 고용무장 편집기, 조조전, bottom-up, absent ones leave no gap. A pick folds them, and so does the menu going out.
+// title1217-2 (user 「원작 버튼들은 저렇게 일찍 사라지는데 모드로 만든 버튼들은 좀 늦게 사라지더라」): the menu handlers play "menu_out" (874890) and push their
+// own state, so the title's frame 50DEC0 and the sync in it stop while our rows still stand. The root's submit (vt+0x18, 875280 calls it every
+// frame for every layout, whichever state is on top) does the sync now and follows the animation (871190 playing, node alpha +0x113).
 #include "game_addresses.h"
 #include "native_ui_call_trace.inl"
 #include "native_mod_window.inl"
 #include "host_links.h"   // title.menu (service_contracts.h)
 #include "hire_title_bridge.h"   // 고용무장 편집기 window (SAN14F_hire.dll)
 namespace ccz_title {
-const unsigned kVtable=GA(GA_13E7E98),kRoot=GA(GA_13E7D08),kPane=GA(GA_13E7F10),kButton=37,kCount=39,kEditorButton=39,kEditorCount=41,kModButton=41,kModCount=43,kHireNode=43,kHireCount=45;
+const unsigned kVtable=GA(GA_13E7E98),kRoot=GA(GA_13E7D08),kPane=GA(GA_13E7F10),kButton=37,kCount=39,kEditorButton=39,kEditorCount=41,kModButton=41,kModCount=43,kHireNode=43,kHireCount=45,kTopNode=45,kTopCount=47;
 static Obj current,pane,button,editor_pane,editor_button,initializing;static bool requested,editor_requested,visibility_logged,initializing_button_added;
-static Obj mod_pane,mod_button;static bool mod_requested;
+static Obj mod_pane,mod_button;static bool mod_requested;   // 「설정」
+static Obj fold_pane,fold_button;static bool fold_requested,unfolded;   // 「모드」 and whether the rows above it show
+static bool menu_gone;   // "menu_out" was played last (not "menu_in")
 static Obj hire_pane,hire_button;static bool hire_requested;   // hire1217
 static bool hire_open() {return hire_title_bridge::window && hire_title_bridge::window->is_open();}
 static unsigned logged_phase=~0u;
@@ -24,7 +32,7 @@ static unsigned logged_phase=~0u;
 // (local365 live), and between two setup screens the title is the top state (572670) for a frame or two (local366/367 live: dropped
 // at 13.5 s). So the request is given up only after the title was the top state in phase 0x13 for 2 s without a break.
 static bool editor_waiting,editor_covered;static ULONGLONG editor_click_ms,editor_idle_since;
-static constexpr int menu_ids[]={13,20,22,24,26,28,30,32,37,39,41,43};
+static constexpr int menu_ids[]={13,20,22,24,26,28,30,32,37,39,41,43,45};
 constexpr unsigned kMenuRows=sizeof(menu_ids)/sizeof(menu_ids[0]);
 static Obj intro_rows[kMenuRows]={};static unsigned intro_visible[kMenuRows]={};
 static Obj cover_rows[kMenuRows]={};static bool covering;   // compat1210: rows hidden while the mod window is up
@@ -44,6 +52,7 @@ using Leave=void(__fastcall *)(Obj,Obj);
 using Attach=void(__fastcall *)(Obj,int,Obj,int);
 // Layout manager: next of each registered hook (original unless another mod chained first).
 static Initialize next_initialize;static Leave next_leave;static Frame next_frame;static Attach next_attach;
+using Submit=void(__fastcall *)(Obj,Obj);static Submit next_submit;
 struct Guard {unsigned rva,size;unsigned long long hash;};
 const Guard guards[]={
     {GA(GA_506ED0),0x4B,GH(0x6D4E7756D1B610FDull)},{GA(GA_50DEC0),0x8EC,GH(0x42C5F566CA400955ull)},{GA(GA_4FBB70),0x395,GH(0x7564701720EF57D5ull)},
@@ -51,7 +60,8 @@ const Guard guards[]={
     {GA(GA_870470),64,GH(0x6122B6C28963243Bull)},{GA(GA_9309C0),64,GH(0x9E958B8BA0592979ull)},
     {GA(GA_8685C0),64,GH(0x252F19DCF7D4ED48ull)},{GA(GA_1A4FB0),64,GH(0xE43B2ECC7CA86245ull)},
     {GA(GA_875720),64,GH(0x969C21695CF7490Aull)},{GA(GA_AD44E0),64,GH(0xC00A304A0AB2CAD1ull)},
-    {GA(GA_875800),64,GH(0xCB505E563FFF6C99ull)}};
+    {GA(GA_875800),64,GH(0xCB505E563FFF6C99ull)},
+    {GA(GA_871190),0x38,GH(0x5F5515D4C47C5DF8ull)},{GA(GA_875170),64,GH(0xB7E7B0926972D791ull)}};
 #ifndef NO_RUNTIME_LOG
 // Bounded construction/phase snapshots on the native caller thread. Raw float
 // fields are logged as their uint32 bits; no new recorder or live memory writer.
@@ -130,12 +140,13 @@ static void *callback_vtable[]={reinterpret_cast<void *>(&callback_copy),reinter
 static void clicked(Obj control){
     start_click_trace();
     ui_call_trace::run(ui_call_trace::Clicked,[&]{
-        log_event("ccz_title_clicked",control==button?1u:control==editor_button?2u:control==mod_button?3u:control==hire_button?4u:0u,current?dword(current,0x470):~0u,control?dword(control,0x40):0);
+        log_event("ccz_title_clicked",control==button?1u:control==editor_button?2u:control==mod_button?3u:control==hire_button?4u:control==fold_button?5u:0u,current?dword(current,0x470):~0u,control?dword(control,0x40):0);
         if(current && control && dword(current,0x470)==0x13 && !(dword(control,0x40)&8)){
             if(control==button)requested=true;
             else if(control==editor_button)editor_requested=true;
             else if(control==mod_button)mod_requested=true;
             else if(control==hire_button)hire_requested=true;
+            else if(control==fold_button)fold_requested=true;
         }
     });
 }
@@ -169,26 +180,33 @@ static bool make_row(Obj root,unsigned node,const wchar_t *text,Obj &row_pane,Ob
     row_pane=object;row_button=control;
     return true;
 }
-// Rows bottom-up into the slots the layout has (39 nodes: 37; 41: 37, 39; 43: 37, 39, 41; 45: one more above): 조조전 with the 조조전
-// feature, 고용무장 편집기 with its package running, 시나리오 편집 with the editor ready, 모드 always (compat1210).
-// An older layout install gets fewer slots; the lowest rows keep theirs.
+// Rows bottom-up into the slots the layout has (39 nodes: 37; then one more slot per two nodes up to 45): 「모드」 at the bottom, above it 설정,
+// 시나리오 편집 with the editor ready, 고용무장 편집기 with its package running, 조조전 with the 조조전 feature. An older layout install gets fewer
+// slots and loses the upper rows; with one slot there is nothing to fold, so that row is 「모드」 and opens the mod window itself.
 static bool add_button(Obj state){
     Obj root=pointer(state,0x4B8);
     const unsigned count=root && pointer(root,0)==image+kRoot?dword(root+0x130,0x10):0;
-    if(count!=kCount && count!=kEditorCount && count!=kModCount && count!=kHireCount){log_event("ccz_title_layout_missing",count);return false;}
-    const unsigned slots[]={kButton,kEditorButton,kModButton,kHireNode};
-    const unsigned have=count==kHireCount?4u:count==kModCount?3u:count==kEditorCount?2u:1u;
+    if(count!=kCount && count!=kEditorCount && count!=kModCount && count!=kHireCount && count!=kTopCount){log_event("ccz_title_layout_missing",count);return false;}
+    const unsigned slots[]={kButton,kEditorButton,kModButton,kHireNode,kTopNode};
+    const unsigned have=(count-kCount)/2+1;
     unsigned next=0,where=0;
-    Obj p=nullptr,b=nullptr,ep=nullptr,eb=nullptr,mp=nullptr,mb=nullptr,hp=nullptr,hb=nullptr;
-    if(mod_features.ccz_sprites && next<have){if(make_row(root,slots[next],L"조조전",p,b))where|=slots[next]<<0;else p=b=nullptr;++next;}
-    // Four rows need the 45-node layout; with an older one 모드 and 시나리오 편집 keep their places.
-    const bool editor=editor_link::on(),hire=hire_title_bridge::ready() && next+(editor?1u:0u)+1u<have;
-    if(hire){if(make_row(root,slots[next],L"고용무장 편집기",hp,hb))where|=slots[next]<<24;else hp=hb=nullptr;++next;}
-    if(editor && next<have){if(make_row(root,slots[next],L"시나리오 편집",ep,eb))where|=slots[next]<<8;else ep=eb=nullptr;++next;}
-    if(next<have){if(make_row(root,slots[next],L"모드",mp,mb))where|=slots[next]<<16;else mp=mb=nullptr;++next;}
-    log_event("ccz_title_button_added",(p?1u:0u)|(ep?2u:0u)|(editor?4u:0u)|(mp?8u:0u)|(hp?16u:0u),count,where);
-    if(!p && !ep && !mp && !hp)return false;
-    current=state;pane=p;button=b;editor_pane=ep;editor_button=eb;mod_pane=mp;mod_button=mb;hire_pane=hp;hire_button=hb;requested=editor_requested=mod_requested=hire_requested=false;
+    Obj p=nullptr,b=nullptr,ep=nullptr,eb=nullptr,mp=nullptr,mb=nullptr,hp=nullptr,hb=nullptr,fp=nullptr,fb=nullptr;
+    auto row=[&](const wchar_t *text,Obj &row_pane,Obj &row_button,unsigned shift){
+        if(next>=have)return;
+        if(make_row(root,slots[next],text,row_pane,row_button)){if(shift<32)where|=slots[next]<<shift;}else row_pane=row_button=nullptr;
+        ++next;
+    };
+    const bool editor=editor_link::on(),hire=hire_title_bridge::ready();
+    if(have>1)row(L"모드",fp,fb,32);
+    row(have>1?L"설정":L"모드",mp,mb,16);
+    if(editor)row(L"시나리오 편집",ep,eb,8);
+    if(hire)row(L"고용무장 편집기",hp,hb,24);
+    if(mod_features.ccz_sprites)row(L"조조전",p,b,0);
+    log_event("ccz_title_button_added",(p?1u:0u)|(ep?2u:0u)|(editor?4u:0u)|(mp?8u:0u)|(hp?16u:0u)|(fp?32u:0u),count,where);
+    if(!p && !ep && !mp && !hp && !fp)return false;
+    current=state;pane=p;button=b;editor_pane=ep;editor_button=eb;mod_pane=mp;mod_button=mb;hire_pane=hp;hire_button=hb;fold_pane=fp;fold_button=fb;
+    requested=editor_requested=mod_requested=hire_requested=fold_requested=false;
+    unfolded=!fp;menu_gone=false;   // folded at first; without 「모드」 there is nothing to open the rows with
     return true;
 }
 // The ninth row must be attached while the native title constructor is still
@@ -215,15 +233,15 @@ static unsigned long long __fastcall initialize(Obj state){ COST_SCOPE("initiali
 static void __fastcall leave(Obj state,Obj arg){ COST_SCOPE("leave");
     if(hire_title_bridge::window)hire_title_bridge::window->leave(state,arg);   // hire1217: both windows belong to this screen
     mod_window::leave(state,arg);   // compat1210: the mod window pane goes before the native destroy sequence
-    if(current==state){ccz_settings::abandon();current=pane=button=editor_pane=editor_button=nullptr;mod_pane=mod_button=hire_pane=hire_button=nullptr;hire_requested=false;requested=editor_requested=editor_waiting=mod_requested=false;memset(intro_rows,0,sizeof(intro_rows));memset(cover_rows,0,sizeof(cover_rows));covering=false;}
+    if(current==state){ccz_settings::abandon();current=pane=button=editor_pane=editor_button=nullptr;mod_pane=mod_button=hire_pane=hire_button=fold_pane=fold_button=nullptr;hire_requested=fold_requested=unfolded=menu_gone=false;requested=editor_requested=editor_waiting=mod_requested=false;memset(intro_rows,0,sizeof(intro_rows));memset(cover_rows,0,sizeof(cover_rows));covering=false;}
     next_pick(next_leave,GA(GA_4FBB70))(state,arg);   // native owns the extra pane through its layout manager
 }
 // 86F250 requires both low visibility bits. The old 0xA mask copied the
 // enabled/focus bits but dropped bit 0, so the dynamically added pane/button
 // could be registered and clickable while remaining invisible.
-static void sync(Obj own,Obj source){
+static void sync(Obj own,Obj source,bool shown,unsigned alpha){
     if(!own || !source)return;
-    unsigned before=dword(own,0x40),after=(before&~0xBu)|(dword(source,0x40)&0xBu);
+    unsigned before=dword(own,0x40),after=(before&~0xBu)|(dword(source,0x40)&(shown?0xBu:0xAu));
     if(before!=after){
         *reinterpret_cast<unsigned *>(own+0x40)=after;
         // Native 86F250 caches inherited visibility at +10. Flag changes must
@@ -234,8 +252,53 @@ static void sync(Obj own,Obj source){
     // despite flags=7 and valid render nodes. Both were initialized with A0(0),
     // but the ninth row has no native alpha animation. Use the original setter
     // so inherited alpha/render caches follow menu fades and modal transitions.
-    if(dword(own,0x30)!=dword(source,0x30))
-        fn<void(__fastcall *)(Obj,int)>(GA(GA_875800))(own,static_cast<int>(dword(source,0x30)));
+    if(dword(own,0x30)!=alpha)
+        fn<void(__fastcall *)(Obj,int)>(GA(GA_875800))(own,static_cast<int>(alpha));
+}
+static Obj title_node(Obj root,int id){   // the lookup 866230 does
+    Obj resource=pointer(root,0x98);Obj model=resource?pointer(resource,0x10):nullptr;
+    return model?fn<Obj(__fastcall *)(Obj,int)>(GA(GA_AD44E0))(model,id):nullptr;
+}
+static bool playing(Obj root,const char *name){return fn<int(__fastcall *)(Obj,const char *)>(GA(GA_871190))(root,name)!=0;}
+// Every row of ours takes the state of the original row 32: its low flags, its alpha, and while the menu goes out the alpha the animation gives
+// its node (ACC880 keeps own x parent at node +0x113; the curve sits on their common parent node 12). Once "menu_out" has run to its end the
+// rows are fully out and folded, until "menu_in" plays. Folded rows only lose the visibility bit.
+static void follow(Obj root){
+    Obj peer=fn<Obj(__fastcall *)(Obj,int)>(GA(GA_92F390))(root+0x130,32);if(!peer)return;
+    Obj peer_button=fn<Obj(__fastcall *)(Obj,int)>(GA(GA_92F390))(peer+0x130,2);
+    const bool out=playing(root,"menu_out"),in=playing(root,"menu_in");
+    if(out)menu_gone=true;else if(in)menu_gone=false;
+    unsigned alpha=dword(peer,0x30);
+    unsigned native=256;   // 256 = not read
+    if(menu_gone){
+        Obj node=out?title_node(root,32):nullptr;
+        native=node?node[0x113]:0u;
+        if(native<alpha)alpha=native;
+        if(!out && fold_pane)unfolded=false;
+    }
+    struct Row {Obj pane,button;bool shown;};
+    const Row rows[]={{fold_pane,fold_button,true},{mod_pane,mod_button,unfolded},{editor_pane,editor_button,unfolded},{hire_pane,hire_button,unfolded},{pane,button,unfolded}};
+    for(const Row &r:rows){
+        if(!r.pane)continue;
+        sync(r.pane,peer,r.shown,alpha);
+        if(peer_button)sync(r.button,peer_button,true,dword(peer_button,0x30));
+    }
+#ifndef NO_RUNTIME_LOG
+    {   // title1217-2: when the original rows and ours go, one line per change (node alpha of row 32 and of our lowest row, object alphas)
+        static unsigned last_a=~0u,last_b=~0u;static ULONGLONG since=0;static bool was=false;static unsigned lines=0;
+        if(menu_gone && !was)since=GetTickCount64();
+        was=menu_gone;
+        Obj a=title_node(root,32),o=title_node(root,kButton);
+        const unsigned key=(out?1u:0u)|(in?2u:0u)|(menu_gone?4u:0u)|(unfolded?8u:0u)|((dword(peer,0x40)&0xB)<<8)|((dword(root,0x40)&0xB)<<16);
+        const unsigned levels=(a?a[0x113]:0u)|(o?o[0x113]:0u)<<8|(dword(peer,0x30)&0xFF)<<16|(alpha&0xFF)<<24;
+        if((key!=last_a || levels!=last_b) && lines<600){last_a=key;last_b=levels;++lines;log_event("title_fade",key,levels,since?static_cast<unsigned>(GetTickCount64()-since):0u);}
+    }
+#endif
+}
+// Root vt+0x18 (875170, called by 875280 for every layout once a frame, also under another state): ours follow first, then the original submit.
+static void __fastcall submit(Obj root,Obj arg){ COST_SCOPE("submit");
+    if(current && root && root==pointer(current,0x4B8) && pointer(root,0)==image+kRoot && dword(current,0x470)>=12)follow(root);
+    next_pick(next_submit,GA(GA_875170))(root,arg);
 }
 // Native phase 12 starts title_out/menu_in (50B800); phases below it are
 // logos/loading. Suppress menu rows only, never the title root/logo layers.
@@ -284,16 +347,13 @@ static void __fastcall frame(Obj state,Obj a,Obj b){ COST_SCOPE("frame");
     if(current==state)intro_visibility(state);
     if(ui_call_trace::sample(ui_call_trace::TitleFrame,4))ui_call_trace::call(ui_call_trace::TitleFrame,GA(GA_50DEC0),next_pick(next_frame,GA(GA_50DEC0)),state,a,b);
     else next_pick(next_frame,GA(GA_50DEC0))(state,a,b);
-    if(current!=state || (!pane && !editor_pane && !mod_pane && !hire_pane))return;
+    if(current!=state || (!pane && !editor_pane && !mod_pane && !hire_pane && !fold_pane))return;
     Obj root=pointer(state,0x4B8);if(!root)return;
     Obj peer=fn<Obj(__fastcall *)(Obj,int)>(GA(GA_92F390))(root+0x130,32);
-    Obj peer_button=peer?fn<Obj(__fastcall *)(Obj,int)>(GA(GA_92F390))(peer+0x130,2):nullptr;
-    if(pane){sync(pane,peer);if(peer)sync(button,peer_button);}
-    if(editor_pane){sync(editor_pane,peer);if(peer)sync(editor_button,peer_button);}
-    if(mod_pane){sync(mod_pane,peer);if(peer)sync(mod_button,peer_button);}
-    if(hire_pane){sync(hire_pane,peer);if(peer)sync(hire_button,peer_button);}
+    follow(root);
     intro_visibility(state);
-    Obj shown=pane?pane:editor_pane?editor_pane:mod_pane?mod_pane:hire_pane;Obj shown_button=pane?button:editor_pane?editor_button:mod_pane?mod_button:hire_button;
+    Obj shown=fold_pane?fold_pane:mod_pane?mod_pane:pane?pane:editor_pane?editor_pane:hire_pane;
+    Obj shown_button=fold_pane?fold_button:mod_pane?mod_button:pane?button:editor_pane?editor_button:hire_button;
     if(!visibility_logged && peer){
         visibility_logged=true;log_event("ccz_title_visibility_flags",dword(peer,0x40),dword(shown,0x40),shown_button?dword(shown_button,0x40):0);
     }
@@ -306,6 +366,16 @@ static void __fastcall frame(Obj state,Obj a,Obj b){ COST_SCOPE("frame");
     }
     ++phase_frames;
     if(phase==19 && (phase_frames==2 || phase_frames==8 || phase_frames==30))trace_phase(root,phase,phase_frames);
+    if(fold_pane){   // title1217-1
+        if((requested || editor_requested || mod_requested || hire_requested) && unfolded){unfolded=false;follow(root);}   // a pick folds the rows
+        if(fold_requested){
+            fold_requested=false;
+            if(phase==0x13 && !menu_gone && !(dword(fold_button,0x40)&8) && !mod_window::is_open() && !hire_open()){
+                unfolded=!unfolded;follow(root);
+                log_event("ccz_title_fold",unfolded?1u:0u,phase);
+            }
+        }
+    }
     if(editor_pane){
         // Back at the menu with the request unused (list closed, setup or start failed): the title is the top state in phase 0x13 for
         // 2 s without a break. The editor itself also drops it when a later list opens (a normal 새로시작) and consumes it at the
@@ -375,6 +445,7 @@ bool install(){
     // everything else is in place (Layout installs in registration order). The CALL target is judged by Layout.
     if(!layout_client::vt(kVtable+16,reinterpret_cast<void *>(&leave),reinterpret_cast<void **>(&next_leave)) ||
        !layout_client::vt(kVtable+40,reinterpret_cast<void *>(&frame),reinterpret_cast<void **>(&next_frame)) ||
+       !layout_client::vt(GA(GA_13E7D20),reinterpret_cast<void *>(&submit),reinterpret_cast<void **>(&next_submit)) ||
        !layout_client::call(kAttachSite,reinterpret_cast<void *>(&attach_after_native),reinterpret_cast<void **>(&next_attach)) ||
        !layout_client::vt(kVtable+8,reinterpret_cast<void *>(&initialize),reinterpret_cast<void **>(&next_initialize))) {
         log_event("ccz_title_register_rejected");return false;

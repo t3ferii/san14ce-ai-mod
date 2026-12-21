@@ -26,7 +26,8 @@
   "src/native_save_host.inl",
   "src/merit_bond.h",
   "src/sidecar_cache.h",
-  "src/native_adjacency.inl"
+  "src/native_adjacency.inl",
+  "src/base_roster.h"
  ],
  "tests": [
   "split-module",

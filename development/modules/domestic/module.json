@@ -20,7 +20,8 @@
  "sources": [
   "src/native_domestic.inl",
   "src/native_population.inl",
-  "src/native_personnel_stage.inl"
+  "src/native_personnel_stage.inl",
+  "src/base_roster.h"
  ],
  "tests": [
   "native"

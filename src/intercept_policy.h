@@ -126,4 +126,7 @@ inline unsigned pick(unsigned center,const unsigned *attackers,unsigned attacker
     }
     return best;
 }
+// Who sends the unit (user 2026-11-13 「관문소속성이나 관문에서」, 2026-12-19 「소속된 성에서 안행진이 나왔어야했어」): the gate, then the
+// castle its region belongs to however far it is, then the other own castles within reach, nearest first. Lower goes first, 0 = no.
+inline int source_order(bool gate,bool parent,int range,int reach) {return gate?1:parent?2+range:range>=0 && range<=reach?1000+range:0;}
 }

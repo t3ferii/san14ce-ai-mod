@@ -1,4 +1,5 @@
 #pragma once
+#include "base_roster.h"
 #include "hire_settings.h"   // 고용무장 편집기 trait pool (trade_hire)
 // Combat AI: behaviour-tree node wrappers (apply_priority, bt_condition, cut/city/retreat nodes), moved verbatim out of native_adapter.cpp (W6-D).
 // army_watch (user 2026-11-10 "장료·전풍이 남피↔북평 왕복", diagnostic build only): armies whose commander is listed in
@@ -235,8 +236,9 @@ static bool retake_unit_heading(unsigned own,unsigned hex) {
 }
 // gate_intercept (native_campaign.inl intercept_step): once per force and day, each gate of the force with a hostile army
 // within kInterceptAlert hexes of its center and no intercept unit of its own yet sends one. The gate itself leaves when
-// it keeps kInterceptKeep soldiers after the 2,000; otherwise the own castles within kInterceptReach hexes, nearest
-// first, that hold kRetakeGarrison. No stand behind the gate (all hexes taken, walled or next to an attacker) = not sent.
+// it keeps kInterceptKeep soldiers after the 2,000; otherwise the castle the gate belongs to (region +0x35) at any
+// distance, then the other own castles within kInterceptReach hexes, nearest first; a castle holds kRetakeGarrison. No stand behind
+// the gate (all hexes taken, walled or next to an attacker) = not sent.
 static constexpr unsigned kInterceptSoldiers=2000,kInterceptKeep=2000;
 static constexpr int kInterceptReach=30;
 static unsigned intercept_units_out(unsigned own,unsigned gate) {
@@ -246,7 +248,7 @@ static unsigned intercept_units_out(unsigned own,unsigned gate) {
 // intercept::ranked; 동관 3, 양평관 1, 검각 1 on the original map), up to kInterceptUnits; the first unit goes as before,
 // each further one only to a still unheld attack stand.
 static void gate_intercept_tick(unsigned own) { COST_SCOPE("ai_nodes:gate_intercept_tick");
-    for(unsigned gid=52;gid<=61;++gid) {
+    for(unsigned gid=52;gid<=base_roster::last();++gid) {
         Obj gate=intercept_gate_object(gid);if(!gate || intercept_base_owner(gate)!=own)continue;
         const unsigned center=fn<unsigned(__fastcall *)(Obj)>(GA(GA_22F190))(gate);if(center>=48400)continue;
         unsigned attackers[1];
@@ -259,18 +261,33 @@ static void gate_intercept_tick(unsigned own) { COST_SCOPE("ai_nodes:gate_interc
         if(out && (stand>=48400 || !front_free))break;   // extra units only for the equally best stands
         if(stand>=48400) {log_event("intercept_no_stand",gid,attackers[0],center);break;}
         std::vector<std::pair<int,Obj>> sources;
-        if(dword(gate,0x3C)>=kInterceptSoldiers+kInterceptKeep)sources.push_back({-1,gate});
-        for(unsigned id=1;id<=51;++id) {
+        Obj tile=table(0xE270,center,48399),region=valid(tile)?table(0x6CAF0,word(tile,0x12),500):nullptr;
+        // the castle the gate's region belongs to: +0x35 now (the taker's castle), +0x34 on the map (242340)
+        const unsigned parent=valid(region)?region[0x35]:0u,map_parent=valid(region)?region[0x34]:0u;
+        if(dword(gate,0x3C)>=kInterceptSoldiers+kInterceptKeep)sources.push_back({intercept::source_order(true,false,0,kInterceptReach),gate});
+        for(unsigned id=1;id<=base_roster::last_city();++id) {
             Obj city=campaign_goal(id);if(!city || intercept_base_owner(city)!=own || dword(city,0x3C)<kRetakeGarrison)continue;
             const int range=distance(fn<unsigned(__fastcall *)(Obj)>(GA(GA_22F190))(city),center);
-            if(range<=kInterceptReach)sources.push_back({range,city});
+            const int order=intercept::source_order(false,id==parent || id==map_parent,range,kInterceptReach);
+            if(order)sources.push_back({order,city});
         }
         std::sort(sources.begin(),sources.end(),[](const std::pair<int,Obj> &a,const std::pair<int,Obj> &b){return a.first<b.first;});
-        Obj army=nullptr;Obj from=nullptr;
+        Obj army=nullptr;Obj from=nullptr;unsigned why=0;
         for(const auto &s:sources) {
-            army=campaign_paid_single(s.second,s.second,stand,kInterceptSoldiers,true,false,0,true);
+            army=campaign_paid_single(s.second,s.second,stand,kInterceptSoldiers,true,false,0,true,false,&why);
             if(valid(army)) {from=s.second;break;}
+#ifndef NO_RUNTIME_LOG
+            // army = gate | base << 16, value = why (campaign_paid_single: 2 nobody idle, 3 no way, 4 gold, 6 no 안행 officer), hex = soldiers
+            log_event("intercept_source_failed",gid|(static_cast<unsigned>(word(s.second,0x4E))<<16),why,dword(s.second,0x3C));
+#endif
         }
+#ifndef NO_RUNTIME_LOG
+        if(!valid(army)) {   // army = gate | parent castle << 16, value = its owner | this force << 8, hex = its soldiers
+            Obj city=parent?campaign_goal(parent):nullptr;
+            const unsigned holder=city?intercept_base_owner(city):0u;
+            log_event("intercept_parent",gid|(parent<<16),holder|(own<<8),city?dword(city,0x3C):0u);
+        }
+#endif
         Progress *p=valid(army)?observe_capture(army):nullptr;
         if(p) {p->intercept_gate=static_cast<unsigned short>(gid);p->intercept_seen_day=game_day();}
         // value = army | source base << 16 (52..61 = the gate itself), hex = stand
@@ -368,9 +385,9 @@ static Obj helm_neighbour(unsigned own,unsigned skip,unsigned goal,unsigned &why
 // fewer of its hexes than the day before and some are lost to a hostile force, one 조타 ship sails out for the region with
 // the most lost ring hexes and keeps painting ring regions until none is lost (helm_step).
 static void helm_ring_tick(unsigned own,unsigned id,Obj city,unsigned castle,int day) {
-    static Obj seen_root;static unsigned short held_was[52];static int held_day[52];
+    static Obj seen_root;static unsigned short held_was[base_roster::kSlots];static int held_day[base_roster::kSlots];
     if(seen_root!=world()) {seen_root=world();memset(held_was,0,sizeof(held_was));for(int &d:held_day)d=-1;}
-    if(id>=52)return;
+    if(id>=base_roster::kSlots)return;
     unsigned held=0,ring_area=0;const unsigned lost=helm_ring_lost(own,id,&held,&ring_area);
     const bool fell=held_day[id]>=0 && held_day[id]!=day && held<held_was[id];
     if(held_day[id]!=day) {held_was[id]=static_cast<unsigned short>((std::min)(held,65535u));held_day[id]=day;}
@@ -458,7 +475,7 @@ static void helm_intercept_tick(unsigned own) { COST_SCOPE("ai_nodes:helm_interc
 // campaign_individual_priority), so no original order turns it round.
 static constexpr int kRecallReach=20;
 static void garrison_recall_tick(unsigned own) { COST_SCOPE("ai_nodes:garrison_recall_tick");
-    for(unsigned id=1;id<=51;++id) {
+    for(unsigned id=1;id<=base_roster::last_city();++id) {
         Obj city=campaign_goal(id);if(!city || intercept_base_owner(city)!=own)continue;
         const unsigned castle=fn<unsigned(__fastcall *)(Obj)>(GA(GA_22F190))(city);if(castle>=48400)continue;
         Obj building=table(0x6DA98,id,3000);
@@ -565,7 +582,7 @@ static void reset_if_new() {
     for (auto &force : queue) for (Request &r : force) r = Request{};
 }
 static void request(unsigned own, unsigned source, unsigned city) { COST_SCOPE("siege_detach:request");
-    if (!own || own > 51 || !source || source >= 52 || !city || city >= 52) return;
+    if (!own || own > 51 || !base_roster::city(source) || !base_roster::city(city)) return;
     reset_if_new();
     const int day = game_day();
     Request *slot = nullptr;
@@ -651,7 +668,7 @@ static void retake_adjacent_tick(Obj context) { COST_SCOPE("ai_nodes:retake_adja
     if(mod_features.path_wall_siege) {army_journal::Reason why(L"방벽 동행(충차·투석)");companion_tick(own);}
     if(mod_features.saturated_departures) {army_journal::Reason why(L"포화 출진(성 병력 7만↑, 4천 남김)");campaign_saturated_departures(own);}
     if(mod_features.siege_detachments) {army_journal::Reason why(L"공성 분견대(목표 인접 거점 점령)");siege_detach::tick(own);}   // local367
-    for(unsigned id=1;v2 && mod_features.retake_adjacent && id<=51;++id) {
+    for(unsigned id=1;v2 && mod_features.retake_adjacent && id<=base_roster::last_city();++id) {
         Obj city=campaign_goal(id);if(!city)continue;
         Obj lord=fn<Obj(__fastcall *)(Obj)>(GA(GA_22E3E0))(city);
         if(!valid(lord) || (*reinterpret_cast<unsigned(__fastcall **)(Obj)>(pointer(lord,0)+0x60))(lord)!=own)continue;
@@ -768,13 +785,13 @@ static bool front_city(unsigned id,unsigned own);
 static std::vector<Obj> trade_officers(unsigned own,Obj force,unsigned count) {
     struct Pick {Obj p;bool envoy;bool low;int politics;unsigned city;};
     std::vector<Pick> picks;
-    signed char front[0x34];for(auto &f:front)f=-1;
+    signed char front[base_roster::kSlots];for(auto &f:front)f=-1;
     Obj lord=table(0x158,word(force,0x10),6000);   // ruler +0x10 (structs.md FORCE); +0x52 = 군사, read until local257
     for(unsigned id=1;id<=6000;++id) {
         Obj p=table(0x158,id,6000);
         if(!valid(p) || p==lord || fn<unsigned(__fastcall *)(Obj)>(GA(GA_22E870))(p)!=own)continue;
         const unsigned city=word(p,0xE2);
-        if(!city || city>=0x34 || !idle_in(p,city) || city_force(table(0xE0D0,city,51))!=own)continue;
+        if(!base_roster::city(city) || !idle_in(p,city) || city_force(city<0x34?table(0xE0D0,city,51):campaign_goal(city))!=own)continue;
         const int lead=stat(p,0);
         if(lead>=kLeadMax || governor(own,p))continue;
         if(front[city]<0)front[city]=front_city(city,own)?1:0;
@@ -890,9 +907,9 @@ static uint64_t __fastcall hire_node(Obj node,Obj context,Obj entity) { COST_SCO
         if(valid(l->value) && trade_hire::front_trait(l->value)) {++kept;continue;}
         Obj pick=trade_hire::best_hire(force,listed);
         if(!pick) {
-            static Obj root;static int logged[52];
+            static Obj root;static int logged[base_roster::kSlots];
             if(root!=world()) {root=world();for(int &d:logged)d=-1;}
-            if(id<52 && logged[id]!=game_day()) {logged[id]=game_day();log_event("front_hire_none",id,own,valid(l->value)?word(l->value,0x10):0);}
+            if(id<base_roster::kSlots && logged[id]!=game_day()) {logged[id]=game_day();log_event("front_hire_none",id,own,valid(l->value)?word(l->value,0x10):0);}
             return 2;
         }
         // value = replaced id | hired id << 16, hex = force
@@ -1254,14 +1271,14 @@ static uint64_t __fastcall city_node(Obj node, Obj context, Obj troops)
         log_event("troops_mode_change",members,(static_cast<unsigned>(before_mode)<<16)|after_mode,
             (static_cast<unsigned>(before_goal)<<16)|word(troops,0x16));
         if(mod_features.recall_veto && lead && fresh && fresh==members && soldiers>=3000 && attack_mode(before_mode) && !attack_mode(after_mode) &&
-           before_goal && before_goal<=61 && hostile_city(lead,before_goal)) {
+           base_roster::base(before_goal) && hostile_city(lead,before_goal)) {
             *reinterpret_cast<unsigned short *>(troops+0x14)=before_mode;
             *reinterpret_cast<unsigned short *>(troops+0x16)=before_goal;
             log_event("fresh_troops_recall_vetoed",army_id(lead),soldiers,before_goal);
         } else if(lead && attack_mode(before_mode) && !attack_mode(after_mode)) {
             // Diagnostics (2026-11-10): an attack group the original turned back and why the veto did not apply.
             unsigned why=(mod_features.recall_veto?0u:1u)|(fresh?0u:2u)|(fresh==members?0u:4u)|(soldiers>=3000?0u:8u)|
-                         (before_goal && before_goal<=61?0u:16u)|(before_goal && before_goal<=61 && hostile_city(lead,before_goal)?0u:32u);
+                         (base_roster::base(before_goal)?0u:16u)|(base_roster::base(before_goal) && hostile_city(lead,before_goal)?0u:32u);
             log_event("troops_recall_allowed",army_id(lead),(why<<24)|(fresh<<16)|members,soldiers);
         }
     }

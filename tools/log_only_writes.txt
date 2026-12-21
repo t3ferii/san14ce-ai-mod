@@ -41,3 +41,6 @@ src/native_terrain_render.inl:Count  # another name in another scope, not the sa
 src/native_unified_overlay.inl:present_qpc  # measuring code, not in release builds
 src/scenario_editor_dll.cpp:post  # another name in another scope, not the same variable
 src/scenario_editor_dll.cpp:has  # another name in another scope, not the same variable
+src/native_base_create.inl:second   # the day a watch line was last said (a map's value, watch is in diagnostic builds only); the released `second`s are other pairs
+src/native_base_create.inl:model_handles   # two watchers that only log; read for the bits of the scenario_editor_base_hooks line
+src/scenario_editor_dll.cpp:skipped   # quick_start counts talks left out; note() logs the number and sets it back

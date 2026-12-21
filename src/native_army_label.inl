@@ -170,6 +170,6 @@ static void draw(ID3D11Device *device, ID3D11DeviceContext *context, ID3D11Textu
     if (GetTickCount64() - static_cast<ULONGLONG>(InterlockedCompareExchange64(&last_map_tick, 0, 0)) > 300) refresh_guarded();   // turn / demo
     if (!InterlockedCompareExchange(&shown, 0, 0)) return;
     __try { draw_raw(device, context, back, desc, rgba); }
-    __except (EXCEPTION_EXECUTE_HANDLER) { InterlockedExchange(&broken, 1); log_event("army_label_broken", 0, 0, 0); }
+    __except (fail_note::fault("army_label", GetExceptionInformation())) { InterlockedExchange(&broken, 1); log_event("army_label_broken", 0, 0, 0); }
 }
 }   // namespace army_label

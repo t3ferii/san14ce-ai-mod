@@ -21,6 +21,7 @@ static const char *const kModuleNames[]={
     "fast_menu",
     "area_index",
     "route_display",
+    "encircle",
     "path_fast",
     "path_count",
     "appear_batch",
@@ -65,10 +66,12 @@ static const ModuleSubscription kSubscriptions[]={
     {"domestic_tick","injury",20,0},
     {"domestic_tick","domestic",30,0},
     {"ui_dialogs","ccz_sprites",10,0},
+    {"ui_dialogs","advisor_companion",20,0},
     {"overlay","terrain_render",10,20},
     {"overlay","ccz_sprites",20,30},
     {"overlay","ccz_preview",30,40},
     {"overlay","advisor_briefing",40,10},
+    {"overlay","advisor_companion",41,15},
     {"sidecars","terrain_edit",10,0},
     {"sidecars","tactic_priority",20,0},
     {"sidecars","merit",30,0},
@@ -134,6 +137,9 @@ static const ModuleDesc kModules[]={
     {"route_display",0,[]{return mod_features.route_display;},[]{return (package_rows::install("route_display"),unified_overlay::install(),true);},[]{}},
 #endif
 #if defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)
+    {"encircle",0,[]{return mod_features.encircle_helper;},[]{return (package_rows::install("encircle"),unified_overlay::install(),true);},[]{}},
+#endif
+#if defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)
     {"path_fast",0,[]{return mod_features.path_fast;},[]{return (package_rows::install("path_fast"),true);},[]{}},
 #endif
 #if defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE) && !defined(NO_RUNTIME_LOG)
@@ -155,7 +161,7 @@ static const ModuleDesc kModules[]={
     {"diplomacy_intel",0,[]{return mod_features.diplomacy_counterturn;},[]{return (package_rows::install("diplomacy_intel"),true);},[]{}},
 #endif
 #if defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)
-    {"advisor_briefing",26,[]{return mod_features.advisor_briefing;},[]{return package_rows::install("advisor_briefing");},[]{split_disable(mod_features.advisor_briefing,26);}},
+    {"advisor_briefing",26,[]{return mod_features.advisor_briefing;},[]{return package_rows::install("advisor_briefing");},[]{split_disable(mod_features.advisor_briefing,26);split_recruit_follows();}},
 #endif
 #if defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)
     {"drag_learn",0,[]{return mod_features.drag_learn;},[]{return package_rows::install("drag_learn");},[]{}},
@@ -245,6 +251,7 @@ static void module_subscribe_all() {
     log_event("overlay_sub",20,30,0);
     log_event("overlay_sub",30,40,0);
     log_event("overlay_sub",40,10,0);
+    log_event("overlay_sub",41,15,0);
 #endif
 #if defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)
     services::appear_prefetch.add("face_keep",&face_keep::prefetch,[]{return mod_features.face_prefetch;},10);
@@ -266,7 +273,13 @@ static void module_subscribe_all() {
     services::ui_dialogs.add("ccz_sprites",nullptr,[]{return mod_features.ccz_sprites;},10);
 #endif
 #if defined(SPLIT_BASE)
+    services::ui_dialogs.add("advisor_companion",nullptr,[]{return mod_features.recruit;},20);
+#endif
+#if defined(SPLIT_BASE)
     services::ui_dialogs.on_fail(&mod_features.ccz_sprites,32);
+#endif
+#if defined(SPLIT_BASE)
+    services::ui_dialogs.on_fail(&mod_features.recruit,8);
 #endif
 #if defined(SPLIT_BASE)
     merit_sidecars.add(&terrain_edit::sidecar_plugin,10);

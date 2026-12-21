@@ -21,7 +21,7 @@ static bool there() {return !refused && package_rows::stage(kName)!=nullptr;}
 static void switch_off() {
     auto &f=mod_features;
     if(f.advisor_briefing)package_rows::missing(kName,true);
-    f.advisor_briefing=f.briefing16=f.scenery_skip=f.terrain_edit=f.ambush=f.destruction_ticket=false;
+    f.advisor_briefing=f.briefing16=f.scenery_skip=f.terrain_edit=f.ambush=f.destruction_ticket=f.recruit=false;   // recruit: 등용 조언 (hireadv1218)
 }
 static uint32_t ask(uint32_t parts) {
     const San14CoreStageV1 *s=there()?package_rows::stage(kName):nullptr;

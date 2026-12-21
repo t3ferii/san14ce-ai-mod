@@ -1,3 +1,4 @@
+#include "base_roster.h"
 // Actual monthly growth includes native randomness, security, population
 // taper and Culture 35. Multiply only its positive delta, preserving cap.
 using PopulationGrowth=uint64_t(__fastcall *)(Obj);
@@ -6,7 +7,7 @@ static uint64_t __fastcall population_growth(Obj city) { COST_SCOPE("population_
     NativePhase phase("monthly_population");
     // local315 (docs/PERFORMANCE_EQUIVALENCE_REVIEW.md O06): 1x (the original growth) returns here, before the 500 regions
     // are sampled; the samples were only read when the rate is above 1.
-    if(!enabled || !valid(city) || word(city,0x4E)>51 || mod_features.population_rate<=1)return original_population_growth(city);
+    if(!enabled || !valid(city) || (word(city,0x4E) && !base_roster::city(word(city,0x4E))) || mod_features.population_rate<=1)return original_population_growth(city);
     struct Sample {Obj area;unsigned before;};std::vector<Sample> samples;
     for(unsigned i=1;i<=500;++i) {
         Obj area=table(0x6CAF0,i,500);

@@ -30,6 +30,7 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
+#include <psapi.h>
 #include <imm.h>
 #include <d3d11.h>
 #include <dxgi.h>
@@ -43,12 +44,26 @@
 #include <memory>
 #include <string>
 #include <vector>
+#include <deque>
 #include "game_addresses.h"
 #include "layout_api.h"
+#include "fail_note.h"
 #include "host_links.h"   // service_contracts.h: terrain.marks v2 (taken), editor.session / title.menu / item.extra_trait (offered)
 #include "scenario_editor_model.h"
+#include "scenario_editor_audit.h"
+#include "scenario_start_model.h"
 #include "scenario_editor_search.h"
 #include "scenario_editor_names.h"
+#include <unordered_map>
+#include <cmath>
+#include "area_shape_model.h"      // baseid-71 the new screen
+#include "scenario_editor_icons.h"
+#include "advisor_face_files.h"   // baseid-69 portraits
+#include "scenario_editor_terrain.h"   // baseid-76 the pictures of the palette
+#include "encircle_outline.h"
+#include "route_display_vs.h"
+#include "encircle_ps.h"
+#include "build_retry.h"
 using Obj=uint8_t *;
 static Obj image;
 static HMODULE self_module;
@@ -81,7 +96,13 @@ static void refresh_stat_cap() {
     sedit::live_stat_cap()=cap;
 #endif
 }
+#ifdef SEDIT_HARNESS
+static bool harness_hooks=true;   // false: another mod stands in the way of every hook and table (tests/scenario_editor_panel_harness.cpp)
+static int harness_key;   // the key held during a check (the real keyboard does not reach it)
+static bool key_down(int vk) {return vk==harness_key;}
+#else
 static bool key_down(int vk) {return (GetAsyncKeyState(vk)&0x8000)!=0;}
+#endif
 static ULONGLONG now_ms() {return GetTickCount64();}
 // ---- files
 static std::wstring game_folder() {
@@ -181,6 +202,7 @@ static volatile LONG state_flag;   // 0 not tried, 1 installing, 2 installed, 3 
 // tool stop / exit key, never the original system menu); both also end with the deadline.
 static volatile LONG64 block_until;
 static volatile LONG wheel_block,key_block;
+static volatile LONG right_pass;   // baseid-32: the right button is the map menu's until the cursor is dragged with it
 static bool blocking() {return static_cast<ULONGLONG>(InterlockedCompareExchange64(&block_until,0,0))>GetTickCount64();}
 struct Known {void *device;bool mouse;};
 static Known known[32];
@@ -210,6 +232,7 @@ static HRESULT STDMETHODCALLTYPE filtered_state(void *device,DWORD bytes,LPVOID 
         if((bytes==sizeof(DIMOUSESTATE) || bytes==sizeof(DIMOUSESTATE2)) && is_mouse(device)) {
             DIMOUSESTATE *m=static_cast<DIMOUSESTATE *>(data);
             m->rgbButtons[0]=0;
+            if(!InterlockedCompareExchange(&right_pass,0,0))m->rgbButtons[1]=0;
             if(InterlockedCompareExchange(&wheel_block,0,0))m->lZ=0;
         } else if(bytes==256 && !is_mouse(device)) {
             const LONG keys=InterlockedCompareExchange(&key_block,0,0);
@@ -227,6 +250,7 @@ static HRESULT STDMETHODCALLTYPE filtered_data(void *device,DWORD bytes,LPDIDEVI
             const bool wheel=InterlockedCompareExchange(&wheel_block,0,0)!=0;
             for(DWORD i=0;i<*count;++i) {
                 if(data[i].dwOfs==DIMOFS_BUTTON0)data[i].dwData=0;
+                else if(data[i].dwOfs==DIMOFS_BUTTON1 && !InterlockedCompareExchange(&right_pass,0,0))data[i].dwData=0;
                 else if(data[i].dwOfs==DIMOFS_Z && wheel)data[i].dwData=0;
             }
         } else if(const LONG keys=InterlockedCompareExchange(&key_block,0,0)) {   // key up for every key (1) or for Esc (2)
@@ -402,16 +426,18 @@ static void take(const sedit::World &w,Shot &s) {
     for(unsigned f=1;f<=MaxForce;++f) {
         uint8_t *o=force_at(w,f);
         add(s,o,off::ForceRuler,off::ForceKingdom+1-off::ForceRuler);   // ruler, favour row, rank, kingdom
-        add(s,o,off::ForceAdvisor,2);add(s,o,off::ForceAllianceBase,MaxForce+1);add(s,o,off::ForceBooks,31*2);
+        add(s,o,off::ForceAdvisor,2);add(s,o,CouncilAt,(CouncilRows-1)*CouncilStep+CouncilSeats*2);add(s,o,off::ForceAllianceBase,MaxForce+1);add(s,o,off::ForceBooks,31*2);
     }
     for(unsigned c=1;c<=MaxCorps;++c)add(s,corps_raw(w,c),off::CorpsForce,0x1B);   // local391: dead records too (a new corps takes one)   // v11: the whole record a new corps clears (+0x10..+0x2A)
     // v6: gold .. morale (빈 성으로 empties troops, wounded, morale); building owner + durability (+0x13..+0x15)
-    for(unsigned b=1;b<=MaxBase;++b) {uint8_t *o=base_at(w,b);add(s,o,off::BaseGovernor,3);add(s,o,off::BaseGold,off::BaseMorale+1-off::BaseGold);}
+    for(unsigned b=1;b<=LastCity;++b) {uint8_t *o=base_at(w,b);if(!o)continue;   // new gates too: settle_seats gives them a 태수
+        add(s,o,off::BaseGovernor,3);add(s,o,off::BaseGold,off::BaseMorale+1-off::BaseGold);if(city_number(b))add(s,o,DraftOfficerAt,4);}   // baseid-95: 모병, 훈련
     for(unsigned id=1;id<=MaxBuilding;++id)add(s,building_at(w,id),off::BuildingOwner,3);
     for(unsigned id=1;id<=MaxTreasure;++id)add(s,treasure_at(w,id),off::TreasureOwner,off::TreasurePicture-off::TreasureOwner);   // owner .. state
-    for(unsigned a=1;a<=MaxArea;++a) {uint8_t *o=area_at(w,a);add(s,o,off::AreaInitBase,2);add(s,o,off::AreaInitialForce,1);}   // local378: +0x34 and +0x35
-    for(unsigned slot=0;slot<=MaxPerson;++slot) {   // v5: the years too (a revive may fix them in the same step)
-        add(s,person_slot(w,slot),off::PersonCorps,off::PersonLoyalty+1-off::PersonCorps);add(s,person_slot(w,slot),off::PersonAppear,6);
+    for(unsigned a=1;a<=MaxArea;++a) {uint8_t *o=area_at(w,a);add(s,o,off::AreaInitBase,4);add(s,o,off::AreaInitialForce,1);}   // local378: +0x34 and +0x35; baseid-95: 지역 담당관 +0x36
+    for(unsigned slot=0;slot<=MaxPerson;++slot) {   // v5: the years too (a revive may fix them in the same step); the ties as well: a dead officer leaves every list (forget_dead)
+        add(s,person_slot(w,slot),off::PersonSpouse,off::PersonLoyalty+1-off::PersonSpouse);add(s,person_slot(w,slot),off::PersonAppear,6);
+        add(s,person_slot(w,slot),PersonTakenFrom,4);   // baseid-89
         add(s,person_slot(w,slot),PersonFlags,1);   // v11 【태수우선】 bit (GovernorSet)
     }
     s.owners.resize(HexCount);
@@ -434,16 +460,46 @@ struct UndoCell {sedit::OpKind kind;uint32_t target,old;bool had;sedit::Op prev;
 constexpr unsigned PersonBytesFrom=0xAA,PersonBytesTo=0x184,PersonMeritBytes=8;   // +0x1BC..+0x1C3: rank, merit, bonus choices
 // v5 keyed step (definitions, relations): the raw bytes it wrote (pieces) and the ops it replaced in the edit set.
 struct KeyedPrev {sedit::OpKind kind;uint32_t a,b;bool had;sedit::Op prev;};
-struct Undo {std::vector<UndoCell> cells;std::unique_ptr<snap::Shot> shot;size_t ops_before=0;size_t ops_added=1;
+struct PersonKept {unsigned person;std::vector<uint8_t> bytes;uint8_t merit[PersonMeritBytes];};   // baseid-79: one change for several officers
+struct Undo {std::vector<UndoCell> cells;std::vector<PersonKept> people;std::unique_ptr<snap::Shot> shot;size_t ops_before=0;size_t ops_added=1;
     int person=-1;unsigned field=0;std::vector<uint8_t> person_bytes;uint8_t person_merit[PersonMeritBytes]={};bool tail_had=false;sedit::Op tail_prev{};
     std::unique_ptr<snap::Shot> raw;std::vector<KeyedPrev> keyed;
-    bool tail=false;sedit::Op tail_key{};};   // v6 tail-joined value step (거점 값, 등장 도시, 명품 주인): raw bytes + tail_had / tail_prev
+    bool tail=false;sedit::Op tail_key{};bool bundle=false;   // bundle (baseid-86): edits of many kinds at once, all_ops = the list before
+    bool moved=false;std::vector<unsigned> move_cells;unsigned move_area=0;size_t move_at=static_cast<size_t>(-1);sedit::Op move_prev{};
+    bool whole=false,fresh_area=false,removed=false,gates=false,joined=false;unsigned gone=0,stood=0;std::vector<sedit::Op> all_ops;
+    std::shared_ptr<const sedit::LateState> late;};   // late (baseid-129): the state in front of the first newforce, with all_ops
+      // baseid-38 gone / stood: the base that went out of use / the city that stands
+     // baseid-17·23 centre move, gate turn / angle (move_at: the op a gate angle replaced): raw holds the cells' terrain / building id, the centre and the building cell   // v6 tail-joined value step (거점 값, 등장 도시, 명품 주인): raw bytes + tail_had / tail_prev
 static std::vector<Undo> undo;
 static bool stroke_open;
 static unsigned dirty;               // edits since the last save
-static void reset_current(int id) {current=sedit::EditSet();current.name=L"";current.base=id;undo.clear();stroke_open=false;dirty=0;}
+static void reset_current(int id) {current=sedit::EditSet();current.name=L"";current.base=id;undo.clear();stroke_open=false;dirty=0;sedit::late_state().reset();}
 }
-// ---- edit session (the player state of the started game)
+// 「정도」을 -> 「정도」를: the particle after a quoted name goes by the name's last sound (names come from the game and from the player), and so does every
+// 을(를) and (으)로. After a name only a particle that stands alone (a space, a comma or the end after it) is touched; a word that ends in something else than a
+// Korean syllable or a digit keeps what was written.
+static std::wstring josa(std::wstring t) {
+    static const struct {const wchar_t *as,*closed,*open;} pairs[]={{L"을(를)",L"을",L"를"},{L"은(는)",L"은",L"는"},{L"이(가)",L"이",L"가"},{L"과(와)",L"과",L"와"},{L"(으)로",L"으로",L"로"},
+        {L"을",L"을",L"를"},{L"를",L"을",L"를"},{L"은",L"은",L"는"},{L"는",L"은",L"는"},{L"이",L"이",L"가"},{L"가",L"이",L"가"},{L"과",L"과",L"와"},{L"와",L"과",L"와"},{L"으로",L"으로",L"로"},{L"로",L"으로",L"로"}};
+    constexpr size_t Both=5;   // the first five name both forms and stand anywhere
+    const auto end_of=[](wchar_t c) {   // -1 unknown, 0 open, 8 = ㄹ, the others closed
+        static const int digit[10]={21,8,0,16,0,0,1,8,8,0};
+        return c>=0xAC00 && c<=0xD7A3?(c-0xAC00)%28:c>=L'0' && c<=L'9'?digit[c-L'0']:-1;
+    };
+    const auto put=[&](size_t at,size_t i,int end){const auto &p=pairs[i];const bool ro=p.open[0]==L'로';t.replace(at,wcslen(p.as),end && !(ro && end==8)?p.closed:p.open);};
+    for(size_t i=0;i<Both;++i)for(size_t at=t.find(pairs[i].as,1);at!=std::wstring::npos;at=t.find(pairs[i].as,at+1)) {
+        const int end=end_of(t[at-1]==L'」' && at>1?t[at-2]:t[at-1]);if(end>=0)put(at,i,end);
+    }
+    for(size_t at=t.find(L'」',1);at!=std::wstring::npos;at=t.find(L'」',at+1)) {
+        const int end=end_of(t[at-1]);if(end<0)continue;
+        for(size_t i=Both;i<std::size(pairs);++i) {
+            const size_t n=wcslen(pairs[i].as);if(t.compare(at+1,n,pairs[i].as))continue;
+            const wchar_t next=at+1+n<t.size()?t[at+1+n]:L' ';if(next!=L' ' && next!=L',' && next!=L'.' && next!=L'\n')continue;
+            put(at+1,i,end);break;
+        }
+    }
+    return t;
+}
 namespace session {
 static volatile LONG requested;      // title row pressed; consumed by the session start, dropped at title idle / by a normal list
 static volatile LONG64 requested_at;
@@ -463,30 +519,48 @@ static int faces[sedit::HeaderFaces]={-1,-1,-1};static unsigned base_faces[sedit
 static bool blocked;
 static std::wstring message;
 static ULONGLONG message_at;
-static void say(const std::wstring &text) {message=text;message_at=now_ms();}
+static void say(const std::wstring &text) {message=josa(text);message_at=now_ms();}
 }
 static const uint8_t cost_cache_clear_bytes[23]={0x48,0x8B,0x3D,0xB1,0xBE,0xAD,0x01,0x48,0x81,0xC7,0xC0,0x00,0x00,0x00,0x33,0xC0,0xB9,0x40,0x42,0x0F,0x00,0xF3,0xAA};
 // Same clear as 부동산 개발 (native_terrain_edit.inl): the original path cost cache keeps the old terrain cost otherwise.
 static void clear_cost_cache() {
-    if(ga::mcmp(image,GA_C1638,0,cost_cache_clear_bytes,sizeof(cost_cache_clear_bytes)))return;
+    if(!image || ga::mcmp(image,GA_C1638,0,cost_cache_clear_bytes,sizeof(cost_cache_clear_bytes)))return;
     Obj cache=pointer(image,GA(GA_1B9D4F0));
     if(cache)memset(cache+0xC0,0,500u*500u*4u);
 }
 static Obj scene() {return image?pointer(image,GA(GA_1BB6D50)):nullptr;}
+static bool lines_moved;       // the game's white-line table was made from a map with moved cells: the original makes it once per run, so the next game needs it again
 static bool recolor_pending;   // v8: an area owner / cell change waits for recolor_areas (stroke end, end of the edit frame)
 static bool ps_refresh;   // local379: set by the new-game hook for an edited entry; cleared at the first 세력선택 enter with a scene
 // Cursor cell: 18D750 (map frame) writes the raw cell under the mouse to scene +0x2F4B4 and the screen-filtered one to +0x2F4B0 (the ruler
 // screen may filter to base cells); the editor uses the raw one.
+#ifdef SEDIT_HARNESS
+static unsigned harness_hex=sedit::HexCount;
+#endif
 static unsigned hovered_hex() {
+#ifdef SEDIT_HARNESS
+    return harness_hex;
+#else
     Obj s=scene();if(!s)return sedit::HexCount;
     unsigned raw=dword(s,0x2F4B4);if(raw<sedit::HexCount)return raw;
     unsigned h=dword(s,0x2F4B0);
     return h<sedit::HexCount?h:sedit::HexCount;
+#endif
 }
 // Owner colours after a structural or home base edit: cell owners follow the areas (the start state the original rebuild derives),
 // then the original scenario-load refresh of 571B00: 18D8C0(scene, force) per force table entry and the owner redraw flags.
+namespace base_ext_hooks {   // the new gates of the running game (native_base_create.inl, included further down)
+namespace kept_blocks {static void sweep();static void edit_begin();static void edit_end();struct Edit {Edit() {edit_begin();} ~Edit() {edit_end();}};}   // baseid-48
+static void gates_follow(const sedit::World &w);
+static void mark_resettled(const std::vector<sedit::Op> &ops);
+static void gates_down(const sedit::World &w);
+static unsigned gates_up(const sedit::World &w,const std::vector<sedit::Op> &ops);
+static bool new_city(const sedit::World &w,unsigned n,unsigned home);
+static unsigned cities_now(const sedit::World &w,const std::vector<sedit::Op> &ops);
+}
 static void refresh_owners() {
     sedit::World w=game_world();
+    base_ext_hooks::gates_follow(w);   // edit session / start of a new game only: a new gate belongs to its home city's owner
     unsigned changed=sedit::recompute_owners(w);
     Obj s=scene();
     if(s) {
@@ -552,8 +626,10 @@ static void recolor_areas() {
     dword(s,0x31310)=0;
     for(unsigned i=0;i<501;++i)dword(s,0x30B3C+i*4)=0xFFFFFFFFu;
     fn<void(__fastcall *)(Obj)>(GA_18ACA0)(s);
-    if(recolor_logged<6) {++recolor_logged;editor_log("scenario_editor_recolor",recolor_logged,0);}
+    if(recolor_logged<12) {++recolor_logged;editor_log("scenario_editor_recolor",recolor_logged,0);}
 }
+// A new game / load starts on `moved` cells or on the original ones: the table is made again when this map or the last one had moved cells.
+static void expect_lines(bool moved) {if(moved || lines_moved)recolor_pending=true;lines_moved=moved;}
 static uint8_t area_home(unsigned hex) {   // home base of the cell's area (0 none)
     sedit::World w=game_world();uint8_t *h=sedit::hex_at(w,hex);if(!h)return 0;
     uint8_t *a=sedit::area_at(w,sedit::field<uint16_t>(h,sedit::off::HexArea));
@@ -609,9 +685,26 @@ static void flush() {   // game UI thread only (every player-state frame, and af
 static sedit::Counts apply_map_marked(const sedit::World &w,const sedit::EditSet &set) {
     reset_world();
     for(const sedit::Op &o:set.ops)if(o.kind==sedit::OpKind::Terrain)if(uint8_t *h=sedit::hex_at(w,o.a))note(o.a,sedit::field<uint8_t>(h,sedit::off::HexTerrain));
+    // 중심 옮기기: the cells around the centres before and after; the ones left as plain ground are drawn as that ground (a town / city
+    // ground cell is left to the original drawing and the model on it).
+    std::vector<unsigned> moved;
+    for(const sedit::Op &o:set.ops)if(o.kind==sedit::OpKind::AreaMove || o.kind==sedit::OpKind::AreaKind || o.kind==sedit::OpKind::GateTurn) {   // baseid-29: a new place and the walls a gate leaves too
+        if(uint8_t *a=sedit::area_at(w,o.a))for(unsigned h:sedit::hex_disc(sedit::field<uint16_t>(a,sedit::off::AreaCenter),1))moved.push_back(h);
+        if(o.kind==sedit::OpKind::AreaMove)for(unsigned h:sedit::hex_disc(o.b,1))moved.push_back(h);
+    } else if(o.kind==sedit::OpKind::AreaCreate)for(unsigned h:sedit::hex_disc(sedit::area_create_centre(o),1))moved.push_back(h);   // baseid-32: 지우기 puts the ground back
+    for(unsigned h:moved)if(uint8_t *x=sedit::hex_at(w,h))note(h,sedit::field<uint8_t>(x,sedit::off::HexTerrain));
     sedit::Counts c=sedit::apply_map(w,set,false);
+    std::vector<uint8_t> queued(sedit::HexCount,0);
     for(const sedit::Op &o:set.ops)if(o.kind==sedit::OpKind::Terrain)if(uint8_t *h=sedit::hex_at(w,o.a))
-        if(sedit::field<uint8_t>(h,sedit::off::HexTerrain)==o.b)queue(o.a,o.b,sedit::op_height(o));
+        if(sedit::field<uint8_t>(h,sedit::off::HexTerrain)==o.b) {queue(o.a,o.b,sedit::op_height(o));queued[o.a]=1;}
+    {
+        std::vector<uint8_t> done(queued);
+        for(unsigned h:moved)if(uint8_t *x=sedit::hex_at(w,h))if(!done[h]) {
+            const unsigned t=sedit::field<uint8_t>(x,sedit::off::HexTerrain);
+            done[h]=1;
+            if(t!=original[h] && sedit::paintable_terrain(t))queue(h,t,0);
+        }
+    }
     return c;
 }
 }
@@ -639,7 +732,11 @@ static bool write(const sedit::World &w,const sedit::Op &o) {
         const long long index=first?(t-first)/0x90:static_cast<long long>(o.a);
         *code=reinterpret_cast<EncodeFn>(vslot(t,0x40))(t,o.c&0xFF,sedit::tactic_code_key(o.b),index);
     }
+#ifdef SEDIT_HARNESS
+    const uint8_t back=t[plain];
+#else
     const uint8_t back=fn<GetFn>(getter(o.b))(t,static_cast<int>(o.b%2));
+#endif
     if(back!=static_cast<uint8_t>(o.c)) {
         memcpy(t+plain,old_plain,4);if(code)*code=old_code;
         editor_log("scenario_editor_tactic_refused",o.a|(o.b<<16),static_cast<unsigned>(back)|((o.c&0xFF)<<8)|(code?(1u<<16):0u));
@@ -688,7 +785,11 @@ static bool write(const sedit::World &w,const sedit::Op &o) {
     uint8_t *code=nullptr;uint8_t old_code=0;
     if(uint8_t *c=codes(f)) {code=c+ff.entry*4;old_code=*code;}
     if(!sedit::apply_formation_plain(w,o))return false;
+#ifdef SEDIT_HARNESS
+    const auto get=[&](uint8_t *x){return x[ff.offset];};
+#else
     const GetFn get=fn<GetFn>(getter(o.b));
+#endif
     bool ok=get(f)==o.c;unsigned tried=0;
     for(unsigned v=0;!ok && code && v<256;++v) {*code=static_cast<uint8_t>(v);++tried;ok=get(f)==o.c;}
     if(!ok) {
@@ -710,7 +811,13 @@ namespace caps {
 static const char *const CapOwner="scenario_editor_caps";
 static int handles[sedit::FormationFields];
 static uint8_t expect[sedit::FormationFields][10],patch[sedit::FormationFields][10];
+#ifdef SEDIT_HARNESS
+static bool asked;
+#endif
 static void install() {
+#ifdef SEDIT_HARNESS
+    asked=true;
+#endif
     static const unsigned at[sedit::FormationFields]={0x66,0x67,0x67,0x67,0x67};
     if(!layout || !layout->hook_bytes)return;
     for(unsigned k=0;k<sedit::FormationFields;++k) {
@@ -722,7 +829,7 @@ static void install() {
 }
 static bool raised() {
 #ifdef SEDIT_HARNESS
-    return true;
+    return asked && harness_hooks;
 #else
     if(!layout)return false;
     for(int h:handles)if(h<=0 || layout->hook_state(h)!=LAYOUT_STATE_INSTALLED)return false;
@@ -783,7 +890,7 @@ static bool write_field(uint8_t *g,unsigned f,unsigned v) {
 }
 static void refresh_desc(const sedit::World &w,unsigned id) {
     uint8_t *g=sedit::geo_at(w,id);const Original *o=original(w,id);if(!g || !o)return;
-    bool same=memcmp(g+sedit::GeoName,o->name,sizeof(o->name))==0 && g[sedit::GeoIcon]==o->icon && read(g,0)==o->need;
+    bool same=memcmp(g+sedit::GeoName,o->name,sizeof(o->name))==0 && g[sedit::GeoIcon]==o->icon;   // the text does not name the 필요 도시 수
     for(unsigned k=0;k<2;++k)same=same && read(g,1+k)==o->kind[k] && read(g,3+k)==o->value[k];
     if(same) {memcpy(g+sedit::GeoDesc,o->desc,sizeof(o->desc));return;}
     const std::wstring s=sedit::names::geo_description(read(g,1),static_cast<int>(read(g,3)),read(g,2),static_cast<int>(read(g,4)),sedit::GeoDescChars);
@@ -873,7 +980,7 @@ static int32_t *cell(unsigned i) {
 static int ready=-1;   // -1 not checked, 0 no, 1 yes (all ten resolved, 4-byte aligned, on a writable page)
 static bool available() {
 #ifdef SEDIT_HARNESS
-    return true;
+    return harness_hooks;
 #else
     if(ready<0) {
         ready=1;
@@ -909,11 +1016,12 @@ static bool write(const sedit::Op &o) {
 // ---- v9 colour slots (user 2026-12-04 「세력색은 내가 그 RGB값? 뭐그런걸로 입력해서 설정할 수 없나 기존 세력색말고도 자유롭게」): the
 // original UI colour table (32E4A0 reads it, 62 u32, GA_1A29590) and map colour table (32EED0, GA_1A29690) in the EXE .data, which the game
 // only reads (32E4A0 / 32EED0 put the low three bytes through the gamma table 2780F70 and keep the top byte). A table is used only when its
-// entry 60 is white (FFFFFFFF) and entry 0 is opaque in one byte order: RRGGBBAA (low byte FF) or AARRGGBB (top byte FF); the first check
+// entry 60 is white (FFFFFFFF) and entry 0 is opaque in one byte order: RRGGBBAA (low byte FF, the file) or AABBGGRR (top byte FF: 331BF0 turns every value round at the game's start); the first check
 // logs what it saw. Common data like the perks (fixdefs, Plain): written after every load of an edited game, the original put back for any
 // other. The map shows a slot through the scene palette 18D8C0 fills per force, so the DLL runs that refresh after a colour change.
 namespace palette {
-enum Format:int {Unchecked=-1,Unusable=0,Rgba=1,Argb=2};
+enum Format:int {Unchecked=-1,Unusable=0,Rgba=1,Abgr=2};
+constexpr uint32_t swap_rb(uint32_t v) {return ((v&0xFFu)<<16)|(v&0xFF00u)|((v>>16)&0xFFu);}   // red is the lowest byte of Abgr (seen on the map: FFE82828 is blue)
 static uint32_t *table(bool map) {
 #ifdef SEDIT_HARNESS
     static uint32_t fake[2][64];static bool init;
@@ -935,14 +1043,14 @@ static int check(bool map) {
        (mbi.Protect&(PAGE_READWRITE|PAGE_WRITECOPY|PAGE_EXECUTE_READWRITE|PAGE_EXECUTE_WRITECOPY)) && t[60]==0xFFFFFFFFu) {
         const uint32_t e=t[0];
         if((e&0xFFu)==0xFFu && (e>>24)!=0xFFu)f=Rgba;
-        else if((e>>24)==0xFFu && (e&0xFFu)!=0xFFu)f=Argb;
+        else if((e>>24)==0xFFu && (e&0xFFu)!=0xFFu)f=Abgr;
     }
     editor_log("scenario_editor_palette_ready",static_cast<unsigned>(f)|(map?0x10u:0u),t?t[0]:0u);
     return f;
 }
 static bool available() {return check(false)>Unusable;}   // the UI table decides; the map table follows when it is usable too
-static uint32_t rgb_of(bool map,uint32_t v) {return format[map?1:0]==Rgba?v>>8:v&0xFFFFFFu;}
-static uint32_t pack(bool map,uint32_t rgb,uint32_t old) {return format[map?1:0]==Rgba?((rgb&0xFFFFFFu)<<8)|(old&0xFFu):(old&0xFF000000u)|(rgb&0xFFFFFFu);}
+static uint32_t rgb_of(bool map,uint32_t v) {return format[map?1:0]==Rgba?v>>8:swap_rb(v);}
+static uint32_t pack(bool map,uint32_t rgb,uint32_t old) {return format[map?1:0]==Rgba?((rgb&0xFFFFFFu)<<8)|(old&0xFFu):(old&0xFF000000u)|swap_rb(rgb);}
 static uint32_t read(unsigned slot) {return available() && slot<sedit::ColorSlots?rgb_of(false,table(false)[slot]):0u;}
 static uint32_t originals[2][sedit::ColorSlots];
 static bool have;
@@ -989,9 +1097,10 @@ static const int32_t *constant(unsigned id) {
 #endif
 }
 static bool constants() {return constant(GA_1A4D268) && constant(GA_27D56EC) && constant(GA_1A4D2A0) && constant(GA_1A4D2AC);}
+static bool asked;   // the hooks were registered (the writers hold the edit lock)
 static bool hooked() {
 #ifdef SEDIT_HARNESS
-    return true;
+    return asked && harness_hooks;   // as in the game: nothing stands before install()
 #else
     if(!layout)return false;
     for(int h:handles) {if(h<=0)return false;const int s=layout->hook_state(h);if(s!=LAYOUT_STATE_INSTALLED && s!=LAYOUT_STATE_CHAINED)return false;}
@@ -1005,7 +1114,6 @@ static void reset() {InterlockedExchange(&active,0);memset(has,0,sizeof(has));me
 static void clear(unsigned cls,unsigned f) {if(cls<=sedit::CapClasses && f<sedit::CapFields)has[cls][f]=0;}   // undo of a first cap op
 static uint32_t read(unsigned cls,unsigned f) {return sedit::cap_cell_on(cls,f) && has[cls][f]?static_cast<uint32_t>(value[cls][f]):sedit::cap_original(cls,f);}
 static unsigned logged;
-static bool asked;   // the hooks were registered (the writers hold the edit lock)
 static void install();
 static bool write(const sedit::Op &o) {
     if(!sedit::op_valid(o) || !sedit::cap_cell_on(o.a,o.b))return false;
@@ -1020,7 +1128,7 @@ static volatile LONG adjusted;
 static void adjust(Obj base,int *gold,int *food,int *troops,unsigned *dur) {
     if(!base || !gold || !food || !troops || !dur || !valid_object(base))return;
     const unsigned no=sedit::field<uint16_t>(base,0x4E);
-    if(no<sedit::FirstGate) {
+    if(sedit::city_number(no)) {
         const bool tribe=fn<int(__fastcall *)(Obj)>(GA_234950)(base)!=0;
         const unsigned size=sedit::field<uint8_t>(base,0xB8),cls=tribe?sedit::CapClassTribe:size;
         if(cls<1 || cls>sedit::CapClassTribe)return;
@@ -1048,7 +1156,11 @@ template<int K> static void __fastcall hook(Obj base,int *gold,int *food,int *tr
     next_cap[K](base,gold,food,troops,dur);
     if(InterlockedCompareExchange(&active,0,0))adjust(base,gold,food,troops,dur);
 }
+static bool refused() {return asked && !hooked();}   // asked for and not got: another mod stands there
 static void install() {
+#ifdef SEDIT_HARNESS
+    asked=true;
+#else
     if(asked || !layout || !GA(GA_269760) || !GA(GA_234950))return;
     asked=true;
     static const unsigned sites[4]={GA_22E18D,GA_22FEFD,GA_22FF6D,GA_22FFDD};
@@ -1060,6 +1172,7 @@ static void install() {
     }
     unsigned bits=0;for(unsigned k=0;k<4;++k)bits|=(static_cast<unsigned>(handles[k]>0?layout->hook_state(handles[k]):7)&7u)<<(3*k);
     editor_log("scenario_editor_limits_installed",hooked()?1u:0u,bits);
+#endif
 }
 }
 // ---- v12 관직 효과 (user 2026-12-05 「관직 효과」 → 「개성은 시나리오 편집기에서 개성 리스트에서 부여할 수 있었으면해」): PostTrait ops make a
@@ -1089,9 +1202,12 @@ static volatile LONG deputy;   // s66: SAN14_Deputy.dll is loaded (looked up whe
 static int handles[2];
 static Obj relay;
 static const uint8_t kEntry[5]={0x48,0x89,0x5C,0x24,0x08};
+#ifdef SEDIT_HARNESS
+static bool asked;
+#endif
 static bool hooked() {
 #ifdef SEDIT_HARNESS
-    return true;
+    return asked && harness_hooks;
 #else
     if(!layout)return false;
     for(int h:handles) {if(h<=0)return false;const int s=layout->hook_state(h);if(s!=LAYOUT_STATE_INSTALLED && s!=LAYOUT_STATE_CHAINED)return false;}
@@ -1185,7 +1301,9 @@ static Obj allocate_near() {   // the E9 at the entries needs the relay within +
 }
 #endif
 static void install() {
-#ifndef SEDIT_HARNESS
+#ifdef SEDIT_HARNESS
+    asked=true;
+#else
     const unsigned at=GA(GA_232030),has=GA(GA_2346A0);
     if(!layout || !at || !has || !GA(GA_2320AA) || memcmp(image+at,kEntry,5) || memcmp(image+has,kEntry,5))return;
     relay=allocate_near();if(!relay)return;
@@ -1302,9 +1420,11 @@ static void gate_caps_check(const sedit::EditSet &set,unsigned stage) {
 // v6: formation stats (plain bytes + vector) and the area adjacency lists (+0x56 slots, +0x66 mask) of the areas the cell moves changed,
 // put back only while the area table still holds that area object.
 namespace fixdefs {
-enum Kind:unsigned {Plain=0,TacticCodes,FormationCodes,AreaLinks,GeoCodes,AreaPlain,PostCodes};   // v12 PostCodes: 관직 수치 vector   // v9 AreaPlain: 건설 상한 (owner = the area object)
+enum Kind:unsigned {Plain=0,TacticCodes,FormationCodes,AreaLinks,GeoCodes,AreaPlain,PostCodes,BaseLinked};   // BaseLinked: baseid-38 neighbours and 주 of a base
+     // v12 PostCodes: 관직 수치 vector   // v9 AreaPlain: 건설 상한 (owner = the area object)
 struct Saved {uint8_t *owner,*at;std::vector<uint8_t> bytes;Kind kind;unsigned id;};
 static std::vector<Saved> saved;
+static unsigned geo_wanted[sedit::MaxGeo+1],geo_told[sedit::MaxGeo+1];   // baseid-105: 0 = the original number; told = what the status line has said
 static void note(uint8_t *owner,uint8_t *at,unsigned len,Kind kind,unsigned id=0) {
     for(const Saved &s:saved)if(s.at==at)return;
     saved.push_back({owner,at,std::vector<uint8_t>(at,at+len),kind,id});
@@ -1334,7 +1454,11 @@ static void note_op(const sedit::World &w,const sedit::Op &o) {
         if(uint8_t *e=sedit::entry(w,sedit::PostTable,o.a)) {note(e,e+sedit::PostTroops,sedit::PostStats+4-sedit::PostTroops,Plain);if(uint8_t *c=postdefs::codes(e))note(e,c,0x14,PostCodes);}
     } else if(o.kind==sedit::OpKind::AreaFieldSet && sedit::area_field_info(o.b).common) {   // v9 건설 상한, v12 상업·농업·병영 기준
         const sedit::AreaFieldInfo i=sedit::area_field_info(o.b);
-        if(uint8_t *ar=sedit::area_at(w,o.a))note(ar,ar+i.offset,i.width,AreaPlain,o.a);
+        if(uint8_t *ar=i.mask?nullptr:sedit::area_at(w,o.a))note(ar,ar+i.offset,i.width,AreaPlain,o.a);   // baseid-98: a bit of the save's own byte is not put back
+    }
+    else if(o.kind==sedit::OpKind::PlaceName && sedit::place_name_valid(o)) {   // baseid-18: name and reading (common data)
+        if(uint8_t *p=sedit::place_owner(w,o.a))
+            note(p,p+sedit::place_name_at(o.a),sedit::place_name_bytes(o.a),sedit::place_is_base(o.a)?Plain:AreaPlain,sedit::place_is_base(o.a)?0u:sedit::place_id(o.a));
     }
 }
 static bool write_op(const sedit::World &w,const sedit::Op &o) {
@@ -1348,6 +1472,9 @@ static bool write_op(const sedit::World &w,const sedit::Op &o) {
     if(o.kind==sedit::OpKind::PostTrait || o.kind==sedit::OpKind::TreasureTrait)return posts::write(o);   // ui1210-36: + 명품 개성
     if(o.kind==sedit::OpKind::PostSet)return postdefs::write(w,o);   // v12   // v12: a table, posts::reset at every new game / load
     if(o.kind==sedit::OpKind::AreaFieldSet)return sedit::area_field_info(o.b).common && sedit::apply_area_field(w,o);
+    if(o.kind==sedit::OpKind::PlaceName)return sedit::apply_place_name(w,o);
+    if(o.kind==sedit::OpKind::AreaLink)return sedit::area_at(w,o.a&0xFFFFu) && sedit::area_at(w,o.a>>16);   // written by apply_links, all of them at once
+    if(o.kind==sedit::OpKind::CityProvince)return sedit::base_slot(w,o.a) && sedit::state_at(w,o.c);   // written by apply_base_links, in the order of the edits
     return sedit::apply_trait_def(w,o);
 }
 static bool still_owned(const Saved &s) {
@@ -1355,13 +1482,14 @@ static bool still_owned(const Saved &s) {
     if(s.kind==FormationCodes)return formations::codes(s.owner)==s.at;
     if(s.kind==GeoCodes)return geo::codes(s.owner)==s.at;
     if(s.kind==PostCodes)return postdefs::codes(s.owner)==s.at;
-    if(s.kind==AreaLinks || s.kind==AreaPlain)return sedit::area_at(game_world(),s.id)==s.owner;
+    if(s.kind==AreaLinks || s.kind==AreaPlain)return sedit::area_slot(game_world(),s.id)==s.owner;
     return true;
 }
 static unsigned restore() {
     unsigned n=0;
     for(const Saved &s:saved)if(still_owned(s)) {memcpy(s.at,s.bytes.data(),s.bytes.size());++n;}
     saved.clear();
+    memset(geo_wanted,0,sizeof(geo_wanted));memset(geo_told,0,sizeof(geo_told));
     geo::reset();formations::reset();perks::reset();palette::reset();   // v7/v8/v9: the originals are read again from the restored objects
     limits::reset();   // v9: the caps hook passes the original outputs until an edited game writes its cap ops again
     posts::reset();   // v12: no post trait until an edited game writes its PostTrait ops again
@@ -1371,9 +1499,9 @@ static unsigned restore() {
 // come from the HexArea ops (c).
 static unsigned links_logged;
 static unsigned apply_links(const sedit::World &w,const sedit::EditSet &set) {
-    if(!sedit::moves_cells(set))return 0;
     std::vector<sedit::Adjacency> adj;std::vector<uint8_t> changed;unsigned dropped=0;
-    const unsigned n=sedit::compute_adjacency(w,set,adj,changed,&dropped);
+    if(!sedit::moves_cells(set) && !sedit::has_links(set))return 0;
+    const unsigned n=sedit::compute_links(w,set,adj,changed,&dropped);
     for(unsigned a=1;a<=sedit::MaxArea && n;++a)if(changed[a])if(uint8_t *ar=sedit::area_at(w,a)) {
         note(ar,ar+sedit::off::AreaAdjacent,sedit::off::AreaAdjMask+1-sedit::off::AreaAdjacent,AreaLinks,a);
         sedit::write_adjacency(w,a,adj[a]);
@@ -1381,9 +1509,54 @@ static unsigned apply_links(const sedit::World &w,const sedit::EditSet &set) {
     if(links_logged<16 && (n || dropped)) {++links_logged;editor_log("scenario_editor_adjacency",n,dropped);}
     return n;
 }
+// baseid-105: 필요 도시 수 of every 지역이점 the player did not set himself, in the share of the original map. Runs on the original 주 bytes (restore first).
+static void fit_geo(const sedit::World &w,const sedit::EditSet &set) {
+    const std::vector<sedit::GeoFit> fit=sedit::geo_fit(w,set.ops);unsigned n=0;
+    for(unsigned id=1;id<=sedit::MaxGeo;++id)if(uint8_t *g=sedit::geo_at(w,id)) {
+        const geo::Original *o=geo::original(w,id);if(!o)continue;
+        geo_wanted[id]=sedit::geo_fit_need(o->need,fit[id].was,fit[id].now);
+        if(sedit::geo_need_chosen(set.ops,id) || geo::read(g,0)==geo_wanted[id])continue;
+        if(write_op(w,sedit::Op{sedit::OpKind::GeoDef,id,sedit::GeoFieldNeed,geo_wanted[id]})) {++n;editor_log("scenario_editor_geo_fit",id|(geo_wanted[id]<<8),fit[id].was|(fit[id].now<<8));}
+    }
+    if(n)editor_log("scenario_editor_geo_fitted",n,0);
+}
+static std::wstring geo_news(const sedit::World &w,const sedit::EditSet &set) {   // for the status line: what changed since it was last asked
+    std::wstring out;
+    for(unsigned id=1;id<=sedit::MaxGeo;++id)if(const geo::Original *o=geo::original(w,id)) {
+        const unsigned now=geo_wanted[id]?geo_wanted[id]:o->need,was=geo_told[id]?geo_told[id]:o->need;geo_told[id]=now;
+        if(now==was || sedit::geo_need_chosen(set.ops,id))continue;
+        const std::wstring state=sedit::state_name(w,sedit::state_with(w,id));
+        out+=L" "+state+L" 지역이점 조건은 성 "+std::to_wstring(sedit::geo_city_count(w,id))+L"곳 중 "+std::to_wstring(now)+L"곳으로 맞췄습니다.";
+    }
+    return out;
+}
+// baseid-38: the neighbour lists of the bases (+0x58) without the voided ones and with the new cities, and a new city's 주 (+0xCE): common data.
+static void apply_base_links(const sedit::World &w,const sedit::EditSet &set) {
+    fit_geo(w,set);   // before a new city gets its 주
+    for(const sedit::Op &o:set.ops) {   // the 주 of the cities, in the order of the edits: a new one takes that of the city whose land it is on, then what was chosen
+        const bool made=o.kind==sedit::OpKind::BaseFound;if(!made && o.kind!=sedit::OpKind::CityProvince)continue;
+        uint8_t *c=sedit::base_slot(w,o.a),*home=made?sedit::base_slot(w,o.b):nullptr;if(!c || (made && !home))continue;
+        note(c,c+sedit::CityState,1,BaseLinked);c[sedit::CityState]=made?home[sedit::CityState]:static_cast<uint8_t>(o.c);
+    }
+    if(!sedit::links_bases(set.ops))return;
+    const std::vector<sedit::BaseLinks> l=sedit::compute_base_links(w,set.ops);unsigned n=0;
+    for(unsigned b=1;b<=sedit::LastCity;b=sedit::next_base(b))if(uint8_t *o=sedit::base_slot(w,b))if(memcmp(o+sedit::BaseAdjacent,l[b].to,sedit::BaseLinkMax)) {
+        note(o,o+sedit::BaseAdjacent,sedit::BaseLinkMax,BaseLinked);memcpy(o+sedit::BaseAdjacent,l[b].to,sedit::BaseLinkMax);++n;
+    }
+    static unsigned logged;const bool log=logged<24;if(log)++logged;
+    // baseid-61: a new gate's own list. Nothing to put back: the object is ours and goes with the game.
+    unsigned gates=0;
+    for(const sedit::Op &o:set.ops)if(o.kind==sedit::OpKind::BaseCreate) {
+        const unsigned g=sedit::new_base(o);uint8_t *at=sedit::base_at(w,g);if(!at || g>sedit::LastNewGate)continue;
+        const uint8_t *to=l[g].to;memcpy(at+sedit::BaseAdjacent,to,sedit::BaseLinkMax);++gates;
+        unsigned count=0;while(count<sedit::BaseLinkMax && to[count])++count;
+        if(log)editor_log("scenario_editor_gate_links",g|(count<<8),to[0]|(to[1]<<8)|(to[2]<<16)|(static_cast<unsigned>(to[3])<<24));   // gate | neighbours << 8, the first four
+    }
+    if(log)editor_log("scenario_editor_base_links",n,gates);
+}
 static void restore_links() {   // edit session: back to the original lists before computing again
     for(size_t i=0;i<saved.size();) {
-        if(saved[i].kind!=AreaLinks) {++i;continue;}
+        if(saved[i].kind!=AreaLinks && saved[i].kind!=BaseLinked) {++i;continue;}
         if(still_owned(saved[i]))memcpy(saved[i].at,saved[i].bytes.data(),saved[i].bytes.size());
         saved.erase(saved.begin()+static_cast<long long>(i));
     }
@@ -1406,7 +1579,16 @@ static unsigned apply_descs(const sedit::World &w,const sedit::EditSet &set) {
 static sedit::Counts apply(const sedit::World &w,const sedit::EditSet &set) {
     sedit::Counts c;
     for(const sedit::Op &o:set.ops)if(sedit::load_level(o)) {if(write_op(w,o))++c.applied;else ++c.refused;}
+#ifndef NO_RUNTIME_LOG
+    LARGE_INTEGER t0{},t1{},hz{};QueryPerformanceCounter(&t0);
+#endif
     apply_links(w,set);
+    apply_base_links(w,set);memcpy(geo_told,geo_wanted,sizeof(geo_told));
+#ifndef NO_RUNTIME_LOG
+    // What the neighbour tables cost at a start / load of an edited game (user 2026-12-18 「불러올때마다 계산하면 … 비용이 클까봐」): microseconds, ops.
+    if(QueryPerformanceCounter(&t1) && QueryPerformanceFrequency(&hz) && hz.QuadPart && !set.ops.empty())
+        editor_log("scenario_editor_links_us",static_cast<unsigned>((t1.QuadPart-t0.QuadPart)*1000000/hz.QuadPart),static_cast<unsigned>(set.ops.size()));
+#endif
     if(const unsigned d=apply_descs(w,set))editor_log("scenario_editor_trait_desc",d,0);
     return c;
 }
@@ -1416,6 +1598,54 @@ static void refresh_links() {
     sedit::World w=game_world();
     fixdefs::restore_links();
     fixdefs::apply_links(w,edit::current);
+    fixdefs::apply_base_links(w,edit::current);
+}
+// ---- 지역 추가 (area_ext_model.h; docs/AREA_EXT.md). In the new game / load hooks after the originals are back
+// and before every other op, so the area is in use for the ops and for the original rebuild 331FE0 (area list, owners, labels).
+namespace area_ext {
+static std::vector<unsigned> made;   // of the game in memory, for the log lines
+static bool state_due;
+static void create(const sedit::World &w,const sedit::EditSet &set,bool new_game) {
+    for(const sedit::Op &o:set.ops)if(o.kind==sedit::OpKind::AreaCreate) {
+        const unsigned why=sedit::area_prepare_check(w,o);
+        if(!why) {
+            uint8_t *a=sedit::area_slot(w,o.a);
+            for(const sedit::AreaBytes &b:sedit::area_create_bytes())fixdefs::note(a,a+b.at,b.width,fixdefs::AreaPlain,o.a);
+            sedit::area_prepare(w,o,new_game);made.push_back(o.a);   // its centre cell when the op's turn comes among the map ops
+        }
+        editor_log("scenario_editor_area_create",o.a|(why<<16)|(new_game?1u<<24:0u),sedit::area_create_centre(o)|(sedit::area_create_terrain(o)<<16));
+    }
+    state_due=!made.empty();
+    if(state_due)clear_cost_cache();   // area pair costs of the game before: the original clears them only once, at its start (C11E0 <- 153150)
+}
+static void reset() {if(!made.empty())clear_cost_cache();made.clear();state_due=false;}
+// 중심 옮기기 (baseid-17): the centre cell +0x3A is common data; keep the original before the map ops move it.
+static void note_moves(const sedit::World &w,const sedit::EditSet &set) {
+    unsigned n=0;
+    for(const sedit::Op &o:set.ops)if(uint8_t *a=sedit::area_at(w,o.a)) {
+        if(o.kind==sedit::OpKind::AreaMove) {fixdefs::note(a,a+sedit::off::AreaCenter,2,fixdefs::AreaPlain,o.a);++n;}
+        if(o.kind==sedit::OpKind::AreaVoid) {fixdefs::note(a,a+sedit::off::AreaInitBase,1,fixdefs::AreaPlain,o.a);++n;}   // baseid-38
+        if(o.kind==sedit::OpKind::GateTurn || o.kind==sedit::OpKind::GateAngle) {fixdefs::note(a,a+sedit::AreaDirection,2,fixdefs::AreaPlain,o.a);++n;}
+    }
+    if(n) {clear_cost_cache();editor_log("scenario_editor_area_moves",n,0);}
+}
+#ifndef NO_RUNTIME_LOG
+// At the first player screen after a new game / load: what the original rebuild made of the new areas.
+static void log_state() {
+    if(!state_due)return;
+    state_due=false;
+    const sedit::World w=game_world();
+    for(unsigned n:made) {
+        uint8_t *a=sedit::area_at(w,n);
+        if(!a) {editor_log("scenario_editor_area_lost",n,0);continue;}
+        unsigned cells=0;for(unsigned h=0;h<sedit::HexCount;++h)if(uint8_t *x=sedit::hex_at(w,h))if(sedit::field<uint16_t>(x,sedit::off::HexArea)==n)++cells;
+        unsigned near_n=0;for(unsigned i=0;i<8;++i)if(sedit::field<uint16_t>(a,sedit::off::AreaAdjacent+i*2))++near_n;
+        // owner (+0x78) | home << 8 | neighbours << 16 | 3D object made << 24; cells counted | cells the game counts (+0x76) << 16
+        editor_log("scenario_editor_area_state",a[0x78]|(a[sedit::off::AreaHomeBase]<<8)|(near_n<<16)|(pointer(a,0x80)?1u<<24:0u),cells|(static_cast<unsigned>(sedit::field<uint16_t>(a,sedit::off::AreaTiles))<<16));
+        editor_log("scenario_editor_area_values",n|(sedit::area_loose_cells(w,n)<<16),sedit::field<uint16_t>(a,sedit::off::AreaPopulation)|(static_cast<unsigned>(a[sedit::off::AreaSecurity])<<16));
+    }
+}
+#endif
 }
 // ---- v8 검증 (개발판 전용; user 2026-12-03 「코드로 정확히 검증할 수 있나?」 → 「진행중 무결성 검사는 배포판에선 빼고 우리 개발판에서만
 // 켜고 꺼서 확인」). Switch: [groups] diagnostics and [diagnostics] scenario_editor_verify in 기능설정.ini, read at every new game / load.
@@ -1590,7 +1820,7 @@ static void begin_stroke() {
 static void end_stroke() {
     if(edit::stroke_open && !edit::undo.empty() && edit::undo.back().cells.empty() && !edit::undo.back().shot)edit::undo.pop_back();
     edit::stroke_open=false;
-    if(recolor_pending)recolor_areas();
+    if(recolor_pending) {lines_moved=true;recolor_areas();}
 }
 static bool paint(unsigned hex,bool terrain,unsigned value,unsigned radius) {
     begin_stroke();
@@ -1632,12 +1862,22 @@ static unsigned paint_ops(const std::vector<sedit::Op> &ops,unsigned &refused) {
     end_stroke();
     return done;
 }
+// baseid-35: a new gate with officers in it does not go away or to another force's city (되돌리기 of those steps keeps the map only).
+static bool gate_held(const sedit::World &w,unsigned gate) {
+    if(!sedit::gate_people(w,gate))return false;
+    session::say(L"이 관문에 무장이 있습니다. 무장을 먼저 다른 거점으로 옮기세요.");return true;
+}
 static bool live_area_base(unsigned area,unsigned base) {
     sedit::World w=game_world();uint8_t *a=sedit::area_at(w,area);
     if(!a || !sedit::base_at(w,base))return false;
+    if(const unsigned gate=sedit::gate_number_of(edit::current.ops,area))if(sedit::base_force(w,gate)!=sedit::base_force(w,base) && gate_held(w,gate))return false;
     const uint32_t old=sedit::field<uint8_t>(a,sedit::off::AreaHomeBase)|(static_cast<uint32_t>(sedit::field<uint8_t>(a,sedit::off::AreaInitBase))<<8);   // local378: undo restores +0x35 (low byte) and +0x34
-    if((old&0xFFu)==base && (old>>8)==base)return true;
-    const sedit::Op op{sedit::OpKind::AreaBase,area,base,0};
+    {const sedit::Op *was=edit::current.find(sedit::OpKind::AreaBase,area);   // baseid-115: 그대로 두기 is a choice too, kept in the file
+     if((old&0xFFu)==base && (old>>8)==base && was && was->b==base && was->c)return true;}
+    // baseid-95: an original gate that somebody holds stands on that force's land (the original moves the land with the gate)
+    for(unsigned g=sedit::FirstGate;g<=sedit::MaxBase;++g)if(sedit::gate_area(w,g)==area && sedit::base_force(w,g) && sedit::base_force(w,g)!=sedit::base_force(w,base)) {
+        session::say(L"이 지역에는 다른 세력의 관문이 있습니다. 관문의 주인을 먼저 바꾸세요.");return false;}
+    const sedit::Op op=sedit::area_home_op(area,base,true);
     const sedit::Op *prev=edit::current.find(op.kind,area);
     end_stroke();
     edit::Undo u;u.cells.push_back({op.kind,area,old,prev!=nullptr,prev?*prev:sedit::Op{}});
@@ -1646,6 +1886,26 @@ static bool live_area_base(unsigned area,unsigned base) {
     refresh_owners();
     sync_corps_runtime(1);
     return true;
+}
+// baseid-115: the home cities of several areas, named by the player in one 되돌리기. An area another force's gate stands on stays (as live_area_base refuses it).
+static unsigned live_area_homes(const std::vector<std::pair<unsigned,unsigned>> &homes) {
+    const sedit::World w=game_world();end_stroke();edit::Undo u;
+    for(const auto &h:homes) {
+        uint8_t *a=sedit::area_at(w,h.first);if(!a || !sedit::base_at(w,h.second))continue;
+        bool held=false;const unsigned to=sedit::base_force(w,h.second),made=sedit::gate_number_of(edit::current.ops,h.first);
+        for(unsigned g=sedit::FirstGate;g<=sedit::MaxBase;++g)held=held || (sedit::gate_area(w,g)==h.first && sedit::base_force(w,g) && sedit::base_force(w,g)!=to);
+        if(held || (made && sedit::base_force(w,made)!=to && sedit::gate_people(w,made)))continue;
+        const uint32_t old=sedit::field<uint8_t>(a,sedit::off::AreaHomeBase)|(static_cast<uint32_t>(sedit::field<uint8_t>(a,sedit::off::AreaInitBase))<<8);
+        const sedit::Op op=sedit::area_home_op(h.first,h.second,true);const sedit::Op *prev=edit::current.find(op.kind,op.a);
+        const edit::UndoCell cell{op.kind,h.first,old,prev!=nullptr,prev?*prev:sedit::Op{}};
+        if(!sedit::apply_map_op(w,op,true))continue;
+        u.cells.push_back(cell);edit::current.put(op);
+    }
+    const unsigned n=static_cast<unsigned>(u.cells.size());if(!n)return 0;
+    edit::undo.push_back(std::move(u));++edit::dirty;
+    refresh_owners();sync_corps_runtime(1);
+    editor_log("scenario_editor_area_homes",n,static_cast<unsigned>(homes.size()));
+    return n;
 }
 // Structural ops (v5: one or more in one undo step, e.g. 군주 이동 + 빈 성으로). All or nothing: a refused op restores the snapshot.
 static bool live_structure_ops(const std::vector<sedit::Op> &ops) {
@@ -1664,6 +1924,7 @@ static bool live_structure_ops(const std::vector<sedit::Op> &ops) {
         edit::current.put(op);
         editor_log("scenario_editor_edit",static_cast<unsigned>(op.kind),op.a|(op.b<<16));
     }
+    sedit::settle_choices(w,edit::current.ops);   // baseid-130
     u.ops_added=edit::current.ops.size()-u.ops_before;
     edit::undo.push_back(std::move(u));++edit::dirty;
     if(edit::undo.size()>150)edit::undo.erase(edit::undo.begin());
@@ -1700,6 +1961,617 @@ static bool live_keyed(const std::vector<sedit::Op> &ops,const std::vector<Piece
     static unsigned logged;if(logged<40) {++logged;editor_log("scenario_editor_keyed",static_cast<unsigned>(ops[0].kind)|(static_cast<unsigned>(ops.size())<<8),ops[0].a|(ops[0].b<<16));}
     return true;
 }
+// The city / gate whose centre area this is (its map flag carries the base's name), 0 for a town / port / empty area.
+static unsigned area_place_base(const sedit::World &w,unsigned area) {
+    uint8_t *a=sedit::area_at(w,area);if(!a)return 0;
+    const unsigned c=sedit::field<uint16_t>(a,sedit::off::AreaCenter);uint8_t *h=sedit::hex_at(w,c);if(!h)return 0;
+    const unsigned t=sedit::field<uint8_t>(h,sedit::off::HexTerrain);
+    if(t!=sedit::TerrainCity && t!=sedit::TerrainGate)return 0;
+    const unsigned b=sedit::building_on(w,c);
+    return b>=1 && b<=sedit::LastNewBase && sedit::base_at(w,b)?b:0u;
+}
+// ---- baseid-22 (user 2026-12-18 「일단 이름도 실시간으로 안바뀌고 모델링도 안움직이고 이래선 바뀌었는지 알길이 없잖아 … 실시간으로 옮기는
+// 방법 찾아봐」, 「추천안대로」): one place's 3D object made again now, the way the original makes the whole map after a load (3314D0 binds
+// object by object after the clear 333B40 let them go: 22A320 / 22A360 / 22A2A0 then 225860 / 2258C0 / 225790; the bind reads the building
+// cell 22F190 and, for a gate, the angle area +0x70; a city's flag with its name is drawn by that object, 1CC560). The 3D manager makes and
+// drops facility and unit objects the same way during play (225920 / 22A3A0, 225830 / 22A2E0). Game UI thread, with the map screen up
+// (the bind places through it, 189A40). The area centre table of 18B100 (571B00 fills it once per load) is computed again too.
+// docs/BASE_EXT_CREATE.md 9-1.
+namespace models {
+static bool ready() {return image && GA(GA_21462A8) && pointer(image,GA(GA_21462A8)) && scene();}
+static void positions() {
+    if(!image || !GA(GA_EEB0) || !GA(GA_18B100))return;
+    Obj t=fn<Obj(__fastcall *)()>(GA_EEB0)();
+    if(t)fn<unsigned long long(__fastcall *)(Obj)>(GA_18B100)(t);
+}
+// What the area's centre shows: its city / gate, or (a town / port) the area's own object.
+static void place(const sedit::World &w,unsigned area) {
+    if(!ready() || !GA(GA_225860) || !GA(GA_2258C0) || !GA(GA_225790) || !GA(GA_22A320) || !GA(GA_22A360) || !GA(GA_22A2A0))return;
+    uint8_t *a=sedit::area_at(w,area);if(!a)return;
+    const unsigned b=area_place_base(w,area);
+    uint8_t *o=b?sedit::base_at(w,b):a;
+    const unsigned at=!b?0x80u:sedit::city_number(b)?0x158u:0xB8u;   // the object pointer the bind keeps (225790 / 225860 / 2258C0)
+    const bool had=pointer(o,at)!=nullptr;
+    if(!b) {fn<void(__fastcall *)(Obj)>(GA_22A2A0)(o);fn<void(__fastcall *)(Obj)>(GA_225790)(o);}
+    else if(sedit::city_number(b)) {fn<void(__fastcall *)(Obj)>(GA_22A320)(o);fn<void(__fastcall *)(Obj)>(GA_225860)(o);}
+    else {fn<void(__fastcall *)(Obj)>(GA_22A360)(o);fn<void(__fastcall *)(Obj)>(GA_2258C0)(o);}
+    positions();
+    const bool has=pointer(o,at)!=nullptr;
+    editor_log("scenario_editor_model_rebind",area|(b<<16),(had?1u:0u)|(has?2u:0u)|(sedit::field<uint16_t>(a,sedit::off::AreaCenter)<<8));
+}
+// ---- baseid-24 (「사진 1 2 3 이름이 바로 안바뀌어」, 「그런데 기존 세이브에서는 이 변경이 적용안되나?」): the map labels. CMapLayoutManager
+// (static object 141B94DF0, vt 13A1D40, made by 1B0730) keeps one controller per label kind: +8 bases (cities and gates, CFootholdInfoLayout),
+// +0x10 areas whose centre is no city / gate (towns, ports: CCapitalInfoLayout; 19CBA0 skips the others with 234020 / 234590). A label
+// copies the name when it is made (setup slot 0x1F8), so the label of a renamed place is made again: controller slot 0x148 (1B0400 /
+// 1B01E0) drops that object's label (slot 0x150, 1B0B00: vt+0x40, vt+0x28, delete, unlink) and makes a new one; slot 0x130 (19CCD0 /
+// 19CBA0) makes them all again, the call the map setup makes (606860). Game UI thread, map screen up. docs/BASE_EXT_CREATE.md 9-3.
+static bool names_pending;   // a load of a game with renamed places: the labels were made before fixdefs wrote the names
+static Obj label_ctrl(unsigned at) {
+    if(!image || !GA(GA_1B94DF0))return nullptr;
+    Obj m=image+GA(GA_1B94DF0);
+    if(!pointer(m,0))return nullptr;
+    Obj c=pointer(m,at);
+    return c && pointer(c,0)?c:nullptr;
+}
+static unsigned label_call(unsigned at,unsigned slot,Obj data) {   // 0, or the exception code
+    Obj c=label_ctrl(at);if(!c)return 1;
+    __try {
+        if(data)reinterpret_cast<void(__fastcall *)(Obj,Obj)>(vslot(c,slot))(c,data);
+        else reinterpret_cast<void(__fastcall *)(Obj)>(vslot(c,slot))(c);
+        return 0;
+    } __except(EXCEPTION_EXECUTE_HANDLER) {return GetExceptionCode();}
+}
+static void label_base(const sedit::World &w,unsigned b) {
+    uint8_t *o=sedit::base_at(w,b);if(!o)return;
+    const unsigned r=label_call(8,0x148,o);
+    editor_log("scenario_editor_label",b|(1u<<16),r);
+}
+// The label that shows the area's name: its city / gate, or the area's own (a town / port).
+static void labels(const sedit::World &w,unsigned area) {
+    uint8_t *a=sedit::area_at(w,area);if(!a)return;
+    if(const unsigned b=area_place_base(w,area)) {label_base(w,b);return;}
+    uint8_t *h=sedit::hex_at(w,sedit::field<uint16_t>(a,sedit::off::AreaCenter));
+    const unsigned t=h?sedit::field<uint8_t>(h,sedit::off::HexTerrain):0u;
+    if(t==sedit::TerrainCity || t==sedit::TerrainGate)return;   // a city / gate centre without its building: no label of its own
+    const unsigned r=label_call(0x10,0x148,a);
+    editor_log("scenario_editor_label",area,r);
+}
+static void labels_all() {
+    const unsigned r1=label_call(8,0x130,nullptr),r2=label_call(0x10,0x130,nullptr);
+    editor_log("scenario_editor_label",0xFFFFu|(2u<<16),r1|(r2<<8));
+}
+// baseid-52: the label of a base (slot 0x168, the lookup 1A0030 makes); without a map there is nothing to say, so the base itself.
+static Obj label_found(Obj base) {Obj c=label_ctrl(8);return c?reinterpret_cast<Obj(__fastcall *)(Obj,Obj)>(vslot(c,0x168))(c,base):base;}
+static bool has_names(const sedit::EditSet &set) {for(const sedit::Op &o:set.ops)if(o.kind==sedit::OpKind::PlaceName)return true;return false;}
+#ifndef NO_RUNTIME_LOG
+// baseid-26 diagnosis (「중심을 옮기면 인식을 못하나봐 데모플레이에서 애들이 이상하네」): at the first player screen of an edited game, each
+// moved / turned place once: army = area | base << 16, value = centre | building cell is the centre << 16 | centre stamp is the base << 17
+// | centre is a gate area for 234590 (terrain 17) << 18 | wall cells (same area, terrain 17, around the centre) << 19 | area home base << 24.
+static void log_moved(const sedit::World &w,const sedit::EditSet &set) {
+    std::vector<unsigned> seen;
+    for(const sedit::Op &o:set.ops) {
+        if(o.kind!=sedit::OpKind::AreaMove && o.kind!=sedit::OpKind::GateTurn && o.kind!=sedit::OpKind::GateAngle)continue;
+        if(std::find(seen.begin(),seen.end(),o.a)!=seen.end() || seen.size()>=32)continue;
+        seen.push_back(o.a);
+        uint8_t *a=sedit::area_at(w,o.a);if(!a)continue;
+        const unsigned c=sedit::field<uint16_t>(a,sedit::off::AreaCenter),b=area_place_base(w,o.a);
+        uint8_t *h=sedit::hex_at(w,c);if(!h)continue;
+        uint8_t *bd=b?sedit::building_at(w,b):nullptr;
+        unsigned walls=0;
+        for(unsigned k=0;k<6;++k)if(uint8_t *x=sedit::hex_at(w,sedit::hex_step(c,k)))
+            if(sedit::field<uint16_t>(x,sedit::off::HexArea)==o.a && sedit::field<uint8_t>(x,sedit::off::HexTerrain)==sedit::TerrainGate)++walls;
+        const unsigned v=(c&0xFFFFu)|(bd && sedit::field<uint16_t>(bd,sedit::off::BuildingCell)==c?1u<<16:0u)|
+            (b && sedit::field<uint16_t>(h,sedit::off::HexFacility)==b?1u<<17:0u)|(sedit::field<uint8_t>(h,sedit::off::HexTerrain)==sedit::TerrainGate?1u<<18:0u)|
+            (walls<<19)|(static_cast<unsigned>(sedit::field<uint8_t>(a,sedit::off::AreaHomeBase))<<24);
+        editor_log("scenario_editor_moved_state",o.a|(b<<16),v);
+    }
+}
+static bool moved_pending;
+#endif
+}
+// ---- baseid-17 중심 옮기기 (user 2026-12-18 「거점 중심을 옮길때는 그거점의 테두리 안에서만 옮길 수 있게」).
+// The cells, the centre and the building cell change, then the place's 3D object is made again on the new cell (models::place).
+static const wchar_t *move_refusal(unsigned why) {
+    switch(why) {
+    case sedit::MoveNoCentre:return L"이 영역에는 옮길 중심(마을·성·관문·항구)이 없습니다.";   // gate turn: no gate
+    case sedit::MoveSame:return L"이미 중심 칸입니다.";
+    case sedit::MoveOutside:return L"이 영역 테두리 안에서만 옮길 수 있습니다. 성·관문은 이웃 6칸까지 이 영역 안이어야 합니다.";
+    case sedit::MoveGround:return L"걸어갈 수 있는 땅(평지·가도·모래·습지·숲·밀림·독늪·산·산길)으로만 옮길 수 있습니다.";
+    case sedit::MoveTaken:return L"시설이나 부대가 있는 칸입니다.";
+    case sedit::MoveWater:return L"항구는 이 영역의 물 칸(여울·강·대하·급류·격류)과 맞닿은 칸으로만 옮길 수 있습니다.";
+    case sedit::MoveNoBuilding:return L"이 성·관문의 건물을 찾지 못했습니다.";
+    }
+    return L"옮길 수 없습니다.";
+}
+static bool live_area_move(unsigned area,unsigned cell) {
+    end_stroke();
+    sedit::World w=game_world();
+    uint8_t *a=sedit::area_at(w,area);if(!a)return false;
+    const unsigned fill=sedit::area_move_fill(w,area,cell);
+    const sedit::Op op=sedit::area_move_op(area,cell,fill?fill:1u);
+    const sedit::AreaMovePlan p=sedit::area_move_plan(w,op,true);
+    const unsigned why=p.why!=sedit::MoveOk?p.why:fill?0u:static_cast<unsigned>(sedit::MoveGround);
+    if(why) {session::say(move_refusal(why));editor_log("scenario_editor_area_move_refused",area|(why<<16),cell);return false;}
+    const std::vector<unsigned> cells=sedit::area_move_cells(p);
+    edit::Undo u;u.raw.reset(new snap::Shot);u.moved=true;u.move_area=area;u.ops_before=edit::current.ops.size();
+    std::vector<unsigned> before;
+    for(unsigned h:cells)if(uint8_t *x=sedit::hex_at(w,h)) {
+        snap::add(*u.raw,x,sedit::off::HexTerrain,1);snap::add(*u.raw,x,sedit::off::HexFacility,2);u.move_cells.push_back(h);
+        const unsigned t=sedit::field<uint8_t>(x,sedit::off::HexTerrain);before.push_back(t);marks::note(h,t);
+    } else before.push_back(0);
+    snap::add(*u.raw,a,sedit::off::AreaCenter,2);
+    if(p.building)snap::add(*u.raw,sedit::building_at(w,p.building),sedit::off::BuildingCell,2);
+    fixdefs::note(a,a+sedit::off::AreaCenter,2,fixdefs::AreaPlain,area);   // common data: back to the original for any other game
+    if(!sedit::apply_area_move(w,op,true)) {snap::restore(w,*u.raw);session::say(L"옮길 수 없습니다.");return false;}
+    edit::current.put(op);
+    for(size_t i=0;i<cells.size();++i)if(uint8_t *x=sedit::hex_at(w,cells[i])) {
+        const unsigned t=sedit::field<uint8_t>(x,sedit::off::HexTerrain);
+        if(t!=before[i] && (sedit::paintable_terrain(t) || t==marks::original[cells[i]]))marks::queue(cells[i],t,cell_height(cells[i]));
+    }
+    edit::undo.push_back(std::move(u));++edit::dirty;
+    if(edit::undo.size()>150)edit::undo.erase(edit::undo.begin());
+    clear_cost_cache();marks::flush();
+    models::place(w,area);
+    editor_log("scenario_editor_area_move",area|(p.kind<<16),cell|(fill<<16)|(p.building?1u<<24:0u));
+    return true;
+}
+// ---- baseid-23 관문 돌리기 (「그리고 관문 회전하는 기능도 있어야지 옮기기만 해서는 의미없지」): a sixth clockwise (steps 1) or counter-
+// clockwise (5): the walls and the model together; the angle box turns the model only. Both: the angle is common data (fixdefs), the gate
+// object is made again.
+static bool live_gate_change(unsigned area,const sedit::Op &op,const std::vector<unsigned> &cells) {
+    sedit::World w=game_world();
+    uint8_t *a=sedit::area_at(w,area);if(!a)return false;
+    edit::Undo u;u.raw.reset(new snap::Shot);u.moved=true;u.move_area=area;u.ops_before=edit::current.ops.size();
+    std::vector<unsigned> before;
+    for(unsigned h:cells)if(uint8_t *x=sedit::hex_at(w,h)) {
+        snap::add(*u.raw,x,sedit::off::HexTerrain,1);u.move_cells.push_back(h);
+        const unsigned t=sedit::field<uint8_t>(x,sedit::off::HexTerrain);before.push_back(t);marks::note(h,t);
+    }
+    snap::add(*u.raw,a,sedit::AreaDirection,2);
+    fixdefs::note(a,a+sedit::AreaDirection,2,fixdefs::AreaPlain,area);   // common data: back to the original for any other game
+    if(!sedit::apply_map_op(w,op,true)) {snap::restore(w,*u.raw);session::say(L"돌릴 수 없습니다.");return false;}
+    if(!sedit::frozen_op(op.kind)) {   // a gate angle: a later one replaces the one made after the last move / turn
+        std::vector<sedit::Op> &ops=edit::current.ops;
+        for(size_t i=edit::current.frozen_map();i<ops.size();++i)if(ops[i].kind==op.kind && ops[i].a==op.a) {u.move_at=i;u.move_prev=ops[i];break;}
+    }
+    edit::current.put(op);
+    for(size_t i=0;i<u.move_cells.size();++i) {
+        const unsigned h=u.move_cells[i],t=sedit::field<uint8_t>(sedit::hex_at(w,h),sedit::off::HexTerrain);
+        if(t!=before[i] && (sedit::paintable_terrain(t) || t==marks::original[h]))marks::queue(h,t,cell_height(h));
+    }
+    edit::undo.push_back(std::move(u));++edit::dirty;
+    if(edit::undo.size()>150)edit::undo.erase(edit::undo.begin());
+    clear_cost_cache();marks::flush();
+    models::place(w,area);
+    return true;
+}
+static bool live_gate_turn(unsigned area,unsigned steps) {
+    end_stroke();
+    sedit::World w=game_world();
+    const sedit::GateTurnPlan p=sedit::gate_turn_plan(w,area,steps,true);
+    if(p.why) {session::say(p.why==sedit::MoveNoCentre?L"관문이 중심인 영역만 돌릴 수 있습니다.":move_refusal(p.why));editor_log("scenario_editor_gate_turn_refused",area|(p.why<<16),steps);return false;}
+    const unsigned fill=sedit::gate_turn_fill(w,area,steps),angle=sedit::turned_angle(sedit::gate_angle(w,area),steps);
+    std::vector<unsigned> cells=p.leave;for(unsigned h:p.take)cells.push_back(h);
+    if(!live_gate_change(area,sedit::gate_turn_op(area,steps,angle,fill?fill:1u),cells))return false;
+    editor_log("scenario_editor_gate_turn",area|(steps<<16)|(angle<<20),p.walls|(p.to<<8)|(fill<<16));
+    return true;
+}
+static bool live_gate_angle(unsigned area,unsigned angle) {
+    end_stroke();
+    sedit::World w=game_world();
+    if(!sedit::gate_centre(w,area)) {session::say(L"관문이 중심인 영역만 돌릴 수 있습니다.");return false;}
+    angle%=sedit::GateAngleLimit;
+    if(sedit::gate_angle(w,area)==angle)return true;
+    if(!live_gate_change(area,sedit::gate_angle_op(area,angle),{}))return false;
+    editor_log("scenario_editor_gate_angle",area,angle);
+    return true;
+}
+// ---- baseid-18 이름 바꾸기 (「거점 성 관문 항구 이런 도시 이름도 편집할 수 있었으면 좋겠어」): an area's name; for the centre area of a city
+// or gate the base's name too (the map label of a city / gate is the base's). The place's object is made again, so its flag shows it now.
+static std::wstring place_shown_name(const sedit::World &w,unsigned area) {
+    const unsigned b=area_place_base(w,area);
+    return b?sedit::place_name(w,sedit::PlaceBase|b):sedit::place_name(w,area);
+}
+static size_t place_name_limit(unsigned area) {return area_place_base(game_world(),area)?sedit::BaseNameMax:sedit::AreaNameMax;}
+// ---- baseid-29 거점 추가·종류 바꾸기 in the edit session (user 2026-12-18 「그럼 관문 상한을 40개로 하자. 넉넉하게 제안대로 나머진 가」).
+// A town / port stands at once: the area object comes alive (common data, fixdefs), joins the game's area list the way the rebuild does it
+// (331FE0: 320C90(world, area), then 332B70's +0x78 / +0x76 / +0x68), and gets its 3D object and label. A gate shows its ground; the gate
+// itself needs the new game's rebuild. Undo: the bytes, the whole edit list, and the area out of the list again (21A350(world + A8, &area)).
+static bool area_call(const sedit::World &w,uint8_t *a,bool in) {
+#ifdef SEDIT_HARNESS
+    (void)w;(void)in;return a!=nullptr;
+#else
+    if(!GA(GA_320C90) || !GA(GA_21A350) || !a)return false;
+    uint8_t *key=a;
+    fn<void(__fastcall *)(Obj,uint8_t **)>(GA_21A350)(w.root+0xA8,&key);   // never twice in the list
+    return !in || (fn<unsigned long long(__fastcall *)(Obj,Obj)>(GA_320C90)(w.root,a)&0xFFu)!=0;
+#endif
+}
+static void area_values(uint8_t *a,bool fresh) {
+    if(!a || !image || !GA(GA_22E650) || !GA(GA_225F00) || !GA(GA_225FE0))return;
+    const auto ask=[&](unsigned rva){const int v=reinterpret_cast<int(__fastcall *)(Obj)>(image+rva)(a);return v<0?0:v;};
+    a[0x78]=static_cast<uint8_t>(std::min(static_cast<int>(fn<unsigned char(__fastcall *)(Obj)>(GA_22E650)(a)),0x33));
+    sedit::field<uint16_t>(a,sedit::off::AreaTiles)=static_cast<uint16_t>(ask(GA(GA_225F00)));
+    if(fresh)sedit::field<uint16_t>(a,0x68)=static_cast<uint16_t>(ask(GA(GA_225FE0)));
+}
+// What stands on the area's centre goes off the map (3D object and label), before its ground or its building changes.
+static void place_off(const sedit::World &w,unsigned area) {
+    uint8_t *a=sedit::area_at(w,area);if(!a)return;
+    const unsigned b=area_place_base(w,area);
+    if(b) {
+        const unsigned off=sedit::city_number(b)?GA_22A320:GA_22A360;
+        if(models::ready() && GA(off))fn<void(__fastcall *)(Obj)>(off)(sedit::base_at(w,b));
+        models::label_call(8,0x150,sedit::base_at(w,b));
+    }
+    if(models::ready() && GA(GA_22A2A0))fn<void(__fastcall *)(Obj)>(GA_22A2A0)(a);
+    models::label_call(0x10,0x150,a);
+}
+static void place_redraw(const sedit::World &w,unsigned area,const std::vector<unsigned> &cells) {
+    for(unsigned h:cells)if(uint8_t *x=sedit::hex_at(w,h)) {
+        const unsigned t=sedit::field<uint8_t>(x,sedit::off::HexTerrain);
+        if(sedit::paintable_terrain(t) || t==marks::original[h])marks::queue(h,t,cell_height(h));
+    }
+    refresh_owners();refresh_links();clear_cost_cache();marks::flush();
+    if(sedit::area_at(w,area)) {models::place(w,area);models::labels(w,area);}
+}
+static const wchar_t *place_refusal(unsigned why) {
+    switch(why) {
+    case sedit::PlaceForceSeat:return L"편집기에서 새 세력을 세운 자리입니다. 그 세력이 서는 성이라서 지울 수 없습니다.";   // baseid-129
+    case sedit::PlaceNoArea:return L"영역이 없는 칸입니다.";
+    case sedit::PlaceOriginal:return L"이 성·관문의 건물을 찾지 못했습니다.";
+    case sedit::PlaceNoTribe:return L"지울 이민족 성이 없습니다.";   // baseid-46
+    case sedit::PlaceLastCity:return L"이 세력의 마지막 성입니다. 먼저 다른 성을 주거나 이 성을 빈 성으로 만드세요. 세력째 없애려면 세력 탭의 「멸망」·「흡수」를 쓰세요.";
+    case sedit::PlaceLeader:return L"이곳에 군단장이 있습니다. 군단 탭에서 군단장을 바꾸거나 군단을 합친 뒤 다시 하세요.";
+    case sedit::PlaceAfterForce:return L"이 거점이 처음부터 없으면, 새 세력을 세운 뒤에 한 편집을 게임이 다시 만들 수 없습니다. 그래서 지울 수 없습니다.";
+    case sedit::PlaceCitiesFull:return L"새 성과 새 관문이 함께 쓰는 번호 66개를 모두 썼습니다. 다른 성이나 새 관문을 먼저 마을로 바꾸거나 지우세요.";
+    case sedit::PlaceRing:return L"성을 세울 자리가 없습니다. 중심의 이웃 여섯 칸이 모두 걸어갈 수 있는 빈 땅이고 같은 영역이어야 합니다.";
+    case sedit::PlaceCityFirst:return L"성이 섰던 자리라서 지울 수 없습니다.";
+    case sedit::PlaceSame:return L"이미 그 종류입니다.";
+    case sedit::PlaceGround:return L"걸어갈 수 있는 땅(평지·가도·모래·습지·숲·밀림·독늪·산·산길)을 누르세요.";
+    case sedit::PlaceTaken:return L"시설이나 부대가 있는 칸입니다.";
+    case sedit::PlaceWater:return L"가까운 4칸 안에 항구를 세울 물가가 없습니다. 강이나 바다에 더 가까운 곳을 누르세요.";
+    case sedit::PlaceWall:return L"관문 벽을 세울 자리가 없습니다. 중심의 마주 보는 두 이웃 칸이 걸어갈 수 있는 빈 땅이고 같은 영역이어야 합니다.";
+    case sedit::PlaceNoHome:return L"소속 성을 먼저 고르세요.";
+    case sedit::PlaceAreasFull:return L"새 영역 번호가 모두 찼습니다.";
+    case sedit::PlaceGatesFull:return L"새 관문을 더 만들 수 없습니다. 새 관문은 40개까지이고, 새 성과 번호 66개를 함께 씁니다.";
+    case sedit::PlaceSplit:return L"여기서 칸을 떼면 원래 영역이 끊깁니다. 다른 칸을 누르세요.";
+    case sedit::PlaceCentre:return L"이미 거점이 있는 중심 칸입니다.";
+    case sedit::PlaceNotNew:return L"새로 만든 거점만 지울 수 있습니다.";
+    case sedit::PlaceTreasure:return L"이 영역에 숨긴 명품이 있습니다. 명품 탭에서 먼저 옮기세요.";
+    }
+    return L"여기에는 만들 수 없습니다.";
+}
+// The gates of the edit list stand in the session too (baseid-31 「실시간으로 보여야 직관적이다」): before an edit that changes which gates
+// there are, all new gates go; after it they are made again from the list, numbered from 62 without a gap (the original checks one range).
+static void gates_again(const sedit::World &w) {
+    sedit::compact_gates(edit::current.ops);
+    if(const unsigned why=base_ext_hooks::gates_up(w,edit::current.ops)) {session::say(L"관문을 지금 세우지 못했습니다. 저장한 뒤 새 게임에서 섭니다.");editor_log("scenario_editor_place_gates_late",why,0);}
+}
+static bool gate_ops(const std::vector<sedit::Op> &ops) {for(const sedit::Op &o:ops)if(o.kind==sedit::OpKind::BaseCreate)return true;return false;}
+// Applies `ops` (they were planned on this world) to `area`; `sources` = the areas that give cells (a new place), `drop` = the new gate that
+// goes away with them.
+static bool live_place_ops(unsigned area,const std::vector<unsigned> &sources,const std::vector<unsigned> &cells,const std::vector<sedit::Op> &ops,unsigned drop) {
+    sedit::World w=game_world();
+    uint8_t *a=sedit::area_slot(w,area);if(!a)return false;
+    const bool fresh=!sources.empty();
+    edit::Undo u;u.raw.reset(new snap::Shot);u.whole=true;u.all_ops=edit::current.ops;u.move_area=area;u.move_cells=cells;u.fresh_area=fresh;u.gates=drop!=0 || gate_ops(ops);
+    if(!fresh)place_off(w,area);
+    if(u.gates)base_ext_hooks::gates_down(w);   // the bytes kept for 되돌리기 are the ones without gates
+    fixdefs::restore_links();
+    for(unsigned h:cells)if(uint8_t *x=sedit::hex_at(w,h)) {
+        snap::add(*u.raw,x,sedit::off::HexTerrain,1);snap::add(*u.raw,x,sedit::off::HexArea,2);snap::add(*u.raw,x,sedit::off::HexFacility,2);
+        marks::note(h,sedit::field<uint8_t>(x,sedit::off::HexTerrain));
+    }
+    snap::add(*u.raw,a,0x10,0x7A-0x10);   // every value of the area, never its pointers (+0x80)
+    for(unsigned s:sources)if(uint8_t *giver=sedit::area_at(w,s))snap::add(*u.raw,giver,0x68,0x7A-0x68);
+    fixdefs::note(a,a+sedit::AreaDirection,2,fixdefs::AreaPlain,area);
+    if(fresh)for(const sedit::AreaBytes &b:sedit::area_create_bytes())fixdefs::note(a,a+b.at,b.width,fixdefs::AreaPlain,area);
+    if(drop)sedit::drop_gate_ops(edit::current.ops,drop,sedit::area_city(w,area));
+    unsigned bad=0;
+    for(const sedit::Op &o:ops) {
+        bool ok=true;
+        if(o.kind==sedit::OpKind::AreaCreate)ok=sedit::area_create(w,o,true)==sedit::AreaCreateOk && area_call(w,a,true);
+        else if(o.kind==sedit::OpKind::BaseCreate)sedit::field<uint16_t>(a,sedit::AreaDirection)=static_cast<uint16_t>(sedit::new_base_direction(o));
+        else ok=sedit::apply_map_op(w,o,false);
+        if(!ok || !edit::current.put(o)) {bad=static_cast<unsigned>(o.kind);break;}
+    }
+    if(bad) {
+        if(fresh)area_call(w,a,false);
+        snap::restore(w,*u.raw);edit::current.ops=u.all_ops;
+        if(u.gates)gates_again(w);
+        place_redraw(w,area,cells);
+        session::say(L"만들 수 없습니다.");editor_log("scenario_editor_place_failed",area|(bad<<16),fresh?sources[0]:0u);
+        return false;
+    }
+    area_values(a,fresh);for(unsigned s:sources)if(uint8_t *giver=sedit::area_at(w,s))area_values(giver,true);
+    if(u.gates)gates_again(w);
+    place_redraw(w,area,cells);
+    edit::undo.push_back(std::move(u));++edit::dirty;
+    if(edit::undo.size()>150)edit::undo.erase(edit::undo.begin());
+    end_stroke();   // the white lines
+    return true;
+}
+// baseid-38: a city / original gate in the game's lists, or out of them: bases +0x78, cities +0x88 or gates +0x98, buildings +0xD8 (331FE0's
+// own calls 321180, 321040 / 3212B0, 3214C0; never twice in a list).
+static bool base_lists(const sedit::World &w,unsigned b,bool in) {
+    Obj o=sedit::base_slot(w,b),bd=sedit::building_slot(w,b);
+#ifdef SEDIT_HARNESS
+    return in?o && bd:o!=nullptr;
+#else
+    if(!o || !bd || !GA(GA_21A350) || !GA(GA_321040) || !GA(GA_3212B0) || !GA(GA_321180) || !GA(GA_3214C0))return false;
+    const bool city=sedit::city_number(b);
+    for(const unsigned at:{0x78u,city?0x88u:0x98u,0xD8u}) {Obj key=at==0xD8u?bd:o;fn<void(__fastcall *)(Obj,Obj *)>(GA_21A350)(w.root+at,&key);}
+    if(!in)return true;
+    const auto put=[&](unsigned id,Obj x){return (fn<unsigned long long(__fastcall *)(Obj,Obj)>(id)(w.root,x)&0xFFu)!=0;};
+    const bool a=put(city?GA_321040:GA_3212B0,o),c=put(GA_321180,o),d=put(GA_3214C0,bd);
+    return a && c && d;
+#endif
+}
+static void undo_place(const edit::Undo &u) {
+    sedit::World w=game_world();
+    place_off(w,u.move_area);
+    if(u.stood)base_lists(w,u.stood,false);
+    if(u.gates)base_ext_hooks::gates_down(w);
+    if(u.fresh_area)area_call(w,sedit::area_slot(w,u.move_area),false);
+    fixdefs::restore_links();
+    snap::restore(w,*u.raw);edit::current.ops=u.all_ops;if(u.gone)sedit::late_state()=u.late;
+    if(u.gone || u.stood)base_ext_hooks::cities_now(w,edit::current.ops);
+    if(u.removed)area_call(w,sedit::area_slot(w,u.move_area),true);
+    if(u.gone)base_lists(w,u.gone,true);
+    if(u.gates)gates_again(w);
+    place_redraw(w,u.move_area,u.move_cells);
+    if(u.gone || u.stood) {base_ext_hooks::mark_resettled(edit::current.ops);sync_corps_runtime(1);models::positions();}
+    end_stroke();
+}
+// baseid-38 (「성 확장이나 마을 확장 그리고 기존 관문 , 성 제거 이런 기능도 한번해보고싶어」): a city or an original gate goes out of use, a number
+// stands again as a new city, or both. Everything in one 되돌리기: the whole structural snapshot, the two bases, the area and the cells.
+static bool live_base_change(unsigned area,const sedit::PlaceKindPlan &p) {
+    sedit::World w=game_world();uint8_t *a=sedit::area_slot(w,area);if(!a)return false;
+    edit::Undo u;u.raw.reset(new snap::Shot);u.whole=true;u.all_ops=edit::current.ops;u.move_area=area;u.move_cells=p.cells;
+    u.gates=p.drop!=0 || p.gate!=0;u.removed=p.into!=0;
+    place_off(w,area);
+    if(u.gates)base_ext_hooks::gates_down(w);
+    fixdefs::restore_links();
+    if(p.city>sedit::MaxBase && !base_ext_hooks::new_city(w,p.city,p.heir)) {   // baseid-42
+        if(u.gates)gates_again(w);
+        place_redraw(w,area,p.cells);
+        session::say(L"지금은 새 성을 만들 수 없습니다.");editor_log("scenario_editor_base_change_failed",area|(0xFCu<<16),p.city<<8);
+        return false;
+    }
+    snap::take(w,*u.raw);
+    for(unsigned b:{p.gone,p.city})if(b) {
+        uint8_t *o=sedit::base_slot(w,b);
+        snap::add(*u.raw,o,0x2C,0x6A-0x2C);snap::add(*u.raw,o,sedit::off::BaseName,sedit::place_name_bytes(sedit::PlaceBase|b));
+        if(sedit::city_number(b))snap::add(*u.raw,o,sedit::base_field(sedit::BaseFieldSize).offset,1);
+        snap::add(*u.raw,sedit::building_slot(w,b),8,0x18);
+    }
+    for(unsigned h:p.cells)if(uint8_t *x=sedit::hex_at(w,h)) {
+        snap::add(*u.raw,x,sedit::off::HexTerrain,1);snap::add(*u.raw,x,sedit::off::HexArea,2);snap::add(*u.raw,x,sedit::off::HexFacility,2);
+        marks::note(h,sedit::field<uint8_t>(x,sedit::off::HexTerrain));
+    }
+    snap::add(*u.raw,a,0x10,0x7A-0x10);
+    uint8_t *into=p.into?sedit::area_at(w,p.into):nullptr;if(into)snap::add(*u.raw,into,0x68,0x7A-0x68);
+    fixdefs::note(a,a+sedit::AreaDirection,2,fixdefs::AreaPlain,area);
+    if(p.into)fixdefs::note(a,a+sedit::off::AreaInitBase,1,fixdefs::AreaPlain,area);
+    if(p.drop)sedit::drop_gate_ops(edit::current.ops,p.drop,sedit::area_city(w,area));
+    if(p.gone) {base_lists(w,p.gone,false);u.gone=p.gone;u.late=sedit::late_state();}
+    if(p.into)area_call(w,a,false);
+    u.stood=p.city;
+    unsigned bad=0;
+    for(const sedit::Op &o:p.ops) {
+        bool ok=true;
+        if(sedit::structural_op(o.kind))ok=sedit::apply_structure_op(w,o);
+        else if(o.kind==sedit::OpKind::BaseCreate)sedit::field<uint16_t>(a,sedit::AreaDirection)=static_cast<uint16_t>(sedit::new_base_direction(o));
+        else if(sedit::load_level(o))ok=fixdefs::write_op(w,o);
+        else ok=sedit::apply_map_op(w,o,false);
+        if(!ok || !sedit::put_planned(w,edit::current,p,o)) {bad=static_cast<unsigned>(o.kind);break;}
+    }
+    if(!bad && (p.gone>sedit::MaxBase || p.city>sedit::MaxBase))if(const unsigned why=base_ext_hooks::cities_now(w,edit::current.ops))bad=0xF0+why;   // before the lists: they ask the game what the number is
+    if(!bad && p.city && !base_lists(w,p.city,true))bad=0xFF;
+    if(bad) {
+        undo_place(u);
+        session::say(L"바꿀 수 없습니다.");editor_log("scenario_editor_base_change_failed",area|(bad<<16),p.gone|(p.city<<8)|(p.heir<<16));
+        return false;
+    }
+    sedit::settle_choices(w,edit::current.ops);
+    if(into)area_values(into,true);else area_values(a,false);
+    if(u.gates)gates_again(w);
+    base_ext_hooks::mark_resettled(edit::current.ops);
+    place_redraw(w,area,p.cells);sync_corps_runtime(1);models::positions();
+    edit::undo.push_back(std::move(u));++edit::dirty;
+    if(edit::undo.size()>150)edit::undo.erase(edit::undo.begin());
+    end_stroke();
+    // area | area that took its cells << 16, base that went | number that stands << 8 | city that took over << 16 | cities << 24
+    unsigned cities=0;for(unsigned b=1;b<=sedit::LastCity;b=sedit::next_city(b))cities+=sedit::base_at(w,b)!=nullptr;
+    editor_log("scenario_editor_base_change",area|(p.into<<16),p.gone|(p.city<<8)|(p.heir<<16)|(cities<<24));
+    return true;
+}
+static bool live_area_void(unsigned area,unsigned &heir) {   // 지우기 of a city / an original gate
+    end_stroke();
+    sedit::World w=game_world();
+    const sedit::PlaceKindPlan p=sedit::plan_area_void(w,edit::current.ops,area);
+    if(p.why) {session::say(place_refusal(p.why));editor_log("scenario_editor_place_refused",area|(p.why<<16),3u<<24);return false;}
+    heir=p.heir;
+    return live_base_change(area,p);
+}
+// baseid-46 「이민족 성 모두 지우기」: every tribe city its tribe still holds or nobody owns, with the tribe; one 되돌리기. Returns the cities, 0 = none or refused.
+static unsigned live_tribes_void() {
+    unsigned done=0;
+    for(unsigned b=sedit::FirstTribeCity;b<=sedit::LastTribeCity;++b) {
+        const sedit::World w=game_world();uint8_t *bd=sedit::base_at(w,b)?sedit::building_at(w,b):nullptr;const unsigned f=sedit::base_force(w,b);
+        uint8_t *h=bd?sedit::hex_at(w,sedit::field<uint16_t>(bd,sedit::off::BuildingCell)):nullptr;
+        if(!h || (f && !sedit::tribe_force_number(f)))continue;
+        unsigned heir=0;
+        if(!live_area_void(sedit::field<uint16_t>(h,sedit::off::HexArea),heir)) {   // all or nothing; the refusal stays on the panel
+            for(;done;--done) {const edit::Undo u=std::move(edit::undo.back());edit::undo.pop_back();--edit::dirty;undo_place(u);}
+            return 0;
+        }
+        if(done)edit::undo.back().joined=true;
+        ++done;
+    }
+    if(done)editor_log("scenario_editor_tribes_void",done);
+    else session::say(place_refusal(sedit::PlaceNoTribe));
+    return done;
+}
+static bool place_kind(unsigned area,unsigned kind);
+static unsigned place_add(unsigned cell,unsigned kind,unsigned radius,unsigned home) {   // the new area, 0 = refused
+    end_stroke();
+    if(kind==sedit::TerrainCity) {   // baseid-44 (「왜 성지역 추가가 거점 관문 항구처럼 없는거야 그메뉴도 만들어야지」): a new place, then the city on it; one 되돌리기
+        sedit::World w=game_world();
+        if(!sedit::free_city(w,edit::current.ops)) {session::say(place_refusal(sedit::PlaceCitiesFull));editor_log("scenario_editor_place_refused",cell|(sedit::PlaceCitiesFull<<16),kind);return 0;}
+        const unsigned area=place_add(cell,sedit::TerrainTown,radius,home);if(!area)return 0;
+        if(place_kind(area,kind)) {edit::undo.back().joined=true;--edit::dirty;return area;}   // one step, one edit
+        const edit::Undo u=std::move(edit::undo.back());edit::undo.pop_back();--edit::dirty;undo_place(u);   // the refusal stays on the panel
+        return 0;
+    }
+    sedit::World w=game_world();
+    const sedit::PlaceAddPlan p=sedit::plan_place_add(w,edit::current.ops,cell,kind,radius,home);
+    if(p.why) {session::say(place_refusal(p.why));editor_log("scenario_editor_place_refused",cell|(p.why<<16),kind|(p.source<<8));return 0;}
+    std::vector<unsigned> sources{p.source};for(unsigned s:p.others)sources.push_back(s);
+    if(!live_place_ops(p.area,sources,p.cells,p.ops,0))return 0;
+    // new area | kind << 16, centre | cells << 16; _home: source | home << 16, gate number | walls << 8 | angle << 16; _shore: the pressed cell, areas that gave cells
+    editor_log("scenario_editor_place_add",p.area|(kind<<16),p.cell|(static_cast<unsigned>(p.cells.size())<<16));
+    editor_log("scenario_editor_place_home",p.source|(p.home<<16),p.gate|(p.walls<<8)|(p.angle<<16));
+    if(kind==sedit::TerrainPort)editor_log("scenario_editor_place_shore",cell,static_cast<unsigned>(sources.size()));
+    return p.area;
+}
+// baseid-32 지우기: a place the edits made.
+static bool live_place_remove(unsigned area) {
+    end_stroke();
+    sedit::World w=game_world();
+    const sedit::PlaceRemovePlan p=sedit::plan_place_remove(w,edit::current.ops,area,marks::original);
+    if(p.why==sedit::PlaceCityFirst) {   // baseid-130
+        const unsigned gate=sedit::gate_number_of(edit::current.ops,area);if(gate && gate_held(w,gate))return false;
+        unsigned heir=0;return live_area_void(area,heir);
+    }
+    if(p.why) {session::say(place_refusal(p.why));editor_log("scenario_editor_place_refused",area|(p.why<<16),2u<<24);return false;}
+    if(p.gate && gate_held(w,p.gate))return false;
+    uint8_t *a=sedit::area_slot(w,area);
+    edit::Undo u;u.raw.reset(new snap::Shot);u.whole=u.removed=true;u.all_ops=edit::current.ops;u.move_area=area;u.move_cells=p.cells;u.gates=p.gate!=0;
+    place_off(w,area);
+    if(u.gates)base_ext_hooks::gates_down(w);
+    fixdefs::restore_links();
+    for(unsigned h:p.cells)if(uint8_t *x=sedit::hex_at(w,h)) {
+        snap::add(*u.raw,x,sedit::off::HexTerrain,1);snap::add(*u.raw,x,sedit::off::HexArea,2);snap::add(*u.raw,x,sedit::off::HexFacility,2);
+        marks::note(h,sedit::field<uint8_t>(x,sedit::off::HexTerrain));
+    }
+    snap::add(*u.raw,a,0x10,0x7A-0x10);
+    for(unsigned s:p.areas)if(uint8_t *to=sedit::area_at(w,s))snap::add(*u.raw,to,0x68,0x7A-0x68);
+    area_call(w,a,false);
+    sedit::apply_place_remove(w,p,area);
+    for(unsigned s:p.areas)if(uint8_t *to=sedit::area_at(w,s))area_values(to,true);
+    edit::current.ops=p.ops;
+    if(u.gates)gates_again(w);
+    place_redraw(w,area,p.cells);models::positions();
+    edit::undo.push_back(std::move(u));++edit::dirty;
+    if(edit::undo.size()>150)edit::undo.erase(edit::undo.begin());
+    end_stroke();
+    editor_log("scenario_editor_place_remove",area|(p.gate<<16),static_cast<unsigned>(p.cells.size())|(p.source<<16));
+    return true;
+}
+// ---- baseid-33 지역 인접선: the lines of key 4 (the switch is the line object's +0x18, 894230 case 0: 189D90 / 18D200).
+static bool link_lines(int show=-1) {   // -1 asks; the state afterwards
+    if(!image || !GA(GA_EEB0) || !GA(GA_18D200))return false;
+    Obj t=fn<Obj(__fastcall *)()>(GA_EEB0)();if(!t)return false;
+    if(show>=0 && (dword(t,0x18)!=0)!=(show!=0))fn<void(__fastcall *)(Obj,int)>(GA_18D200)(t,show?1:0);
+    return dword(t,0x18)!=0;
+}
+static bool live_area_link(unsigned x,unsigned y,bool &joined) {   // joins the two areas, or parts them when they are joined
+    end_stroke();
+    sedit::World w=game_world();
+    if(x==y || !sedit::area_at(w,x) || !sedit::area_at(w,y))return false;
+    joined=!sedit::areas_linked(w,x,y);
+    if(joined)if(const unsigned full=sedit::link_full(w,x,y)) {
+        session::say(L"「"+sedit::area_name(w,full)+L"」은 이미 8곳과 이어져 있습니다. 한 곳을 먼저 끊으세요.");
+        editor_log("scenario_editor_area_link_refused",x|(y<<16),full);return false;
+    }
+    const sedit::Op op=sedit::area_link_op(x,y,joined);
+    const sedit::Op *prev=edit::current.find_keyed(op.kind,op.a,0);
+    edit::Undo u;u.raw.reset(new snap::Shot);u.keyed.push_back({op.kind,op.a,0,prev!=nullptr,prev?*prev:sedit::Op{}});
+    if(!edit::current.put(op))return false;
+    refresh_links();models::positions();
+    edit::undo.push_back(std::move(u));++edit::dirty;
+    if(edit::undo.size()>150)edit::undo.erase(edit::undo.begin());
+    editor_log("scenario_editor_area_link",x|(y<<16),(joined?1u:0u)|(sedit::areas_linked(w,x,y)?2u:0u));
+    return true;
+}
+// baseid-104, 121: city b into the 주 s. Like a joined line: the byte is written by refresh_links from the list of edits, with the number of cities both 주 ask for.
+static bool live_city_province(unsigned b,unsigned s) {
+    end_stroke();
+    const sedit::World w=game_world();const sedit::Op op{sedit::OpKind::CityProvince,b,0,s};
+    if(!sedit::op_valid(op) || !sedit::base_at(w,b) || !sedit::state_at(w,s))return false;
+    const unsigned was=sedit::state_of(w,b);if(was==s)return true;
+    const sedit::Op *prev=edit::current.find_keyed(op.kind,b,0);
+    edit::Undo u;u.raw.reset(new snap::Shot);u.keyed.push_back({op.kind,b,0,prev!=nullptr,prev?*prev:sedit::Op{}});
+    if(!edit::current.put(op))return false;
+    refresh_links();
+    edit::undo.push_back(std::move(u));++edit::dirty;
+    if(edit::undo.size()>150)edit::undo.erase(edit::undo.begin());
+    editor_log("scenario_editor_city_province",b|(was<<8)|(s<<16),sedit::state_of(game_world(),b));
+    return true;
+}
+static bool place_kind(unsigned area,unsigned kind) {
+    end_stroke();
+    sedit::World w=game_world();
+    const sedit::PlaceKindPlan p=sedit::plan_place_kind(w,edit::current.ops,area,kind);
+    if(p.why) {session::say(place_refusal(p.why));editor_log("scenario_editor_place_refused",area|(p.why<<16),kind|(1u<<24));return false;}
+    if(p.drop && gate_held(w,p.drop))return false;
+    if(p.gone || p.city?!live_base_change(area,p):!live_place_ops(area,{},p.cells,p.ops,p.drop))return false;
+    editor_log("scenario_editor_place_kind",area|(p.from<<16)|(kind<<24),p.gate|(p.drop<<8)|(p.angle<<16));
+    return true;
+}
+static bool rename_place(unsigned area,const std::wstring &name) {
+    sedit::World w=game_world();uint8_t *a=sedit::area_at(w,area);if(!a || name.empty())return false;
+    std::vector<sedit::Op> ops=sedit::place_name_ops(area,name);
+    std::vector<Piece> pieces{Piece{a+sedit::off::AreaName,sedit::place_name_bytes(area)}};
+    if(const unsigned b=area_place_base(w,area)) {
+        const uint32_t t=sedit::PlaceBase|b;
+        for(const sedit::Op &o:sedit::place_name_ops(t,name))ops.push_back(o);
+        pieces.push_back(Piece{sedit::base_at(w,b)+sedit::off::BaseName,sedit::place_name_bytes(t)});
+    }
+    if(!live_keyed(ops,pieces))return false;
+    models::labels(w,area);
+    editor_log("scenario_editor_place_name",area|(area_place_base(w,area)<<16),static_cast<unsigned>(name.size()));
+    return true;
+}
+// baseid-116: names of several places in one 되돌리기.
+static unsigned rename_places(const std::vector<sedit::NewName> &names) {
+    const sedit::World w=game_world();std::vector<sedit::Op> ops;std::vector<Piece> pieces;
+    for(const sedit::NewName &n:names) {
+        uint8_t *a=sedit::area_at(w,n.area);if(!a || n.name.empty())continue;
+        for(const sedit::Op &o:sedit::place_name_ops(n.area,n.name))ops.push_back(o);
+        pieces.push_back(Piece{a+sedit::off::AreaName,sedit::place_name_bytes(n.area)});
+        if(const unsigned b=area_place_base(w,n.area)) {
+            const uint32_t t=sedit::PlaceBase|b;for(const sedit::Op &o:sedit::place_name_ops(t,n.name))ops.push_back(o);
+            pieces.push_back(Piece{sedit::base_at(w,b)+sedit::off::BaseName,sedit::place_name_bytes(t)});
+        }
+    }
+    if(!live_keyed(ops,pieces))return 0;
+    for(const sedit::NewName &n:names)models::labels(w,n.area);
+    editor_log("scenario_editor_place_names",static_cast<unsigned>(names.size()));
+    return static_cast<unsigned>(names.size());
+}
+// A new place, or one of another kind, whose name the editor gives gets the next free number of its kind (새관1, 새성2 …); the same 되돌리기 takes it back.
+static void number_new_place(unsigned area) {
+    const sedit::World w=game_world();if(!sedit::made_up_name(sedit::shown_name(w,area)))return;
+    if(rename_place(area,sedit::new_place_name(w,sedit::area_kind_now(w,area),area))) {edit::undo.back().joined=true;--edit::dirty;}
+}
+static unsigned live_place_add(unsigned cell,unsigned kind,unsigned radius,unsigned home) {
+    const unsigned area=place_add(cell,kind,radius,home);if(area)number_new_place(area);return area;
+}
+// baseid-123 (user 2026-12-19 「진창 우클릭으로 관문 바꿨는데 이름이 왜 진창을 이어받질 않는거야」): a place of another kind keeps the name on the map, in its area and in its
+// base; only a name the editor made up is numbered anew. Part of the same 되돌리기.
+static void keep_place_name(unsigned area,const std::wstring &was) {
+    if(was.empty() || sedit::made_up_name(was)) {number_new_place(area);return;}
+    const sedit::World w=game_world();const unsigned b=area_place_base(w,area);
+    if(sedit::place_name(w,area)==was.substr(0,sedit::AreaNameMax) && (!b || sedit::place_name(w,sedit::PlaceBase|b)==was.substr(0,sedit::BaseNameMax)))return;
+    if(rename_place(area,was)) {edit::undo.back().joined=true;--edit::dirty;}
+}
+static bool live_place_kind(unsigned area,unsigned kind) {
+    const std::wstring was=sedit::shown_name(game_world(),area);
+    if(!place_kind(area,kind))return false;
+    keep_place_name(area,was);return true;
+}
 // Officer field (v4). Pressing + / - again on the same field joins the last undo step (one 되돌리기 returns to the value before the
 // first press), as the edit set joins the tail op.
 static bool live_person_field(unsigned person,unsigned id,unsigned value) {
@@ -1725,6 +2597,26 @@ static bool live_person_field(unsigned person,unsigned id,unsigned value) {
     static unsigned logged;if(logged<40) {++logged;editor_log("scenario_editor_field",person,id|(value<<8));}
     return true;
 }
+// baseid-79 집중 편집: fields of several officers as one 되돌리기. Only what really changes is written; the ops are added as they are (no joining with the
+// last one), so undo cuts them off again. Returns the number of officers changed.
+static unsigned live_people_fields(const std::vector<sedit::Op> &list) {
+    const sedit::World w=game_world();end_stroke();
+    edit::Undo u;u.ops_before=edit::current.ops.size();unsigned last=0;
+    for(const sedit::Op &op:list) {
+        uint8_t *p=op.kind==sedit::OpKind::PersonFieldSet?sedit::person_num(w,op.a):nullptr;const sedit::PersonField *f=sedit::person_field(op.b);
+        if(!p || !f || !sedit::op_valid(op) || !sedit::person_field_allowed(w,op.a,op.b) || sedit::read_person_field(p,*f)==op.c)continue;
+        if(last!=op.a) {   // the list goes officer by officer
+            edit::PersonKept k;k.person=op.a;k.bytes.assign(p+edit::PersonBytesFrom,p+edit::PersonBytesTo);memcpy(k.merit,p+sedit::off::PersonMeritRank,edit::PersonMeritBytes);
+            u.people.push_back(std::move(k));last=op.a;
+        }
+        if(sedit::apply_person_field(w,op))edit::current.ops.push_back(op);
+    }
+    u.ops_added=edit::current.ops.size()-u.ops_before;
+    if(!u.ops_added)return 0;
+    const unsigned changed=static_cast<unsigned>(u.people.size());
+    edit::undo.push_back(std::move(u));if(edit::undo.size()>150)edit::undo.erase(edit::undo.begin());
+    ++edit::dirty;return changed;
+}
 // v6 value steps that join like an officer field (거점 값 BaseFieldSet, 등장 도시 PersonHomeSet, 명품 주인 TreasureOwner): the bytes the op may
 // write are kept before the first press; pressing again on the same target joins that undo step.
 static bool same_tail_target(const sedit::Op &x,const sedit::Op &y) {
@@ -1735,8 +2627,8 @@ static void tail_pieces(const sedit::World &w,const sedit::Op &op,snap::Shot &s)
     using namespace sedit;
     if(op.kind==OpKind::BaseFieldSet) {
         snap::add(s,base_at(w,op.a),off::BaseGold,off::BaseMorale+1-off::BaseGold);snap::add(s,building_at(w,op.a),off::BuildingDurability,2);
-        if(op.b==BaseFieldSize && op.a<FirstGate)snap::add(s,base_at(w,op.a),base_field(BaseFieldSize).offset,1);   // v8 규모 (cities only)
-        if(op.b==BaseFieldGateCap && op.a>=FirstGate)snap::add(s,base_at(w,op.a),off::BaseDurabilityCap,2);   // v9 최대 내구 (gates only)
+        if(op.b==BaseFieldSize && city_number(op.a))snap::add(s,base_at(w,op.a),base_field(BaseFieldSize).offset,1);   // v8 규모 (cities only)
+        if(op.b==BaseFieldGateCap && !city_number(op.a))snap::add(s,base_at(w,op.a),off::BaseDurabilityCap,2);   // v9 최대 내구 (gates only)
     }
     else if(op.kind==OpKind::ForceSet)snap::add(s,force_at(w,op.a),op.b==ForceFieldRank?off::ForceRank:off::ForceColor,1);   // v9; v11 작위 +0x47
     else if(op.kind==OpKind::ForceDiplo)for(uint8_t *f:{force_at(w,op.a),force_at(w,op.b&0xFFu)}) {   // v9: both rows of both forces
@@ -1772,15 +2664,16 @@ static Obj call_new_force(unsigned person,unsigned base,unsigned color) {
     sedit::World w=game_world();
     uint8_t *p=sedit::person_num(w,person),*b=sedit::base_at(w,base);
     if(!p || !b || !sedit::new_force_allowed(w,person,base))return nullptr;
-    std::vector<unsigned> before(sedit::MaxBase+1,0u);
-    for(unsigned i=1;i<=sedit::MaxBase;++i)before[i]=sedit::base_force(w,i);
+    std::vector<unsigned> before(sedit::LastCity+1,0u);
+    for(unsigned i=1;i<=sedit::LastCity;i=sedit::next_base(i))before[i]=sedit::base_force(w,i);
     Obj force=fn<Obj(__fastcall *)(Obj,Obj,int,unsigned,int)>(GA_2DA030)(p,b,1,0,0);
     if(force && color)force[sedit::off::ForceColor]=static_cast<uint8_t>(color);
     if(force) {   // local384: old-force officers left in the bases the new force took (the city's gates) go home; same live and replayed
         unsigned made=0,taken=0;
         for(unsigned i=1;i<=sedit::MaxForce;++i)if(sedit::force_at(w,i)==force) {made=i;break;}
-        for(unsigned i=1;i<=sedit::MaxBase;++i)if(before[i]!=made && made && sedit::base_force(w,i)==made)++taken;
+        for(unsigned i=1;i<=sedit::LastCity;i=sedit::next_base(i))if(before[i]!=made && made && sedit::base_force(w,i)==made)++taken;
         const unsigned moved=made?sedit::rehome_after_new_force(w,before,made):0u;
+        if(made)sedit::settle_world(w);   // baseid-95
         // a = new force | bases it took << 8 | officers sent home << 16, b = officer | base << 16
         editor_log("scenario_editor_new_force_rehome",made|(std::min(taken,0xFFu)<<8)|(std::min(moved,0xFFFFu)<<16),person|(base<<16));
     }
@@ -1790,10 +2683,12 @@ static Obj call_new_force(unsigned person,unsigned base,unsigned color) {
 static bool live_new_force(unsigned person,unsigned base,unsigned color) {
     end_stroke();
     const sedit::BaseValues before=sedit::read_base_values(game_world(),base);
+    sedit::LateShot world=sedit::late_shot(game_world());const bool first=sedit::first_deferred(edit::current)==edit::current.ops.size();
     Obj force=call_new_force(person,base,color);
     const unsigned id=force?dword(force,0x10)&65535u:0u;
     editor_log("scenario_editor_new_force",person|(base<<16),force?((1u<<16)|id|(color<<24)):0u);
     if(!force)return false;
+    sedit::late_newforce(game_world(),std::move(world),first);   // baseid-129
     edit::current.put(sedit::Op{sedit::OpKind::NewForce,person,base,color});
     // local383: the base values 2DA030 left (screen values) follow the NewForce op, so the replay ends on them (scenario_editor_model.h).
     // a = base | ops written << 16, b = 사기 before | after << 8 | 병사 changed << 16.
@@ -1807,17 +2702,144 @@ static bool live_new_force(unsigned person,unsigned base,unsigned color) {
     sync_corps_runtime(1);
     return true;
 }
+// ---- baseid-86: edits of many kinds as one 되돌리기 (a preset, 원본 값으로). What cannot be done is left out and counted, the rest stays.
+static void bundle_pieces(const sedit::World &w,const sedit::Op &op,snap::Shot &s) {
+    using namespace sedit;
+    switch(op.kind) {
+    case OpKind::BaseFieldSet:case OpKind::ForceSet:case OpKind::ForceDiplo:case OpKind::TreasureOwner:tail_pieces(w,op,s);break;
+    case OpKind::TreasureSet:case OpKind::TreasureName:if(uint8_t *t=treasure_at(w,op.a)) {snap::add(s,t,off::TreasureName,0x1E);snap::add(s,t,off::TreasureKind,0x10);}break;
+    case OpKind::TraitDef:case OpKind::TraitName:snap::add(s,trait_at(w,op.a),off::TraitName,0xB0);break;
+    case OpKind::TacticDef:if(uint8_t *t=tactic_at(w,op.a)) {snap::add(s,t,off::TacticKind,off::TacticCodes-off::TacticKind);snap::add(s,tactics::codes(t),0,0x28);}break;
+    case OpKind::FormationDef:if(uint8_t *f=formation_at(w,op.a)) {snap::add(s,f,formation_field(0).offset,formation_field(FormationFields-1).offset+1u-formation_field(0).offset);snap::add(s,formations::codes(f),0,0x20);}break;
+    case OpKind::GeoDef:if(uint8_t *g=entry(w,GeoTable,op.a)) {snap::add(s,g,GeoName,GeoValue+2-GeoName);snap::add(s,geo::codes(g),0,0x14);}break;
+    case OpKind::PerkDef:snap::add(s,reinterpret_cast<uint8_t *>(perks::cell(op.a)),0,4);break;
+    case OpKind::PaletteDef:for(unsigned k=0;k<2;++k)if(palette::check(k!=0)>palette::Unusable)if(uint32_t *t=palette::table(k!=0))snap::add(s,reinterpret_cast<uint8_t *>(t+op.a),0,4);break;
+    case OpKind::PostSet:if(uint8_t *e=entry(w,PostTable,op.a)) {snap::add(s,e,PostTroops,PostStats+4-PostTroops);snap::add(s,postdefs::codes(e),0,0x14);}break;
+    case OpKind::AreaFieldSet:if(uint8_t *a=area_at(w,op.a)) {const AreaFieldInfo i=area_field_info(op.b);snap::add(s,a,i.offset,i.width);}break;
+    case OpKind::AreaBase:snap::add(s,area_at(w,op.a),off::AreaInitBase,2);break;
+    default:break;
+    }
+}
+static bool bundle_kind(const sedit::Op &o) {return sedit::preset_kind(o.kind)!=sedit::PresetPlaces && o.kind!=sedit::OpKind::Terrain && o.kind!=sedit::OpKind::NewForce;}
+static bool has_province(const std::vector<sedit::Op> &ops) {for(const sedit::Op &o:ops)if(o.kind==sedit::OpKind::CityProvince)return true;return false;}
+static unsigned live_bundle(const std::vector<sedit::Op> &list,unsigned &refused,std::vector<sedit::Op> *left_out=nullptr) {   // left_out: the ops that could not be applied
+    end_stroke();refused=0;
+    const sedit::World w=game_world();unsigned done=0;bool ground=false,area=false;
+    begin_stroke();
+    for(const sedit::Op &o:list)if(o.kind==sedit::OpKind::Terrain) {if(live_cell(o,&edit::undo.back().cells,refused,false)) {++done;ground=true;}else if(left_out)left_out->push_back(o);}
+    if(ground) {++edit::dirty;clear_cost_cache();marks::flush();}
+    end_stroke();
+    edit::Undo u;u.bundle=true;u.all_ops=edit::current.ops;u.joined=ground;u.raw.reset(new snap::Shot);snap::take(w,*u.raw);
+    {
+        std::vector<uint8_t> kept(sedit::MaxPersonNumber+1,0);
+        for(const sedit::Op &o:list) {
+            if(!sedit::op_valid(o) || !bundle_kind(o))continue;
+            if(sedit::preset_kind(o.kind)==sedit::PresetPeople) {
+                if(kept[o.a])continue;
+                kept[o.a]=1;uint8_t *p=sedit::person_num(w,o.a);
+                snap::add(*u.raw,p,edit::PersonBytesFrom,edit::PersonBytesTo-edit::PersonBytesFrom);snap::add(*u.raw,p,sedit::off::PersonMeritRank,edit::PersonMeritBytes);
+            } else bundle_pieces(w,o,*u.raw);
+        }
+    }
+    unsigned rest=0;std::vector<unsigned> traits;
+    for(const sedit::Op &o:list) {
+        if(o.kind==sedit::OpKind::Terrain)continue;
+        if(!sedit::op_valid(o) || !bundle_kind(o)) {++refused;if(left_out)left_out->push_back(o);continue;}
+        bool ok;
+        if(o.kind==sedit::OpKind::PersonFieldSet)ok=sedit::person_field_allowed(w,o.a,o.b) && sedit::apply_person_field(w,o);
+        else if(sedit::load_level(o))ok=fixdefs::write_op(w,o);
+        else if(o.kind==sedit::OpKind::AreaBase) {ok=sedit::apply_map_op(w,o,true);area=area || ok;}
+        else ok=sedit::apply_structure_op(w,o);
+        if(!ok) {++refused;if(left_out)left_out->push_back(o);continue;}
+        if(o.kind==sedit::OpKind::CapDef || o.kind==sedit::OpKind::PostTrait || o.kind==sedit::OpKind::TreasureTrait) {
+            const sedit::Op *prev=edit::current.find_keyed(o.kind,o.a,o.b);u.keyed.push_back({o.kind,o.a,o.b,prev!=nullptr,prev?*prev:sedit::Op{}});
+        }
+        if(o.kind==sedit::OpKind::TraitDef && std::find(traits.begin(),traits.end(),o.a)==traits.end())traits.push_back(o.a);
+        edit::current.put(o);++rest;
+    }
+    for(unsigned t:traits)fixdefs::write_desc(w,t);
+    if(has_province(list))refresh_links();
+    if(rest) {
+        sedit::settle_gates(w);   // baseid-95
+        edit::undo.push_back(std::move(u));++edit::dirty;
+        if(edit::undo.size()>150)edit::undo.erase(edit::undo.begin());
+        refresh_owners();sync_corps_runtime(1);refresh_colors();
+    }
+    (void)area;editor_log("scenario_editor_bundle",done+rest,refused);
+    return done+rest;
+}
+// ---- baseid-86 고친 곳: what the scenario had before any edit of ours (kept while an edit session's new game is made)
+namespace origin {
+struct Part {std::vector<uint8_t> bytes;};
+static std::vector<std::vector<uint8_t>> people,areas,treasures,traits;static std::map<unsigned,std::vector<uint8_t>> bases;
+static std::vector<uint8_t> ground;static std::vector<uint16_t> land;
+static std::map<unsigned,unsigned> owner,wall,state;static std::vector<uint8_t> force_of;static std::map<unsigned,std::pair<unsigned,unsigned>> force;   // base -> force, base -> 내구, officer -> force, force -> colour, rank
+static std::vector<std::pair<unsigned,unsigned>> rulers;static bool ready;
+static std::vector<uint8_t> copy(const uint8_t *o,size_t n) {return o?std::vector<uint8_t>(o,o+n):std::vector<uint8_t>();}
+static void take(const sedit::World &w) {
+    using namespace sedit;
+    people.assign(MaxPersonNumber+1,{});force_of.assign(MaxPersonNumber+1,0);
+    for(unsigned n=1;n<=MaxPersonNumber;++n)if(uint8_t *p=person_num(w,n)) {people[n]=copy(p,0x1C8);force_of[n]=static_cast<uint8_t>(person_force_of(w,p));}
+    areas.assign(MaxArea+1,{});for(unsigned a=1;a<=MaxArea;++a)areas[a]=copy(area_at(w,a),0x80);
+    treasures.assign(MaxTreasure+1,{});for(unsigned t=1;t<=MaxTreasure;++t)treasures[t]=copy(treasure_at(w,t),0x60);
+    traits.assign(MaxTrait+1,{});for(unsigned t=1;t<=MaxTrait;++t)traits[t]=copy(trait_at(w,t),off::TraitName+0xB0);
+    bases.clear();owner.clear();wall.clear();state.clear();force.clear();
+    for(unsigned b=1;b<=LastCity;b=next_base(b))if(uint8_t *o=base_at(w,b)) {bases[b]=copy(o,0xC0);owner[b]=base_force(w,b);wall[b]=read_base_field(w,b,BaseFieldDurability);state[b]=state_of(w,b);}
+    for(unsigned f=1;f<=MaxForce;++f)if(uint8_t *o=force_at(w,f))force[f]={field<uint8_t>(o,off::ForceColor),field<uint8_t>(o,off::ForceRank)};
+    ground.assign(HexCount,0);land.assign(HexCount,0);
+    for(unsigned h=0;h<HexCount;++h)if(uint8_t *x=hex_at(w,h)) {ground[h]=field<uint8_t>(x,off::HexTerrain);land[h]=field<uint16_t>(x,off::HexArea);}
+    rulers=force_rulers(w);ready=true;
+}
+static uint8_t *part(std::vector<std::vector<uint8_t>> &list,unsigned n) {return n<list.size() && !list[n].empty()?list[n].data():nullptr;}
+static long long base_value(unsigned b,unsigned f) {
+    if(f==sedit::BaseFieldDurability) {const auto i=wall.find(b);return i==wall.end()?-1ll:static_cast<long long>(i->second);}
+    const auto it=bases.find(b);if(it==bases.end() || !sedit::base_field_on(b,f))return -1;
+    uint8_t *o=it->second.data();const sedit::BaseField &bf=sedit::base_field(f);
+    return bf.size==4?sedit::field<uint32_t>(o,bf.offset):bf.size==2?sedit::field<uint16_t>(o,bf.offset):sedit::field<uint8_t>(o,bf.offset);
+}
+static long long area_value(unsigned a,unsigned f) {
+    uint8_t *o=part(areas,a);if(!o)return -1;
+    return sedit::area_field_of(o,f);
+}
+}
 static void undo_last() {
     end_stroke();
     if(edit::undo.empty()) {session::say(L"되돌릴 편집이 없습니다.");return;}
     edit::Undo u=std::move(edit::undo.back());edit::undo.pop_back();
     sedit::World w=game_world();
+    if(u.bundle) {   // baseid-86
+        const bool province=has_province(edit::current.ops);snap::restore(w,*u.raw);edit::current.ops=u.all_ops;if(province)refresh_links();
+        for(auto it=u.keyed.rbegin();it!=u.keyed.rend();++it) {
+            if(it->kind==sedit::OpKind::CapDef) {if(it->had)limits::write(it->prev);else limits::clear(it->a,it->b);}
+            else if(it->had)posts::write(it->prev);
+            else if(it->kind==sedit::OpKind::PostTrait)posts::clear(it->a);
+            else posts::clear_item(it->a);
+        }
+        refresh_owners();sync_corps_runtime(2);refresh_colors();if(edit::dirty)--edit::dirty;
+        if(u.joined)undo_last();
+        session::say(L"한꺼번에 바꾼 편집을 모두 되돌렸습니다.");return;
+    }
     if(u.tail) {   // v6 value step
         if(u.raw)snap::restore(w,*u.raw);
         std::vector<sedit::Op> &ops=edit::current.ops;
         if(!ops.empty() && same_tail_target(ops.back(),u.tail_key)) {if(u.tail_had)ops.back()=u.tail_prev;else ops.pop_back();}
         if(u.tail_key.kind==sedit::OpKind::ForceSet)refresh_colors();   // v9
         session::say(L"값 하나를 되돌렸습니다.");
+        if(u.joined) {undo_last();return;}   // baseid-71: one number typed for several bases
+    } else if(u.whole) {   // baseid-29 거점 추가·종류 바꾸기
+        undo_place(u);
+        while(u.joined && !edit::undo.empty()) {u=std::move(edit::undo.back());edit::undo.pop_back();undo_place(u);}   // baseid-44: the place a new city was made on
+        session::say(L"거점 추가·종류 바꾸기를 하나 되돌렸습니다.");
+    } else if(u.moved) {   // baseid-17·23 centre move, gate turn, gate angle
+        snap::restore(w,*u.raw);
+        std::vector<sedit::Op> &ops=edit::current.ops;
+        if(u.move_at<ops.size())ops[u.move_at]=u.move_prev;   // a gate angle that replaced one
+        else
+        if(ops.size()==u.ops_before+1)ops.pop_back();
+        for(unsigned h:u.move_cells)if(uint8_t *x=sedit::hex_at(w,h))marks::queue(h,sedit::field<uint8_t>(x,sedit::off::HexTerrain),cell_height(h));
+        clear_cost_cache();marks::flush();
+        models::place(w,u.move_area);
+        session::say(L"중심 옮기기·관문 돌리기를 하나 되돌렸습니다.");
     } else if(u.raw) {   // v5 keyed step
         snap::restore(w,*u.raw);
         bool colors=false;
@@ -1827,9 +2849,21 @@ static void undo_last() {
             if(it->kind==sedit::OpKind::CapDef) {if(it->had)limits::write(it->prev);else limits::clear(it->a,it->b);}   // v9: no bytes to restore
             if(it->kind==sedit::OpKind::PostTrait) {if(it->had)posts::write(it->prev);else posts::clear(it->a);}   // v12
             if(it->kind==sedit::OpKind::TreasureTrait) {if(it->had)posts::write(it->prev);else posts::clear_item(it->a);}   // ui1210-36
+            if(it->kind==sedit::OpKind::PlaceName) {   // baseid-24: the label shows the name back
+                if(sedit::place_is_base(it->a))models::label_base(w,sedit::place_id(it->a));else models::labels(w,sedit::place_id(it->a));
+            }
+            if(it->kind==sedit::OpKind::AreaLink) {refresh_links();models::positions();}   // baseid-33
+            if(it->kind==sedit::OpKind::CityProvince)refresh_links();
         }
         if(colors)refresh_colors();   // v9
+        if(u.joined) {undo_last();return;}   // baseid-116: the name a new place got with it
         session::say(L"정의·관계 편집 하나를 되돌렸습니다.");
+    } else if(!u.people.empty()) {   // baseid-79
+        for(auto k=u.people.rbegin();k!=u.people.rend();++k)if(uint8_t *p=sedit::person_num(w,k->person)) {
+            memcpy(p+edit::PersonBytesFrom,k->bytes.data(),k->bytes.size());memcpy(p+sedit::off::PersonMeritRank,k->merit,edit::PersonMeritBytes);
+        }
+        if(edit::current.ops.size()==u.ops_before+u.ops_added)edit::current.ops.resize(u.ops_before);
+        session::say(L"무장 "+std::to_wstring(u.people.size())+L"명의 값을 되돌렸습니다.");
     } else if(u.person>=0) {
         if(uint8_t *p=sedit::person_num(w,static_cast<unsigned>(u.person))) {
             if(u.person_bytes.size()==edit::PersonBytesTo-edit::PersonBytesFrom)
@@ -1864,8 +2898,10 @@ static void undo_last() {
         }
         if(terrain) {clear_cost_cache();marks::flush();}
         if(area) {refresh_owners();refresh_links();}
-        session::say(L"칸 "+std::to_wstring(u.cells.size())+L"개를 되돌렸습니다.");
+        bool homes=!u.cells.empty();for(const edit::UndoCell &c:u.cells)homes=homes && c.kind==sedit::OpKind::AreaBase;
+        session::say(homes?L"지역 "+std::to_wstring(u.cells.size())+L"곳의 소속 성을 되돌렸습니다.":L"칸 "+std::to_wstring(u.cells.size())+L"개를 되돌렸습니다.");
     }
+    fixdefs::geo_news(w,edit::current);   // told with the edit, taken back with it
     if(edit::dirty)--edit::dirty;
 }
 // ---- save / delete (edit session)
@@ -1931,6 +2967,8 @@ static void save_scenario(bool as_new=false) {
         if(s.intro.empty())s.intro=sedit::header_intro(base_bytes);
     }
     s.base=session::base;s.base_check=sedit::file_check(base_bytes);s.edits=edit::current;s.edits.base=s.base;s.edits.name=s.name;
+    sedit::compact_gates(s.edits.ops);   // baseid-29
+   
     if(!write_file(dir+L"\\"+session::file,sedit::serialize_scenario(s))) {
         const std::wstring failed=session::file;session::file=before;
         session::say(L"저장하지 못했습니다: "+failed);return;
@@ -2148,12 +3186,17 @@ static bool replay(unsigned path) {   // game state thread, inside an original s
     const bool guard=path!=3;   // decision D: before the 세력선택 screen no force is the player's yet (+0x3A holds no choice)
     std::vector<sedit::Op> list;list.swap(ops);
     sedit::World w=game_world();
-    unsigned applied=0,refused=0,index=0,spared=0;bool owners=false,forces=false;
+    std::vector<uint8_t> held(sedit::MaxTreasure+1,0);for(unsigned t=1;t<=sedit::MaxTreasure;++t)if(uint8_t *o=sedit::treasure_at(w,t))held[t]=sedit::field<uint8_t>(o,sedit::off::TreasureState)==1;
+    unsigned applied=0,refused=0,index=0,spared=0;bool owners=false,forces=false,first=true;
     for(const sedit::Op &o:list) {
         bool ok=false,keep=false;unsigned made=0;
         if(sedit::treasure_op(o.kind))continue;   // v6: applied before the rebuild (never deferred)
         if(guard && sedit::spares_player(w,o)) {keep=true;++spared;}   // local379 decision D: never end the player's own force
-        else if(o.kind==sedit::OpKind::NewForce) {Obj f=call_new_force(o.a,o.b,o.c);ok=f!=nullptr;made=f?force_number(w,f):0u;if(f)new_force_note(w,o,f,path);}
+        else if(o.kind==sedit::OpKind::NewForce) {
+            const bool editing=InterlockedCompareExchange(&session::requested,0,0)!=0;sedit::LateShot world;if(editing)world=sedit::late_shot(w);
+            Obj f=call_new_force(o.a,o.b,o.c);ok=f!=nullptr;
+            if(editing) {if(ok)sedit::late_newforce(w,std::move(world),first);else sedit::late_state().reset();first=false;}   // baseid-129
+            made=f?force_number(w,f):0u;if(f)new_force_note(w,o,f,path);}
         else if(sedit::load_level(o))ok=fixdefs::write_op(w,o);
         else if(!sedit::map_level(o.kind))ok=sedit::apply_structure_op(w,o);
         if(ok) {++applied;owners=true;if(o.kind==sedit::OpKind::NewForce || sedit::ends_force(o))forces=true;} else if(!keep)++refused;
@@ -2163,6 +3206,9 @@ static bool replay(unsigned path) {   // game state thread, inside an original s
             editor_log("scenario_editor_replay_op",static_cast<unsigned>(o.kind)|(keep?0x40u:0u)|(ok?0x80u:0u)|(std::min(index,255u)<<8)|(made<<16),(o.a&0xFFFFu)|((o.b&0xFFFFu)<<16));
         ++index;
     }
+    // baseid-95: the rebuild has listed the held treasures already (world+0x110); one that an edit hid leaves the list as the original takes it off (2C00D0)
+    for(unsigned t=1;t<=sedit::MaxTreasure;++t)if(held[t])if(uint8_t *o=sedit::treasure_at(w,t))if(sedit::field<uint8_t>(o,sedit::off::TreasureState)!=1)fn<int(__fastcall *)(Obj,Obj)>(GA_32D3A0)(w.root,o);
+    sedit::settle_choices(w,edit::current.ops);   // baseid-130
     if(owners) {refresh_owners();sync_corps_runtime(4);}
     fixdefs::apply_descs(w,edit::current);   // v7: trait definitions replayed here change the sentence too
     // b = refused | path << 16 | ops kept for the player << 20 | player force << 24
@@ -2219,20 +3265,37 @@ static void index_world(sedit::World &w,std::vector<uint8_t *> &index) {
     }
     w.by_number=index.data();
 }
+static void fixdefs_note(uint8_t *owner,uint8_t *at,unsigned len,unsigned area) {fixdefs::note(owner,at,len,fixdefs::AreaPlain,area);}
+#include "native_base_ext.inl"   // base number extension, stage 1 hooks (own Layout owner; no extension block yet = the original numbers)
+#ifndef NO_RUNTIME_LOG
+static void troops_reset();
+#endif
 static int __fastcall hook_new_game(uint8_t *ctx,int id,const char *path) {
     int r=next_new_game(ctx,id,path);
+    base_ext_hooks::log_calls(2);
     if(r<0)return r;
     EditGuard guard;
     edit::scenario=id;edit::entry_base=id;edit::entry_file.clear();deferred::ops.clear();deferred::turn_notes=3;deferred::ai_net=false;deferred::hire_skipped=0;
     ps_refresh=false;marks::reset_world();
+    area_ext::reset();
+#ifndef NO_RUNTIME_LOG
+    troops_reset();
+#endif
     const unsigned restored=fixdefs::restore();
+    refresh_stat_cap();   // baseid-130: the first new game of a process cut every ability above 120
     verify::begin_game(game_world());   // v8 (dev builds): the switch, and the original common data before the first edit
     library::Slot slot;sedit::Scenario s;std::string text;
     if(library::lookup(static_cast<unsigned>(id),slot) && read_file(share_folder()+L"\\"+slot.file,text) && sedit::parse_scenario(text,s)) {
         sedit::World w=game_world();std::vector<uint8_t *> index;index_world(w,index);
         const unsigned converted=sedit::convert_legacy(w,s.edits);
+        if(InterlockedCompareExchange(&session::requested,0,0))origin::take(w);   // baseid-86: before the first edit
+        std::vector<sedit::Drop> drops;const bool fitted=!s.rulers.empty();
+        if(fitted) {s.edits.ops=sedit::fit_ops(w,s.edits.ops,s.rulers,drops);s.rulers.clear();editor_log("scenario_editor_preset_fit",static_cast<unsigned>(s.edits.ops.size()),static_cast<unsigned>(drops.size()));}
+        area_ext::create(w,s.edits,true);base_ext_hooks::begin(w,s.edits,true);area_ext::note_moves(w,s.edits);
         const size_t split=sedit::first_deferred(s.edits);
-        sedit::Counts a=sedit::apply_structure(w,s.edits,split),m=marks::apply_map_marked(w,s.edits),d=fixdefs::apply(w,s.edits);
+        std::vector<sedit::Op> not_done;sedit::Counts a=sedit::apply_structure(w,s.edits,split,&not_done),m=marks::apply_map_marked(w,s.edits);
+        base_ext_hooks::finish(w);
+        const sedit::Counts d=fixdefs::apply(w,s.edits);
         for(size_t i=split;i<s.edits.ops.size();++i) {   // v6: treasure ops ran before the rebuild already (apply_structure)
             const sedit::Op &o=s.edits.ops[i];
             if(!sedit::map_level(o.kind) && !sedit::load_level(o) && !sedit::treasure_op(o.kind))deferred::ops.push_back(o);
@@ -2245,17 +3308,28 @@ static int __fastcall hook_new_game(uint8_t *ctx,int id,const char *path) {
         }
         edit::reset_current(s.base);edit::current=s.edits;edit::current.base=s.base;edit::current.name=s.name.empty()?slot.name:s.name;edit::current.file=slot.file;
         edit::entry_base=s.base;edit::entry_file=slot.file;
+        if(fitted && InterlockedCompareExchange(&session::requested,0,0)) {   // baseid-94: the editor shows what the preset could not bring
+            for(size_t i=0;i<s.edits.ops.size();)if(std::any_of(not_done.begin(),not_done.end(),[&](const sedit::Op &o){const sedit::Op &q=s.edits.ops[i];return q.kind==o.kind && q.a==o.a && q.b==o.b && q.c==o.c;})) {drops.push_back(sedit::Drop{s.edits.ops[i],sedit::DropRefused});s.edits.ops.erase(s.edits.ops.begin()+static_cast<std::ptrdiff_t>(i));}else ++i;
+            edit::current.ops=s.edits.ops;panel::note_fit(w,edit::current.name,s.edits.ops,drops);
+        }
         editor_log("scenario_editor_new_game_applied",static_cast<unsigned>(id)|(static_cast<unsigned>(s.base)<<16),(a.applied|(a.refused<<8))|((m.applied&0xFFFF)<<16));
         if(a.refused || m.refused || d.refused || !deferred::ops.empty())
             editor_log("scenario_editor_new_game_refused",a.refused|(static_cast<unsigned>(deferred::ops.size())<<16),m.refused|(d.refused<<16));
         if(converted || d.applied)editor_log("scenario_editor_new_game_v5",converted,d.applied);
         verify::expect_start(slot.file,s.edits);
-        if(sedit::moves_cells(s.edits))recolor_pending=true;   // v8: white lines from the edited areas at the first player screen
+        expect_lines(sedit::moves_cells(s.edits));   // v8: white lines from the edited areas at the first player screen
+#ifndef NO_RUNTIME_LOG
+        models::moved_pending=true;   // baseid-26 diagnosis
+#endif
         ps_refresh=true;   // local379: the 세력선택 map shows the edits
         deferred::ai_net=!deferred::ops.empty();   // local380: AI registration net at the first strategy enter
         colors_pending=has_color_ops(s.edits);gate_check_stage=1;   // v9: at the first player screen (after the deferred replay)
-    } else {edit::reset_current(id);verify::expect_restore();colors_pending=false;gate_check_stage=0;}
+    } else {
+        if(InterlockedCompareExchange(&session::requested,0,0)) {sedit::World w=game_world();std::vector<uint8_t *> index;index_world(w,index);origin::take(w);}
+        expect_lines(false);edit::reset_current(id);verify::expect_restore();colors_pending=false;gate_check_stage=0;}
     {const unsigned fixed=sedit::fit_all_formations(game_world());if(fixed)editor_log("scenario_editor_formation_fit",fixed,0);}   // local402
+    // stage 1: the direct entry makes the world before it says 2 (baseid-50: with ==2 alone nothing was ever held)
+    if(InterlockedCompareExchange(&session::requested,0,0) && InterlockedCompareExchange(&session::stage,0,0)>=1) {base_ext_hooks::hold_tables(game_world(),true);base_ext_hooks::kept_blocks::hold(true);base_ext_hooks::effect_list::install();}   // baseid-43, 48
     if(restored)editor_log("scenario_editor_defs_restored",restored,0);
     return r;
 }
@@ -2312,10 +3386,15 @@ static void follow_scenario(const sedit::World &w,sedit::EditSet &mark) {
 }
 static int __fastcall hook_load(uint8_t *ctx,int slot,const char *path) {
     int r=next_load(ctx,slot,path);
+    base_ext_hooks::log_calls(3);
     if(r<0)return r;
     EditGuard guard;
     sedit::World w=game_world();
     edit::scenario=w.root?static_cast<int>(*reinterpret_cast<uint32_t *>(w.root+sedit::off::ScenarioId)):-1;
+    area_ext::reset();
+#ifndef NO_RUNTIME_LOG
+    troops_reset();
+#endif
     deferred::ops.clear();deferred::ai_net=false;marks::reset_world();   // a save holds the structure (and the scenario-copy trait definitions) already
     const unsigned restored=fixdefs::restore();
     verify::begin_game(w);
@@ -2323,27 +3402,38 @@ static int __fastcall hook_load(uint8_t *ctx,int slot,const char *path) {
     if(!save.empty() && read_file(marker_path(save),text) && sedit::parse(text,set)) {
         std::vector<uint8_t *> index;index_world(w,index);
         const unsigned converted=sedit::convert_legacy(w,set);
+        if(const unsigned n=sedit::settle_homes(w,set.ops))editor_log("scenario_editor_base_void_homes",n,0);   // baseid-38: before anything asks whose an area is
+        area_ext::create(w,set,false);base_ext_hooks::begin(w,set,false);area_ext::note_moves(w,set);
         follow_scenario(w,set);   // s68: before the original rebuild, like the officer ops of a new game; the save file itself is not touched
-        sedit::Counts m=marks::apply_map_marked(w,set),d=fixdefs::apply(w,set);
+        models::names_pending=models::has_names(set);   // baseid-24: names written after the labels were made
+#ifndef NO_RUNTIME_LOG
+        models::moved_pending=true;
+#endif
+        w.kept=true;   // baseid-95: what the game has changed since stays
+        sedit::Counts m=marks::apply_map_marked(w,set);
+        base_ext_hooks::finish(w);
+        const sedit::Counts d=fixdefs::apply(w,set);
         edit::reset_current(set.base);edit::current=set;
         editor_log("scenario_editor_save_applied",m.applied|(d.applied<<16),m.refused|(d.refused<<16));
         if(converted)editor_log("scenario_editor_save_converted",converted,0);
         verify::expect_load(set);
-        if(sedit::moves_cells(set))recolor_pending=true;
+        expect_lines(sedit::moves_cells(set));
         gate_caps_check(set,2);   // v9: right after the load, and once more at the first player screen
         colors_pending=has_color_ops(set);gate_check_stage=3;
-    } else {edit::reset_current(edit::scenario);verify::expect_restore();colors_pending=false;gate_check_stage=0;}
+    } else {expect_lines(false);edit::reset_current(edit::scenario);verify::expect_restore();colors_pending=false;gate_check_stage=0;}
     {const unsigned fixed=sedit::fit_all_formations(w);if(fixed)editor_log("scenario_editor_formation_fit",fixed,1);}   // local402: saves from before
     if(restored)editor_log("scenario_editor_defs_restored",restored,1);
     return r;
 }
 static int __fastcall hook_save(uint8_t *ctx,int slot,const char *path) {
     int r=next_save(ctx,slot,path);
+    base_ext_hooks::log_calls(4);
     std::string save=context_path(ctx);
     if(r>=0 && !save.empty()) {
         EditGuard guard;
         std::wstring marker=marker_path(save);
         sedit::EditSet mark=edit::current;
+        base_ext_hooks::keep_state(mark);
         if(edit::dirty) {mark.file.clear();mark.name.clear();}   // s68: edits the scenario file does not have: this save must not go back to the file's values
         if(!mark.ops.empty() || !mark.file.empty())write_file(marker,sedit::serialize(mark));   // s68: a scenario file without edits yet too (its later edits follow)
         else DeleteFileW(marker.c_str());
@@ -2420,6 +3510,17 @@ static void load_scenario_info() {
         for(unsigned i=0;i<sedit::HeaderFaces;++i)session::faces[i]=s.faces[i];   // local403
     }
 }
+#ifndef NO_RUNTIME_LOG
+// What every page that leans on a hook or on a table of the game has got, once per edit session: a page must not find out only when it is
+// opened that it has no ground to stand on (baseid-122). a = which, b = 1 connected, 0 refused, 2 connects when its page is opened.
+// 1 진형 상한, 2 규모별 상한, 3 관직·명품 개성, 4 교역 특전, 5 세력 색, 6 새 성·관문, 7 세력 선택 건너뛰기 (docs/SCENARIO_EDITOR_WIRING.md 2).
+namespace direct {static bool hooked();}
+static void log_links() {
+    const auto note=[](unsigned which,unsigned state) {editor_log("scenario_editor_link",which,state);};
+    note(1,caps::raised()?1u:0u);note(2,limits::hooked()?1u:limits::refused()?0u:2u);note(3,posts::hooked()?1u:0u);note(4,perks::available()?1u:0u);
+    note(5,palette::available()?1u:0u);note(6,base_ext_hooks::ready() && base_ext_hooks::wide_ready()?1u:0u);note(7,direct::hooked()?1u:0u);
+}
+#endif
 static void session_begin(Obj state) {
     session::state=state;refresh_stat_cap();
     session::scenario=edit::scenario;session::base=edit::entry_base;session::file=edit::entry_file;
@@ -2429,6 +3530,10 @@ static void session_begin(Obj state) {
     edit::undo.clear();edit::stroke_open=false;edit::dirty=0;
     held_turns=held_commands=0;
     panel::reset();
+    if(!session::blocked)panel::note_fit_shown();   // baseid-94
+#ifndef NO_RUNTIME_LOG
+    log_links();
+#endif
     editor_log("scenario_editor_session",static_cast<unsigned>(session::scenario)|(static_cast<unsigned>(session::base)<<16),(session::blocked?1u:0u)|(session::file.empty()?0u:2u));
 }
 // local379 (user 2026-12-03 「군주 고르는 화면에서 미니맵도 우리가 수정한대로 나오게 해줘」): the 세력선택 screen (CPersonSelectState enter
@@ -2453,8 +3558,13 @@ static unsigned ps_redraw(bool replay_ops) {   // 0, or the exception code
         return 0;
     } __except(EXCEPTION_EXECUTE_HANDLER) {return GetExceptionCode();}
 }
-static void *__fastcall hook_ps_enter(Obj state,void *a,void *b,void *c) {
-    {EditGuard guard;
+// An original scenario after a game with moved cells: only the white lines are made again for these two screens.
+static void ps_lines() {
+    if(ps_refresh || !recolor_pending || !scene())return;
+    __try {recolor_areas();} __except(EXCEPTION_EXECUTE_HANDLER) {editor_log("scenario_editor_ps_fault",GetExceptionCode(),2u<<16);}
+}
+static void ps_prepare() {
+    {EditGuard guard;ps_lines();
      if(ps_refresh) {
          Obj s=scene();
          const bool holder=image && pointer(image,GA(GA_1BB6D48))!=nullptr;
@@ -2465,6 +3575,9 @@ static void *__fastcall hook_ps_enter(Obj state,void *a,void *b,void *c) {
          editor_log("scenario_editor_ps_enter",(waiting&0xFFFFu)|(holder?1u<<16:0u)|(s?1u<<17:0u)|(fault?1u<<18:0u),static_cast<unsigned>(deferred::ops.size()));
          if(fault)editor_log("scenario_editor_ps_fault",fault,waiting);
      }}
+}
+static void *__fastcall hook_ps_enter(Obj state,void *a,void *b,void *c) {
+    ps_prepare();
     return next_ps_enter(state,a,b,c);
 }
 // local392 (user 2026-12-05 「관도대전 편집 누르면 나오는 첫화면 지도랑 세력선택 화면에서나오는 지도랑 다른거 어떻게 좀 안되나?」): the
@@ -2475,7 +3588,7 @@ static void *__fastcall hook_ps_enter(Obj state,void *a,void *b,void *c) {
 // collects the ops again and the 세력선택 enter replays them). The person tables of this screen (50FC50: 206760, 321990, 219420 ...) are
 // set before the state opens, so the replay sees what the 세력선택 replay saw.
 static void *__fastcall hook_np_enter(Obj state,void *a,void *b,void *c) {
-    {EditGuard guard;
+    {EditGuard guard;ps_lines();
      if(ps_refresh) {
          Obj s=scene();
          const bool holder=image && pointer(image,GA(GA_1BB6D48))!=nullptr;
@@ -2504,16 +3617,88 @@ static void *__fastcall hook_st_enter(Obj state,void *a,void *b,void *c) {
     {EditGuard guard;deferred::turn_note(state,path|(rebuild?4u:0u));}
     return r;
 }
+#ifndef NO_RUNTIME_LOG
+// baseid-29: every new gate keeps one of the 500 troop numbers, so the log keeps the most troops a game had on the map at once (asked at every
+// player screen; a line when the number grows past the last line by five, and the first one of a game). army = troops, value = most so far |
+// new gates << 16.
+namespace troops {
+static unsigned most,written;static bool first=true;
+static void reset() {most=written=0;first=true;}
+static void count() {
+    const sedit::World w=game_world();if(!w.root)return;
+    unsigned n=0;for(unsigned i=1;i<=500;++i)if(sedit::entry(w,sedit::off::ArmyTable,i))++n;
+    if(n>most)most=n;
+    if(!first && most<written+5)return;
+    first=false;written=most;
+    editor_log("scenario_editor_troops_most",n,most|(base_ext_hooks::new_gates()<<16));
+}
+}
+// baseid-96 (user 2026-12-19 「내가 데모 돌렸을때 최소한의 데모플레이로 이상을 감지할 수 있으면 좋아」): who points at whom in an edited game, at the start and at
+// every 순 (sedit::audit::Follow; base_ext_hooks::watch asks at the first step of a day, so a demo does it too). Reads only.
+namespace game_audit {
+static sedit::audit::Follow follow;
+static void reset() {follow.reset();}
+static void each_day(const sedit::World &w,int day) {
+    if(edit::current.ops.empty() || !follow.due(day))return;
+    const ULONGLONG at=now_ms();
+    const bool first=follow.last<0 || day<follow.last;
+    if(first)editor_log("scenario_editor_audit_start",static_cast<unsigned>(edit::current.ops.size()),static_cast<unsigned>(edit::current.base));
+    follow.look(w,day,[](unsigned e,unsigned a,unsigned b) {editor_log(sedit::audit::event_name(e),a,b);});
+    if(first)editor_log("scenario_editor_audit_ms",static_cast<unsigned>(now_ms()-at),0);
+}
+}
+static void troops_reset() {troops::reset();game_audit::reset();}
+#endif
+// ---- baseid-92 (user 2026-12-19 「전체적인 시간은 거의 그대로인 느낌」): the story of the start (CEventPlaybackState, update 83CE10) and the adviser's first
+// words (CStrategyFirstExplainTalkState, update 423D60) stand between the game start and the map. Every talk, wait, picture and film of both asks
+// 335110 first, which is 442170(CGameState) == 1, the mode without talks, and goes on at once then; the events' effects run in 83CE10 either way
+// (3D8260). So while an edit session starts, 442170 says 1 as long as one of the two states stands. 442170 is 7 bytes and 335110 its one caller.
+namespace quick_start {
+static const char *const SkipOwner="scenario_editor_quick_start";
+static volatile LONG skipped;
+static int handle;
+static int __fastcall hook_mode(Obj game) {
+    const int mode=static_cast<int>(dword(game,0x474));   // all of the original
+    if(mode==1 || !InterlockedCompareExchange(&session::requested,0,0) || InterlockedCompareExchange(&session::stage,0,0)!=2)return mode;
+    const Obj states=fn<Obj(__fastcall *)()>(GA_11040)();
+    for(const char *name:{"CEventPlaybackState","CStrategyFirstExplainTalkState"})
+        if(fn<Obj(__fastcall *)(Obj,const char *)>(GA_572490)(states,name)) {InterlockedIncrement(&skipped);return 1;}
+    return mode;
+}
+static void install() {
+#ifndef SEDIT_HARNESS
+    static const uint8_t whole[7]={0x8B,0x81,0x74,0x04,0x00,0x00,0xC3};
+    const unsigned at=GA(GA_442170);if(!layout || !at || memcmp(image+at,whole,7)) {editor_log("scenario_editor_quick_start",0,at);return;}
+    Obj relay=posts::allocate_near();if(!relay)return;
+    posts::absolute_jump(relay,reinterpret_cast<void *>(&hook_mode));
+    DWORD old=0;VirtualProtect(relay,4096,PAGE_EXECUTE_READ,&old);FlushInstructionCache(GetCurrentProcess(),relay,4096);
+    handle=layout->hook_block(SkipOwner,at,whole,7,relay,LAYOUT_ALL_OR_NONE);
+    editor_log("scenario_editor_quick_start",handle>0?1u:0u,at);
+#endif
+}
+#ifndef NO_RUNTIME_LOG
+// a = ms from 「시나리오 편집」 to the map, b = talks and waits left out
+static void note() {editor_log("scenario_editor_start_ms",static_cast<unsigned>(now_ms()-static_cast<ULONGLONG>(InterlockedCompareExchange64(&session::requested_at,0,0))),static_cast<unsigned>(InterlockedExchange(&skipped,0)));}
+#endif
+}
 // Player state enter (CUserStrategyState 44C340): the first one after a passed chain hosts the session (a save load never gets stage 2).
 static void *__fastcall hook_us_enter(Obj state,void *a,void *b,void *c) {
     void *r=next_us_enter(state,a,b,c);
     {EditGuard guard;deferred::replay(2);if(recolor_pending)recolor_areas();
      if(colors_pending)refresh_colors();   // v9
+     if(models::names_pending) {models::names_pending=false;models::labels_all();}
+#ifndef NO_RUNTIME_LOG
+     if(models::moved_pending) {models::moved_pending=false;models::log_moved(game_world(),edit::current);}
+     area_ext::log_state();base_ext_hooks::log_bases();base_ext_hooks::log_models();troops::count();
+#endif
      if(gate_check_stage) {gate_caps_check(edit::current,gate_check_stage);gate_check_stage=0;}
      verify::run_pending();verify::integrity_check();}   // v4: once per new game of an edited entry (local379: only when the strategy enter could not run them); v8 checks (dev builds)
     if(InterlockedCompareExchange(&session::requested,0,0) && InterlockedCompareExchange(&session::stage,0,0)==2) {
         InterlockedExchange(&session::requested,0);InterlockedExchange(&session::stage,0);
         EditGuard guard;session_begin(state);
+#ifndef NO_RUNTIME_LOG
+        quick_start::note();
+#endif
     }
     return r;
 }
@@ -2541,6 +3726,92 @@ static void __fastcall hook_us_leave(Obj state,void *next,void *c,void *d) {
         editor_log("scenario_editor_session_end",edit::dirty,static_cast<unsigned>(edit::current.ops.size()));
     }
     next_us_leave(state,next,c,d);
+}
+// ---- baseid-40: from the scenario list to the map without the setup screens (user 2026-12-18 「만들어 줘」). The original title handlers run
+// as they are; only the opening of a screen is left out, and what its 결정 does is done here with the original's own functions:
+//   list result 533AF0 (through its functor slot 13F8780 -> 563E90) -> 50FC50: the question 4EEBB0 "are there custom officers / forces to show"
+//   (call 50FCD5) is answered no, which is the original's own path without 무장설정 -> 533D80 -> 533B70, whose push of 세력선택 4677A0
+//   (call 533D69) is replaced by go(): the deferred NewForce ops (ps_prepare, as the 세력선택 enter), the force, 521A10 + 523A30 + 615FA0(0)
+//   (530830), the settings of 통상 모드 (609830, 644070), 629F40 (설정확인 결정) and, after the list handler, the fade and 530600 = 522AE0.
+// 새 아이템 (custom items waiting) still opens and is passed by the chain: its 결정 places the items. An own hook owner: when one of the three
+// hooks is refused, or there is no force / scene, the original screens open and the chain above passes them as before.
+namespace direct {
+static const char *const DirectOwner="scenario_editor_direct";
+using ResultFn=void(__fastcall *)(Obj,Obj *);
+using AskFn=unsigned long long(__fastcall *)(Obj);
+using PushFn=void(__fastcall *)(Obj,const char *,Obj,Obj);
+static ResultFn next_result;
+static AskFn next_ask;
+static PushFn next_push;
+static int handles[3];
+static start_model::Flow flow;
+static Obj title;
+static bool hooked() {
+    for(int h:handles) {if(h<=0)return false;const int s=layout->hook_state(h);if(s!=LAYOUT_STATE_INSTALLED && s!=LAYOUT_STATE_CHAINED)return false;}
+    return true;
+}
+static bool wanted() {
+    return InterlockedCompareExchange(&session::requested,0,0) && InterlockedCompareExchange(&session::stage,0,0)==1 && hooked();
+}
+static void start() {
+    Obj t=title;title=nullptr;
+    if(!t)return;
+    InterlockedExchange(&session::stage,2);
+    fn<void(__fastcall *)(Obj,int,int)>(GA_89E010)(fn<Obj(__fastcall *)()>(GA_11310)(),0,1);   // 설정확인 fades for 1 s first; 1 ms as the title's own (50DEC0 case 6)
+    alignas(8) uint8_t result[16]{};
+    dword(result,8)=0x7FFFFFFDu;
+    fn<void(__fastcall *)(Obj,Obj)>(GA_530600)(t,result);
+    dword(t,0x600)=0;   // no opening movie (530C80 starts the game this way too)
+    editor_log("scenario_editor_direct",2,dword(t,0x470));
+}
+static bool go(Obj t) {   // false: nothing changed but the deferred ops, the original 세력선택 opens
+    unsigned id=0;
+    if(!scene())return false;
+    ps_prepare();
+    Obj force=chain::first_force(id);
+    Obj scenario=pointer(game_world().root,0x871E8);
+    if(!force || !scenario)return false;
+    *reinterpret_cast<Obj *>(t+0x4A0)=force;
+    if(!(fn<unsigned long long(__fastcall *)(Obj)>(GA_521A10)(t)&0xFFFFFFFFu))return false;
+    fn<void(__fastcall *)(Obj)>(GA_523A30)(t);
+    fn<void(__fastcall *)(Obj)>(GA_615FA0)(nullptr);
+    alignas(16) uint8_t settings[start_model::SettingsSize]{};
+    fn<Obj(__fastcall *)(Obj,Obj)>(GA_3E6CC0)(settings,fn<Obj(__fastcall *)()>(GA_3EC1A0)()+8);
+    start_model::scenario_settings(settings,*reinterpret_cast<int *>(scenario+0x50),*reinterpret_cast<int *>(scenario+0x44),
+                                   *reinterpret_cast<int *>(scenario+0x48),dword(scenario,0x16A8));
+    for(int dlc:{2,5}) {
+        unsigned on=1;
+        if(!fn<int(__fastcall *)(int,unsigned *)>(GA_3712D0)(dlc,&on) || !on)fn<void(__fastcall *)(Obj,int)>(GA_3ED440)(settings,dlc);
+    }
+    fn<void(__fastcall *)(Obj,Obj)>(GA_629F40)(t,settings);
+    title=t;
+    editor_log("scenario_editor_direct",1,id);
+    return true;
+}
+static void __fastcall hook_result(Obj functor,Obj *state) {
+    if(!wanted()) {next_result(functor,state);return;}
+    flow.list_begin();title=nullptr;
+    next_result(functor,state);
+    if(flow.list_end())start();
+}
+static unsigned long long __fastcall hook_ask(Obj t) {return flow.in_list && wanted()?0:next_ask(t);}
+// args: int scenario row, pointer to the title's chosen force (title + 0x4A0), object of title + 0x518. The functor is a stack object that
+// holds the title only, so leaving the push out leaves nothing behind.
+static void __fastcall hook_push(Obj manager,const char *name,Obj args,Obj functor) {
+    if(wanted())if(Obj chosen=pointer(args,8))if(go(chosen-0x4A0)) {if(flow.ready())start();return;}
+    next_push(manager,name,args,functor);
+}
+static void install() {
+    const unsigned ids[]={GA_13F8780,GA_563E90,GA_50FCD5,GA_4EEBB0,GA_533D69,GA_4677A0,GA_521A10,GA_523A30,GA_615FA0,GA_3EC1A0,GA_3E6CC0,GA_3ED440,GA_3712D0,
+        GA_629F40,GA_11310,GA_89E010,GA_530600};
+    for(unsigned id:ids)if(!GA(id)) {editor_log("scenario_editor_direct_unresolved",id,0);return;}
+    const uint32_t flags=LAYOUT_CHAIN_OK|LAYOUT_ALL_OR_NONE;
+    next_result=fn<ResultFn>(GA_563E90);next_ask=fn<AskFn>(GA_4EEBB0);next_push=fn<PushFn>(GA_4677A0);
+    handles[0]=layout->hook_vtable(DirectOwner,GA(GA_13F8780),GA(GA_563E90),reinterpret_cast<void *>(&hook_result),reinterpret_cast<void **>(&next_result),flags);
+    handles[1]=layout->hook_call(DirectOwner,GA(GA_50FCD5),GA(GA_4EEBB0),reinterpret_cast<void *>(&hook_ask),reinterpret_cast<void **>(&next_ask),flags);
+    handles[2]=layout->hook_call(DirectOwner,GA(GA_533D69),GA(GA_4677A0),reinterpret_cast<void *>(&hook_push),reinterpret_cast<void **>(&next_push),flags);
+    editor_log("scenario_editor_direct_init",(handles[0]>0?1u:0u)|(handles[1]>0?2u:0u)|(handles[2]>0?4u:0u),0);
+}
 }
 // ---- initialization (called by the loader after SAN14LayoutInitialize)
 // vtable rows: site = vtable (or slot) address id, offset = slot offset from it.
@@ -2594,6 +3865,7 @@ static bool __cdecl SAN14EditorReady() {
         editor_log("scenario_editor_caps",caps::raised()?1u:0u,cap_bits);
         unsigned limit_bits=0;for(unsigned k=0;k<4;++k)limit_bits|=(static_cast<unsigned>(limits::handles[k]>0?layout->hook_state(limits::handles[k]):7)&7u)<<(3*k);
         editor_log("scenario_editor_limits",(limits::hooked()?1u:0u)|(limits::constants()?2u:0u)|(palette::available()?4u:0u)|(limits::asked?8u:0u),limit_bits);   // v9; no 8 = not asked for yet (s68)
+        base_ext_hooks::log_state();base_ext_hooks::log_calls(1);
     }
     return s==LAYOUT_STATE_INSTALLED || s==LAYOUT_STATE_CHAINED;
 }
@@ -2605,6 +3877,7 @@ static bool __cdecl SAN14EditorTitleRequest() {
     InterlockedExchange64(&session::requested_at,static_cast<LONG64>(now_ms()));
     InterlockedExchange(&session::requested,1);
     editor_log("scenario_editor_requested");
+    panel::gfx::warm::start();   // baseid-88
     return true;
 }
 // Title menu idle: the title has been the top state in its menu phase 0x13 for 2 s without a break (native_ccz_title.inl). Between two
@@ -2635,12 +3908,15 @@ static unsigned __cdecl extra_trait(unsigned kind,unsigned id) {try {return SAN1
 static const San14EditorSessionV1 session_table={sizeof(San14EditorSessionV1),&session_active};
 static const San14TitleEntryV1 title_entry={sizeof(San14TitleEntryV1),&title_ready,&title_request,&title_idle};
 static const San14ItemTraitV1 trait_entry={sizeof(San14ItemTraitV1),&extra_trait};
+static const San14BaseRosterV1 roster_table={sizeof(San14BaseRosterV1),base_ext_hooks::roster_kind,&base_ext_hooks::roster_last};   // baseid-10
 static void offer_services() {
     const San14HostApiV1 *broker=host_services::host();
     if(!host_services::available(broker)) {editor_log("scenario_editor_services_missing",0,0);return;}   // no SAN14_Host.dll: no title row, no marks, no traits in Convenience
     const int a=broker->svc_provide(Owner,SAN14_SVC_EDITOR_SESSION,san14_editor_session_version,&session_table,sizeof(session_table));
     const int b=broker->ext_add(Owner,SAN14_EXT_TITLE_MENU,san14_title_menu_version,&title_entry,sizeof(title_entry));
     const int c=broker->ext_add(Owner,SAN14_EXT_ITEM_TRAIT,san14_item_trait_version,&trait_entry,sizeof(trait_entry));
+    const int d=broker->svc_provide(Owner,SAN14_SVC_BASE_ROSTER,san14_base_roster_version,&roster_table,sizeof(roster_table));
+    editor_log("scenario_editor_base_roster",d>0?1u:0u,0);
     editor_log("scenario_editor_services",(a>0?1u:0u)|(b>0?2u:0u)|(c>0?4u:0u),0);
 }
 extern "C" __declspec(dllexport) bool __cdecl SAN14EditorInitialize(uint32_t abi) {
@@ -2666,7 +3942,13 @@ extern "C" __declspec(dllexport) bool __cdecl SAN14EditorInitialize(uint32_t abi
         if(r.handle>0)++ok;
     }
     editor_log("scenario_editor_init",ok,static_cast<unsigned>(sizeof(hook_rows)/sizeof(hook_rows[0])));
-    if(ok==sizeof(hook_rows)/sizeof(hook_rows[0])) {caps::install();posts::install();post_list::install();}   // v7, own owners (a refusal keeps the editor); limits:: at its first op
+#ifndef NO_RUNTIME_LOG
+    base_ext_hooks::watch::label_of=&models::label_found;base_ext_hooks::watch::each_day=&game_audit::each_day;
+#endif
+    if(ok==sizeof(hook_rows)/sizeof(hook_rows[0])) {   // v7, own owners (a refusal keeps the editor); limits:: at its first op
+        caps::install();posts::install();post_list::install();base_ext_hooks::install();direct::install();
+        quick_start::install();
+    }
     return ok==sizeof(hook_rows)/sizeof(hook_rows[0]);
 }
 BOOL WINAPI DllMain(HINSTANCE instance,DWORD reason,LPVOID) {

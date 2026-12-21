@@ -173,6 +173,14 @@ rep, _, _, _ = run(mutated(lambda m: m['modules']['m2'].update(tests=[])))
 ok(any(c == 'V9' and 'm2' in s for c, s in rep.errors), 'V9 flags an active module without tests')
 ok(not any(c == 'V9' for c, _ in run(BASE)[0].errors), 'V9 allows empty tests for alias/tooling')
 
+# V10 (baseid-101): the scenario editor names every file of another module that it compiles in
+write('src/ed.cpp', '#include <vector>\n#include "b.h"\n')
+ED = {'status': 'active', 'dll': 'editor', 'build': 'split', 'depends': [], 'hook_owners': [], 'owns': ['src/ed.cpp'], 'sources': ['src/ed.cpp'], 'tests': ['p']}
+rep, _, _, _ = run(mutated(lambda m: m['modules'].update(ed=ED)), FILES + ['src/ed.cpp'])
+ok(any(c == 'V10' and 'src/b.h' in s and 'm2' in s for c, s in rep.errors), 'V10 flags an unsaid include of another module')
+rep, _, _, _ = run(mutated(lambda m: m['modules'].update(ed=dict(ED, sources=['src/ed.cpp', 'src/b.h']))), FILES + ['src/ed.cpp'])
+ok(not any(c == 'V10' for c, _ in rep.errors), 'V10 accepts it once it is in sources')
+
 # inventory
 rows = cm.inventory(BASE, FILES, run(BASE)[2], run(BASE)[3])
 ok(len(rows) == 4 and rows[0][0] == 'm1', 'inventory returns one row per module')

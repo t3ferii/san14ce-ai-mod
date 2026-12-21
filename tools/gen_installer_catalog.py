@@ -49,7 +49,7 @@ LIVE_KEYS = {'combat.morale', 'combat.retake_adjacent', 'combat.gate_intercept',
              'combat.ai_tactic_order', 'combat.ai_tactic_rate', 'combat.siege_detachments', 'combat.officer_rotation',
              # compat1211-20: hook entries / services read these switches on every use
              'domestic.area_direct', 'domestic.officer_quick', 'officer_ui.move_estimate', 'game_flow.speed_buttons', 'officer_ui.officer_filter', 'officer_ui.lord_change',
-             'officer_ui.stat_exp', 'officer_ui.dispatch_days', 'officer_ui.damage_preview', 'officer_ui.route_display',
+             'officer_ui.stat_exp', 'officer_ui.dispatch_days', 'officer_ui.damage_preview', 'officer_ui.route_display', 'officer_ui.encircle_helper',
              'domestic.region_officers', 'game_flow.occupy_fast', 'game_flow.caravan_stay', 'game_flow.hire_editor', 'game_flow.district_policy',
              'personnel.governor_lead', 'stratagem.building_destruction_all',
              'stratagem.building_destruction_boost', 'diplomacy.diplomacy_counterturn',

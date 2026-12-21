@@ -22,7 +22,9 @@
   "src/native_region_officer_traits.inl",
   "src/region_officer_profile.h",
   "tests/region_officer_fixture.cpp",
-  "tests/verify_region_officers.py"
+  "tests/verify_region_officers.py",
+  "src/scenario_editor_link.h",
+  "src/base_roster.h"
  ],
  "tests": [
   "region-officers",

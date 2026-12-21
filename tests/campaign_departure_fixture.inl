@@ -37,6 +37,24 @@ static void helm_way_tests() {
     why=99;check(!retake_path(2,110*220+100,110*220+160,cells,0,1,true,&why) && why==kPathRange,"a way over forty hexes is reported as out of range");
     // a bank goal (land next to the y=110 row): the target itself may be land
     why=99;check(retake_path(2,110*220+106,111*220+102,cells,0,1,true,&why) && why==kPathFound && cells.back()==111*220+102,"water-only way may end on a bank hex");
+    // baseid-117: a gate's wall cells are ground by cost and closed all the same; its centre is open
+    {
+        for(unsigned y=98;y<=108;++y)for(unsigned x=100;x<=112;++x)put_tile(x,y,x==106?((y>=103 && y<=105)?17:6):1);
+        const unsigned centre=104*220+106,walls[2]={103*220+106,105*220+106};
+        Obj gate=object(52),was=table(0x6DA98,52,3000);slot(0x6DA98,52,gate);put16(gate,0x10,static_cast<unsigned short>(centre));
+        for(unsigned c:{centre,walls[0],walls[1]})put16(table(0xE270,c,48399),0x1A,52);
+        check(gate_wall_cell(table(0xE270,walls[0],48399),walls[0]) && gate_wall_cell(table(0xE270,walls[1],48399),walls[1]) &&
+            !gate_wall_cell(table(0xE270,centre,48399),centre) && !gate_wall_cell(table(0xE270,100*220+100,48399),100*220+100),
+            "only the cells beside a gate's centre are its walls");
+        const bool through=retake_path(2,103*220+108,103*220+104,cells,0,1);bool on_wall=false;
+        for(unsigned c:cells)on_wall=on_wall || c==walls[0] || c==walls[1];
+        check(through && !on_wall && cells.back()==103*220+104,"a way past a gate goes through its centre or round it, never over the wall");
+        const unsigned behind=103*220+105;
+        const bool out=retake_path(2,centre,behind,cells,0,1);on_wall=false;for(unsigned c:cells)on_wall=on_wall || c==walls[0] || c==walls[1];
+        check(out && !on_wall && cells.size()<=3,"a unit leaves its gate on the side it is sent to");
+        for(unsigned c:{centre,walls[0],walls[1]})put16(table(0xE270,c,48399),0x1A,0);
+        slot(0x6DA98,52,valid(was)?was:nullptr);
+    }
     unsigned steps=99;const unsigned inland=114*220+105,launch=helm_launch(2,inland,&steps);
     check(launch<48400 && helm_water(launch) && revision_distance(static_cast<int>(inland),static_cast<int>(launch))==4 && steps==4,
         "a ship inland walks to the nearest water hex first (four hexes to either river row)");
@@ -143,6 +161,16 @@ static void campaign_departure_tests() {
     campaign_proactive_departures(actor);
     check(sortie_issued>2 && sortie_groups[150].active && dword(sortie_city,0x3C)==4000,
         "twenty-eight thousand city also proactively forms a real paid cohort and preserves four thousand");
+#ifdef BASE_ROSTER_TEST
+    {   // baseid-10: the kinds of the numbers (base_roster.h), with and without new bases
+        unsigned char kinds[256]={};kinds[62]=6;kinds[127]=5;uint32_t last=127;
+        const San14BaseRosterV1 roster={sizeof(roster),kinds,&last};
+        check(!base_roster::extended() && base_roster::last()==61 && base_roster::last_city()==51 && base_roster::city(51) && base_roster::gate(52) && base_roster::gate(61) && !base_roster::base(0) && !base_roster::base(62) && !base_roster::base(127),"without new bases the numbers are the original's");
+        base_roster::test_table()=&roster;
+        check(base_roster::extended() && base_roster::last_city()==127 && base_roster::gate(62) && !base_roster::city(62) && !base_roster::base(63) && base_roster::city(127) && !base_roster::base(128),"a new gate and a new city have their kinds");
+        base_roster::test_table()=nullptr;
+    }
+#endif
     sortie_groups[150]={};campaign_departure_force[2]=saved_force;campaign_departure_city[2]=saved_city;
     root=saved_root;putptr(image,0x2780F60,root);
     reset();first[0xA9]=female;put16(first,0xE2,home);

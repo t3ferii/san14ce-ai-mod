@@ -17,7 +17,8 @@
   "src/native_ambush.inl"
  ],
  "sources": [
-  "src/native_ambush.inl"
+  "src/native_ambush.inl",
+  "src/base_roster.h"
  ],
  "tests": [
   "split-module"

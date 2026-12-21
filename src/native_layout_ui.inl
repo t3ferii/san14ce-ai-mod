@@ -7,8 +7,9 @@
 //    No reference DLL keeps the 86E320 body or this call window; IC only keeps vtable images (slot/value pairs) holding it.
 //  * destroyed: entry of 865560 (~CUILayout body: every layout destructor ends in it, 200 E8 callers) through hook_block with a
 //    6-byte trampoline (40 57 48 83 EC 30). No reference DLL keeps that function's body (256-bit window scan of 175 DLLs).
-// The hooks are registered only when somebody subscribes or the diagnostic probes are compiled in (no behaviour change for a
-// production build without subscribers).
+// The hooks are registered when somebody subscribes, an overlay waits for the Present hook (the built event drives its retry), or
+// the diagnostic probes are compiled in. report1220-3 (v18.8 and before): a release build had no subscriber, so a first Present attempt before the game's swap
+// chain existed was never repeated and every overlay stayed off; diagnostic builds hid it.
 //
 // Original ABI used here ((근거: 1a4a447d 이전 기록, docs/HISTORY.md), ghidra_full C + callers, see docs/LAYOUT_P4_DIAG.md for the evidence table):
 //  3F6BC0(size) alloc | 864C50(obj) CUILayout ctor | 92AB70(obj+0x130) table ctor | vtable 1342530 then pane 13E4E80
@@ -32,7 +33,7 @@ static void *game_fn(unsigned rva) {
 }
 template<class T> static T gf(unsigned rva) {return reinterpret_cast<T>(game_fn(rva));}
 template<class F> static bool guarded(F &&body) {
-    __try {body();return true;} __except(EXCEPTION_EXECUTE_HANDLER) {return false;}
+    __try {body();return true;} __except(fail_note::fault("layout_ui",GetExceptionInformation())) {return false;}
 }
 static bool copy_safe(void *to,const void *from,size_t n) {
     __try {memcpy(to,from,n);return true;} __except(EXCEPTION_EXECUTE_HANDLER) {return false;}
@@ -68,7 +69,7 @@ struct Created {void *obj;unsigned kind;void *owner;char feature[24];bool radio;
 // 2026-11-05 local3 (docs/HISTORY.md 9-10): the live table was a 512-entry linear array that filled during a normal session
 // (12,736 builds, 1,395 matched destroys). It is now an open-addressing hash table (linear probing, backward-shift erase) keyed by
 // the layout address; a power of two, bounded probing, never grows. Overflow is still counted and logged once (table_full).
-static const unsigned kLiveMax=8192,kPendingMax=64,kSubMax=32,kCreatedMax=256;
+static const unsigned kLiveMax=8192,kPendingMax=64,kSubMax=32,kCreatedMax=1024;   // created: 256 until report1220-11
 static Live live[kLiveMax];
 static unsigned live_count;
 static unsigned live_hash(const void *object) {
@@ -120,6 +121,7 @@ static volatile LONG nested_dropped,async_loads,async_built,sync_built,destroyed
 static volatile LONG first_thread;
 struct DepthGuard {DepthGuard() {++dispatch_depth;} ~DepthGuard() {--dispatch_depth;}};
 static void reject(const char *what,unsigned reason) {
+    fail_note::add("layout_ui_rejected","%s reason=%u owner=%s",what,reason,scope_depth>0?scope_owner:"-");
     if(InterlockedIncrement(&ui_rejected)<=32)emit("layout_ui_rejected",hash32(what),reason,0);   // bounded: normal use never gets here
 }
 static int find_created_locked(const void *object) {
@@ -149,7 +151,11 @@ static bool probe_enabled() {
     return true;
 #endif
 }
-static bool observation_wanted() {return InterlockedCompareExchange(&subscriber_total,0,0)>0 || probe_enabled();}
+static bool observation_wanted() {
+    // report1220-11: any hook of ours means UI can be made, and the ledger of it is emptied by the destroy hook. Without this a set of
+    // switches with no overlay and no subscriber filled the ledger in the release build, and then every mod window was refused.
+    return hook_total>0 || InterlockedCompareExchange(&subscriber_total,0,0)>0 || InterlockedCompareExchange(&overlay_count,0,0)>0 || probe_enabled();
+}
 static bool destroy_observed() {
     if(destroy_handle<=0 || static_cast<unsigned>(destroy_handle)>hook_total)return false;
     LONG state=InterlockedCompareExchange(&hooks[destroy_handle-1].state,0,0);
@@ -183,6 +189,7 @@ static void register_observation() {
     } else emit("layout_events_destroy_bytes",kDestroyEntry,0,0);
     emit("layout_events_registered",static_cast<unsigned>(built_handle),static_cast<unsigned>(destroy_handle),0);
 }
+static void observe_now() {if(InterlockedCompareExchange(&observation_registered,0,0)==0)register_observation();}
 // ---- subscriptions ----
 static int add_sub(bool destroyed,unsigned ktid,const char *name,void *cb,void *ctx) {
     if(!cb)return -1;
@@ -513,13 +520,16 @@ static void __fastcall destroy_hook(Obj self,unsigned long long a,unsigned long 
 // ---- runtime UI services (only inside an event callback = game UI thread) ----
 static bool in_event() {return dispatch_depth>0 || scope_depth>0;}
 static void track(void *object,unsigned kind,void *owner) {
+    bool full=false;
     AcquireSRWLockExclusive(&ui_lock);
     if(created_count<kCreatedMax) {
         Created &c=created[created_count++];
         c.obj=object;c.kind=kind;c.owner=owner;c.radio=false;
         strcpy_s(c.feature,scope_depth>0?scope_owner:"");
-    }
+    } else full=true;
     ReleaseSRWLockExclusive(&ui_lock);
+    static volatile LONG said;
+    if(full && InterlockedIncrement(&said)<=8)emit_fail("layout_ui_ledger_full",kCreatedMax,kind,hash32(scope_depth>0?scope_owner:""));
 }
 static unsigned kind_of(const void *object,void **owner=nullptr) {
     AcquireSRWLockShared(&ui_lock);
@@ -552,7 +562,7 @@ static void *svc_load_sublayout(void *parent,const char *name,float x,float y) {
         // local284). Loaded = the resource (+0x98) and either +0x12C still set or the node table filled (92D550: table +0x10 > 0).
         ok=rdptr(pane,0x98)!=nullptr && (rd32(pane,0x12C)==1 || rd32(pane+0x130,0x10)>0);
     });
-    if(!clean) {emit("layout_ui_fault",1,hash32(name),0);return nullptr;}   // partially built object is leaked on purpose
+    if(!clean) {emit_fail("layout_ui_fault",1,hash32(name),0);return nullptr;}   // partially built object is leaked on purpose
     if(!pane)return nullptr;
     if(!ok) {
         // triage 10-3: why the load check failed (return value of 86E0C0, dword at +0x12C, bit0 = +0x98 set, bit1 = +0x90 set).
@@ -562,7 +572,7 @@ static void *svc_load_sublayout(void *parent,const char *name,float x,float y) {
         // original sequence at the owner's leave.
         guarded([&] {gf<void(__fastcall *)(Obj,int)>(GA(GA_876580))(pane,0);});
         track(pane,CK_PANE,parent);
-        emit("layout_ui_load_failed",hash32(name),0,0);return nullptr;
+        emit_fail("layout_ui_load_failed",hash32(name),0,0);return nullptr;
     }
     track(pane,CK_PANE,parent);
     return pane;
@@ -596,7 +606,7 @@ static void *svc_clone_control(void *layout,int node,int style,int kind) {
     }
     Obj control=nullptr;
     if(!guarded([&] {control=gf<Obj(__fastcall *)(Obj,int,int,int,int,int)>(GA(GA_9309C0))(table,node,style,kind,1,0);})) {
-        emit("layout_ui_fault",2,static_cast<unsigned>(node),0);return nullptr;
+        emit_fail("layout_ui_fault",2,static_cast<unsigned>(node),0);return nullptr;
     }
     if(control) {
         track(control,CK_BUTTON,layout);
@@ -626,7 +636,7 @@ static void *svc_create_label(void *parent,int node) {
         gf<void(__fastcall *)(Obj,int,Obj,int,int,int)>(GA(GA_930640))(table,node,label,0xC,1,0);
         ok=gf<Obj(__fastcall *)(Obj,int)>(GA(GA_92F390))(table,node)==label;
     });
-    if(!clean) {emit("layout_ui_fault",3,static_cast<unsigned>(node),0);return nullptr;}
+    if(!clean) {emit_fail("layout_ui_fault",3,static_cast<unsigned>(node),0);return nullptr;}
     if(!label)return nullptr;
     if(!ok) {raw_destroy(label);return nullptr;}   // never attached: no table owns it
     track(label,CK_LABEL,parent);
@@ -709,9 +719,10 @@ static int svc_destroy(void *object) {
 // ui_release(owner,next) removes it with the original destroy sequence (vt+0x40, vt+0x28, scalar deleting destructor).
 static int svc_ui_begin(const char *owner) {
     if(!owner || !*owner || !image || strlen(owner)>=sizeof(scope_owner))return 0;
+    present_retry_tick();   // second driver of the Present retry, for a game where another mod holds the built event's call site
     if(scope_depth>0) {if(strcmp(owner,scope_owner))return 0;++scope_depth;return 1;}   // nested scope of the same owner
     const int state=api_hook_owner_state(owner);
-    if(state!=LAYOUT_STATE_INSTALLED && state!=LAYOUT_STATE_CHAINED) {reject("ui_begin",static_cast<unsigned>(state));return 0;}
+    if(state!=LAYOUT_STATE_INSTALLED && state!=LAYOUT_STATE_CHAINED) {fail_note::add("layout_hook_missing","owner=%s state=%d",owner,state);reject("ui_begin",static_cast<unsigned>(state));return 0;}
     strcpy_s(scope_owner,owner);scope_depth=1;return 1;
 }
 static void svc_ui_end() {if(scope_depth>0 && --scope_depth==0)scope_owner[0]=0;}
@@ -731,9 +742,9 @@ static void *svc_ui_create_window(void *parent,int x,int y,int w,int h,const voi
         gf<unsigned long long(__fastcall *)(Obj,int,int,int,int,Obj,const void *,int)>(GA(GA_870410))(pane,x,y,w,h,static_cast<Obj>(parent),desc,count);
         ok=rd32(pane+0x130,0x10)==static_cast<unsigned>(count);
     });
-    if(!clean) {emit("layout_ui_fault",4,static_cast<unsigned>(count),0);return nullptr;}   // partially built pane is leaked on purpose
+    if(!clean) {emit_fail("layout_ui_fault",4,static_cast<unsigned>(count),0);return nullptr;}   // partially built pane is leaked on purpose
     if(!pane)return nullptr;
-    if(!ok) {emit("layout_ui_window_failed",static_cast<unsigned>(count),rd32(pane+0x130,0x10),0);return nullptr;}
+    if(!ok) {emit_fail("layout_ui_window_failed",static_cast<unsigned>(count),rd32(pane+0x130,0x10),0);return nullptr;}
     track(pane,CK_PANE,parent);
     return pane;
 }
@@ -903,7 +914,7 @@ static int svc_ui_release(const char *owner,void *next) {
             reinterpret_cast<void(__fastcall *)(Obj,Obj)>(vslot(p,0x28))(p,static_cast<Obj>(next));
             reinterpret_cast<void(__fastcall *)(Obj,int)>(vslot(p,0))(p,1);
         }))++done;
-        else emit("layout_ui_fault",5,0,0);
+        else emit_fail("layout_ui_fault",5,0,0);
     }
     if(n)emit("layout_ui_released",n,static_cast<unsigned>(done),hash32(owner));
     return done;
@@ -926,10 +937,10 @@ static void *svc_ui_duel_gauge(void *cell_a,void *cell_b,int x,int y) {
         gf<void(__fastcall *)(Obj,void *,void *)>(GA(GA_809110))(gauge,cell_a,cell_b);
         ok=rdptr(gauge,0x98)!=nullptr && rd32(gauge+0x130,0x10)>=0x38;
     });
-    if(!clean) {emit("layout_ui_fault",6,0,0);return nullptr;}   // partially built gauge is leaked on purpose
+    if(!clean) {emit_fail("layout_ui_fault",6,0,0);return nullptr;}   // partially built gauge is leaked on purpose
     if(!gauge)return nullptr;
     if(!ok) {
-        emit("layout_ui_gauge_failed",rd32(gauge,0x12C),rd32(gauge+0x130,0x10),rdptr(gauge,0x98)?1u:0u);
+        emit_fail("layout_ui_gauge_failed",rd32(gauge,0x12C),rd32(gauge+0x130,0x10),rdptr(gauge,0x98)?1u:0u);
         raw_destroy(gauge);return nullptr;
     }
     const bool shown=guarded([&] {
@@ -937,7 +948,7 @@ static void *svc_ui_duel_gauge(void *cell_a,void *cell_b,int x,int y) {
         reinterpret_cast<void(__fastcall *)(Obj,int)>(vslot(gauge,0xC8))(gauge,0);
         reinterpret_cast<void(__fastcall *)(Obj)>(vslot(gauge,0x38))(gauge);
     });
-    if(!shown) {emit("layout_ui_fault",7,0,0);return nullptr;}   // registration state unknown: leaked rather than freed while listed
+    if(!shown) {emit_fail("layout_ui_fault",7,0,0);return nullptr;}   // registration state unknown: leaked rather than freed while listed
     track(gauge,CK_PANE,nullptr);
     emit("layout_ui_gauge",static_cast<unsigned>(x)|(static_cast<unsigned>(y)<<16),rd32(gauge+0x130,0x10)|(rd32(gauge,0x12C)<<16),hash32(scope_owner));
     return gauge;
@@ -1116,7 +1127,7 @@ static int svc_ui_pane_scale(void *pane,float scale) {
         if(near_value(m[0],scale))why=face_bad?8u:2u;
         if(written)why=1;   // a write every call = the game resets it (the caller gives up)
     });
-    if(!clean) {emit("layout_ui_fault",8,0,0);return -1;}
+    if(!clean) {emit_fail("layout_ui_fault",8,0,0);return -1;}
     if(scale_changed(pane,why) && scale_logs<64) {
         ++scale_logs;
         auto milli=[](float f){return static_cast<unsigned>(static_cast<int>(f*1000.0f))&0xFFFFu;};
@@ -1182,7 +1193,7 @@ static int svc_ui_node_rects(void *pane,int *out,int max) {
             for(int j=0;parent && j<n;++j)if(node[j]==parent){r[4]=j;break;}
         }
     });
-    if(!clean) {emit("layout_ui_fault",9,count,0);return -1;}
+    if(!clean) {emit_fail("layout_ui_fault",9,count,0);return -1;}
     return n;
 }
 static void *api_load_sublayout(void *parent,const char *name,float x,float y) {return svc_load_sublayout(parent,name,x,y);}

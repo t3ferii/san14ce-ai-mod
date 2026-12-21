@@ -43,6 +43,7 @@
   "src/native_ui_callable.inl",
   "src/save_host.h",
   "src/split_module_api.h",
+  "src/base_ext_site.h",
   "src/ic_gate.h",
   "src/compat_gallery.h",
   "tests/callsite_compat_fixture.inl",
@@ -95,6 +96,7 @@
   "tests/verify_loader.py",
   "tests/verify_split_exports.py",
   "src/layout_api.h",
+  "src/fail_note.h",
   "src/layout_main.cpp",
   "src/native_layout_core.inl",
   "src/native_layout_present.inl",
@@ -115,7 +117,8 @@
   "tests/addr_resolver_fixture.cpp",
   "tests/address_guard_fixture.cpp",
   "tests/ga_expand.py",
-  "tools/pe_image.py"
+  "tools/pe_image.py",
+  "src/base_roster.h"
  ],
  "tests": [
   "split-module",

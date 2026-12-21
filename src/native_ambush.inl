@@ -12,6 +12,7 @@
 //     departs (CALL 7EE1C4 -> 1EDC30, tactic_priority's hook via sortie_screen_bridge.h) spends one ticket: his army
 //     is hidden for 60 days.
 // Player only: tickets, offers and marks belong to the player force; computer forces never get any.
+#include "base_roster.h"
 #include "host_links.h"   // combat.links (refactor stage 4.7)
 #include "ambush_shared.h"
 #include "advisor_ambush_bridge.h"
@@ -116,7 +117,7 @@ static unsigned region_owner(Obj area) {
 // 1..51) the player owns (building +0x13); a first-line region is a region not the player's that neighbours a home region.
 static void home_regions(unsigned player,bool home[501]) {
     for(unsigned i=0;i<501;++i)home[i]=false;
-    for(unsigned id=1;id<=51;++id) {   // castles only, as the computer retake rings (campaign_area_id of the castle)
+    for(unsigned id=1;id<=base_roster::last_city();++id)if(base_roster::city(id)) {   // castles only, as the computer retake rings (campaign_area_id of the castle)
         Obj b=table(0x6DA98,id,3000);if(!valid(b) || b[0x13]!=player)continue;
         const unsigned hex=word(b,0x10);Obj tile=hex<48400?table(0xE270,hex,48399):nullptr;
         const unsigned region=valid(tile)?word(tile,0x12):0;if(region && region<=500)home[region]=true;
@@ -140,7 +141,7 @@ static unsigned frontline_facilities(unsigned player) { COST_SCOPE("ambush:front
     bool homes[501];home_regions(player,homes);
     for(unsigned id=62;id<=3000;++id) {
         Obj b=table(0x6DA98,id,3000);
-        if(!valid(b) || !word(b,0x14) || !b[0x13] || b[0x13]>51 || b[0x13]==player || b[0x12]>30)continue;
+        if(!valid(b) || base_roster::base(id) || !word(b,0x14) || !b[0x13] || b[0x13]>51 || b[0x13]==player || b[0x12]>30)continue;
         Obj definition=table(0x73958,b[0x12],30);
         if(!valid(definition) || definition[0x2C]<2 || definition[0x2C]>4)continue;
         if(!fn<int(__fastcall *)(unsigned,unsigned)>(GA(GA_2CC630))(player,b[0x13]))continue;

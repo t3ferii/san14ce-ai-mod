@@ -47,7 +47,7 @@ static bool split_pointer_owner_enabled(unsigned char owner) {
 static void split_pointer_owner_fail(unsigned char owner,ModFeatures &f) {
     switch(owner) {
     case kPointerCczDialog:for(unsigned i=0;i<services::ui_dialogs.fail_count;++i)split_disable(*services::ui_dialogs.fails[i].flag,services::ui_dialogs.fails[i].id); break;
-    case kPointerHud:split_disable(f.advisor_briefing,26); break;
+    case kPointerHud:split_disable(f.advisor_briefing,26);split_disable(f.recruit,8); break;
     case kPointerTerrain:split_disable(f.terrain_edit,27); break;
     default:break;
     }

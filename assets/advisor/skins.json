@@ -1,0 +1,19 @@
+{
+ "format": "ASKN v1",
+ "sha256": "eec6d7b4712cb8027cf5c7995522dbbbab238c5f8ee23ad8b23c2e1ba60396e6",
+ "bytes": 2851022,
+ "skins": [
+  "silk_light",
+  "map",
+  "bamboo",
+  "shanhai",
+  "jiange",
+  "silk_dark",
+  "lacquer",
+  "rubbing",
+  "river",
+  "redcliff",
+  "palace"
+ ],
+ "origin": "사용자가 이미지 생성 모델(Gemini)로 만든 그림, 2026-12-18"
+}

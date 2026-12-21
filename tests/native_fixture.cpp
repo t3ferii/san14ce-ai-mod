@@ -1,5 +1,6 @@
 /* Exercises the actual adapter with simulated native helpers. Never attaches
  * to a game process. Passing these tests does not establish the game's ABI. */
+#define BASE_ROSTER_TEST 1   // base_roster.h: the table of new bases comes from the test
 #include <vector>
 #include <map>
 #include <stdlib.h>

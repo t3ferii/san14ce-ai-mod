@@ -1,3 +1,4 @@
+#include "base_roster.h"
 #include "game_addresses.h"
 /* Included after the native adapter helpers. All orders run on the game's AI
  * thread. Dates use its own 30-day calendar conversion, not wall-clock time. */
@@ -15,7 +16,7 @@ static bool attack_mode(unsigned mode) { return mode==8 || mode==9 || mode==10 |
 // AI-CONTRACT [policy]: Game days use the native 30-day calendar. Preserve actual hostile castle/gate damage and cohort-only 30-day forced-march exceptions before ordinary 40-day stationary retreat. Do not infer a siege lock from an attack order alone.
 static constexpr int campaign_stationary_days=40;
 static Obj campaign_goal(unsigned city) { COST_SCOPE("campaign:campaign_goal");
-    if (!city || city>=52) return nullptr;
+    if (!base_roster::city(city)) return nullptr;
     Obj goal=fn<Obj(__fastcall *)(Obj,unsigned)>(GA(GA_32E3B0))(world(),city);
     return valid(goal) && word(goal,0x4E)==city ? goal : nullptr;
 }
@@ -115,6 +116,13 @@ static void offensive_order(Obj army, unsigned city, bool clear) { COST_SCOPE("c
     fn<void(__fastcall *)(Obj,int)>(GA(GA_2ECEA0))(army,4);
     fn<void(__fastcall *)(Obj,int,int)>(GA(GA_2ECF00))(army,5,static_cast<int>(city));
 }
+// The original lets units through the centre cell of a gate only (18B410, 2C8AB0: the gate building's +0x10 == the cell); its wall cells have a terrain
+// cost all the same (BF1B0 = 150), so a way planned by cost alone went over the wall and the unit walked round to the foe's side (baseid-117:
+// 안행 요격 of 새관, 195.9.21, first waypoint 19917 = the north wall of gate 64).
+static bool gate_wall_cell(Obj tile,unsigned hex) {
+    const unsigned id=valid(tile)?word(tile,0x1A):0;if(!base_roster::gate(id))return false;
+    Obj b=table(0x6DA98,id,3000);return valid(b) && word(b,0x10)!=hex;
+}
 static bool campaign_transit_region(unsigned id);
 #ifdef SORTIE_FORMATION
 static bool campaign_request_companion(Obj army,Progress &p,unsigned target);
@@ -144,7 +152,7 @@ static bool retake_castle_region(unsigned id) {
 static bool campaign_request_companion(Obj army,Progress &p,unsigned target);
 // Adjacency selects missions only; every movement path remains native.
 static bool campaign_adjacent_city_base(unsigned hex,unsigned city) { COST_SCOPE("campaign:campaign_adjacent_city_base");
-    if(!city || city>61 || hex>=48400)return false;
+    if(!base_roster::base(city) || hex>=48400)return false;
     Obj goal=fn<Obj(__fastcall *)(Obj,unsigned)>(GA(GA_32E3B0))(world(),city);
     if(!valid(goal) || word(goal,0x4E)!=city)return false;
     unsigned h=fn<unsigned(__fastcall *)(Obj)>(GA(GA_22F190))(goal);
@@ -155,7 +163,7 @@ static bool campaign_adjacent_city_base(unsigned hex,unsigned city) { COST_SCOPE
 }
 static std::vector<unsigned> campaign_home_bases(Obj army,unsigned only_city=0) { COST_SCOPE("campaign:campaign_home_bases");
     std::vector<unsigned> result;unsigned depth[501]={};unsigned here=word(army,0x2A),own=army_force(army);
-    for(unsigned id=1;id<=51;++id) {
+    for(unsigned id=1;id<=base_roster::last_city();++id) {
         if(only_city && only_city!=id)continue;
         Obj city=campaign_goal(id);if(!city)continue;
         unsigned h=fn<unsigned(__fastcall *)(Obj)>(GA(GA_22F190))(city);Obj t=table(0xE270,h,48399);
@@ -463,7 +471,7 @@ static bool retake_path(unsigned own,unsigned from,unsigned target,std::vector<u
         Obj tile=table(0xE270,static_cast<unsigned>(y*220+x),48399);
         Obj terrain=valid(tile)?fn<Obj(__fastcall *)(Obj)>(GA(GA_233310))(tile):nullptr;
         const int c=valid(terrain)?fn<int(__fastcall *)(Obj)>(GA(GA_BF1B0))(terrain):0;
-        unsigned step=c>0?static_cast<unsigned>(c):0u;
+        unsigned step=c>0 && !gate_wall_cell(tile,static_cast<unsigned>(y*220+x))?static_cast<unsigned>(c):0u;
         const bool river=valid(tile) && (tile[0x10]==14 || tile[0x10]==24);
         if(step && (water_only || land_mul>1) && valid(tile) && tile[0x10]==13 && static_cast<unsigned>(y*220+x)!=target)step=0;   // local355
         if(step && water_only && !river && !(valid(tile) && tile[0x10]==kRetakePortTerrain) && static_cast<unsigned>(y*220+x)!=target)step=0;
@@ -472,7 +480,7 @@ static bool retake_path(unsigned own,unsigned from,unsigned target,std::vector<u
         if(avoid_area && valid(tile) && word(tile,0x12)==avoid_area)heavy[static_cast<size_t>((y-ly)*w+(x-lx))]=1;
     }
     for(unsigned id=62;id<=3000;++id) {   // facilities the original path search never crosses
-        Obj b=table(0x6DA98,id,3000);if(!valid(b) || !word(b,0x14))continue;
+        Obj b=table(0x6DA98,id,3000);if(!valid(b) || !word(b,0x14) || base_roster::base(id))continue;
         unsigned reach=0;
         if(retake_tower(b,own,reach)) {   // catapult / watchtower range: extra cost only
             const unsigned at=word(b,0x10);const int bx=static_cast<int>(at%220),by=static_cast<int>(at/220);
@@ -844,7 +852,7 @@ static unsigned intercept_free_stand(unsigned own,unsigned center,unsigned gate,
     return 48400;
 }
 static Obj intercept_gate_object(unsigned gate) {
-    if(gate<52 || gate>61)return nullptr;
+    if(!base_roster::gate(gate))return nullptr;
     Obj g=fn<Obj(__fastcall *)(Obj,unsigned)>(GA(GA_32E3B0))(world(),gate);
     return valid(g) && word(g,0x4E)==gate?g:nullptr;
 }
@@ -943,7 +951,7 @@ static unsigned retake_tour_corridors(unsigned own,unsigned here,int lx,int ly,i
             if(ok<0)ok=holder==force || fn<int(__fastcall *)(unsigned,unsigned)>(GA(GA_2CC630))(force,holder)==0?1:0;
             if(!ok)continue;
             Obj terrain=fn<Obj(__fastcall *)(Obj)>(GA(GA_233310))(t);
-            if(valid(terrain) && fn<int(__fastcall *)(Obj)>(GA(GA_BF1B0))(terrain)>0)pass[static_cast<size_t>((y-by0)*bw+(x-bx0))]=1;
+            if(valid(terrain) && fn<int(__fastcall *)(Obj)>(GA(GA_BF1B0))(terrain)>0 && !gate_wall_cell(t,static_cast<unsigned>(y*220+x)))pass[static_cast<size_t>((y-by0)*bw+(x-bx0))]=1;
         }
         auto search=[&](unsigned from,unsigned to,std::vector<int> &dist) {
             dist.assign(static_cast<size_t>(bw)*bh,-1);
@@ -1017,7 +1025,7 @@ static bool retake_supplied_without(const CutFoe &f,const unsigned *turned,unsig
         if(ok<0)ok=holder==f.force || fn<int(__fastcall *)(unsigned,unsigned)>(GA(GA_2CC630))(f.force,holder)==0?1:0;
         if(!ok)return false;
         Obj terrain=fn<Obj(__fastcall *)(Obj)>(GA(GA_233310))(t);
-        return valid(terrain) && fn<int(__fastcall *)(Obj)>(GA(GA_BF1B0))(terrain)>0;
+        return valid(terrain) && fn<int(__fastcall *)(Obj)>(GA(GA_BF1B0))(terrain)>0 && !gate_wall_cell(t,q);
     };
     std::vector<unsigned> queue;queue.reserve(512);queue.push_back(f.at);seen[static_cast<size_t>(bi(f.at))]=1;
     for(size_t head=0;head<queue.size();++head) {
@@ -1052,7 +1060,7 @@ static bool retake_cut_line_for(const CutFoe &f,unsigned here,int reach,std::vec
         if(ok<0)ok=holder==f.force || fn<int(__fastcall *)(unsigned,unsigned)>(GA(GA_2CC630))(f.force,holder)==0?1:0;
         if(!ok)return false;
         Obj terrain=fn<Obj(__fastcall *)(Obj)>(GA(GA_233310))(t);
-        return valid(terrain) && fn<int(__fastcall *)(Obj)>(GA(GA_BF1B0))(terrain)>0;
+        return valid(terrain) && fn<int(__fastcall *)(Obj)>(GA(GA_BF1B0))(terrain)>0 && !gate_wall_cell(t,q);
     };
     std::vector<int> dist(static_cast<size_t>(bw)*bh,-1);
     std::vector<unsigned> queue;queue.reserve(1024);queue.push_back(f.at);dist[static_cast<size_t>(bi(f.at))]=0;
@@ -1079,7 +1087,7 @@ static bool retake_cut_line_for(const CutFoe &f,unsigned here,int reach,std::vec
         // from every hostile army and walkable (own = the unit's force; 0 = the fixture's map test without them).
         auto walkable=[](unsigned q) {
             Obj t=table(0xE270,q,48399);Obj terrain=valid(t)?fn<Obj(__fastcall *)(Obj)>(GA(GA_233310))(t):nullptr;
-            return valid(terrain) && fn<int(__fastcall *)(Obj)>(GA(GA_BF1B0))(terrain)>0;
+            return valid(terrain) && fn<int(__fastcall *)(Obj)>(GA(GA_BF1B0))(terrain)>0 && !gate_wall_cell(t,q);
         };
         for(unsigned q:L)within=within && distance(here,q)<=reach && distance(f.at,q)>2 && (!own || (walkable(q) && !retake_hostile_near(own,q,1)));
         if(!within || retake_supplied_without(f,L.data(),static_cast<unsigned>(L.size())))continue;
@@ -1656,7 +1664,7 @@ static bool retake_pass_beyond(Obj army,Progress &p,unsigned goal) {
         if(dq<2 || dq>past || distance(here,q)<=dg || campaign_mountain(q))continue;
         Obj t=table(0xE270,q,48399);if(!valid(t))continue;
         Obj terrain=fn<Obj(__fastcall *)(Obj)>(GA(GA_233310))(t);
-        if(!valid(terrain) || fn<int(__fastcall *)(Obj)>(GA(GA_BF1B0))(terrain)<=0 || retake_hostile_near(own,q,2))continue;
+        if(!valid(terrain) || fn<int(__fastcall *)(Obj)>(GA(GA_BF1B0))(terrain)<=0 || gate_wall_cell(t,q) || retake_hostile_near(own,q,2))continue;
         const int score=distance(here,q)*2-dq;   // straight on past the goal first
         if(score>best_score) {best_score=score;best=q;}
     }
@@ -1673,7 +1681,8 @@ static bool retake_go(Obj army,Progress &p,unsigned goal) {
         Obj gt=goal<48400?table(0xE270,goal,48399):nullptr;const unsigned own=army_force(army);
         Obj gr=valid(gt)?table(0x6CAF0,word(gt,0x12),500):nullptr;
         if(valid(gr) && word(gr,0x3A)==goal && fn<int(__fastcall *)(Obj)>(GA(GA_234590))(gr) && retake_hostile_owner(own,gt[0x14])) {
-            for(unsigned id=1;id<=51;++id) {
+            for(unsigned id=1;id<=base_roster::last_city();++id) {
+                if(!base_roster::city(id))continue;
                 Obj b=fn<Obj(__fastcall *)(Obj,unsigned)>(GA(GA_32E3B0))(world(),id);
                 if(!valid(b) || fn<unsigned(__fastcall *)(Obj)>(GA(GA_22F190))(b)!=goal)continue;
                 const unsigned garrison=dword(b,0x3C);
@@ -1961,9 +1970,9 @@ static unsigned helm_next_area(unsigned own,unsigned cur,unsigned here,Obj self,
 // max(15, nearest such hex + 10) hexes of the castle (무릉 lies far from the 장강), listed once per world.
 static constexpr int kHelmRingMin=15,kHelmRingExtra=10,kHelmStuckDays=3,kHelmRingFoeNear=6;
 struct HelmRing {Obj root=nullptr;unsigned castle=48400;int radius=0;std::vector<unsigned short> cells;};
-static HelmRing helm_rings[52];
+static HelmRing helm_rings[base_roster::kSlots];
 static const HelmRing *helm_ring_of(unsigned city_id) {
-    if(!city_id || city_id>=52)return nullptr;
+    if(!base_roster::city(city_id))return nullptr;
     HelmRing &r=helm_rings[city_id];
     if(r.root==world())return r.castle<48400?&r:nullptr;
     r=HelmRing{};r.root=world();
@@ -2065,7 +2074,7 @@ static constexpr int kHelmHomeAlert=5;
 static bool helm_home_call(Obj army,Progress &p,unsigned own,unsigned here) {
     Obj origin=fn<Obj(__fastcall *)(Obj)>(GA(GA_22BFE0))(army);
     if(!valid(origin) || intercept_base_owner(origin)!=own)return false;
-    const unsigned home=word(origin,0x4E);if(!home || home>=52)return false;
+    const unsigned home=word(origin,0x4E);if(!base_roster::city(home))return false;
     Obj area=helm_area_object(p.helm_area);
     const unsigned working=p.helm_ring?p.helm_ring:(area?area[0x35]:0);
     if(working==home)return false;   // already on its own castle's work
@@ -2162,7 +2171,7 @@ static bool helm_step(Obj army,Progress &p) { COST_SCOPE("campaign:helm_step");
                 const unsigned nb=sortie::neighbor(queue[head],d);const int k=nb<48400?ri(nb):-1;if(k<0 || reached[static_cast<size_t>(k)])continue;
                 Obj t=table(0xE270,nb,48399);if(!valid(t) || t[0x14]!=own)continue;
                 Obj terrain=fn<Obj(__fastcall *)(Obj)>(GA(GA_233310))(t);
-                if(!valid(terrain) || fn<int(__fastcall *)(Obj)>(GA(GA_BF1B0))(terrain)<=0)continue;
+                if(!valid(terrain) || fn<int(__fastcall *)(Obj)>(GA(GA_BF1B0))(terrain)<=0 || gate_wall_cell(t,nb))continue;
                 reached[static_cast<size_t>(k)]=1;queue.push_back(nb);
                 const int dist=distance(here,nb);if(dist<1 || nb==helm_home)continue;
                 if(helm_water(nb)) {if(dist<best_d) {best=nb;best_d=dist;}}
@@ -2326,7 +2335,7 @@ static bool helm_step(Obj army,Progress &p) { COST_SCOPE("campaign:helm_step");
             // local170 (user 2026-11-15 "장강 임무를 계속 부여받았으면"): the port ship takes on the castle's river ring when a
             // ring hex is lost, instead of going home.
             const unsigned city_id=area?area[0x35]:0;unsigned ring_area=0;
-            if(city_id && city_id<52 && helm_ring_lost(own,city_id,nullptr,&ring_area) && ring_area && ring_area!=p.helm_area && !helm_area_taken(own,ring_area,army)) {
+            if(base_roster::city(city_id) && helm_ring_lost(own,city_id,nullptr,&ring_area) && ring_area && ring_area!=p.helm_area && !helm_area_taken(own,ring_area,army)) {
                 log_event("helm_ring_join",army_id(army),p.helm_area|(ring_area<<16),city_id);
                 p.helm_ring=static_cast<unsigned char>(city_id);p.helm_area=static_cast<unsigned short>(ring_area);
                 p.region_target=48400;p.helm_pick_day=-1;p.helm_stuck=0;return helm_switch_again(army,p);
@@ -2385,7 +2394,7 @@ static bool helm_step(Obj army,Progress &p) { COST_SCOPE("campaign:helm_step");
                     p.helm_area=static_cast<unsigned short>(next);p.region_target=48400;p.helm_pick_day=-1;p.helm_stuck=0;return helm_switch_again(army,p);
                 }
                 const unsigned city_id=area?area[0x35]:0;unsigned ring_area=0;
-                if(city_id && city_id<52 && helm_ring_lost(own,city_id,nullptr,&ring_area) && ring_area && ring_area!=from_area &&
+                if(base_roster::city(city_id) && helm_ring_lost(own,city_id,nullptr,&ring_area) && ring_area && ring_area!=from_area &&
                    !helm_area_listed(p.helm_noway,cap,ring_area) && !helm_area_taken(own,ring_area,army)) {
                     log_event("helm_noway_ring",army_id(army),from_area|(ring_area<<16),here|(last_failed<<16));
                     p.helm_ring=static_cast<unsigned char>(city_id);p.helm_area=static_cast<unsigned short>(ring_area);
@@ -2643,7 +2652,7 @@ static bool recovery_return(Obj army, Progress &p) { COST_SCOPE("campaign:recove
     if(hex>=48400 || !valid(tile) || tile[0x14]!=army_force(army)) {
         if(!p.forced_return)return false;
         int nearest=INT32_MAX;origin=nullptr;
-        for(unsigned id=1;id<=51;++id) {
+        for(unsigned id=1;id<=base_roster::last_city();++id) {
             Obj city=campaign_goal(id);if(!city)continue;
             unsigned h=fn<unsigned(__fastcall *)(Obj)>(GA(GA_22F190))(city);Obj t=table(0xE270,h,48399);
             if(!valid(t) || t[0x14]!=army_force(army))continue;
@@ -2657,7 +2666,7 @@ static bool recovery_return(Obj army, Progress &p) { COST_SCOPE("campaign:recove
     // A gate home (base 52..61) takes the original gate-retreat form: action 12, target kind 6, gate
     // number base-51 (611C0). The former city form (11/5/base) was rejected by daily processing every
     // turn and parked the army in place (2026-10-22: 사마의 at 유미 for ~360 days).
-    unsigned base=word(origin,0x4E);bool gate=base>51 && base<=61;
+    unsigned base=word(origin,0x4E);bool gate=base_roster::gate(base);
     if(p.returning && army[0x37]!=(gate?12:11))log_event("return_order_not_kept",army_id(army),army[0x37],base);
     fn<void(__fastcall *)(Obj,int)>(GA(GA_2ECEA0))(army,gate?12:11);
     fn<void(__fastcall *)(Obj,int,int)>(GA(GA_2ECF00))(army,gate?6:5,static_cast<int>(gate?base-51:base));
@@ -2684,7 +2693,7 @@ static bool native_fort_assault(Obj army,unsigned *target_hex=nullptr) { COST_SC
 }
 // siege_stall_near (user 2026-11-10): centre hex of a siege goal; goal>51 is a gate (mission_route_waypoint rule).
 static unsigned siege_goal_hex(unsigned goal) { COST_SCOPE("campaign:siege_goal_hex");
-    if(!goal || goal>61)return 48400;
+    if(!base_roster::base(goal))return 48400;
     Obj city=campaign_goal(goal);
     if(!valid(city) && goal>51)city=fn<Obj(__fastcall *)(Obj,unsigned)>(GA(GA_32E3B0))(world(),goal);
     if(!valid(city))return 48400;
@@ -2724,7 +2733,7 @@ static bool native_on_mission(Obj army) { COST_SCOPE("campaign:native_on_mission
         return true;
     }
     unsigned goal=word(troops,0x16);
-    return goal && goal<=61 && (army[0x37]==4 || army[0x37]==5) && (army[0x38]==5 || army[0x38]==6) &&
+    return base_roster::base(goal) && (army[0x37]==4 || army[0x37]==5) && (army[0x38]==5 || army[0x38]==6) &&
         word(army,0x3A)==(army[0x38]==6 && goal>51?goal-51:goal) && hostile_city(army,goal);
 }
 // mission_v2 (2026-10-21): the original 613A0 (CAttackFootholdRelayAreaAttackNode) resets every
@@ -2784,8 +2793,8 @@ static void mission_route_corridor(Obj troops,Obj lead,unsigned castle_hex) { CO
 }
 static void mission_route_waypoint(Obj troops) { COST_SCOPE("campaign:mission_route_waypoint");
     if(!valid(troops) || !attack_mode(word(troops,0x14)))return;
-    unsigned goal=word(troops,0x16);Obj castle=goal && goal<=61?campaign_goal(goal):nullptr;
-    if(!castle && goal>51 && goal<=61)castle=fn<Obj(__fastcall *)(Obj,unsigned)>(GA(GA_32E3B0))(world(),goal);
+    unsigned goal=word(troops,0x16);Obj castle=campaign_goal(goal);
+    if(!castle && base_roster::gate(goal))castle=fn<Obj(__fastcall *)(Obj,unsigned)>(GA(GA_32E3B0))(world(),goal);
     if(!valid(castle))return;
     Obj lead=nullptr;
     for(unsigned i=1;i<=500;++i) {Obj a=table(0x7E838,i,500);
@@ -2833,7 +2842,7 @@ static bool recover_idle(Obj army, Progress &p) { COST_SCOPE("campaign:recover_i
         Obj group=table(0x7F8D8,word(ally,0x58),500);
         if(!valid(group) || !attack_mode(word(group,0x14)))continue;
         unsigned goal=word(group,0x16);int range=distance(word(army,0x2A),word(ally,0x2A));
-        if(goal<52 && hostile_city(army,goal) && !tribe_goal(goal) && range<best) {best=range;city=goal;}
+        if(base_roster::city(goal) && hostile_city(army,goal) && !tribe_goal(goal) && range<best) {best=range;city=goal;}
     }
     if(city) {
         *reinterpret_cast<unsigned short *>(troops+0x14)=10;
@@ -2888,7 +2897,7 @@ static bool campaign_individual_priority(Obj army,Progress &p) { COST_SCOPE("cam
     const bool stall_near=mod_features.siege_stall_near && computer_side_army(army);
     if(mod_features.mission_v2 && (army[0x37]==4 || army[0x37]==5) && (army[0x38]==5 || army[0x38]==6)) {
         unsigned goal=army[0x38]==6?word(army,0x3A)+51:word(army,0x3A);
-        if(goal && goal<=61 && hostile_city(army,goal) &&
+        if(base_roster::base(goal) && hostile_city(army,goal) &&
            (!stall_near || recent_hit || siege_tile_distance(word(army,0x2A),siege_goal_hex(goal))<=1))p.motion_day=game_day();
     }
     // Same for the original AI's own assault on a hostile foothold/watchtower (action 6, kind 11; 1a4a447d 27D490).

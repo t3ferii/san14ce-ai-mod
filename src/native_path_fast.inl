@@ -4,6 +4,7 @@
 #include "game_addresses.h"
 #include "path_fast.h"
 #include "path_core.h"   // 2026-12-08 path_alt: landmark lower bounds shared with San14Headless
+#include "base_ext_site.h"   // the scenario editor's entry patch on 233FF0 / 234570 (base number extension)
 #include "compat_gallery.h"   // compat1210: 계절 맵 detection and its route cost counter
 #include "compat_report.h"
 #include "package_names.h"   // 리팩토링 1.5단계: feature package DLLs in the caller ranges
@@ -74,9 +75,14 @@ static bool node_base_ok() {
 static bool guards_match() {
     for(unsigned site:movement_calls)if(!movement_call_match(site))return false;
     for(const auto &g:guards) {
+        // Our own base number extension sits on two of these entries and runs the original instruction in its relay: read it back.
+        const bool number_hook=(g.rva==GA(GA_233FF0) || g.rva==GA(GA_234570)) && base_ext_site::ours(image,g.rva);
+        const bool base_hook=g.rva==GA(GA_32E3B0) && base_ext_site::ours(image,g.rva,base_ext_site::kBaseHead);
         unsigned long long h=0xcbf29ce484222325ull;
         for(unsigned i=0;i<g.size;++i) {
             unsigned at=g.rva+i;unsigned char value=image[at];
+            if(number_hook && i<base_ext_site::kHead)value=base_ext_site::original_byte(g.rva,GA(GA_2780F60),i);
+            if(base_hook && i<base_ext_site::kBaseHead)value=base_ext_site::kBaseBytes[i];
             for(unsigned site:movement_calls)if(at>site && at<site+5) {
                 int native=static_cast<int>(GA(GA_2B2550)-site-5);
                 value=reinterpret_cast<unsigned char *>(&native)[at-site-1];

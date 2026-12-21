@@ -9,25 +9,8 @@ static void ui_expect(bool ok,unsigned line) {
     ++checks;if(!ok) {fprintf(stderr,"Recruitment UI fixture failed at line %u (check %u)\n",line,checks);exit(1);}
 }
 #define expect(value) ui_expect((value),__LINE__)
-// The column keeps each line for 1.5 s; facts change between checks here.
-#define recruit_reason_text(target) (recruit_line_cache_clear(),recruit_reason_text(target))
 static std::map<Obj,std::wstring> ui_names;
-static unsigned ui_probe_calls;
 static bool __fastcall ui_status(Obj person,unsigned status) {return person[0xE6]==status;}
-// Mirror of 279DE0's early exits for the synthetic world (order: ban/loyalty, a
-// relative in another force, a relative in ours = join, ruler dislike, 의리+loyalty).
-static int __fastcall ui_native_judge(Obj target,Obj envoy,int *roll) {
-    ++ui_probe_calls;expect(roll && *roll==kRecruitProbeRoll);
-    Obj district=table(0xE0D0,1,51),force=table(0xDF30,district[0x10],51);
-    expect(envoy==table(0x158,word(force,0x10),6000)); // the ruler stands in for every envoy
-    unsigned reason=personnel_recruitment_reason(target,district,nullptr);
-    if(reason&(personnel::ServiceBan|personnel::HighLoyalty|personnel::ForeignSpouse|personnel::ForeignSwornSibling))return 0;
-    const wchar_t *relation=nullptr;
-    if(recruit_kin_in_force(target,force,target[0xE6]==6,relation))return 1;
-    if(reason&personnel::DislikedRuler)return 0;
-    if(static_cast<short>(word(target,0x16C))/5+static_cast<int>(target[0xE8])>95)return 0;
-    *roll=37;return 1;
-}
 // User decision 2026-10-25: replace the removed automatic button tests
 // with native target multi-selection, close-hook and dispatch tests.
 // User decision 2026-10-25: the decision event bypasses the confirm functor;
@@ -116,7 +99,7 @@ static void __fastcall ui_state_native(Obj state) {
     if(operation==2 && ui_reuse_selector) {
         // local217: 74FDD0 shows the cached selector again (45E090 -> vt+200, no vt+1F8 init); its rows draw on the
         // dialog thread, outside this TLS scope.
-        RecruitScope dialog_thread(nullptr);ui_reuse_seen=recruit_display_district();
+        RecruitScope dialog_thread(nullptr);ui_reuse_seen=recruit_pending_pick_district;
     } else if(operation==2) {
         GameList out;list_init(out,0x13466B0);
         unsigned char config[0x400]={};
@@ -147,6 +130,187 @@ static void __fastcall ui_state_native(Obj state) {
     }
     put32(layout,0x180,0);
 }
+// ---- 등용 조언 (hireadv1218) ----
+static std::map<unsigned,bool> adv_today;          // envoy id -> the day's draw says yes
+static std::map<Obj,std::wstring> adv_forces;
+static std::map<Obj,int> adv_cities,adv_charm;
+static int adv_accuracy=80,adv_gold_seen=0,adv_shows=0,adv_hides=0,adv_day=7;
+static unsigned adv_press=0;static std::wstring adv_text;static bool adv_buttons=false;static float adv_area[4];static uint32_t adv_serial=0;
+static bool adv_member(Obj p,Obj force) {return valid(p) && p[0xE6]!=7 && p[0xE6]!=9 && force && owners[p]==force;}
+// 279DE0 in its own order (San14Library recon/rules/w56.cpp); roll -1 = the day's draw.
+static int __fastcall adv_judge(Obj t,Obj e,int *roll) {
+    Obj force=owners[e],ruler=table(0x158,word(force,0x10),6000),his=owners[t];
+    Obj anchor=table(0x158,word(t,0xBC),6000),spouse=table(0x158,word(t,0xBA),6000);if(anchor==t)anchor=nullptr;
+    if(t[0xE8]>=100 || (word(t,0x162) && word(t,0x162)==word(ruler,0x10)))return 0;
+    if(t[0xE6]==1 && adv_cities[his]>0)return 0;
+    if(adv_member(anchor,his))return 0;
+    if(valid(anchor) && (anchor==ruler || anchor==e))return 1;
+    if(adv_member(spouse,his))return 0;
+    for(Obj k:{anchor,spouse})if(valid(k) && owners[k] && owners[k]!=force)return 0;
+    if(valid(spouse) && (spouse==ruler || spouse==e))return 1;
+    if(adv_member(anchor,force) || adv_member(spouse,force))return 1;
+    if(mock_dislikes(t,ruler) || mock_dislikes(t,e))return 0;
+    if(t[0xE6]==6)for(unsigned f:{0xB4u,0xB6u})if(adv_member(table(0x158,word(t,f),6000),force))return 1;
+    if(static_cast<short>(word(t,0x16C))/5+t[0xE8]>95)return 0;
+    return *roll==-1?(adv_today[word(e,0x10)]?1:0):*roll<50?1:0;
+}
+static const wchar_t *__fastcall adv_force_name(Obj f) {return adv_forces[f].c_str();}
+static int __fastcall adv_city_count(Obj f) {return adv_cities[f];}
+static int __fastcall adv_stat(Obj p,int which,int) {expect(which==4);return adv_charm[p];}
+static int __fastcall adv_accuracy_of(Obj) {return adv_accuracy;}
+static int __fastcall adv_gold(Obj base) {return adv_gold_seen=static_cast<int>(dword(base,0x34));}
+static int __fastcall adv_today_number(Obj) {return adv_day;}
+static void __cdecl adv_show(const recruit_advice_bridge::View *v) {
+    ++adv_shows;adv_text=v->text;adv_buttons=v->buttons;memcpy(adv_area,v->area,sizeof(adv_area));adv_serial=v->serial;
+}
+static void __cdecl adv_hide() {++adv_hides;adv_text.clear();adv_buttons=false;}
+static unsigned __cdecl adv_take(uint32_t serial) {const unsigned p=serial==adv_serial?adv_press:0;adv_press=0;return p;}
+static const recruit_advice_bridge::Companion adv_table={sizeof(recruit_advice_bridge::Companion),&adv_show,&adv_hide,&adv_take};
+struct AdvNode {int index;int pad;AdvNode *next;};
+static AdvNode *adv_heads[8];static unsigned adv_mark_handle=1,adv_grey_handle=2;static Obj adv_page;
+static void adv_set(unsigned handle,const std::vector<int> &rows) {
+    while(AdvNode *n=adv_heads[handle]){adv_heads[handle]=n->next;delete n;}
+    for(size_t i=rows.size();i-->0;)adv_heads[handle]=new AdvNode{rows[i],0,adv_heads[handle]};
+}
+static std::vector<int> adv_rows(unsigned handle){std::vector<int> v;for(AdvNode *n=adv_heads[handle];n;n=n->next)v.push_back(n->index);return v;}
+static int adv_index(Obj p){Obj rows=pointer(adv_page,0x198);for(unsigned i=0;i<dword(adv_page,0x1A0);++i)if(pointer(rows,i*8)==p)return static_cast<int>(i);return -1;}
+static void __fastcall adv_set_grey(Obj,Link **first,Obj *none) {   // 2EF250 replaces the greyed list
+    expect(none && !*none);std::vector<int> v;for(Link *l=*first;l;l=l->next)v.push_back(adv_index(l->value));adv_set(adv_grey_handle,v);
+}
+static void __fastcall adv_set_marks(Obj,GameList *list) {std::vector<int> v;for(Link *l=list_first(*list);l;l=l->next)v.push_back(adv_index(l->value));adv_set(adv_mark_handle,v);}
+static void test_policy() {
+    using namespace recruit_advice;
+    expect(subject(L"관우")==L"관우가" && subject(L"장합")==L"장합이" && recruit_advice::object(L"조운")==L"조운을" && names({L"가",L"나",L"다",L"라"},3)==L"가, 나, 다 외 1명");
+    // 의리 cap: 100 = 의리 5 -> 92 and above refuse? value/5 + loyalty > 95.
+    expect(loyalty_limit(20)==91 && loyalty_limit(0)==95 && loyalty_limit(8)==94);
+    // 지력 100 (accuracy 100): never an offer, whatever else holds (user 2026-12-18).
+    for(int a=0;a<=100;++a)expect(offers(1,a,false,false,false)==(a<100));   // 0 = no 군사 appointed: the stand-in offers too (hireadv1218-13)
+    expect(!offers(2,80,false,false,false) && !offers(1,80,true,false,false) && !offers(1,80,false,true,false) && !offers(1,80,false,false,true));
+    expect(clicked({1,2},{1,2,3},0)==3 && clicked({1,2},{1},0)==0 && clicked({},{1,2,3},2)==2 && clicked({1},{2},0)==2);
+    for(unsigned day=0;day<60;++day)for(unsigned n:{1u,2u,5u,9u,10u,11u,23u,60u,200u})for(unsigned odds:{0u,10u,50u,90u,100u}) {
+        std::vector<Envoy> e;unsigned wins=0;
+        for(unsigned i=0;i<n;++i){const bool yes=mix(day,9,i+1000)%100<odds;wins+=yes;e.push_back({i+1,static_cast<int>(mix(day,3,i)%100),yes});}
+        std::vector<Envoy> sorted=e;std::sort(sorted.begin(),sorted.end(),[](const Envoy &a,const Envoy &b){return a.charm!=b.charm?a.charm>b.charm:a.id<b.id;});
+        unsigned top_failing=0;for(unsigned i=0;i<n && i<kTop;++i)top_failing+=!sorted[i].accepts;
+        std::vector<unsigned> last;
+        for(int step=1;step<=3;++step) {
+            const Result r=eliminate(e,day,77,step),again=eliminate(e,day,77,step);
+            expect(r.removed==again.removed && r.winners.size()==wins);
+            if(!wins){expect(r.finished && r.removed.empty());continue;}   // told at the first step, nobody crossed out
+            for(unsigned id:r.removed)expect(!e[id-1].accepts);   // a winner is never crossed out
+            for(unsigned id:last)expect(std::find(r.removed.begin(),r.removed.end(),id)!=r.removed.end());
+            expect(r.removed.size()>last.size() || r.removed.size()==n-wins);
+            unsigned top_removed=0;for(unsigned i=0;i<n && i<kTop;++i)top_removed+=std::find(r.removed.begin(),r.removed.end(),sorted[i].id)!=r.removed.end();
+            const bool others=n-wins-top_failing>=8;   // with hardly anyone else left a paid step still crosses out one
+            if(step<3 && others && top_failing>=3)expect(top_failing-top_removed>=3);   // the charming ones stay a riddle
+            if(step==1 && others)expect(top_removed<=2);
+            if(step==3)expect(r.finished && r.removed.size()==n-wins);
+            last=r.removed;
+        }
+    }
+}
+static void test_advice() {
+    Obj layout=static_cast<Obj>(calloc(1,0x300));
+    Obj force=table(0xDF30,1,51),ruler=table(0x158,word(force,0x10),6000),target=object(701),spouse=object(702),brother=object(703),lord=object(704),foe=object(60);
+    std::vector<Obj> people;const std::vector<Obj> kept_envoys=envoys;const std::map<Obj,std::wstring> kept_names=ui_names;
+    for(Obj o:{target,spouse,brother,lord})slot(0x158,word(o,0x10),o);
+    for(unsigned i=0;i<20;++i){Obj o=object(710+i);slot(0x158,710+i,o);owners[o]=force;adv_charm[o]=100-static_cast<int>(i);adv_today[710+i]=i==4 || i==15;ui_names[o]=L"사자"+std::to_wstring(i);people.push_back(o);}
+    envoys=people;put16(foe,0x10,704);owners[target]=foe;owners[lord]=foe;adv_forces[foe]=L"조조";adv_cities[foe]=3;
+    ui_names[target]=L"장료";ui_names[spouse]=L"초선";ui_names[brother]=L"장비";ui_names[lord]=L"조조";target[0xE8]=50;
+    Obj adviser=object(705);slot(0x158,705,adviser);put16(force,0x52,705);
+    Obj base=object(1);void *vt[32]={};vt[16]=reinterpret_cast<void *>(&mock_order_district);vt[18]=reinterpret_cast<void *>(&adv_gold);putptr(base,0,vt);put32(base,0x34,1300);batch_city=base;put16(ruler,0xE2,1);
+    native_functions[0x279DE0]=reinterpret_cast<void *>(&adv_judge);native_functions[0x230750]=reinterpret_cast<void *>(&adv_force_name);
+    native_functions[0x22C410]=reinterpret_cast<void *>(&adv_city_count);native_functions[0x231770]=reinterpret_cast<void *>(&adv_stat);
+    native_functions[0x26D150]=reinterpret_cast<void *>(&adv_accuracy_of);native_functions[0x32DD00]=reinterpret_cast<void *>(&adv_today_number);
+    native_functions[0x2EF250]=reinterpret_cast<void *>(&adv_set_grey);native_functions[0x2F0A80]=reinterpret_cast<void *>(&adv_set_marks);
+    auto told=[&]{recruit_advisor::Facts f;recruit_advisor::look(target,ui_district,f);return f;};
+    auto says=[&](const wchar_t *part,bool decided){const auto f=told();if(f.text.find(part)==std::wstring::npos || f.decided!=decided)fprintf(stderr,"advice: %ls\n",f.text.c_str());return f.text.find(part)!=std::wstring::npos && f.decided==decided;};
+    expect(says(L"청해 볼 만합니다",false));
+    // The day's draw never shows in the free words: nobody would succeed, the words stay the same.
+    {const auto before=told().text;const auto kept=adv_today;adv_today.clear();expect(told().text==before);adv_today=kept;}
+    target[0xE8]=100;expect(says(L"아직 주군을 믿는 사람입니다. 충성이 95 이하로 떨어져야 말을 들을 것입니다. 지금은 100입니다.",true));
+    // hireadv1218-15: the bond with the lord comes before the number, whatever the number is.
+    for(unsigned loyalty:{100u,120u,150u,255u}) {
+        target[0xE8]=static_cast<unsigned char>(loyalty);
+        put16(target,0xC0,704);expect(says(L"주군 조조를 흠모하여 충성이 저절로 떨어지지 않고 이간도 통하지 않습니다. 다른 일로 95 이하로 떨어져야",true));
+        put16(target,0xB4,704);expect(says(L"주군 조조의 자식이라",true));put16(target,0xB4,0);
+        put16(target,0xBC,704);expect(says(L"주군 조조와 의형제로 맺어진",true));put16(target,0xBC,0);
+        put16(target,0xBA,704);expect(says(L"주군 조조의 배필",true));put16(target,0xBA,0);put16(target,0xC0,0);
+        put16(target,0xB4,703);owners[brother]=foe;expect(says(L"부친 장비가 조조 세력에 있습니다. 충성이 95 이하로",true));put16(target,0xB4,0);owners.erase(brother);
+        expect(says((L"지금은 "+std::to_wstring(loyalty)+L"입니다").c_str(),true));
+    }
+    target[0xE6]=1;expect(says(L"한 세력의 군주",true));target[0xE6]=0;
+    // hireadv1218-21: under the line a child or an admirer is heard like anyone; the lord's spouse or sworn brother is not, whatever the loyalty
+    target[0xE8]=80;put16(target,0xB4,704);expect(!told().decided);put16(target,0xB4,0);put16(target,0xC0,704);expect(!told().decided);put16(target,0xC0,0);
+    for(unsigned at:{0xBAu,0xBCu}){put16(target,at,704);expect(says(L"충성이 떨어져도",true));put16(target,at,0);}
+    target[0xE8]=93;put16(target,0x16C,15);expect(says(L"아직 주군을 믿는 사람입니다. 충성이 92 이하로",true));put16(target,0x16C,0);
+    target[0xE8]=92;put16(target,0x16C,20);expect(says(L"충성이 91 이하로",true));
+    target[0xE8]=91;expect(says(L"청해 볼 만합니다",false));put16(target,0x16C,0);target[0xE8]=50;
+    put16(target,0x162,word(ruler,0x10));expect(says(L"마음이 풀리기 전에는",true));
+    target[0x164]=24;expect(says(L"앞으로 24달은",true));target[0x164]=1;expect(says(L"다음 달이면",true));
+    put16(target,0x162,word(ruler,0x10)+1);expect(!says(L"섬기지 않겠다고",true));target[0x164]=0;put16(target,0x162,0);
+    target[0xE6]=1;expect(says(L"한 세력의 군주",true));target[0xE6]=0;
+    put16(target,0xD0,word(ruler,0x10));expect(says(L"우리 군주를 미워",true));
+    // One envoy he hates: told, greyed, the others stay.
+    put16(target,0xD0,712);{const auto f=told();expect(!f.decided && f.refused.size()==1 && f.refused[0]==people[2] && f.open.size()==19 && f.text.find(L"사자2의 말은")!=std::wstring::npos);}
+    put16(target,0xD0,0);
+    put16(target,0xBA,702);owners[spouse]=foe;expect(says(L"배필 초선이 조조 세력에 있어",true));
+    owners[spouse]=force;expect(says(L"배필 초선이 우리 편에 있습니다",true) && says(L"누구를 보내셔도 반드시",true));
+    envoys.push_back(spouse);expect(says(L"초선을 보내시면 반드시",true));envoys=people;
+    put16(target,0xBA,0);put16(target,0xBC,703);owners[brother]=foe;put16(brother,0xBC,703);expect(says(L"의형제 장비가 조조 세력에 있어",true));
+    owners[brother]=force;expect(says(L"의형제 장비가 우리 편에",true));put16(target,0xBC,0);
+    target[0xE6]=6;put16(target,0xB4,703);expect(says(L"부친 장비가 우리 편에",true));target[0xE6]=0;expect(says(L"청해 볼 만합니다",false));put16(target,0xB4,0);
+
+    // ---- the windows ----
+    Obj dialog=static_cast<Obj>(calloc(1,0x400)),list=static_cast<Obj>(calloc(1,0x300)),page=static_cast<Obj>(calloc(1,0x300)),rows[32]={},tabs=static_cast<Obj>(calloc(1,256)),columns=static_cast<Obj>(calloc(8,0x60));
+    Obj pages[1]={page};adv_page=page;putptr(dialog,0,image+GA(GA_13AF608));put32(dialog,0x40,0x20);putptr(dialog,0x180,list);
+    putptr(list,0x130,pages);put32(list,0x20C,1);putptr(list,0x150,tabs);putptr(list,0x158,columns);int ids[]={0,1,-1};putptr(tabs,0,ids);
+    for(unsigned i=0;i<2;++i){put32(columns+i*0x60,0x10,500);put32(columns+i*0x60,0x5C,1);}
+    putptr(page,0x158,&adv_mark_handle);putptr(page,0x168,&adv_grey_handle);putptr(page,0x198,rows);
+    const Obj kept_heads=pointer(image,GA(GA_1B5F9F0));putptr(image,GA(GA_1B5F9F0),adv_heads);put32(image,GA(GA_1B5FA20),8);
+    recruit_advice_bridge::companion=&adv_table;
+    rows[0]=target;rows[1]=lord;rows[2]=spouse;put32(page,0x1A0,3);
+    auto tick=[&]{recruit_advisor::frame(dialog);};
+    tick();expect(!adv_shows);   // another window of the game: nothing
+    {
+        recruit_advisor::Scope scope(recruit_advisor::kTargets,layout,ui_district,false);
+        tick();expect(adv_shows==1 && adv_text.empty() && adv_area[0]>1000 && adv_area[2]>=300);
+        adv_set(adv_mark_handle,{0});tick();expect(adv_text.find(L"장료. ")==0 && !adv_buttons);const uint32_t first=adv_serial;tick();expect(adv_serial==first);
+        adv_set(adv_mark_handle,{0,2});tick();expect(adv_text.find(L"초선. ")==0 && adv_serial!=first);   // the last click, at once
+        adv_set(adv_mark_handle,{0,1,2});tick();expect(adv_text.find(L"조조. ")==0);
+        adv_set(adv_mark_handle,{0,2});tick();expect(adv_text.empty());                                    // its mark taken back
+        put32(columns,0x10,1200);tick();expect(adv_area[1]>860);                                          // no room beside the columns
+        put32(columns,0x10,500);put32(dialog,0x40,0);const int hides=adv_hides;tick();expect(adv_hides==hides+1);put32(dialog,0x40,0x20);
+    }
+    const int closed_shows=adv_shows;tick();expect(adv_shows==closed_shows && adv_text.empty());
+    putptr(layout,0x188,target);
+    for(unsigned i=0;i<20;++i)rows[i]=people[i];put32(page,0x1A0,20);adv_set(adv_mark_handle,{});adv_set(adv_grey_handle,{19});put16(target,0xD0,712);
+    auto window=[&](bool many,auto body){recruit_advisor::Scope scope(recruit_advisor::kEnvoys,layout,ui_district,many);tick();body();};
+    auto grey=[&](unsigned i){const auto v=adv_rows(adv_grey_handle);return std::find(v.begin(),v.end(),static_cast<int>(i))!=v.end();};
+    window(true,[&]{expect(adv_text.empty() && !adv_buttons);});                       // several targets: no offer
+    adv_accuracy=100;window(false,[&]{expect(adv_text.find(L"제 판단은 어긋나지 않으니")==0 && !adv_buttons && grey(2));});   // 지력 100: no offer but he is there (hireadv1218-17), the hated envoy greyed all the same
+    adv_accuracy=0;window(false,[&]{expect(adv_buttons && adv_text.find(L"세작을 보내 장료의 정보를")==0);});   // hireadv1218-13: no 군사 appointed
+    adv_accuracy=80;
+    window(false,[&]{
+        expect(adv_buttons && adv_text.find(L"세작을 보내 장료의 정보를")==0 && adv_text.find(L"200")!=std::wstring::npos && grey(2) && grey(19));   // the window's own grey stays
+        adv_press=1;tick();expect(dword(base,0x34)==1100 && adv_buttons && adv_text.find(L"400")!=std::wstring::npos && !grey(4) && !grey(15));
+    });
+    const size_t after_one=adv_rows(adv_grey_handle).size();expect(after_one>2);
+    adv_set(adv_grey_handle,{19});
+    window(false,[&]{expect(adv_rows(adv_grey_handle).size()==after_one && adv_text.find(L"400")!=std::wstring::npos && dword(base,0x34)==1100);   // reopened the same day: still known
+        adv_press=2;tick();expect(!adv_buttons && adv_text.find(L"알겠습니다")==0);tick();expect(!adv_buttons);});
+    window(false,[&]{adv_press=1;tick();expect(dword(base,0x34)==700 && adv_text.find(L"800")!=std::wstring::npos);
+        adv_press=1;tick();expect(dword(base,0x34)==700 && !adv_buttons && adv_text.find(L"못 미칩니다")!=std::wstring::npos);});              // not enough: nothing taken
+    put32(base,0x34,900);adv_set(adv_mark_handle,{4,7});
+    window(false,[&]{adv_press=1;tick();tick();expect(dword(base,0x34)==100 && !adv_buttons && adv_text.find(L"사자4, 사자15를 보내시면")==0);
+        for(unsigned i=0;i<20;++i)expect(grey(i)==(i!=4 && i!=15));expect(adv_rows(adv_mark_handle)==std::vector<int>({4}));});                 // a crossed out officer loses his mark
+    adv_day=8;adv_today.clear();put32(base,0x34,900);
+    window(false,[&]{expect(adv_buttons);adv_press=1;tick();expect(dword(base,0x34)==700 && !adv_buttons && adv_text==L"설득할 만한 인재가 우리 진영에 없군요.");tick();expect(dword(base,0x34)==700);});
+    put16(target,0xBA,702);owners[spouse]=force;window(false,[&]{expect(!adv_buttons && adv_text.find(L"세작을 쓸 일도 없습니다. ")==0 && adv_text.find(L"반드시 옵니다")!=std::wstring::npos);});   // decided already: no offer
+    put16(target,0xBA,0);target[0xE8]=100;window(false,[&]{expect(!adv_buttons && adv_text.find(L"세작을 보내도 소용없습니다. ")==0);});target[0xE8]=50;   // hireadv1218-16
+    put16(target,0xBA,0);put16(target,0xD0,0);
+    putptr(image,GA(GA_1B5F9F0),kept_heads);recruit_advice_bridge::companion=nullptr;envoys=kept_envoys;ui_names=kept_names;
+}
 static void test_ui() {
     ui_district=table(0xE0D0,1,51);Obj force=table(0xDF30,1,51);
     ui_target=object(401);ui_actor=object(402);ui_actor[0xE0]=1;
@@ -173,88 +337,33 @@ static void test_ui() {
     native_functions[0x1F1DA0]=reinterpret_cast<void *>(&ui_result_notice);
     native_functions[0x9332B0]=reinterpret_cast<void *>(&ui_preview_text);
     native_functions[0x6D5A50]=reinterpret_cast<void *>(&ui_order_cost);
-    native_functions[0x279DE0]=reinterpret_cast<void *>(&ui_native_judge);
     native_functions[0x234FF0]=reinterpret_cast<void *>(&ui_status);
     ui_names[ui_actor]=L"관우";
-    // Exercise isolated column data: literal heading, native alias entries,
-    // terminated tab lists, original caller settings and pointers preserved.
     for(unsigned i=0;i<213;++i)put32(image+0x1A2E830,i*0x60,i);
-    put32(image+0x1A2E830,13*0x60,8);put32(image+0x1A2E830,3*0x60+0x20,3);
-    static const int ids[3][4]={{0,1,3,-1},{0,61,62,-1},{0,29,28,-1}};
-    auto tabs=reinterpret_cast<RecruitTab *>(image+0x1A34310);
-    for(unsigned i=0;i<3;++i)tabs[i]={ids[i],nullptr,static_cast<int>(i),0};
-    tabs[3]={};expect(recruit_prepare_columns());
-    expect(dword(recruit_columns[13],0)==8 && dword(recruit_columns[213],0)==213);
-    expect(wcscmp(*reinterpret_cast<const wchar_t **>(recruit_columns[213]+8),L"등용가능성")==0);
-    for(unsigned i=0;i<3;++i)expect(recruit_tabs[i].ids[0]==0 && recruit_tabs[i].ids[3]==213 && recruit_tabs[i].ids[4]==-1);
-    expect(dword(recruit_columns[213],0x10)==300);
-    unsigned char config[0x400]={};putptr(config,8,image+0x1A34310);putptr(config,16,image+0x1A2E830);
-    put32(config,0x18,1);put32(config,0x1C,1);
-    {RecruitScope scope(ui_district);expect(recruit_selector_init(ui_dialog,config)==1);}
-    expect(pointer(ui_config_copy,8)==reinterpret_cast<Obj>(recruit_tabs));
-    expect(pointer(ui_config_copy,16)==reinterpret_cast<Obj>(recruit_columns));
-    expect(dword(ui_config_copy,0x18)==1 && dword(ui_config_copy,0x1C)==1);
-    expect(pointer(config,8)==image+0x1A34310 && pointer(config,16)==image+0x1A2E830);
-    recruit_selector_init(ui_dialog,config);expect(pointer(ui_config_copy,16)==image+0x1A2E830);
-    expect(wcscmp(recruit_reason_text(ui_target),L"")==0);
-    {RecruitScope scope(ui_district);
-        const unsigned probes=ui_probe_calls;
-        expect(wcscmp(recruit_reason_text(ui_target),L"청해 볼 만합니다")==0 && ui_probe_calls==probes+1);
-        put16(ui_target,0xD0,word(force,0x10));
-        expect(wcscmp(recruit_reason_text(ui_target),L"우리 군에 불순한 자입니다")==0);
-        // A spouse already serving us makes the original rules accept despite the dislike: name them.
-        put16(ui_target,0xBA,word(ui_actor,0x10));
-        expect(wcscmp(recruit_reason_text(ui_target),L"관우의 배필입니다")==0);
-        for(unsigned loyalty:{100u,101u,120u,140u,255u}) {
-            ui_target[0xE8]=static_cast<unsigned char>(loyalty);
-            expect(personnel_recruitment_reason(ui_target,ui_district,ui_actor)==personnel::HighLoyalty);
-            expect(wcscmp(recruit_reason_text(ui_target),L"충성심이 높군요")==0);
-            expect(personnel::recruitment_blocked(personnel::HighLoyalty));
-        }
-        ui_target[0xE8]=99;
-        expect(wcscmp(recruit_reason_text(ui_target),L"관우의 배필입니다")==0);
-        ui_target[0xE8]=0;
-        // Whether the relative can be sent does not matter to the original rule.
-        ui_actor[0x161]=1;expect(wcscmp(recruit_reason_text(ui_target),L"관우의 배필입니다")==0);ui_actor[0x161]=0;
-        owners[ui_actor]=object(20);expect(!recruit_family_available(ui_target,ui_district));owners[ui_actor]=force;
-        // The line cache answers repeated sort compares without another original call.
-        {recruit_line_cache_clear();const unsigned before=ui_probe_calls;const wchar_t *first=(recruit_reason_text)(ui_target);
-         expect((recruit_reason_text)(ui_target)==first && ui_probe_calls==before+1);}
-        put16(ui_target,0xBA,0);put16(ui_target,0xD0,0);
-        // 279DE0 rule 13 (의리/5 + loyalty > 95) refuses today, but loyalty loss lifts it:
-        // user 2026-11-15 counts it as possible for everyone, prisoners included.
-        put16(ui_target,0x16C,100);ui_target[0xE8]=80;
-        {const unsigned before=ui_probe_calls;
-         expect(wcscmp(recruit_reason_text(ui_target),L"청해 볼 만합니다")==0 && ui_probe_calls==before+1);}
-        ui_target[0xE6]=6;expect(wcscmp(recruit_reason_text(ui_target),L"청해 볼 만합니다")==0);
-        ui_target[0xE8]=75;expect(wcscmp(recruit_reason_text(ui_target),L"청해 볼 만합니다")==0);
-        // A prisoner's parent in our service is named too; a free officer's parent is not.
-        put16(ui_target,0xB4,word(ui_actor,0x10));
-        expect(wcscmp(recruit_reason_text(ui_target),L"관우의 자식입니다")==0);
-        ui_target[0xE6]=0;expect(wcscmp(recruit_reason_text(ui_target),L"청해 볼 만합니다")==0);
-        put16(ui_target,0xB4,0);put16(ui_target,0x16C,0);ui_target[0xE8]=0;
+    unsigned char config[0x400]={};
+    // personnel_recruitment_reason: the mod's own rules behind the batch dispatch and the computer's recruiting.
+    for(unsigned loyalty:{100u,101u,120u,140u,255u}) {
+        ui_target[0xE8]=static_cast<unsigned char>(loyalty);
+        expect(personnel_recruitment_reason(ui_target,ui_district,ui_actor)==personnel::HighLoyalty);
+        expect(personnel::recruitment_blocked(personnel::HighLoyalty));
     }
-    put16(ui_target,0xBA,0);put16(ui_target,0xD0,0);
+    ui_target[0xE8]=0;
     Obj enemy_force=object(501),enemy_ruler=object(502),spouse=object(503),brother=object(504);
     slot(0x158,502,enemy_ruler);slot(0x158,503,spouse);slot(0x158,504,brother);put16(enemy_force,0x10,502);
     owners[ui_target]=enemy_force;owners[spouse]=enemy_force;owners[brother]=enemy_force;
     {RecruitScope scope(ui_district);
         put16(ui_target,0xBA,503);
         expect(personnel_recruitment_reason(ui_target,ui_district,nullptr)==personnel::ForeignSpouse);
-        expect(wcscmp(recruit_reason_text(ui_target),L"배필이 있군요")==0);
         owners[spouse]=nullptr;expect(personnel_recruitment_reason(ui_target,ui_district,nullptr)==personnel::ForeignSpouse);
         spouse[0xE6]=9;expect(personnel_recruitment_reason(ui_target,ui_district,nullptr)==personnel::Eligible);
         spouse[0xE6]=0;owners[spouse]=force;expect(personnel_recruitment_reason(ui_target,ui_district,nullptr)==personnel::Eligible);
         put16(ui_target,0xBA,0);put16(ui_target,0xBC,100);put16(brother,0xBC,100);family={brother};
         expect(personnel_recruitment_reason(ui_target,ui_district,nullptr)==personnel::ForeignSwornSibling);
-        expect(wcscmp(recruit_reason_text(ui_target),L"의형제라...")==0);
         owners[brother]=force;expect(personnel_recruitment_reason(ui_target,ui_district,nullptr)==personnel::Eligible);
-        ui_names[brother]=L"장비";expect(wcscmp(recruit_reason_text(ui_target),L"장비의 의형제입니다")==0);
         put16(ui_target,0xBC,0);family.clear();
         put16(enemy_ruler,0xC0,401);expect(personnel_recruitment_reason(ui_target,ui_district,nullptr)==personnel::Eligible);
         put16(ui_target,0xC0,502);
         expect(personnel_recruitment_reason(ui_target,ui_district,nullptr)==personnel::LikesCurrentRuler);
-        expect(wcscmp(recruit_reason_text(ui_target),L"주군을 흠모합니다")==0);
         expect(!personnel::recruitment_blocked(personnel::LikesCurrentRuler));
         for(unsigned loyalty:{0u,1u,97u,99u,100u,101u,255u}) {
             ui_target[0xE8]=static_cast<unsigned char>(loyalty);
@@ -262,32 +371,25 @@ static void test_ui() {
             expect((reason & personnel::LikesCurrentRuler)!=0);
             expect(personnel::recruitment_blocked(reason)==(loyalty>=100));
             // 96..99 trips 279DE0 rule 13 only until loyalty drops: still possible.
-            expect(wcscmp(recruit_reason_text(ui_target),loyalty>=100?L"주군을 바꿀 사람이 아닙니다":L"주군을 흠모합니다")==0);
         }
         ui_target[0xE8]=97;
         // A caution must never hide a separate actual relationship blocker.
         put16(ui_target,0xD0,word(force,0x10));
         expect(personnel::recruitment_blocked(personnel_recruitment_reason(ui_target,ui_district,nullptr)));
-        expect(wcscmp(recruit_reason_text(ui_target),L"우리 군에 불순한 자입니다")==0);
         put16(ui_target,0xD0,0);
         put16(ui_target,0xBA,402);
         expect(personnel_recruitment_reason(ui_target,ui_district,ui_actor)==
                (personnel::FamilyEnvoyException|personnel::LikesCurrentRuler));
-        expect(wcscmp(recruit_reason_text(ui_target),L"관우의 배필입니다")==0);
         ui_target[0xE8]=100;
         expect(personnel_recruitment_reason(ui_target,ui_district,ui_actor)==
                (personnel::HighLoyalty|personnel::LikesCurrentRuler));
         // Native ban comparison precedes the family exception and loyalty.
         put16(ui_target,0x162,word(force,0x10));
-        expect(wcscmp(recruit_reason_text(ui_target),L"원한이 있어 보입니다")==0);
         ui_target[0xE8]=0;
         for(unsigned timer:{0u,1u,12u,24u,255u}) {
             ui_target[0x164]=static_cast<unsigned char>(timer);ui_target[0x165]=0xA5;
             expect(personnel_recruitment_reason(ui_target,ui_district,ui_actor)==
                    (personnel::ServiceBan|personnel::LikesCurrentRuler));
-            expect(!recruit_family_available(ui_target,ui_district) ||
-                   wcscmp(recruit_reason_text(ui_target),L"원한이 있어 보입니다")==0);
-            expect(wcscmp(recruit_reason_text(ui_target),L"원한이 있어 보입니다")==0);
             expect(personnel::recruitment_hard_blocked(personnel::ServiceBan));
         }
         // An unrelated ruler, or a force slot that happens to match the ban,
@@ -306,15 +408,6 @@ static void test_ui() {
         ui_target[0x164]=0;ui_target[0x165]=0;
         ui_target[0xE8]=0;put16(ui_target,0xBA,0);put16(ui_target,0xC0,0);
     }
-    // Later paint/sort callbacks retain the selector context outside TLS.
-    {RecruitScope scope(ui_district);recruit_selector_init(ui_dialog,config);}
-    expect(recruit_district==nullptr && recruit_display_district()==ui_district);
-    expect(wcscmp(recruit_reason_text(ui_target),L"청해 볼 만합니다")==0);
-    Obj prior_world=world();putptr(image,0x2780F60,image);
-    expect(recruit_display_district()==nullptr);putptr(image,0x2780F60,prior_world);
-    Obj prior_district=table(0xE0D0,1,51);slot(0xE0D0,1,nullptr);
-    expect(recruit_display_district()==nullptr);slot(0xE0D0,1,prior_district);
-    recruit_selector_init(ui_dialog,config);expect(recruit_display_district()==nullptr);
     // The removed automatic button allocates/registers no widget or callback.
     enabled=0;expect(recruit_layout_init(ui_layout,ui_district)==7);enabled=1;
     expect(recruit_layout_init(ui_layout,ui_district)==7 && ui_layout_calls==2);
@@ -379,7 +472,7 @@ static void test_ui() {
             putptr(ui_config_copy,0x80,&selected);putptr(ui_dialog,0x1A8,ui_config_copy);
             unsigned collected=ui_collect_calls,revision=recruit_multi_revision;
             // Snapshot context must come from initialization, outside its TLS scope.
-            recruit_bind_context(nullptr);recruit_selector_close(ui_dialog,code);
+            recruit_selector_close(ui_dialog,code);
             expect(ui_close_calls==++closes_before && ui_closed_dialog==ui_dialog && ui_closed_code==code);
             expect(!recruit_pick_dialog && ui_collect_calls==collected);
             expect(recruit_multi_revision==revision+(count?1u:0u));
@@ -427,15 +520,13 @@ static void test_ui() {
     }
     list_free(selected);
     // local217 (user 2026-11-17): after the actor selector (another config unbinds the column context) the reused target
-    // selector still draws the 등용가능성 lines.
+    // selector keeps its pick published for the dialog thread.
     {
         unsigned char actor_config[0x400]={};putptr(actor_config,8,image+0x1A31390);putptr(actor_config,16,image+0x1A2B8B0);
         {RecruitScope scope(ui_district);recruit_selector_init(ui_dialog,actor_config);}
-        expect(recruit_display_district()==nullptr);
         Obj kept_target=pointer(ui_layout,0x188);unsigned kept_operation=dword(ui_layout,0x180);
         ui_reuse_selector=true;ui_reuse_seen=nullptr;put32(ui_layout,0x180,2);recruit_state_update(state);ui_reuse_selector=false;
-        expect(ui_reuse_seen==ui_district && recruit_district==nullptr && recruit_display_district()==ui_district);
-        expect(wcscmp(recruit_reason_text(ui_target),L"청해 볼 만합니다")==0);
+        expect(ui_reuse_seen==ui_district && recruit_district==nullptr);
         putptr(ui_layout,0x188,kept_target);put32(ui_layout,0x180,kept_operation);
     }
     // Native state selection releases its output; the copied snapshot lives on.
@@ -727,6 +818,8 @@ static void test_alert() {
 int main() {
     if(personnel_fixture_main()!=0)return 1;
     test_ui();
+    test_policy();
+    test_advice();
     test_alert();
     printf("{\"status\":\"recruitment_ui_fixture_passed\",\"checks\":%u,\"rendering_verified\":false,\"gameplay_verified\":false,\"installed\":false}\n",checks);
     return 0;

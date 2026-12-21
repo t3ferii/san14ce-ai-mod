@@ -155,6 +155,22 @@ try:
     write(m.DIAG/'SAN14_CCZ.dll',dll(code=8));write(m.G/'SAN14_CCZ.dll',dll());write(m.DIAG/'SAN14_Host.dll',dll())
     write(m.DIAG/m.NAMES['retired-modpack'],dll())
     check(sorted(m.changed_modules())==['ccz','host'])
+    # 2026-12-17: the newest 15 install backups of each kind stay, plus the one the current install record names.
+    rt=root/'prune/AI_TacticsMod';bk=rt/'backup';name=lambda kind,i:'%s_install_%032x'%(kind,i)
+    for i in range(20):
+        for kind in ('local','split'):write(bk/name(kind,i)/'files/a.dll',b'x')
+    write(bk/name('local',12)/'files/AI_TacticsMod/backup/input_state.json',json.dumps({'install_backup':'C:\\g\\backup\\'+name('split',1)}).encode())
+    save(bk/'input_state.json',{'install_backup':'C:\\g\\backup\\'+name('split',3)})
+    for other in ('keep_me','split_restore_'+'0'*32,'local_install_short'):write(bk/other/'a',b'x')
+    write(bk/name('local',99),b'a file, not a folder')
+    want={name('local',i) for i in range(5)}|{name('split',i) for i in (0,1,2,4)}
+    kept,old=m.prune_backups(bk);check(set(old)==want and all((bk/n).is_dir() for n in want))
+    m.prune_backups(bk,apply=True);left={q.name for q in bk.iterdir()}
+    check(not want&left and len(left)==40-9+1+3+1 and {'keep_me','local_install_short','split_restore_'+'0'*32}<=left)
+    check(m.prune_backups(bk,apply=True)[1]==[])
+    check(set(m.prune_backups(bk,0)[0])=={name('split',3)})
+    try:m.prune_backups(root/'prune',apply=True);check(False)
+    except AssertionError as e:check('Not an install backup folder' in str(e))
     print(json.dumps({'status':'local_install_rollback_fixture_passed','checks':checks,'real_game_touched':False}))
 finally:
     assert root.is_relative_to((P/'build/development').resolve()) and root.name.startswith('rollback_fixture_')

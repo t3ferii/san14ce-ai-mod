@@ -1,0 +1,94 @@
+{
+ "schema": 2,
+ "id": "encircle-helper",
+ "title": "encircle-helper",
+ "host": "convenience",
+ "build": "split",
+ "status": "active",
+ "hub": false,
+ "alias_of": "",
+ "depends": [],
+ "conflicts": [],
+ "owns": [
+  "src/encircle_core.h",
+  "src/encircle_outline.h",
+  "src/encircle_panel.h",
+  "src/encircle_art.h",
+  "src/encircle.hlsl",
+  "src/encircle_ps.h",
+  "src/native_encircle.inl",
+  "src/package_encircle.cpp",
+  "tests/encircle_core_fixture.cpp",
+  "tests/encircle_outline_fixture.cpp",
+  "tests/encircle_panel_fixture.cpp",
+  "tools/build_encircle_core_fixture.ps1",
+  "tools/build_encircle_outline_fixture.ps1",
+  "tools/build_encircle_panel_fixture.ps1",
+  "tools/gen_encircle_art.py",
+  "tools/encircle_art/card.webp",
+  "tools/encircle_art/icon.webp"
+ ],
+ "sources": [
+  "src/encircle_core.h",
+  "src/encircle_outline.h",
+  "src/encircle_panel.h",
+  "src/encircle_art.h",
+  "src/native_encircle.inl",
+  "src/build_retry.h",
+  "src/fail_note.h",
+  "src/package_encircle.cpp",
+  "src/route_display_vs.h",
+  "src/encircle_ps.h",
+  "src/package_core.h",
+  "src/package_ui_links.h",
+  "src/service_contracts.h",
+  "src/native_core.inl",
+  "src/base_roster.h"
+ ],
+ "tests": [
+  "encircle",
+  "split-module"
+ ],
+ "hook_owners": [],
+ "checks": [
+  "encircle",
+  "split-module"
+ ],
+ "ini": [
+  {
+   "section": "officer_ui",
+   "key": "encircle_helper"
+  }
+ ],
+ "installer": {
+  "items": [
+   {
+    "section": "officer_ui",
+    "key": "encircle_helper"
+   }
+  ]
+ },
+ "ui": [],
+ "provides": [],
+ "uses": [],
+ "hooks": [],
+ "registry": {
+  "rows": [
+   {
+    "name": "encircle",
+    "module": "encircle-helper",
+    "cond": "defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)",
+    "off_id": 0,
+    "wanted": "mod_features.encircle_helper",
+    "install": "(package_rows::install(\"encircle\"),unified_overlay::install(),true)",
+    "refused": "",
+    "after": [],
+    "seq": 169
+   }
+  ],
+  "subscriptions": [],
+  "unity": [],
+  "flags": []
+ },
+ "notes": ""
+}

@@ -1,3 +1,4 @@
+#include "base_roster.h"
 #pragma once
 // Combat AI: wall/catapult build guards (build_permission and the order cancellers), moved verbatim out of native_adapter.cpp (W6-D).
 // Shared native eligibility covers both dedicated AI builders and campaign
@@ -20,7 +21,7 @@ static unsigned blocked_wall_force(Obj force, Obj definition) { COST_SCOPE("ai_w
 // start next to the first; (2) any facility within 3 hexes of a city or gate footprint (centre + 6 neighbours, i.e. centre
 // distance <= 4; fixdata base interval 3). Every caller of 27AAC0 (original AI, our orders, the arrival re-check) gets it.
 // The player's force (direct and delegated corps) keeps the original check only. Combat AI off or DLL absent = original.
-struct BaseHexCache { Obj root=nullptr; int day=-1; unsigned count=0; unsigned short hex[61]={}; };
+struct BaseHexCache { Obj root=nullptr; int day=-1; unsigned count=0; unsigned short hex[base_roster::kSlots]={}; };
 static BaseHexCache base_hex_cache;
 static SRWLOCK base_hex_lock=SRWLOCK_INIT;
 static bool near_base_footprint(unsigned hex) { COST_SCOPE("ai_wall:near_base_footprint");
@@ -34,7 +35,7 @@ static bool near_base_footprint(unsigned hex) { COST_SCOPE("ai_wall:near_base_fo
     ReleaseSRWLockShared(&base_hex_lock);
     if(!fresh) {
         local.root=root;local.day=day;local.count=0;
-        for(unsigned id=1;id<=61;++id) {
+        for(unsigned id=1;id<=base_roster::last();++id) {
             Obj base=fn<Obj(__fastcall *)(Obj,unsigned)>(GA(GA_32E3B0))(root,id);
             if(!valid(base) || word(base,0x4E)!=id)continue;
             const unsigned h=fn<unsigned(__fastcall *)(Obj)>(GA(GA_22F190))(base);

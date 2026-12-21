@@ -26,7 +26,8 @@
   "src/native_campaign_support.inl",
   "src/native_campaign_departures.inl",
   "tests/campaign_departure_fixture.inl",
-  "tests/campaign_priority_fixture.inl"
+  "tests/campaign_priority_fixture.inl",
+  "src/base_roster.h"
  ],
  "tests": [
   "log",

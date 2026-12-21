@@ -7,6 +7,8 @@ Vertex vs_main(uint id:SV_VertexID) {
     v.position=float4(v.uv*float2(2,-2)+float2(-1,1),0,1);return v;
 }
 float4 ps_main(Vertex v):SV_TARGET {
+    // A skin's text layer (2026-12-18): the texture holds premultiplied colour and real alpha, no geometric mask.
+    if(shape.z<-1000)return image.Sample(linear_sampler,v.uv)*shape.w;
     float2 p=abs((v.uv-.5)*shape.xy)-(shape.xy*.5-shape.z);
     float distance=length(max(p,0))+min(max(p.x,p.y),0)-shape.z;
     float coverage=saturate(.75-distance);

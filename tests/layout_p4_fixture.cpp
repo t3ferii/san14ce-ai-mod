@@ -8,10 +8,10 @@
 // order, refusal to touch objects we did not create, owner purge, and the diagnostic probes (KTID offset candidates, screen
 // dump, lifetime test). A passing run is NOT in-game verification.
 #define LAYOUT_FIXTURE
-#ifdef NO_RUNTIME_LOG
-#error layout fixture needs the log
-#endif
+// report1220-11: compiled a second time with NO_RUNTIME_LOG (layout_release_fixture.exe) and then runs release_main only. Every fixture of
+// Layout needed the log before, so the code players get was never run by a check (v18.2..v18.8: no Present retry).
 #include "../src/layout_main.cpp"
+#include "../src/build_retry.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <vector>
@@ -162,8 +162,10 @@ static void reset_ui_state() {
     pending_count=0;nested_dropped=0;async_loads=0;async_built=0;sync_built=0;destroyed_events=0;table_full=0;other_thread_calls=0;ui_rejected=0;first_thread=0;
     dispatch_depth=0;next_built=nullptr;destroy_trampoline=nullptr;built_handle=0;destroy_handle=0;observation_registered=0;subscriber_total=0;
     ktid_offset=~0u;fixture_probe=false;
+#ifndef NO_RUNTIME_LOG
     memset(name_dumps,0,sizeof(name_dumps));res_seq=0;memset(screen_seen,0,sizeof(screen_seen));ktid_match_logs=0;ktid_stat_logs=0;same_total=0;diff_total=0;
     memset(same_eq,0,sizeof(same_eq));memset(diff_eq,0,sizeof(diff_eq));
+#endif
     built_calls=0;built_orig_ns=0;built_hook_ns=0;built_orig_max=0;built_hook_max=0;destroy_calls=0;destroy_ns=0;destroy_max=0;
     b0a0_calls=0;foreign_calls=0;pane_dtors=0;label_dtors=0;click_count=0;attach_kind=0;button_text.clear();label_text.clear();dtor_order.clear();
     click_buf=nullptr;label_init_fails=false;alloc_count=0;build_counter=0;
@@ -180,7 +182,11 @@ static void fresh_world() {
         fake_modules[fake_count].base=region+offset;fake_modules[fake_count].size=size;wcscpy_s(fake_modules[fake_count].name,name);++fake_count;
     };
     add(kExt,0x80000,L"fog_fake.dll");add(kOurs,0x40000,L"SAN14_Convenience.dll");add(kDxgi,0x40000,L"dxgi.dll");
-    fixture_root[0]=0;events.clear();ring_count=0;sink=nullptr;set_sink(capture);
+    fixture_root[0]=0;events.clear();sink=nullptr;
+#ifndef NO_RUNTIME_LOG
+    ring_count=0;
+#endif
+    set_sink(capture);
     reset_ui_state();
     game_resolver=&resolver;
     // image code: 92B0A0 stub -> fake, the E8 inside 86E320, and the 865560 entry (push rdi; sub rsp,30h; inc [counter]; add rsp,30h; pop rdi; ret)
@@ -262,9 +268,71 @@ static void cb_owner(void *layout,void *) {
     svc_game_layout=static_cast<Bytes *>(layout);
     api.clone_control(layout,3,2,0);
 }
+static void release_draw(void *,void *) {}
+static void present_stub() {}
+// The conditions of a public build: no log, no probe.
+static int release_main() {
+    fresh_world();
+    check(!probe_enabled() && !observation_wanted(),"release: no probe, nothing wanted while nothing of ours is there");
+    // the first connection comes before the game's swap chain (v18.2..v18.8 stayed without overlay for the whole run)
+    void *table[32]={};table[8]=make_stub(kDxgi+0x100,reinterpret_cast<void *>(&present_stub));
+    present_retries=0;present_retry_at=0;fixture_present_fail=1;fixture_table=table;
+    check(api.overlay_subscribe(&release_draw,nullptr)==0 && present_retries==1 && !present_attempted,"release: the first Present try fails and stays open");
+    check(observation_registered && destroy_observed(),"release: an overlay subscriber alone registers the observation hooks");
+    present_retry_at=0;
+    Bytes *screen=make_game_layout(kPlainVt);run_86E320(screen);
+    check(present_attempted==1 && table[8]==reinterpret_cast<void *>(&present_hook),"release: the next screen built connects Present");
+    // no overlay and no subscriber, only a hook of ours: the ledger is still emptied
+    fresh_world();fixture_present_fail=0;
+    make_stub(0x2000,reinterpret_cast<void *>(&present_stub));set_slot(0x1452000,3,image+0x2000);void *before=nullptr;
+    const int own=api.hook_vtable("release_owner",0x1452000+3*8,0x2000,reinterpret_cast<void *>(&release_draw),&before,LAYOUT_CHAIN_OK);
+    check(own>0 && observation_wanted(),"release: any hook of ours wants the observation");
+    layout::publish();
+    check(destroy_observed(),"release: publish registers the destroy hook without overlay or subscriber");
+    for(unsigned round=0;round<40;++round) {   // 40 screens x 40 entries: more than the ledger holds
+        Bytes *owner=make_game_layout(kPlainVt);run_86E320(owner);
+        for(unsigned i=0;i<40;++i)track(owner+0x200+i*8,CK_BUTTON,owner);
+        check(created_count==40,"release: the ledger holds only the screen that is up");
+        destroy_game(owner);
+    }
+    check(created_count==0,"release: the ledger is empty after the last screen");
+    for(unsigned i=0;i<kCreatedMax+3;++i)track(region+i*8,CK_BUTTON,region);
+    check(created_count==kCreatedMax,"release: a full ledger takes no more and writes past nothing");
+    BuildRetry retry;
+    check(!retry.waiting(0) && retry.failed(1000)==1 && retry.waiting(1999) && !retry.waiting(2000),"retry: 1 s after the first failure");
+    ULONGLONG now=2000;for(int i=0;i<12;++i){retry.failed(now);now+=30000;check(!retry.waiting(now),"retry: never more than 30 s apart, never given up");}
+    retry.made();check(!retry.waiting(1) && retry.failed(0)==1,"retry: a success starts the count again");
+    // report1220-13: the failure note of the release build
+    wchar_t temp[MAX_PATH],file[MAX_PATH];GetTempPathW(MAX_PATH,temp);
+    swprintf_s(fail_note::state.folder,L"%sSan14FailNote%lu",temp,GetCurrentProcessId());CreateDirectoryW(fail_note::state.folder,nullptr);
+    swprintf_s(file,L"%s\\fail_notes.txt",fail_note::state.folder);DeleteFileW(file);fail_note::state.looked=true;fail_note::state.said=0;
+    auto read=[&]() {std::string out;FILE *f=nullptr;if(_wfopen_s(&f,file,L"rb")==0 && f){char b[4096];size_t n;while((n=fread(b,1,sizeof(b),f))>0)out.append(b,n);fclose(f);}return out;};
+    BuildRetry named{"fixture.device"};
+    named.begin();named.keep(S_OK);named.keep(E_OUTOFMEMORY);named.keep(S_OK);
+    for(int i=0;i<5;++i)named.failed(0,E_FAIL);
+    named.made();named.made();
+    std::string text=read();
+    check(text.find("fixture.device step=2 hr=8007000E device=80004005 n=1\r\n")!=std::string::npos,"note: the failed call, its code, the device's reason");
+    check(text.find(" n=2\r\n")!=std::string::npos && text.find(" n=3\r\n")==std::string::npos && text.find(" n=4\r\n")!=std::string::npos && text.find("recovered after=5")!=std::string::npos,"note: failures 1, 2, 4 and the recovery");
+    const size_t size=text.size();fail_note::add("fixture.device","recovered after=%u",5u);
+    check(read().size()==size,"note: the same line once a run");
+    check(!guarded([] {*static_cast<volatile int *>(nullptr)=1;}),"a fault is still handled");
+    check(read().find("layout_ui fault=C0000005 at=layout_")!=std::string::npos,"note: a fault with module and offset, no folder");
+    fail_note::state.said=0;
+    for(unsigned i=0;i<40;++i)fail_note::add("cap","n=%u",i);
+    text=read();check(text.find("cap n=11\r\n")!=std::string::npos && text.find("cap n=12\r\n")==std::string::npos,"note: 12 lines a run");
+    {HANDLE f=CreateFileW(file,GENERIC_WRITE,0,nullptr,CREATE_ALWAYS,0,nullptr);std::string fill(17*1024,'x');DWORD n=0;WriteFile(f,fill.data(),static_cast<DWORD>(fill.size()),&n,nullptr);CloseHandle(f);}
+    fail_note::state.said=0;fail_note::add("after","big=%d",1);check(read().size()<100,"note: a file above 16 KB starts over");
+    DeleteFileW(file);RemoveDirectoryW(fail_note::state.folder);
+    printf("{\"status\":\"layout_release_fixture_passed\",\"checks\":%u,\"synthetic_image\":true,\"gameplay_verified\":false}\n",checks);
+    return 0;
+}
 int main() {
     region=static_cast<Bytes *>(VirtualAlloc(nullptr,kRegion,MEM_COMMIT|MEM_RESERVE,PAGE_EXECUTE_READWRITE));
     check(region!=nullptr,"synthetic image allocated");
+#ifdef NO_RUNTIME_LOG
+    return release_main();
+#else
     // ===== API surface and pure helpers =====
     fresh_world();
     check(api.size==sizeof(San14LayoutApiV1) && api.note_layout_load && api.layout_unsubscribe && api.set_position && api.get_position,"appended P4 entries present");
@@ -279,6 +347,22 @@ int main() {
     check(!observation_wanted() && !probe_enabled(),"no subscriber, no probe: observation not wanted (production default)");
     layout::publish();
     check(observation_registered==0 && hook_total==0 && count_events("layout_events_registered")==0,"publish without subscribers installs no observation hook");
+    // ===== report1220-3: a release build (no probe, no subscriber) whose first Present attempt came before the game's swap chain =====
+    {
+        void *table[32]={};table[8]=make_stub(kDxgi+0x40,reinterpret_cast<void *>(&foreign_build));
+        present_retries=0;present_retry_at=0;fixture_present_fail=1;fixture_table=table;
+        check(api.overlay_subscribe(&release_draw,nullptr)==0 && present_attempted==0 && observation_registered==1 && !probe_enabled(),"an overlay registers the built event without any subscriber");
+        check(state_of(built_handle)==LAYOUT_STATE_INSTALLED && state_of(destroy_handle)==LAYOUT_STATE_INSTALLED,"and both hooks are in");
+        present_retry_at=0;run_86E320(make_game_layout(kPlainVt));
+        check(present_attempted==1 && table[8]==reinterpret_cast<void *>(&present_hook),"the next built layout installs the Present hook");
+        // without the built event (another mod holds the site) a feature's UI scope drives the retry; waiting for the swap chain never gives up
+        table[8]=make_stub(kDxgi+0x80,reinterpret_cast<void *>(&foreign_build));present_retries=0;present_attempted=1;
+        for(int i=0;i<40;++i) {present_transient_failure(kNoSwapChain);check(present_attempted==0,"still waiting for the swap chain");present_attempted=1;}
+        present_attempted=0;present_retry_at=0;api.ui_begin("nobody");
+        check(present_attempted==1 && table[8]==reinterpret_cast<void *>(&present_hook),"a UI scope repeats the attempt too");
+        fixture_present_fail=0;fixture_table=nullptr;present_retries=0;
+    }
+    fresh_world();layout::publish();
     int late=api.on_layout_built(0,nullptr,cb_hit,&hit_late);
     check(late>0 && observation_registered==1 && built_handle>0 && destroy_handle>0,"late subscription registers both hooks");
     check(state_of(built_handle)==LAYOUT_STATE_INSTALLED && state_of(destroy_handle)==LAYOUT_STATE_INSTALLED,"both hooks installed at once (manager already published)");
@@ -481,4 +565,5 @@ int main() {
     api.ui_end();
     printf("{\"status\":\"layout_p4_fixture_passed\",\"checks\":%u,\"synthetic_image\":true,\"fake_game_model\":true,\"gameplay_verified\":false}\n",checks);
     return 0;
+#endif
 }

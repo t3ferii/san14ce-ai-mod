@@ -1,7 +1,7 @@
 """Run the packaged CMD/Windows PowerShell installers in isolated game folders."""
 import sys as _s14sys;_s14sys.path.insert(0,str(__import__('pathlib').Path(__file__).resolve().parents[1]/'tools'));from san14_paths import GAME as _S14_GAME  # layout-sep 2026-12-11
 from pathlib import Path
-import hashlib,json,shutil,subprocess,tempfile,zipfile
+import concurrent.futures,hashlib,json,shutil,subprocess,tempfile,threading,zipfile
 import configparser
 
 PROJECT=Path(__file__).resolve().parents[1]
@@ -16,19 +16,19 @@ package_root=PROJECT/'build/local_candidates' if SHARE.get('local_diagnostic_onl
 assert package.is_relative_to(package_root.resolve()) and package.suffix=='.zip'
 fixture=Path(tempfile.mkdtemp(prefix='share_verify_',dir=PROJECT/'build')).resolve()
 assert fixture.is_relative_to((PROJECT/'build').resolve()) and fixture.name.startswith('share_verify_')
-checks=0
+checks=0;checks_lock=threading.Lock()
 def check(value,label):
     global checks
     assert value,label
-    checks+=1
+    with checks_lock:checks+=1
 def invoke(game,mode,success=True):
     # v15.10: the installer calls the same manager; packages contain no CMD launchers.
-    run=subprocess.run(['powershell.exe','-NoProfile','-ExecutionPolicy','Bypass','-File',str(game/'AI_TacticsMod/관리.ps1'),mode,'-NonInteractive'],cwd=game,capture_output=True,timeout=30)
+    run=subprocess.run(['powershell.exe','-NoProfile','-ExecutionPolicy','Bypass','-File',str(game/'AI_TacticsMod/관리.ps1'),mode,'-NonInteractive'],cwd=game,capture_output=True,timeout=120)
     check((run.returncode==0)==success,run.stdout.decode('utf-8',errors='replace')+run.stderr.decode('utf-8',errors='replace'))
 def saved_copy(game,name,data):   # a changed file of ours goes to AI_TacticsMod\\backup\\split_* before it is replaced or removed
     return any(q.read_bytes()==data for q in (game/'AI_TacticsMod/backup').glob('split_*/'+name))
 try:
-    for index,provider in enumerate([None,b'fixture original input provider']):
+    def case(index,provider):   # each case has its own game folder
         game=fixture/str(index);game.mkdir()
         with zipfile.ZipFile(package) as archive:
             for name in archive.namelist():
@@ -190,6 +190,8 @@ try:
         invoke(game,'Restore');check(target.read_bytes()==b'existing reserved name' and not chain.exists(),'removal puts it back as the input DLL');target.unlink()
         (game/'SAN14CE_KO.exe').write_bytes(b'unsupported exe')
         invoke(game,'Apply',False);check(not target.exists(),'unsupported executable receives no mod')
+    with concurrent.futures.ThreadPoolExecutor(2) as pool:   # 2026-12-17: the two cases run at the same time
+        for done in [pool.submit(case,index,provider) for index,provider in enumerate([None,b'fixture original input provider'])]:done.result()
     check(all(sha(GAME/name)==digest for name,digest in baseline.items()),'actual local installation unchanged')
     report={'status':'share_windows_launchers_verified','checks':checks,'python_required_by_recipient':False,
             'existing_provider_and_no_provider_tested':True,'actual_local_installation_unchanged':True,

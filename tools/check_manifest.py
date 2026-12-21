@@ -349,6 +349,22 @@ def check_all(manifest, root, files, labels, check_files=None, reachable=None, r
         if not (m.get('tests') or []) and m.get('status') not in EMPTY_TESTS_OK:
             rep.err('V9', '%s: empty tests but status %s (only legacy/tooling/alias may have none)' % (name, m.get('status')))
     rep.per_check['V9'] = 'ok'
+
+    # V10 the scenario editor stands alone (user 2026-12-19, baseid-101): a file of another module that it compiles in must be named in its sources,
+    # so it never leans on another feature unsaid. (Links to other DLLs go through SAN14_Host.dll only: src/host_links.h.)
+    unsaid = 0
+    for name, m in mods.items():
+        if m.get('dll') != 'editor':
+            continue
+        said = set(m.get('sources', []) or [])
+        for s in sorted(x for x in said if x.startswith('src/') and os.path.exists(os.path.join(root, x))):
+            with open(os.path.join(root, s), encoding='utf-8', errors='replace') as f:
+                for inc in re.findall(r'^\s*#include\s+"([^"]+)"', f.read(), re.M):
+                    p = 'src/' + inc
+                    if p not in said and os.path.exists(os.path.join(root, p)):
+                        rep.err('V10', '%s: %s includes %s (owned by %s), not in its sources' % (name, s, p, ', '.join(owners_of(p, table)) or 'nobody'))
+                        unsaid += 1
+    rep.per_check['V10'] = '%d unsaid includes' % unsaid
     return rep, tracked, unowned, table, scan
 
 

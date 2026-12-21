@@ -1,5 +1,6 @@
 // Convenience-only. All native calls below execute on the existing target UI
 // caller, never the loader worker. No command, casualty or durability writer.
+#include "base_roster.h"
 #include "game_addresses.h"
 #include "damage_preview.h"
 // AI-CONTRACT [read-only UI]: Forecast hooks may compute/display damage but must never issue commands or apply casualties/durability. Preserve target-kind discrimination; verify the UI caller ABI independently of pure arithmetic fixtures.
@@ -21,14 +22,14 @@ static Actor actor(Obj p) {
     if(k==27) {a.object=a.army=p;a.force=army_force(p);return a;}
     if(k==5 || k==6 || k==2) {
         const unsigned id=word(p,0x4E);
-        if(id<1 || id>61)return a;
+        if(!base_roster::base(id))return a;
         a.city=fn<Obj(__fastcall *)(Obj,unsigned)>(GA(GA_32E3B0))(world(),id);
         if(!valid(a.city))return {};
         a.object=a.city;a.building=table(0x6DA98,id,3000);
     } else if(k==11) {
         a.object=a.building=p;
         const unsigned id=fn<unsigned(__fastcall *)(Obj)>(GA(GA_22F930))(p);
-        if(id>=1 && id<=61) {
+        if(base_roster::base(id)) {
             a.city=fn<Obj(__fastcall *)(Obj,unsigned)>(GA(GA_32E3B0))(world(),id);
             if(!valid(a.city))return {};
             a.object=a.city;

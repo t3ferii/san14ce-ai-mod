@@ -16,7 +16,8 @@
  "sources": [
   "src/campaign_policy.h",
   "src/native_campaign_operations.inl",
-  "src/sortie_policy.h"
+  "src/sortie_policy.h",
+  "src/base_roster.h"
  ],
  "tests": [
   "native",

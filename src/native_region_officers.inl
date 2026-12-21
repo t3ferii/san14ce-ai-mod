@@ -1,7 +1,9 @@
 // Read-only world-map portraits. Inherit the native region-label transform;
 // never construct CDomesticAreaBtnBase or a domestic command/callback.
 // Current-build evidence: research/area_officer_overlay/README.md.
+#include "base_roster.h"
 #include "game_addresses.h"
+#include "scenario_editor_link.h"   // baseid-93: no portraits while the editor's panel stands
 #include <unordered_map>
 #include <array>
 #include <string>
@@ -64,7 +66,7 @@ static Obj label_area(Obj root,Obj layout,bool city) {
     Obj data=pointer(layout,0x1F0);
     if(!city || !data)return data;
     unsigned base=word(data,0x4E);
-    if(!base || base>=0x34)return nullptr;
+    if(!base_roster::city(base))return nullptr;
     Obj building=pointer(root,0x6DA98+base*8);
     unsigned hex=building?word(building,0x10):0xFFFF;
     Obj tile=hex<48400?pointer(root,0xE270+hex*8):nullptr;
@@ -121,7 +123,7 @@ static bool native_visible(Obj layout) {
 }
 static bool world_view(Obj &root,unsigned &force) {
     root=world();force=0;
-    if(!enabled || !mod_features.region_officers || !root)return false;
+    if(!enabled || !mod_features.region_officers || !root || scenario_editor_link::active())return false;   // baseid-93 (user 2026-12-19 「지역담당관 내정표시 이거 시나리오에디터에선 필요없는데」)
     Obj context=pointer(root,0x871E8);
     if(!context || !(force=context[0x3A]) || force>51)return false;
     unsigned mode=dword(image,GA(GA_214624C));

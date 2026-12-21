@@ -11,6 +11,7 @@
  "conflicts": [],
  "owns": [
   "src/native_route_display.inl",
+  "src/build_retry.h",
   "src/move_days_core.inl",
   "src/route_display.hlsl",
   "src/route_display_vs.h",
@@ -18,6 +19,8 @@
  ],
  "sources": [
   "src/native_route_display.inl",
+  "src/build_retry.h",
+  "src/fail_note.h",
   "src/move_days_core.inl",
   "src/route_display.hlsl",
   "src/route_display_vs.h",
@@ -25,7 +28,8 @@
   "src/package_info.cpp",
   "src/package_core.h",
   "src/host_links.h",
-  "src/service_contracts.h"
+  "src/service_contracts.h",
+  "src/base_roster.h"
  ],
  "tests": [
   "split-module"

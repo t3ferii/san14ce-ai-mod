@@ -18,7 +18,8 @@
   "src/package_info.cpp",
   "src/package_core.h",
   "src/host_links.h",
-  "src/service_contracts.h"
+  "src/service_contracts.h",
+  "src/base_roster.h"
  ],
  "tests": [
   "split-module"

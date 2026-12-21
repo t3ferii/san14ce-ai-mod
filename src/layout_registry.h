@@ -52,6 +52,7 @@ inline const LayoutRow layout_rows[]={
     {"ccz_title",LR_VT,  GA(GA_13E7EA0),GA(GA_506ED0),LF_C},
     {"ccz_title",LR_VT,  GA(GA_13E7EA8),GA(GA_4FBB70),LF_C},
     {"ccz_title",LR_VT,  GA(GA_13E7EC0),GA(GA_50DEC0),LF_C},
+    {"ccz_title",LR_VT,  GA(GA_13E7D20),GA(GA_875170),LF_C},   // title1217-2: the title root's submit, every frame under any state
     // 16 ccz_sprites (fog 109-slot table)
     {"ccz_sprites",LR_VT,GA(GA_13A3410),GA(GA_1C8240),LF_CW},
     // 17-19 layout_wait; the 86E0C0 entry patch is gone (8.3), layout_keep waits for 86E320 observation (P4)

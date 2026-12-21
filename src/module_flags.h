@@ -36,6 +36,7 @@
     X(occupy_fast) \
     X(fast_save) \
     X(caravan_stay) \
+    X(encircle_helper) \
     X(fast_menu) \
     X(advisor_briefing) \
     X(appear_batch) \

@@ -6,6 +6,7 @@
   {"slot": "merit:GA_1416690", "args": 2, "reason": "s61b: 칸에는 Convenience의 중계 입구가 들어가고 패키지의 merit_profile(화면, 무장)을 부른다(PACKAGE_RULES 1.9절). 육아 모드는 이 칸에서 SAN14_Convenience.dll을 찾는다"}],
  "host_services": ["map_tick", "domestic_tick", "appear_prefetch", "progress_flush", "overlay", "sidecars"],
  "packages": {
+  "encircle": {"stage": 9, "modules": ["encircle-helper"], "note": "encircle1218: 처음부터 패키지로 만든 포위점령 도우미. 훅 없음(지도 틱·덧그림·입력만). 계산은 공용 헤더 src/encircle_core.h라 다른 DLL도 포함해 쓴다"},
   "hire": {"stage": 9, "modules": ["hire-editor"], "note": "hire1217: 처음부터 패키지로 만든 고용무장 편집기. 시작 화면 줄은 Convenience의 native_ccz_title.inl이 만들고 이름 붙은 칸 hire.title로 이 DLL의 창을 부른다"},
   "caravan_stay": {"stage": 2, "modules": ["caravan-stay"], "note": "2단계 시범"},
   "name_lookup": {"stage": 2, "modules": ["name-lookup"], "note": "2단계 시범"},
@@ -20,9 +21,10 @@
   "quick": {"stage": 5, "modules": ["auto-commands", "speed-buttons", "multiplay"], "note": "multiplay는 s56에 이 묶음으로 합침: 위임 훅이 2P 단추를 만들고 2P가 위임의 글자 함수를 불러 서로 부른다. speed-buttons의 화이트리스트 칸(GA_1476FE0) 입구는 Convenience에 남김(1.9절). fast-menu는 s56에 Convenience에 남기기로 함(훅 busy가 공용 map_tick 구동부)"},
   "diag": {"stage": 5, "modules": ["progress-log"], "note": "2026-12-15: 옮길 설치 줄과 훅이 없어 DLL을 만들지 않음(자리만 남김). ai-trace는 face-keep과 GA_1B4823을 나눠 써서 4.7단계에 Convenience에 남김"}
  },
- "owners": {"governor_lead": "corps-domestic", "panel_test": "lord-change", "delegate_panel": "auto-commands", "injury_herbal": "injury", "terrain_render": "terrain-edit", "ccz_preview": "ccz-sprites", "duel_digits": "duel-relay", "expert_links": "expert-combat", "layout_preload": "layout-wait"},
+ "owners": {"governor_lead": "corps-domestic", "panel_test": "lord-change", "delegate_panel": "auto-commands", "injury_herbal": "injury", "terrain_render": "terrain-edit", "ccz_preview": "ccz-sprites", "duel_digits": "duel-relay", "expert_links": "expert-combat", "layout_preload": "layout-wait", "advisor_companion": "shared-overlay"},
  "pending": [
   {"key": "depends:ambush->advisor-briefing", "rule": "B2", "reason": "s62c: 호출은 끊었다. 매복기동 표는 Convenience의 이름 붙은 칸 advisor_bridge.ambush로, 알림 글은 ui_links로 간다. 설치기의 상위 기능 관계(Requires)라 depends는 남는다"},
+  {"key": "depends:recruitment->advisor-briefing", "rule": "B2", "reason": "hireadv1218: 호출은 없다. 등용 조언은 이름 붙은 칸 advisor_overlay.companion(덧그림)만 쓴다. 설치기의 상위 기능 관계(Requires)라 depends는 남는다"},
   {"key": "depends:ambush->ambush-combat", "rule": "B2", "reason": "호출은 s49a부터 Host 서비스 combat.links다(옛 export는 한 배포 동안 대체 경로). 전투 DLL이 없으면 이동 중 매복 효과만 없다. 3단계에서 옛 export를 지울 때 이 줄도 정리한다"}
  ]
 }

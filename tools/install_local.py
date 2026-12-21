@@ -13,7 +13,7 @@ Backup -> stage -> manifest -> guarded Apply (관리.ps1) -> verification; any f
 """
 from pathlib import Path
 from datetime import datetime, timezone
-import argparse, configparser, hashlib, json, shutil, subprocess, uuid
+import argparse, configparser, hashlib, json, os, re, shutil, stat, subprocess, uuid
 from package_mod import atomic_write, no_game, ORIGINAL_SHA, KNOWN_ORIGINAL_SHAS
 from install_damage_preview import exports, windows_script
 
@@ -73,7 +73,7 @@ def proof_path(version): return P/('build/'+version.replace('.','_')+'_installat
 def stage_path(version): return P/('build/local_stage_'+version.replace('.','_'))
 def sources():
     paths=[q for q in (P/'src').rglob('*') if q.suffix in ('.cpp','.h','.inl','.asm')]
-    paths+=[P/n for n in ('installer/InstallerGui.cs','distribution/FeatureSelect.ps1','distribution/Manage.ps1','distribution/SplitManage.ps1')]
+    paths+=sorted((P/'installer').glob('*.cs'))+[P/n for n in ('distribution/FeatureSelect.ps1','distribution/Manage.ps1','distribution/SplitManage.ps1')]
     return {q.relative_to(P).as_posix():sha(q) for q in paths}
 def settings():
     raw=(RT/'기능설정.ini').read_bytes()
@@ -274,6 +274,11 @@ def install(a):
         portraits=read(P/'assets/ccz/band_portraits.json')
         assert sha(P/'assets/ccz/band_portraits.bin')==portraits['sha256'],'band portrait asset hash mismatch'
         manifest.setdefault('ccz_assets',{})['assets/ccz/band_portraits.bin']=portraits['sha256']
+    # 2026-12-18 report window skins (SAN14_Convenience.dll reads assets/advisor/skins.bin; tools/advisor_skins_build.py).
+    if 'convenience' in p['modules'] and (P/'assets/advisor/skins.bin').exists():
+        skins=read(P/'assets/advisor/skins.json')
+        assert sha(P/'assets/advisor/skins.bin')==skins['sha256'],'advisor skins asset hash mismatch'
+        manifest['advisor_assets']={'assets/advisor/skins.bin':skins['sha256']}
     manifest.setdefault('local_changes',[]).append(dict(version=a.version,modules=p['modules'],gui=p['gui'],note=p['note'],
         date=datetime.now(timezone.utc).isoformat()))
     manifest['region_officers']['release_proof']=proof.relative_to(P).as_posix()
@@ -282,6 +287,10 @@ def install(a):
     try:
         for q in stage.iterdir():
             if q.is_file(): atomic_write(RT/'build/input_package'/q.name,q.read_bytes())
+        # The runtime folder's assets are its own copy. Inert pictures: an older DLL does not read them, so a rollback leaves them.
+        for name,digest in manifest.get('advisor_assets',{}).items():
+            if (RT/name).exists() and sha(RT/name)==digest: continue
+            (RT/name).parent.mkdir(parents=True,exist_ok=True); atomic_write(RT/name,(P/name).read_bytes())
         for name in RETIRED_NAMES:   # backed up at prepare (input_package files) and put back by rollback
             if (RT/'build/input_package'/name).exists(): (RT/'build/input_package'/name).unlink()
         for target,source in (('관리.ps1','Manage.ps1'),('SplitManage.ps1','SplitManage.ps1'),('FeatureSelect.ps1','FeatureSelect.ps1')):
@@ -337,6 +346,42 @@ def install(a):
         installed_at=datetime.now(timezone.utc).isoformat(),settings_preserved=True,original_exe_unchanged=True,
         local_only=True,shared_zip_created=False,installed_apply_match=True)
     save(proof,p); print(json.dumps({k:p[k] for k in ('status','version','modules','gui','settings_preserved')},ensure_ascii=False))
+    try: prune_backups(RT/'backup',apply=True)   # the install stands whatever happens here
+    except Exception as e: print('old install backups not pruned: '+repr(e))
+
+# Install backups (user 2026-12-17 「백업본은 15개까지만 보관하는걸로하자 최신순으로」): each install leaves local_install_<hex> (this script)
+# and split_install_<hex> (관리.ps1 Apply). The newest 15 of each kind stay, and whatever the current install record names. A
+# rollback reads the last install's backup only, and removing the mod reads none: the original index entries are in the mod's own
+# manifests (original_entry). Only direct children with exactly these names are ever removed;
+# every other folder in backup/ (named archives, the installer's split_restore_* copies) is left alone.
+KEEP_BACKUPS=15
+BACKUP_NAME=re.compile(r'(?:local|split)_install_[0-9a-f]{32}')
+def backup_refs(folder): return {n for f in folder for n in BACKUP_NAME.findall(f.read_bytes().decode('utf-8','ignore')) if f.is_file()}
+def prune_plan(root,keep=KEEP_BACKUPS):
+    items=[]
+    for e in os.scandir(root):
+        s=e.stat(follow_symlinks=False)
+        if BACKUP_NAME.fullmatch(e.name) and stat.S_ISDIR(s.st_mode) and not s.st_file_attributes&stat.FILE_ATTRIBUTE_REPARSE_POINT: items.append((s.st_ctime_ns,e.name))
+    items.sort(reverse=True);names=[n for _,n in items];kept=set()
+    for kind in ('local_install_','split_install_'): kept.update([n for n in names if n.startswith(kind)][:keep])
+    kept|=backup_refs(q for q in (root/'input_state.json',root.parent/'build/input_package/manifest.json') if q.is_file())
+    return sorted(kept&set(names)),[n for n in names if n not in kept]
+def prune_backups(root,keep=KEEP_BACKUPS,apply=False):
+    root=Path(root).resolve();assert root.name=='backup' and (root/'input_state.json').is_file(),'Not an install backup folder: '+str(root)
+    kept,old=prune_plan(root,keep);size=0
+    def writable(call,path,_): os.chmod(path,stat.S_IWRITE);call(path)
+    for n in old:
+        d=root/n;assert d.parent==root and BACKUP_NAME.fullmatch(n)
+        size+=sum(q.stat().st_size for q in d.rglob('*') if q.is_file())
+        if apply: shutil.rmtree(d,onerror=writable)
+    print(json.dumps(dict(status='old_backups_removed' if apply else 'old_backups_listed',folder=str(root),kept=len(kept),old=len(old),mb=round(size/2**20)),ensure_ascii=False))
+    return kept,old
+def prune(a):
+    """prune <folder>: the runtime folder's backup/ by default ("runtime"), or "dev" = the development checkout's backup/, which no install
+    has written since 2026-12-11; its installs are all older than the runtime's newest 15, so only the ones a record names stay."""
+    assert a.version in ('runtime','dev')
+    if a.version=='runtime': prune_backups(RT/'backup',apply=not a.dry_run)
+    else: prune_backups(P.parent/'AI_TacticsMod'/'backup',0,apply=not a.dry_run)
 def recover_prepared(proof,p):
     """Recover a known interrupted DLL/GUI transaction, including partial rollback.
 
@@ -530,11 +575,11 @@ def switch_package(a):
     save(backup/'switch.json',plan); print(json.dumps(plan,ensure_ascii=False))
 
 if __name__=='__main__':
-    ap=argparse.ArgumentParser(); ap.add_argument('action',choices=('prepare','install','rollback','switch-package')); ap.add_argument('version',help='version, or the package folder for switch-package')
+    ap=argparse.ArgumentParser(); ap.add_argument('action',choices=('prepare','install','rollback','switch-package','prune')); ap.add_argument('version',help='version, the package folder for switch-package, or runtime / dev for prune')
     ap.add_argument('--modules',default=''); ap.add_argument('--gui',action='store_true'); ap.add_argument('--note',default='')
     ap.add_argument('--release',action='store_true')
     ap.add_argument('--diagnostics-on',action='store_true',help='install sets [groups] diagnostics=1 (nothing else in 기능설정.ini)')
     ap.add_argument('--layout',default='',help='folder with a rebuilt traits9_layout.bin/.json (keeps every staged record)')
     ap.add_argument('--motion',default='',help='folder with duel_motion.bin/.json (tools/motion/duelbind.py)')
-    ap.add_argument('--dry-run',action='store_true',help='switch-package: print what would be copied and backed up, change nothing')
-    a=ap.parse_args(); {'prepare':prepare,'install':install,'rollback':rollback,'switch-package':switch_package}[a.action](a)
+    ap.add_argument('--dry-run',action='store_true',help='switch-package, prune: print what would change, change nothing')
+    a=ap.parse_args(); {'prepare':prepare,'install':install,'rollback':rollback,'switch-package':switch_package,'prune':prune}[a.action](a)

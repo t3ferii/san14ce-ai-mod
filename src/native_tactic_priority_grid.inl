@@ -633,6 +633,22 @@ int add_reactivate(Obj pane) {   // vt+0x40 deactivate then vt+0x38 activate: th
     }__except(EXCEPTION_EXECUTE_HANDLER){return 3;}
     return 1;
 }
+static pick_window::TipOver add_tips;
+// The info page's own balloons (7D4FE0): +0x318 tactic, +0x320 formation, +0x328 trait. All three keep the base 86BBD0 in vt+0x40; an
+// object without it is left alone.
+void tips_over_button() {
+    if(!add.built || !add.page || add.slot<0)return;
+    for(unsigned i=0;i<3;++i) {
+        Obj tip=pointer(add.page,0x318+i*8);
+        if(!tip || pointer(pointer(tip,0),0x40)!=image+GA(GA_86BBD0))continue;
+        if(!add_tips.raise(i,(dword(tip,0x40)&1)!=0))continue;
+        const int raised=add_reactivate(tip);(void)raised;   // logged in diagnostic builds only
+#ifndef NO_RUNTIME_LOG
+        static volatile LONG lines;
+        if(InterlockedIncrement(&lines)<=60)log_event("sortie_tip_raised",i,static_cast<unsigned>(raised),dword(tip,0x40)&0xFF);
+#endif
+    }
+}
 void build_add(Obj state) {
     Obj page=pointer(state,0x490);
     if(!page || ++add.tries>600)return;
@@ -772,7 +788,7 @@ void sync_add(Obj state) {
     if(slot<0)return;
     if(add.raise && !add_covered(state)) {   // one frame after the page changed: draw the button after the page again (never over a dialog)
         add.raise=false;
-        const int raised=add_reactivate(add.pane);(void)raised;   // logged in diagnostic builds only
+        const int raised=add_reactivate(add.pane);(void)raised;add_tips.button_raised();   // logged in diagnostic builds only
 #ifndef NO_RUNTIME_LOG
         static volatile LONG lines;   // hex = why: 1 cell moved, 2 click / unit change, 3 page shown or hidden
         if(InterlockedIncrement(&lines)<=400)log_event("sortie_learn_add_raised",static_cast<unsigned>(raised),dword(add.page,0x40)&0xFF,add.raise_why);
@@ -937,7 +953,7 @@ void handle_learn_click(Obj state,int node) {
     learn_texts(state);
 }
 void reset_all() {
-    pop=Popup();tog=Toggle();head=HeadButton();lp=LearnPopup();add=AddButton();add_pending=0;learn_pending_count=0;hover_text.clear();hover_tile=-1;hover_shown=false;hover_logged=0;open_requested=false;pending_count=0;toggle_pending=0;cancel_guard=0;cancel_tail=0;page_check=0;fields_logged=false;
+    pop=Popup();tog=Toggle();head=HeadButton();lp=LearnPopup();add=AddButton();add_tips=pick_window::TipOver();add_pending=0;learn_pending_count=0;hover_text.clear();hover_tile=-1;hover_shown=false;hover_logged=0;open_requested=false;pending_count=0;toggle_pending=0;cancel_guard=0;cancel_tail=0;page_check=0;fields_logged=false;
 #ifndef NO_RUNTIME_LOG
     probe_dumps=0;probe_index=-2;probe_record=nullptr;
 #endif
@@ -1017,6 +1033,7 @@ bool tick(Obj state) {
         }
         else {open_requested=false;pending_count=0;toggle_pending=0;add_pending=0;learn_pending_count=0;}   // owner not published: the entry points do nothing
     }
+    tips_over_button();
     if(!pop.open && !lp.open && cancel_guard) {
         // The original update would read the same cancel and leave the screen: keep skipping while it stays pressed (at most 30 frames).
         if(cancel_guard<=30 && fn<unsigned char(__fastcall *)()>(GA(GA_3F6150))()) {++cancel_guard;return true;}

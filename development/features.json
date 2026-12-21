@@ -46,7 +46,10 @@
       "cache": true,
       "steps": [
         {"ps1": "tests/scenario_editor_build.ps1", "args": []},
-        {"ps1": "tests/scenario_editor_panel_harness.ps1", "args": []}
+        {"ps1": "tests/scenario_editor_panel_harness.ps1", "args": []},
+        {"ps1": "tests/scenario_editor_panel_harness.ps1", "args": ["-Public"]},
+        {"ps1": "tools/build_base_ext_fixture.ps1", "args": []},
+        {"py": "tools/area_ext_scenario.py", "args": ["--selftest"]}
       ],
       "parallel_safe": true
     },
@@ -201,6 +204,7 @@
         {"id": "c_layout_fixture", "needs": [], "cwd": "build/development/loader_split", "cl": {"flags": ["/nologo", "/W4", "/WX", "/wd4505", "/utf-8", "/O2", "/MT", "/std:c++17", "/EHsc"], "src": ["tests/layout_fixture.cpp"], "out": "layout_fixture.exe", "link": ["kernel32.lib", "user32.lib"]}, "prio": 0},
         {"id": "c_layout_p3_fixture", "needs": [], "cwd": "build/development/loader_split", "cl": {"flags": ["/nologo", "/W4", "/WX", "/wd4505", "/utf-8", "/O2", "/MT", "/std:c++17", "/EHsc"], "src": ["tests/layout_p3_fixture.cpp"], "out": "layout_p3_fixture.exe", "link": ["kernel32.lib", "user32.lib"]}, "prio": 0},
         {"id": "c_layout_p4_fixture", "needs": [], "cwd": "build/development/loader_split", "cl": {"flags": ["/nologo", "/W4", "/WX", "/wd4505", "/utf-8", "/O2", "/MT", "/std:c++17", "/EHsc"], "src": ["tests/layout_p4_fixture.cpp"], "out": "layout_p4_fixture.exe", "link": ["kernel32.lib", "user32.lib"]}, "prio": 0},
+        {"id": "c_layout_release_fixture", "needs": [], "cwd": "build/development/loader_split", "cl": {"flags": ["/nologo", "/W4", "/WX", "/wd4505", "/utf-8", "/O2", "/MT", "/std:c++17", "/EHsc", "/DNO_RUNTIME_LOG"], "src": ["tests/layout_p4_fixture.cpp"], "out": "layout_release_fixture.exe", "link": ["kernel32.lib", "user32.lib"]}, "prio": 0},
         {"id": "c_host_fixture", "needs": [], "cwd": "build/development/loader_split", "cl": {"flags": ["/nologo", "/W4", "/WX", "/wd4505", "/utf-8", "/O2", "/MT", "/std:c++17", "/EHsc"], "src": ["tests/host_fixture.cpp"], "out": "host_fixture.exe", "link": ["kernel32.lib", "user32.lib"]}, "prio": 0},
         {"id": "c_host_consumers_fixture", "needs": [], "cwd": "build/development/loader_split", "cl": {"flags": ["/nologo", "/W4", "/WX", "/wd4505", "/utf-8", "/O2", "/MT", "/std:c++17", "/EHsc"], "src": ["tests/host_consumers_fixture.cpp"], "out": "host_consumers_fixture.exe", "link": ["kernel32.lib", "user32.lib"]}, "prio": 0},
         {"id": "c_pc_speed_probe_fixture", "needs": [], "cwd": "build/development/loader_split", "cl": {"flags": ["/nologo", "/W4", "/WX", "/wd4505", "/utf-8", "/O2", "/MT", "/std:c++17", "/EHsc"], "src": ["tests/pc_speed_probe_fixture.cpp"], "out": "pc_speed_probe_fixture.exe", "link": ["kernel32.lib", "user32.lib"]}, "prio": 0},
@@ -211,6 +215,7 @@
         {"id": "r_layout_fixture", "needs": ["c_layout_fixture"], "cwd": "build/development/loader_split", "exe": "build/development/loader_split/layout_fixture.exe", "save": "build/layout_fixture.json", "lock": "layout-runtime"},
         {"id": "r_layout_p3_fixture", "needs": ["c_layout_p3_fixture"], "cwd": "build/development/loader_split", "exe": "build/development/loader_split/layout_p3_fixture.exe", "save": "build/layout_p3_fixture.json", "lock": "layout-runtime"},
         {"id": "r_layout_p4_fixture", "needs": ["c_layout_p4_fixture"], "cwd": "build/development/loader_split", "exe": "build/development/loader_split/layout_p4_fixture.exe", "save": "build/layout_p4_fixture.json", "lock": "layout-runtime"},
+        {"id": "r_layout_release_fixture", "needs": ["c_layout_release_fixture"], "cwd": "build/development/loader_split", "exe": "build/development/loader_split/layout_release_fixture.exe", "save": "build/layout_release_fixture.json", "lock": "layout-runtime"},
         {"id": "r_host_fixture", "needs": ["c_host_fixture"], "cwd": "build/development/loader_split", "exe": "build/development/loader_split/host_fixture.exe", "save": "build/host_fixture.json"},
         {"id": "r_host_consumers_fixture", "needs": ["c_host_consumers_fixture"], "cwd": "build/development/loader_split", "exe": "build/development/loader_split/host_consumers_fixture.exe", "save": "build/host_consumers_fixture.json"},
         {"id": "r_pc_speed_probe_fixture", "needs": ["c_pc_speed_probe_fixture"], "cwd": "build/development/loader_split", "exe": "build/development/loader_split/pc_speed_probe_fixture.exe", "save": "build/pc_speed_probe_fixture.json"},
@@ -491,6 +496,16 @@
       "cache": true,
       "steps": [
         {"ps1": "tools/build_hire_model_fixture.ps1", "args": []}
+      ],
+      "parallel_safe": false
+    },
+    "encircle": {
+      "est_s": 15,
+      "cache": true,
+      "steps": [
+        {"ps1": "tools/build_encircle_core_fixture.ps1", "args": []},
+        {"ps1": "tools/build_encircle_outline_fixture.ps1", "args": []},
+        {"ps1": "tools/build_encircle_panel_fixture.ps1", "args": []}
       ],
       "parallel_safe": false
     },
@@ -845,7 +860,8 @@
         "src/native_duel_digits.inl",
         "src/host_api.h",
         "src/host_services.h",
-        "src/service_contracts.h"
+        "src/service_contracts.h",
+        "src/base_roster.h"
       ],
       "tests": [
         "terrain-profile",
@@ -893,7 +909,8 @@
         "tests/terrain_edit_ui_fixture.cpp",
         "tests/terrain_edit_split_fixture.cpp",
         "tests/terrain_edit_verify.py",
-        "tests/terrain_edit_build.ps1"
+        "tests/terrain_edit_build.ps1",
+        "src/base_roster.h"
       ],
       "tests": [
         "terrain-edit-ui",
@@ -937,6 +954,7 @@
         "src/advisor_briefing_stage.h",
         "src/package_advisor_overlay.h",
         "src/advisor_overlay_model.h",
+        "src/advisor_skins.h",
         "src/advisor_overlay_bridge.h",
         "src/native_advisor_overlay_bridge.inl",
         "src/package_advisor.cpp",
@@ -949,6 +967,8 @@
         "src/advisor_face_files.h",
         "src/native_advisor_briefing.inl",
         "src/native_briefing_sources.inl",
+        "src/advisor_companion.h",
+        "src/native_advisor_companion.inl",
         "src/native_advisor_overlay.inl",
         "src/advisor_briefing.hlsl",
         "src/advisor_vs.h",
@@ -971,7 +991,8 @@
         "distribution/FeatureSelect.ps1",
         "FeatureSelect.ps1",
         "tests/shared_overlay_fixture.cpp",
-        "tools/build_shared_overlay_fixture.ps1"
+        "tools/build_shared_overlay_fixture.ps1",
+        "src/base_roster.h"
       ],
       "tests": [
         "advisor-briefing",
@@ -1032,6 +1053,7 @@
         "src/native_path_fast.inl",
         "src/path_fast.h",
         "src/path_core.h",
+        "src/base_ext_site.h",
         "src/package_perf.cpp",
         "src/package_core.h",
         "src/patch_journal.h",
@@ -1049,7 +1071,8 @@
         "tools/build_path_fast_fixture.ps1",
         "installer/InstallerGui.cs",
         "distribution/FeatureSelect.ps1",
-        "FeatureSelect.ps1"
+        "FeatureSelect.ps1",
+        "src/base_roster.h"
       ],
       "tests": [
         "path-fast"
@@ -1087,7 +1110,8 @@
         "tools/build_path_count_fixture.ps1",
         "installer/InstallerGui.cs",
         "distribution/FeatureSelect.ps1",
-        "FeatureSelect.ps1"
+        "FeatureSelect.ps1",
+        "src/base_roster.h"
       ],
       "tests": [
         "path-count"
@@ -1159,7 +1183,8 @@
         "distribution/FeatureSelect.ps1",
         "tests/damage_preview_fixture.cpp",
         "tools/verify_damage_preview_native.py",
-        "tools/current_image.py"
+        "tools/current_image.py",
+        "src/base_roster.h"
       ],
       "tests": [
         "damage-preview",
@@ -1192,7 +1217,8 @@
         "tests/district_intercept_fixture.inl",
         "tests/verify_district_intercept.py",
         "src/native_district_intercept.inl",
-        "src/native_split_install.inl"
+        "src/native_split_install.inl",
+        "src/base_roster.h"
       ],
       "tests": [
         "district-intercept",
@@ -1223,7 +1249,9 @@
         "src/native_region_officer_traits.inl",
         "src/region_officer_profile.h",
         "tests/region_officer_fixture.cpp",
-        "tests/verify_region_officers.py"
+        "tests/verify_region_officers.py",
+        "src/scenario_editor_link.h",
+        "src/base_roster.h"
       ],
       "tests": [
         "region-officers",
@@ -1285,6 +1313,29 @@
         "FeatureSelect.ps1",
         "distribution/FeatureSelect.ps1",
         "installer/InstallerGui.cs",
+        "installer/Media.cs",
+        "installer/Report.cs",
+        "installer/Skin.cs",
+        "installer/media/*",
+        "installer/art/app.ico",
+        "installer/art/city_off.jpg",
+        "installer/art/city_on.jpg",
+        "installer/art/desk.jpg",
+        "installer/art/title.png",
+        "installer/art/title_report.png",
+        "tests/installer_report_check.ps1",
+        "tools/check_secrets.py",
+        "tools/installer_art/make_art.py",
+        "tools/installer_art/make_titles.py",
+        "tools/installer_media.py",
+        "tools/report_server/notify.yml",
+        "tools/report_server/worker.js",
+        "tools/report_server/worker.test.mjs",
+        "tools/report_server/wrangler.jsonc",
+        "installer/Media.cs",
+        "installer/Report.cs",
+        "installer/Skin.cs",
+        "tests/installer_report_check.ps1",
         "installer/app.manifest",
         "tests/installer_gui_roundtrip.ps1",
         "tests/verify_installer_gui.py",
@@ -1364,7 +1415,8 @@
         "src/native_adjacency.inl",
         "src/native_split_install.inl",
         "tests/expert_settings_fixture.inl",
-        "tests/split_module_fixture.cpp"
+        "tests/split_module_fixture.cpp",
+        "src/base_roster.h"
       ],
       "tests": [
         "native",
@@ -1436,7 +1488,8 @@
         "src/native_save_host.inl",
         "src/log_append.h",
         "distribution/diagnostics.ini",
-        "distribution/progress_native.ini"
+        "distribution/progress_native.ini",
+        "src/base_roster.h"
       ],
       "tests": [
         "log",
@@ -1534,7 +1587,11 @@
         "src/native_awards.inl",
         "src/native_awards_links.inl",
         "src/native_awards_save.inl",
-        "tests/awards_native_fixture.cpp"
+        "tests/awards_native_fixture.cpp",
+        "tools/make_award_back.py",
+        "development/native_art/award_back_512x1024.bc3z",
+        "tools/make_hire_bar.py",
+        "development/native_art/hire_bar_2048x256.bc3z"
       ],
       "sources": [
         "src/award_policy.h",
@@ -1544,10 +1601,12 @@
         "src/host_api.h",
         "src/host_services.h",
         "src/service_contracts.h",
-        "src/host_links.h"
+        "src/host_links.h",
+        "src/base_roster.h"
       ],
       "tests": [
         "awards",
+        "native-panels",
         "native",
         "merit",
         "recruitment"
@@ -1559,7 +1618,8 @@
       "build": "split",
       "depends": [
         "personnel",
-        "ui-common"
+        "ui-common",
+        "advisor-briefing"
       ],
       "hook_owners": [
         "recruit_ui"
@@ -1568,12 +1628,18 @@
         "src/native_personnel_batch.inl",
         "src/native_recruit_ai.inl",
         "src/native_recruit_links.inl",
+        "src/native_recruit_advice.inl",
+        "src/recruit_advice.h",
+        "src/recruit_advice_bridge.h",
         "src/native_recruit_ui.inl",
         "tests/recruit_ai_fixture.inl",
         "tests/recruitment_ui_fixture.cpp"
       ],
       "sources": [
         "src/native_recruit_ui.inl",
+        "src/native_recruit_advice.inl",
+        "src/recruit_advice.h",
+        "src/recruit_advice_bridge.h",
         "src/native_recruit_links.inl",
         "src/native_personnel_batch.inl",
         "src/native_personnel.inl",
@@ -1616,7 +1682,8 @@
         "src/native_split_install.inl",
         "tests/advisor_briefing_fixture.cpp",
         "tools/build_advisor_briefing_fixture.ps1",
-        "tests/split_module_fixture.cpp"
+        "tests/split_module_fixture.cpp",
+        "src/base_roster.h"
       ],
       "tests": [
         "advisor-briefing",
@@ -1711,7 +1778,8 @@
         "src/package_core.h",
         "src/package_save.h",
         "src/native_layout_client.inl",
-        "src/service_contracts.h"
+        "src/service_contracts.h",
+        "src/base_roster.h"
       ],
       "tests": [
         "merit",
@@ -1784,7 +1852,8 @@
         "src/native_campaign_reinforcements.inl",
         "src/campaign_policy.h",
         "src/native_campaign_operations.inl",
-        "src/wall_age_shared.h"
+        "src/wall_age_shared.h",
+        "src/base_roster.h"
       ],
       "tests": [
         "native"
@@ -1810,7 +1879,8 @@
       "sources": [
         "src/native_domestic.inl",
         "src/native_population.inl",
-        "src/native_personnel_stage.inl"
+        "src/native_personnel_stage.inl",
+        "src/base_roster.h"
       ],
       "tests": [
         "native"
@@ -1864,7 +1934,8 @@
         "src/package_core.h",
         "src/package_save.h",
         "src/native_layout_client.inl",
-        "src/service_contracts.h"
+        "src/service_contracts.h",
+        "src/base_roster.h"
       ],
       "tests": [
         "personnel"
@@ -1932,7 +2003,8 @@
         "src/host_services.h",
         "src/service_contracts.h",
         "src/host_links.h",
-        "src/scenario_editor_link.h"
+        "src/scenario_editor_link.h",
+        "src/base_roster.h"
       ],
       "tests": [
         "native",
@@ -1958,7 +2030,8 @@
         "src/native_corps_domestic.inl",
         "src/computer_tactics.h",
         "src/native_personnel.inl",
-        "src/native_split_install.inl"
+        "src/native_split_install.inl",
+        "src/base_roster.h"
       ],
       "tests": [
         "personnel",
@@ -1983,7 +2056,8 @@
         "src/native_injury_links.inl",
         "src/native_personnel.inl",
         "src/native_recruit_ai.inl",
-        "src/native_domestic.inl"
+        "src/native_domestic.inl",
+        "src/base_roster.h"
       ],
       "tests": [
         "personnel",
@@ -2006,7 +2080,8 @@
         "src/sortie_policy.h",
         "src/tribe_sortie_policy.h",
         "src/computer_tactics.h",
-        "src/native_campaign_departures.inl"
+        "src/native_campaign_departures.inl",
+        "src/base_roster.h"
       ],
       "tests": [
         "sortie",
@@ -2050,7 +2125,8 @@
       "sources": [
         "src/campaign_policy.h",
         "src/native_campaign_operations.inl",
-        "src/sortie_policy.h"
+        "src/sortie_policy.h",
+        "src/base_roster.h"
       ],
       "tests": [
         "native",
@@ -2084,7 +2160,8 @@
         "src/native_campaign_support.inl",
         "src/native_campaign_departures.inl",
         "tests/campaign_departure_fixture.inl",
-        "tests/campaign_priority_fixture.inl"
+        "tests/campaign_priority_fixture.inl",
+        "src/base_roster.h"
       ],
       "tests": [
         "log",
@@ -2175,6 +2252,7 @@
         "src/native_ui_callable.inl",
         "src/save_host.h",
         "src/split_module_api.h",
+        "src/base_ext_site.h",
         "src/ic_gate.h",
         "src/compat_gallery.h",
         "tests/callsite_compat_fixture.inl",
@@ -2227,6 +2305,7 @@
         "tests/verify_loader.py",
         "tests/verify_split_exports.py",
         "src/layout_api.h",
+        "src/fail_note.h",
         "src/layout_main.cpp",
         "src/native_layout_core.inl",
         "src/native_layout_present.inl",
@@ -2247,7 +2326,8 @@
         "tests/addr_resolver_fixture.cpp",
         "tests/address_guard_fixture.cpp",
         "tests/ga_expand.py",
-        "tools/pe_image.py"
+        "tools/pe_image.py",
+        "src/base_roster.h"
       ],
       "tests": [
         "split-module",
@@ -2394,7 +2474,8 @@
         "src/native_save_host.inl",
         "src/merit_bond.h",
         "src/sidecar_cache.h",
-        "src/native_adjacency.inl"
+        "src/native_adjacency.inl",
+        "src/base_roster.h"
       ],
       "tests": [
         "split-module",
@@ -2447,7 +2528,8 @@
         "src/native_split_install.inl",
         "tests/modpack_fixture.cpp",
         "tests/verify_modpack_static.py",
-        "tools/pe_image.py"
+        "tools/pe_image.py",
+        "src/base_roster.h"
       ],
       "tests": [
         "trait-hover",
@@ -2493,7 +2575,8 @@
         "src/native_split_install.inl",
         "src/core_services.h",
         "tests/verify_traits9_save.py",
-        "distribution/SplitManage.ps1"
+        "distribution/SplitManage.ps1",
+        "src/base_roster.h"
       ],
       "tests": [
         "split-module",
@@ -2598,10 +2681,58 @@
         "src/native_split_install.inl",
         "tests/appear_batch_fixture.cpp",
         "tests/verify_appear_batch.py",
-        "tools/build_appear_batch_fixture.ps1"
+        "tools/build_appear_batch_fixture.ps1",
+        "src/base_roster.h"
       ],
       "tests": [
         "appear-batch",
+        "split-module"
+      ]
+    },
+    "encircle-helper": {
+      "status": "active",
+      "dll": "convenience",
+      "build": "split",
+      "depends": [],
+      "hook_owners": [],
+      "owns": [
+        "src/encircle_core.h",
+        "src/encircle_outline.h",
+        "src/encircle_panel.h",
+        "src/encircle_art.h",
+        "src/encircle.hlsl",
+        "src/encircle_ps.h",
+        "src/native_encircle.inl",
+        "src/package_encircle.cpp",
+        "tests/encircle_core_fixture.cpp",
+        "tests/encircle_outline_fixture.cpp",
+        "tests/encircle_panel_fixture.cpp",
+        "tools/build_encircle_core_fixture.ps1",
+        "tools/build_encircle_outline_fixture.ps1",
+        "tools/build_encircle_panel_fixture.ps1",
+        "tools/gen_encircle_art.py",
+        "tools/encircle_art/card.webp",
+        "tools/encircle_art/icon.webp"
+      ],
+      "sources": [
+        "src/encircle_core.h",
+        "src/encircle_outline.h",
+        "src/encircle_panel.h",
+        "src/encircle_art.h",
+        "src/native_encircle.inl",
+        "src/build_retry.h",
+        "src/fail_note.h",
+        "src/package_encircle.cpp",
+        "src/route_display_vs.h",
+        "src/encircle_ps.h",
+        "src/package_core.h",
+        "src/package_ui_links.h",
+        "src/service_contracts.h",
+        "src/native_core.inl",
+        "src/base_roster.h"
+      ],
+      "tests": [
+        "encircle",
         "split-module"
       ]
     },
@@ -2765,6 +2896,7 @@
         "tools/check_log_side_effects.py",
         "tools/log_pure_calls.txt",
         "tools/log_only_writes.txt",
+        "tools/log_split_returns.txt",
         "src/native_tactic_memory_save.inl",
         "src/native_tactic_priority.inl",
         "src/native_tactic_priority_grid.inl",
@@ -2783,6 +2915,7 @@
         "tools/check_log_side_effects.py",
         "tools/log_pure_calls.txt",
         "tools/log_only_writes.txt",
+        "tools/log_split_returns.txt",
         "src/tactic_priority_profile.h",
         "src/native_tactic_priority.inl",
         "src/native_tactic_priority_grid.inl",
@@ -2914,7 +3047,8 @@
         "src/host_api.h",
         "src/host_services.h",
         "src/service_contracts.h",
-        "src/host_links.h"
+        "src/host_links.h",
+        "src/base_roster.h"
       ],
       "tests": [
         "ccz-sprites",
@@ -2937,6 +3071,14 @@
         "src/advisor_ps.h",
         "src/advisor_vs.h",
         "src/advisor_overlay_model.h",
+        "src/advisor_skins.h",
+        "src/advisor_skin_loader.h",
+        "src/advisor_companion.h",
+        "src/native_advisor_companion.inl",
+        "src/advisor_messages.h",
+        "tools/advisor_skins_build.py",
+        "assets/advisor/skins.bin",
+        "assets/advisor/skins.json",
         "src/advisor_overlay_bridge.h",
         "src/native_advisor_overlay_bridge.inl",
         "src/drawn_field.h",
@@ -2958,6 +3100,15 @@
         "src/advisor_ps.h",
         "src/advisor_vs.h",
         "src/advisor_overlay_model.h",
+        "src/advisor_skins.h",
+        "src/advisor_skin_loader.h",
+        "src/advisor_companion.h",
+        "src/native_advisor_companion.inl",
+        "src/recruit_advice_bridge.h",
+        "src/advisor_messages.h",
+        "tools/advisor_skins_build.py",
+        "assets/advisor/skins.bin",
+        "assets/advisor/skins.json",
         "src/advisor_overlay_bridge.h",
         "src/native_advisor_overlay_bridge.inl",
         "src/drawn_field.h",
@@ -2997,6 +3148,7 @@
       ],
       "owns": [
         "src/layout_api.h",
+        "src/fail_note.h",
         "src/layout_main.cpp",
         "src/native_layout_client.inl",
         "src/native_layout_core.inl",
@@ -3011,6 +3163,7 @@
       ],
       "sources": [
         "src/layout_api.h",
+        "src/fail_note.h",
         "src/layout_registry.h",
         "src/native_layout_client.inl",
         "src/layout_main.cpp",
@@ -3056,7 +3209,8 @@
         "src/service_contracts.h",
         "tests/host_fixture.cpp",
         "src/host_links.h",
-        "tests/host_consumers_fixture.cpp"
+        "tests/host_consumers_fixture.cpp",
+        "src/base_roster.h"
       ],
       "sources": [
         "src/host_api.h",
@@ -3074,7 +3228,8 @@
         "src/host_links.h",
         "tests/host_consumers_fixture.cpp",
         "src/package_rows.h",
-        "src/package_entry.h"
+        "src/package_entry.h",
+        "src/base_roster.h"
       ],
       "tests": [
         "split-module"
@@ -3125,7 +3280,8 @@
         "src/native_layout_client.inl",
         "src/service_contracts.h",
         "src/native_split_install.inl",
-        "tests/verify_speed_buttons.py"
+        "tests/verify_speed_buttons.py",
+        "src/base_roster.h"
       ],
       "tests": [
         "speed-buttons",
@@ -3157,7 +3313,8 @@
         "src/native_layout_client.inl",
         "src/native_ui_callable.inl",
         "src/service_contracts.h",
-        "src/native_split_install.inl"
+        "src/native_split_install.inl",
+        "src/base_roster.h"
       ],
       "tests": [
         "layout-registry",
@@ -3277,7 +3434,8 @@
         "src/native_dispatch_days.inl"
       ],
       "sources": [
-        "src/native_dispatch_days.inl"
+        "src/native_dispatch_days.inl",
+        "src/base_roster.h"
       ],
       "tests": [
         "layout-registry",
@@ -3456,7 +3614,8 @@
         "src/package_core.h",
         "src/native_core.inl",
         "src/native_patch_core.inl",
-        "src/patch_journal.h"
+        "src/patch_journal.h",
+        "src/base_roster.h"
       ],
       "tests": [
         "split-module"
@@ -3498,7 +3657,8 @@
         "tests/auto_commands_fixture.inl",
         "tests/auto_commands_policy_fixture.cpp",
         "tools/build_auto_commands_fixture.ps1",
-        "src/delegate_model.h"
+        "src/delegate_model.h",
+        "src/base_roster.h"
       ],
       "tests": [
         "auto-commands",
@@ -3534,7 +3694,8 @@
         "src/multiplay_policy.h",
         "src/multiplay_dll.cpp",
         "src/multiplay_dll_api.h",
-        "tests/multiplay_fixture.inl"
+        "tests/multiplay_fixture.inl",
+        "src/base_roster.h"
       ],
       "tests": [
         "split-module"
@@ -3553,29 +3714,98 @@
         "src/scenario_editor_dll.cpp",
         "src/scenario_editor_ui.inl",
         "src/scenario_editor_model.h",
+        "src/scenario_editor_audit.h",
+        "src/area_ext_model.h",
+        "src/area_shape_model.h",
+        "src/scenario_editor_icons.h",
+        "src/scenario_editor_overlay.inl",
+        "src/scenario_editor_screen.inl",
+        "src/scenario_editor_table.inl",
+        "src/scenario_editor_presets.inl",
+        "src/scenario_editor_faces.inl",
+        "src/scenario_editor_terrain.h",
+        "src/base_create_model.h",
+        "src/place_edit_model.h",
+        "src/base_void_model.h",
+        "src/void_late_model.h",
+        "src/scenario_start_model.h",
         "src/scenario_editor_names.h",
+        "src/native_base_ext.inl",
+        "src/native_base_create.inl",
+        "src/native_base_wide.inl",
+        "src/native_base_checks.inl",
+        "src/base_ext_checks.inl",
+        "src/base_ext_sites.inl",
+        "src/base_ext_model.h",
+        "tests/base_ext_model_fixture.cpp",
+        "tests/base_ext_hooks_fixture.cpp",
+        "tests/base_create_hooks_part.h",
+        "tools/area_ext_scenario.py",
+        "tools/base_ext_sites.py",
+        "tools/build_base_ext_fixture.ps1",
         "tests/scenario_editor_fixture.cpp",
         "tests/scenario_editor_build.ps1",
         "tests/scenario_editor_panel_harness.cpp",
+        "tests/scenario_editor_press_checks.inl",
         "tests/scenario_editor_panel_harness.ps1",
         "distribution/fonts/NotoSansKR-Regular.ttf",
         "distribution/fonts/NotoSansKR-Bold.ttf",
         "distribution/fonts/OFL.txt",
+        "docs/SCENARIO_EDITOR_WIRING.md",
+        "tools/editor_press_table.py",
         "docs/SCENARIO_EDITOR.md"
       ],
       "sources": [
         "src/scenario_editor_dll.cpp",
         "src/scenario_editor_ui.inl",
         "src/scenario_editor_model.h",
+        "src/scenario_editor_audit.h",
+        "src/area_ext_model.h",
+        "src/area_shape_model.h",
+        "src/scenario_editor_icons.h",
+        "src/scenario_editor_overlay.inl",
+        "src/build_retry.h",
+        "src/fail_note.h",
+        "src/game_addresses_data.inl",
+        "src/game_addresses.h",
+        "src/layout_api.h",
+        "src/scenario_editor_search.h",
+        "src/encircle_outline.h",
+        "src/route_display_vs.h",
+        "src/encircle_ps.h",
+        "src/scenario_editor_screen.inl",
+        "src/scenario_editor_table.inl",
+        "src/scenario_editor_presets.inl",
+        "src/scenario_editor_faces.inl",
+        "src/scenario_editor_terrain.h",
+        "src/advisor_face_files.h",
+        "src/base_create_model.h",
+        "src/place_edit_model.h",
+        "src/base_void_model.h",
+        "src/void_late_model.h",
+        "src/scenario_start_model.h",
         "src/scenario_editor_names.h",
+        "src/native_base_ext.inl",
+        "src/native_base_create.inl",
+        "src/native_base_wide.inl",
+        "src/native_base_checks.inl",
+        "src/base_ext_checks.inl",
+        "src/base_ext_sites.inl",
+        "src/base_ext_model.h",
+        "src/base_ext_site.h",
+        "tests/base_ext_model_fixture.cpp",
+        "tests/base_ext_hooks_fixture.cpp",
+        "tests/base_create_hooks_part.h",
         "tests/scenario_editor_fixture.cpp",
         "tests/scenario_editor_panel_harness.cpp",
+        "tests/scenario_editor_press_checks.inl",
         "distribution/fonts/NotoSansKR-Regular.ttf",
         "distribution/fonts/NotoSansKR-Bold.ttf",
         "src/host_api.h",
         "src/host_services.h",
         "src/service_contracts.h",
-        "src/host_links.h"
+        "src/host_links.h",
+        "src/base_roster.h"
       ],
       "tests": [
         "scenario-editor"
@@ -3595,7 +3825,8 @@
         "src/native_ambush.inl"
       ],
       "sources": [
-        "src/native_ambush.inl"
+        "src/native_ambush.inl",
+        "src/base_roster.h"
       ],
       "tests": [
         "split-module"
@@ -3609,6 +3840,7 @@
       "hook_owners": [],
       "owns": [
         "src/native_route_display.inl",
+        "src/build_retry.h",
         "src/move_days_core.inl",
         "src/route_display.hlsl",
         "src/route_display_vs.h",
@@ -3616,6 +3848,8 @@
       ],
       "sources": [
         "src/native_route_display.inl",
+        "src/build_retry.h",
+        "src/fail_note.h",
         "src/move_days_core.inl",
         "src/route_display.hlsl",
         "src/route_display_vs.h",
@@ -3623,7 +3857,8 @@
         "src/package_info.cpp",
         "src/package_core.h",
         "src/host_links.h",
-        "src/service_contracts.h"
+        "src/service_contracts.h",
+        "src/base_roster.h"
       ],
       "tests": [
         "split-module"
@@ -3644,7 +3879,8 @@
         "src/package_info.cpp",
         "src/package_core.h",
         "src/host_links.h",
-        "src/service_contracts.h"
+        "src/service_contracts.h",
+        "src/base_roster.h"
       ],
       "tests": [
         "split-module"
@@ -3766,6 +4002,9 @@
         "tools/package_input.py",
         "tools/package_mod.py",
         "tools/prepare_public_release.py",
+        "tools/build_release.ps1",
+        "tests/verify_installer_origin.py",
+        "tests/verify_release_update.py",
         "tools/rollback_progress_native.py",
         "tools/pe_image.py",
         "tools/runtime_smoke.py",

@@ -26,6 +26,7 @@ struct D3D11_TEXTURE2D_DESC;
 
 // (3) defined by the unit
 namespace briefing_overlay {
+namespace companion {bool needs_draw();void draw(ID3D11Device *,ID3D11DeviceContext *,ID3D11Texture2D *,const D3D11_TEXTURE2D_DESC &);bool input(HWND,UINT,WPARAM,LPARAM);}   // 등용 조언 (native_advisor_companion.inl)
 bool available();
 void toast(const std::wstring &text);
 void toast_for(const std::wstring &text,unsigned ms);

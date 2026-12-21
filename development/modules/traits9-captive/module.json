@@ -37,7 +37,8 @@
   "src/native_split_install.inl",
   "src/core_services.h",
   "tests/verify_traits9_save.py",
-  "distribution/SplitManage.ps1"
+  "distribution/SplitManage.ps1",
+  "src/base_roster.h"
  ],
  "tests": [
   "split-module",

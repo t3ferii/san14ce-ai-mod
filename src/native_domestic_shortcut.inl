@@ -146,13 +146,13 @@ uint64_t __fastcall area_update(Obj state) { COST_SCOPE("domestic_shortcut::area
 // Body: tools/build_native_panels.py DOM_PRESETS (list_re copy on the unused 06_03_05_naisei_city_en record, --layout).
 static const char kOwner[]="domestic_shortcut";
 static const char *const kPanelName=pick_window::kPanelLayout;
-enum : int {nTitle=37,nFrame0=38,nPolTab=39,nPol0=40,nFrame1=45,nPicF0=46,nPic0=47,nTab0=48,nName0=49,nFire0=50,nChg0=51,nCmp0=52,nCost0=53,nFrame2=54,nPicF1=55,nPic1=56,nTab1=57,nName1=58,nFire1=59,nChg1=60,nCmp1=61,nCost1=62,nOrder=63,nInfo=64,nStat0=65,nStat1=66,nNodes=67};
+enum : int {nTitle=37,nInfo=38,nOrder=39,nFrame0=40,nPolTab=41,nPol0=42,nFrame1=47,nPicF0=48,nPic0=49,nName0=50,nFire0=51,nCost0=52,nChg0=53,nStat0=54,nFrame2=55,nPicF1=56,nPic1=57,nName1=58,nFire1=59,nCost1=60,nChg1=61,nStat1=62,nNodes=63};
 // ui1213-49/51: one trait chip right of 해임 (tools/build_native_panels.py DOM_TRAIT_X, DOM_OFF_Y, row step), the card-sized
 // original chip (cmn_mrker_en body rebuilt 158 x 40 as the officer card's). kRootPad: the panel's root is 47 taller than its frame
 // (build_panel h+47) and the frame hangs at its bottom, so content sits 47 below the pane position (local593 photo: the chips 43..55 high).
-static const int kTraitX=504,kRowY=148,kRowStep=240,kChipStep=166,kChips=1,kRootPad=47;
+static const int kTraitX=272,kRowY=50,kRowStep=158,kChipDY=52,kChipStep=166,kChips=1,kRootPad=47;   // title1217-3: right of the portrait
 static const char *const kChipName=pick_window::kChipLayout;
-static const int kPanelW=760,kPanelH=712,kPolicies=5;   // DOM_W, DOM_H
+static const int kPanelW=576,kPanelH=372,kPolicies=5;   // DOM_W, DOM_H
 struct Panel {
     Obj pane=nullptr,state=nullptr,name[2]={},fire[2]={},pol[kPolicies]={};
     // ui1213-37 (user 「무장 초상화가 마지막에 선택된 무장으로 통일되어버림」): 932DD0 loads a picture into its pane's texture of the node's
@@ -196,8 +196,15 @@ static const wchar_t *person_name(unsigned id) {
 // rows keep their numbers for 7AA610 / 771750 and the hint tables. Row 3 (지역내정) becomes a top row (child 0, row 1's style and
 // option); its index stays 3, so 7AA610 still runs 771750(state, 3) = CStrategyDomesticState.
 static domestic_shortcut_bridge::Row city_menu_rows[13];
+// report1220-3 (user 2026-12-20 「도시내정창이 안붙어서나왔어」): the panel could not be made once in this run. The menu then keeps the
+// original rows; before, the rows were still replaced, so neither 도시내정 nor 지역내정 could be reached.
+static bool panel_failed=false;
+// report1220-11: not for the whole run. 20 s after a failure the next opening of the menu tries again, three times in a row at most.
+static unsigned panel_fails;static ULONGLONG panel_retry_at;static bool panel_is_broken();
 static const domestic_shortcut_bridge::Row *city_rows(void *,const domestic_shortcut_bridge::Row *in,int count,int *out_count) {
-    if(!mod_features.officer_quick || !in || count!=13 || !out_count)return nullptr;
+    if(panel_failed && panel_fails<3 && GetTickCount64()>=panel_retry_at && !panel_is_broken())panel_failed=false;
+    if(!mod_features.officer_quick || panel_failed || !in || count!=13 || !out_count)return nullptr;   // no panel: the original 내정 rows
+    {layout_client::UiScope scope(kOwner);if(!scope.ok) {fail_note::add("domestic_panel","no_scope");return nullptr;}}   // our hooks are refused, so no panel can come
     if(in[2].group!=2 || in[2].child!=0 || in[4].group!=2 || in[4].child==0)return nullptr;   // 내정 group, 도시내정 its child
     for(int i=0;i<13;++i)city_menu_rows[i]=in[i];
     city_menu_rows[4].enabled=0;
@@ -413,23 +420,19 @@ static bool panel_build() {
     else if(dword(p+0x130,0x10)!=static_cast<unsigned>(nNodes)) {why=2;layout_client::ui_show(p,0);}   // the bank lacks our body
     else {
         panel.pane=p;
-        const int tabs[2]={nTab0,nTab1},names[2]={nName0,nName1},fires[2]={nFire0,nFire1};
-        static const wchar_t *const roles[2]={L"모병담당",L"훈련담당"};
+        const int names[2]={nName0,nName1},fires[2]={nFire0,nFire1};
         for(int k=0;k<2;++k) {
-            layout_client::ui_node_text(p,tabs[k],roles[k]);   // ui1213-22: a caption, not a selected radio
             panel.name[k]=static_cast<Obj>(layout_client::ui_button(p,names[k],3,0));
             panel.fire[k]=static_cast<Obj>(layout_client::ui_button(p,fires[k],3,0));
             if(panel.name[k]) {++made;layout_client::ui_click(panel.name[k],&panel_clicked,reinterpret_cast<void *>(static_cast<intptr_t>(1+k)));}
             if(panel.fire[k]) {++made;layout_client::ui_text(panel.fire[k],L"해임");
                 layout_client::ui_click(panel.fire[k],&panel_clicked,reinterpret_cast<void *>(static_cast<intptr_t>(3+k)));}
         }
-        for(int c=0;c<kPolicies;++c) {   // one radio run like the original (0x12 left, 0x13 middle, 0x14 right, kind 1)
-            const int style=c==0?0x12:c==kPolicies-1?0x14:0x13;
-            panel.pol[c]=static_cast<Obj>(layout_client::ui_button(p,nPol0+c,style,1));
+        for(int c=0;c<kPolicies;++c) {   // title1217-3: a column, so every radio is a piece of its own (0x13, kind 1, as the list rows)
+            panel.pol[c]=static_cast<Obj>(layout_client::ui_button(p,nPol0+c,0x13,1));
             if(panel.pol[c]) {++made;layout_client::ui_text(panel.pol[c],kPolicyNames[c]);
                 layout_client::ui_click(panel.pol[c],&panel_clicked,reinterpret_cast<void *>(static_cast<intptr_t>(10+c)));}
         }
-        layout_client::ui_node_text(p,nTitle,L"도시 내정");
         layout_client::ui_node_text(p,nPolTab,L"내정방침");
         layout_client::ui_node_visible(p,nPic0,0);layout_client::ui_node_visible(p,nPic1,0);
         if(layout_client::ui_activate(p)<0)why=3;
@@ -452,6 +455,8 @@ static bool panel_build() {
     log_event("domestic_panel_textures",p?static_cast<unsigned>(reinterpret_cast<uintptr_t>(pointer(p,0x90))):0u,
         panel.pane2?static_cast<unsigned>(reinterpret_cast<uintptr_t>(pointer(panel.pane2,0x90))):0u,0);
 #endif
+    if(why || !panel.pane2)   // why: 1 no pane, 2 the screen data lack our body, 3 not activated, 4 buttons missing, 0 with pane2=0 the lower pane
+        fail_note::add("domestic_panel","why=%u made=%u pane2=%u nodes=%u",why,made,panel.pane2?1u:0u,p?dword(p+0x130,0x10):0u);
     if(why || !panel.pane2) {if(p)layout_client::ui_show(p,0);if(panel.pane2)layout_client::ui_show(panel.pane2,0);return false;}
     panel.built=panel.fresh=true;
     return true;
@@ -533,55 +538,39 @@ static void panel_refresh(Obj city) {
         if(ids[k]!=panel.id[k]) {
             panel.id[k]=ids[k];
             const wchar_t *name=person_name(ids[k]);
-            if(panel.name[k])layout_client::ui_text(panel.name[k],name?name:L"(없음)");
+            wchar_t caption[64];
+            swprintf_s(caption,L"%s",name && wcsnlen(name,40)<40?name:k==0?L"모병":L"훈련");   // title1217-8 (user 「무장선택안될때만 모병 적어주고 … 선택되면 무장이름만」)
+            if(panel.name[k])layout_client::ui_text(panel.name[k],caption);
             if(panel.fire[k])layout_client::ui_enable(panel.fire[k],ids[k]?1:0);
         }
         if(!numbers)continue;
         int before=0,after=0,cost=-1;
         if(k==0)recruit_numbers(city,person(ids[0]),before,after,cost);
         else train_numbers(city,person(ids[1]),before,after,cost);
-        // ui1213-47 (user 「전담당자가 있으면 전담당자 대비 얼마나 증가했는지도」): the gain with the officer this opening started with
-        const unsigned was=panel.orig[k];
-        const bool compare=was && was!=ids[k] && ids[k];
-        int was_after=before;
-        if(compare) {
-            int b2=0,c2=-1;
-            if(k==0)recruit_numbers(city,person(was),b2,was_after,c2);
-            else train_numbers(city,person(was),b2,was_after,c2);
-        }
         const long long key=(static_cast<long long>(before)<<40)^(static_cast<long long>(after)<<20)^static_cast<long long>(cost+1)^
-            (static_cast<long long>(ids[k])<<56)^(static_cast<long long>(was)<<44)^(static_cast<long long>(was_after)<<8);
+            (static_cast<long long>(ids[k])<<48);
         if(key==panel.note_key[k])continue;
         panel.note_key[k]=key;
-        // ui1213-38/42 (user 「13000 -> 13943 (+943) 처럼 … 사기도 90 -> 100 (+10). 비용도 색입혀주고」): the after value in the
-        // original's colour (781590 / 782AF0: 30B930(2 or 3, 0) = 「^02~0~」 rise, 「^03~0~」 fall) with the change behind it;
-        // the cost in ^02 while the gold covers it, ^03 when it does not (the original then gives no gain).
+        // ui1213-38/42, title1217-3: the value after this choice with its change behind it in the original's colour (781590 / 782AF0:
+        // 30B930(2 or 3, 0) = 「^02~0~」 rise, 「^03~0~」 fall); the cost in ^02 while the gold covers it, ^03 when it does not (the original
+        // then gives no gain). The value before the choice and the 「전 담당 대비」 line went with the mini panel.
         wchar_t text[128];
         const wchar_t *what=k==0?L"병사":L"사기";
-        if(after==before)swprintf_s(text,L"%s  %d",what,before);
-        else swprintf_s(text,L"%s  %d → %s%d (%+d)^00",what,before,after>before?L"^02~0~":L"^03~0~",after,after-before);
-        {   // ui1213-52 (user 「전 담당대비 글자가 너무 비좁아 보인다 한줄 더내려서」): its own line under the change line
-            wchar_t more[48]=L"";
-            if(compare && after!=was_after)
-                swprintf_s(more,L"전 담당 대비 %s%+d^00",after>was_after?L"^02~0~":L"^03~0~",after-was_after);
-            layout_client::ui_node_text(panel.pane,k==0?nCmp0:nCmp1,more);
-        }
+        if(after==before)swprintf_s(text,L"%s %d",what,before);
+        else swprintf_s(text,L"%s %s%d (%+d)^00",what,after>before?L"^02~0~":L"^03~0~",after,after-before);
         layout_client::ui_node_text(panel.pane,chg[k],text);
         {   // the abilities the gain reads: 모병 2BF6E0 무력 (231770 index 1), 훈련 26A920 통솔 and 무력 (0, 1)
-            Obj who=person(ids[k]),old=compare?person(was):nullptr;
-            wchar_t line[96]=L"",part[48];
-            static const wchar_t *const label[2]={L"통솔",L"무력"};
-            for(unsigned a=k==0?1u:0u;a<2 && who && valid(who);++a) {
-                const int v=fn<int(__fastcall *)(Obj,unsigned,unsigned)>(GA(GA_231770))(who,a,0xFFF);
-                const int o=old && valid(old)?fn<int(__fastcall *)(Obj,unsigned,unsigned)>(GA(GA_231770))(old,a,0xFFF):v;
-                if(v!=o)swprintf_s(part,L"%s%s %d (%s%+d^00)",line[0]?L"   ":L"",label[a],v,v>o?L"^02~0~":L"^03~0~",v-o);
-                else swprintf_s(part,L"%s%s %d",line[0]?L"   ":L"",label[a],v);
-                wcscat_s(line,part);
+            Obj who=person(ids[k]);
+            wchar_t line[64]=L"";
+            if(who && valid(who)) {
+                const auto ability=fn<int(__fastcall *)(Obj,unsigned,unsigned)>(GA(GA_231770));
+                if(k==0)swprintf_s(line,L"무력 %d",ability(who,1,0xFFF));
+                else swprintf_s(line,L"통솔 %d  무력 %d",ability(who,0,0xFFF),ability(who,1,0xFFF));
             }
             layout_client::ui_node_text(panel.pane,k==0?nStat0:nStat1,line);
         }
         if(cost<0)text[0]=0;
-        else swprintf_s(text,L"비용  금 %s%d^00/%s",cost<=city_vint(city,0x90)?L"^02~0~":L"^03~0~",cost,k==0?L"월":L"순");
+        else swprintf_s(text,L"금 %s%d^00/%s",cost<=city_vint(city,0x90)?L"^02~0~":L"^03~0~",cost,k==0?L"월":L"순");
         layout_client::ui_node_text(panel.pane,costs[k],text);
 #ifndef NO_RUNTIME_LOG
         log_event("domestic_panel_numbers",static_cast<unsigned>(k)|static_cast<unsigned>(before)<<8,static_cast<unsigned>(after),static_cast<unsigned>(cost));
@@ -594,7 +583,8 @@ static void panel_refresh(Obj city) {
             panel.info_key=ikey;
             const wchar_t *name=city_label(city);
             wchar_t text[96];
-            swprintf_s(text,L"%s   금 %d",name?name:L"",gold);
+            layout_client::ui_node_text(panel.pane,nTitle,name?name:L"");
+            swprintf_s(text,L"금 %d",gold);
             layout_client::ui_node_text(panel.pane,nInfo,text);
         }
         Obj w=world();
@@ -626,10 +616,10 @@ static void panel_refresh(Obj city) {
     if(okey!=panel.order_key) {
         panel.order_key=okey;
         wchar_t text[96];
-        // ui1213-53 (user 「명령서 11장 -> 8장 , 메뉴 닫을때 확정 이렇게만 표시해줘」)
+        // ui1213-53 (user 「명령서 11장 -> 8장 , 메뉴 닫을때 확정 이렇게만 표시해줘」); title1217-3: the mini panel has room for the numbers only
         if(!need)swprintf_s(text,L"명령서 %d장",held);
-        else if(need<=held)swprintf_s(text,L"명령서 %d장 → %d장, 메뉴 닫을 때 확정",held,held-need);
-        else swprintf_s(text,L"명령서 %d장 → ^03~0~%d장^00, 부족",held,held-need);
+        else if(need<=held)swprintf_s(text,L"명령서 %d장 → %d장",held,held-need);
+        else swprintf_s(text,L"명령서 %d장 → ^03~0~부족^00",held);
         layout_client::ui_node_text(panel.pane,nOrder,text);
     }
 }
@@ -737,6 +727,7 @@ static void area_row_on(Obj pane,Obj city) {
         return;
     }
 }
+static bool panel_is_broken() {return panel.broken;}   // the opening that failed keeps our rows until its screen is left
 // Every frame of the 본성 (city hex) state after its own update 73A640 (which may close the menu).
 static void panel_tick(Obj state) {
     Obj menu=pointer(state,0x4B0);
@@ -762,6 +753,7 @@ static void panel_tick(Obj state) {
     }
 #endif
     if(!want) {
+        if(panel.broken) {panel.area_ctl=nullptr;panel.area_fixed=0;}
         if(panel.built) {layout_client::UiScope scope(kOwner);if(scope.ok)panel_show(false);}
         InterlockedExchange(&pending_click,0);
         return;
@@ -769,10 +761,15 @@ static void panel_tick(Obj state) {
     layout_client::UiScope scope(kOwner);
     if(!scope.ok)return;
     if(!panel.built) {
-        if(panel.broken)return;
+        if(panel_failed && !panel.broken)return;   // a later opening: the original menu
         const long long start=ms_clock();
-        if(!panel_build()) {panel.broken=true;return;}
-        panel.state=state;
+        if(panel.broken || !panel_build()) {   // the menu of this opening has our rows already: 지역내정 still works, the next one is the original
+            if(!panel.broken) {++panel_fails;panel_retry_at=GetTickCount64()+20000;}
+            panel.broken=panel_failed=true;
+            area_row_on(pane,city);
+            return;
+        }
+        panel.state=state;panel_fails=0;
         ms_note(kMsBuild,start);
     }
     if(!panel.session || panel.city!=city) {   // a new opening: the choices start from the city as it is
@@ -792,16 +789,16 @@ static void panel_tick(Obj state) {
     // without the row rect: the buttons of picture 11 are about 170 wide (the pane's own +0x28 read 440 in local590)
     const int right=row?mx+px+bx+bw:mx+px+180;
     const int bottom=row?my+py+by+bh:my+py+static_cast<int>(dword(pane,0x2C));
-    int x=right+12,y=bottom-kPanelH;
+    int x=right+12,y=bottom-kPanelH-kRootPad+2;   // title1217-3: the frame hangs kRootPad below the pane, 372 beside the menu's 368
     if(x+kPanelW>1920)x=mx+px-kPanelW-12;
-    if(y+kPanelH>1080)y=1080-kPanelH;
+    if(y+kRootPad+kPanelH>1080)y=1080-kPanelH-kRootPad;
     if(x<0)x=0;
-    if(y<0)y=0;
+    if(y<-kRootPad)y=-kRootPad;
     if(x!=panel.x || y!=panel.y) {
         layout_client::ui_move(panel.pane,x,y);panel.x=x;panel.y=y;
         if(panel.pane2)layout_client::ui_move(panel.pane2,x,y);
         for(int k=0;k<2;++k)for(int j=0;j<kChips;++j)
-            if(panel.chip[k][j])layout_client::ui_move(panel.chip[k][j],x+kTraitX+j*kChipStep,y+kRootPad+kRowY+k*kRowStep+64);
+            if(panel.chip[k][j])layout_client::ui_move(panel.chip[k][j],x+kTraitX+j*kChipStep,y+kRootPad+kRowY+k*kRowStep+kChipDY);
 #ifndef NO_RUNTIME_LOG
         log_event("domestic_panel_place",static_cast<unsigned>(mx)|static_cast<unsigned>(my)<<16,
             row?(static_cast<unsigned>(px+bx)|static_cast<unsigned>(py+by)<<16):0xFFFFFFFFu,static_cast<unsigned>(x)|static_cast<unsigned>(y)<<16);
@@ -851,7 +848,7 @@ static int panel_hit(Obj hit) {
     return 0;
 }
 uint64_t __fastcall hex_update(Obj state) { COST_SCOPE("domestic_shortcut::hex_update");
-    if(panel.shown && panel.pane && state && fn<bool(__fastcall *)(Obj)>(GA(GA_572670))(state)) {
+    if(((panel.shown && panel.pane) || panel.broken) && state && fn<bool(__fastcall *)(Obj)>(GA(GA_572670))(state)) {
         Obj input=fn<Obj(__fastcall *)()>(GA(GA_10F20))();
         if(input && fn<int(__fastcall *)(Obj,int)>(GA(GA_870F70))(input,4)!=0) {
             Obj under=fn<Obj(__fastcall *)(Obj)>(GA(GA_86D760))(input);
@@ -885,7 +882,7 @@ uint64_t __fastcall hex_leave(Obj state,Obj next) { COST_SCOPE("domestic_shortcu
     log_event("domestic_hex_leave",panel.session?1u:0u,static_cast<unsigned>(picker.kind),0);
 #endif
     if(panel.session)commit(panel.city);
-    if(panel.built || panel.pane) {
+    if(panel.built || panel.pane || panel.pane2 || panel.broken) {
         layout_client::UiScope scope(kOwner);
         const int released=scope.ok?layout_client::ui_release(kOwner,next):-1;
 #ifndef NO_RUNTIME_LOG

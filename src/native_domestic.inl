@@ -1,3 +1,4 @@
+#include "base_roster.h"
 #include "game_addresses.h"
 /* Automatic district domestic policy only. Manual commands share the native
  * batch executor, so its cost is overridden only in this thread's AI node. */
@@ -68,7 +69,7 @@ static bool automated_domestic_district(Obj district) {
 }
 static void synchronize_domestic(Obj city) {
     COST_SCOPE("synchronize_domestic");
-    if(!valid(city) || word(city,0x4E)>51)return;
+    if(!valid(city) || (word(city,0x4E) && !base_roster::city(word(city,0x4E))))return;
     auto district_getter=*reinterpret_cast<Obj(__fastcall **)(Obj)>(pointer(city,0)+0x80);
     Obj district=district_getter(city);
     if(!automated_domestic_district(district))return;

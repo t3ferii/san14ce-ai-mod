@@ -11,6 +11,7 @@
 // The original orders written just before a correction are kept in memory; the daily check (CALL 44E50D -> 2E6E00,
 // time slot 0) writes them back when morale reaches 100, the band is gone or the wall has fallen, and the next
 // original re-plan takes over. Memory only, nothing in the save. Switch off / DLL unload: the four CALLs are restored.
+#include "base_roster.h"
 #include "wall_age_shared.h"
 #include "siege_guard_policy.h"   // military_layer_policy::sight_radius: the supply relay search radius (local362)
 namespace route_hook {
@@ -212,13 +213,13 @@ static void build_grid() { COST_SCOPE("route_hook:build_grid");
         grid_wall[h] = 0;
         Obj tile = table(0xE270, h, 48399);
         Obj terrain = valid(tile) ? fn<Obj(__fastcall *)(Obj)>(GA(GA_233310))(tile) : nullptr;
-        const int cost = valid(terrain) ? fn<int(__fastcall *)(Obj)>(GA(GA_BF1B0))(terrain) : 0;
+        const int cost = valid(terrain) && !gate_wall_cell(tile, h) ? fn<int(__fastcall *)(Obj)>(GA(GA_BF1B0))(terrain) : 0;
         grid[h] = cost > 0 ? neutral_breach::open_cell : neutral_breach::blocked;
         grid_cost[h] = static_cast<unsigned short>(cost > 0 ? (cost < 65535 ? cost : 65535) : 0);
     }
     for (unsigned id = 62; id <= 3000; ++id) {
         Obj b = table(0x6DA98, id, 3000);
-        if (!valid(b) || !word(b, 0x14) || word(b, 0x10) >= 48400) continue;
+        if (!valid(b) || base_roster::base(id) || !word(b, 0x14) || word(b, 0x10) >= 48400) continue;
         const unsigned hex = word(b, 0x10);
         if (neutral_wall(b)) { grid[hex] = neutral_breach::wall; grid_wall[hex] = static_cast<unsigned short>(id); ++grid_walls; continue; }
         Obj type = fn<Obj(__fastcall *)(Obj)>(GA(GA_EDF0))(b);
@@ -447,7 +448,7 @@ static unsigned age_pick_breach(Obj troops, unsigned tid, Obj lead, unsigned goa
 static void breach_group(Obj troops, unsigned tid) { COST_SCOPE("route_hook:breach_group");
     if (!mod_features.path_wall || !route_hook_breach || !tid || tid > 500) return;
     const unsigned mode = word(troops, 0x14), goal_id = word(troops, 0x16);
-    if (!attack_mode(mode) || !goal_id || goal_id > 61) return;
+    if (!attack_mode(mode) || !base_roster::base(goal_id)) return;
     // Already breaching for this group: keep the assignment (re-applied per member below).
     for (unsigned i = 1; i <= 500; ++i)
         if (entries[i].kind == breach && entries[i].troops == tid && entries[i].root == world()) return;
@@ -537,7 +538,7 @@ static bool assign_fifth(Obj a, unsigned wall_hex, unsigned home) {
     Obj troops = table(0x7F8D8, word(a, 0x58), 500);
     if (!valid(troops) || !attack_mode(word(troops, 0x14))) return false;
     const unsigned goal = word(troops, 0x16);
-    if (!goal || goal > 61 || campaign_castle_locked(a) || a[0x37] == 11 || a[0x37] == 12) return false;
+    if (!base_roster::base(goal) || campaign_castle_locked(a) || a[0x37] == 11 || a[0x37] == 12) return false;
     unsigned wall = 0;
     for (unsigned id = 1; id <= 3000 && !wall; ++id) {
         Obj b = table(0x6DA98, id, 3000);
@@ -551,7 +552,7 @@ static bool assign_fifth(Obj a, unsigned wall_hex, unsigned home) {
     Entry next; next.root = world(); next.army = a; next.commander = word(a, 0x12); next.troops = word(a, 0x58);
     next.kind = breach; next.wall = wall; next.hex = wall_hex; next.goal = goal; next.original = read(a);
     next.stand = stand;
-    next.companion_home = mod_features.path_wall_siege && home && home <= 51 ? home : 0u;
+    next.companion_home = mod_features.path_wall_siege && base_roster::city(home) ? home : 0u;
     breach_write(a, next);
     *e = next;
     age_count(wall);

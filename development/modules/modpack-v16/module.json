@@ -37,7 +37,8 @@
   "src/native_split_install.inl",
   "tests/modpack_fixture.cpp",
   "tests/verify_modpack_static.py",
-  "tools/pe_image.py"
+  "tools/pe_image.py",
+  "src/base_roster.h"
  ],
  "tests": [
   "trait-hover",

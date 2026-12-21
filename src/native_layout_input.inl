@@ -67,13 +67,17 @@ static void input_focus_lost(unsigned why) {
     BYTE keys[256]={};SetKeyboardState(keys);
     emit("layout_input_focus_lost",why,static_cast<unsigned>(InterlockedCompareExchange(&input_on,0,0)),0);
 }
+// baseid-133 (user 2026-12-19 「ㅆ ㅃ ㅉ ㄸ ㄲ 이런게 입력이 안되네?」): Shift stays down in the thread key state, the Korean IME and ToUnicode read
+// it for the next key. The game reads Shift only to flag the mouse messages it makes of Enter / Esc / Backspace (579AE0), and those keys
+// never reach it here. The toggle bit (Caps Lock) stays too: only "down" is cleared.
+static bool input_keep_down(WPARAM key) {return key==VK_SHIFT || key==VK_LSHIFT || key==VK_RSHIFT;}
 // window procedure (layout_wndproc): true = the game procedure must not get this message
 static bool input_eat(UINT message,WPARAM wparam) {
     if(message==WM_KILLFOCUS || (message==WM_ACTIVATEAPP && !wparam)) {input_focus_lost(message);return false;}
     if(message<WM_KEYFIRST || message>WM_SYSDEADCHAR || !input_blocked())return false;
     if(message==WM_KEYDOWN || message==WM_KEYUP || message==WM_SYSKEYDOWN || message==WM_SYSKEYUP) {
         BYTE keys[256];
-        if(wparam<256 && GetKeyboardState(keys) && (keys[wparam]&0x80)){keys[wparam]=0;SetKeyboardState(keys);}
+        if(wparam<256 && !input_keep_down(wparam) && GetKeyboardState(keys) && (keys[wparam]&0x80)){keys[wparam]&=0x7F;SetKeyboardState(keys);}
     }
     InterlockedIncrement(&input_drop_msg);
     return true;

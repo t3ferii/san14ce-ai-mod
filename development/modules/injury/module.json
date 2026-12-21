@@ -21,7 +21,8 @@
   "src/native_injury_links.inl",
   "src/native_personnel.inl",
   "src/native_recruit_ai.inl",
-  "src/native_domestic.inl"
+  "src/native_domestic.inl",
+  "src/base_roster.h"
  ],
  "tests": [
   "personnel",

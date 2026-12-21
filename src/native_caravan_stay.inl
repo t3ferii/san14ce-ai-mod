@@ -12,6 +12,7 @@
 // runs, then each member whose recorded home is still a city of the same force is moved back there
 // with the same 270ED0; a trade unit is not cancelled by the corps hand-over. Other dispatch kinds
 // and commands are unchanged; members who left before the switch return to the lord city (home = it).
+#include "base_roster.h"
 #include "game_addresses.h"
 namespace caravan_stay {
 static const unsigned kSendCall=GA(GA_1F5B6E),kArriveCall=GA(GA_1DB8D2),kCancelCall=GA(GA_2950AE);
@@ -29,7 +30,7 @@ static bool guards_match() {
 }
 static unsigned kind(Obj unit) {return valid(unit)?(*reinterpret_cast<unsigned(__fastcall **)(Obj)>(pointer(unit,0)+0x98))(unit):0;}
 static unsigned base_owner(Obj base) {return valid(base)?(*reinterpret_cast<unsigned(__fastcall **)(Obj)>(pointer(base,0)+0xB0))(base):0;}
-static Obj base(unsigned id) {return id<0x3E?fn<Obj(__fastcall *)(Obj,unsigned)>(GA(GA_32E3B0))(world(),id):nullptr;}
+static Obj base(unsigned id) {return !id || base_roster::base(id)?fn<Obj(__fastcall *)(Obj,unsigned)>(GA(GA_32E3B0))(world(),id):nullptr;}
 static int __fastcall send_move(Obj list,int city) { COST_SCOPE("caravan_stay::send_move");   // result unused at 1F479E
     if(!mod_features.caravan_stay)return fn<int(__fastcall *)(Obj,int)>(kMove)(list,city);
     log_event("caravan_stay_send_kept",0,static_cast<unsigned>(city));

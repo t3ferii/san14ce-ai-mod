@@ -18,6 +18,20 @@ try {
     $taskGame = [IO.Path]::GetFullPath($GameDirectory)
     $taskProject = Join-Path $taskGame 'AI_TacticsMod'
     $taskPayload = Join-Path $PSScriptRoot 'build\input_package'
+    # 사용자 2026-12-21: 옛 설치 관리자(v18.8.3까지)는 업데이트 때 자기가 실행된 폴더를 새 설치 관리자에 알려 주지 않는다. 그 설치 관리자는
+    # 이 스크립트가 끝날 때까지 기다리므로, 부모 프로세스의 경로를 여기서 적어 두면 새 설치 관리자가 그 폴더를 새 판으로 바꿀 수 있다.
+    if ($Mode -eq 'Apply') {
+        $taskOrigin = Join-Path $taskProject 'updates\installer_origin.txt'
+        try {
+            if ([IO.File]::Exists($taskOrigin)) { [IO.File]::Delete($taskOrigin) }
+            $taskParentId = (Get-CimInstance Win32_Process -Filter ('ProcessId=' + $PID)).ParentProcessId
+            $taskParent = (Get-Process -Id $taskParentId).MainModule.FileName
+            if ($taskParent -and [Reflection.AssemblyName]::GetAssemblyName($taskParent).Name -eq 'AI모드_설치관리자') {
+                [void][IO.Directory]::CreateDirectory((Split-Path -Parent $taskOrigin))
+                [IO.File]::WriteAllText($taskOrigin, $taskParent, (New-Object Text.UTF8Encoding($false)))
+            }
+        } catch { }   # 설치 관리자가 부른 것이 아니거나 경로를 읽지 못함: 설치는 그대로 한다
+    }
     $taskStateFile = Join-Path $taskProject 'backup\input_state.json'
     $taskTarget = Join-Path $taskGame 'dinput8.dll'
     $taskChain = Join-Path $taskGame 'SAN14_AI_PreviousInput.dll'

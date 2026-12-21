@@ -33,6 +33,7 @@
   "src/advisor_briefing_stage.h",
   "src/package_advisor_overlay.h",
   "src/advisor_overlay_model.h",
+  "src/advisor_skins.h",
   "src/advisor_overlay_bridge.h",
   "src/native_advisor_overlay_bridge.inl",
   "src/package_advisor.cpp",
@@ -45,6 +46,8 @@
   "src/advisor_face_files.h",
   "src/native_advisor_briefing.inl",
   "src/native_briefing_sources.inl",
+  "src/advisor_companion.h",
+  "src/native_advisor_companion.inl",
   "src/native_advisor_overlay.inl",
   "src/advisor_briefing.hlsl",
   "src/advisor_vs.h",
@@ -67,7 +70,8 @@
   "distribution/FeatureSelect.ps1",
   "FeatureSelect.ps1",
   "tests/shared_overlay_fixture.cpp",
-  "tools/build_shared_overlay_fixture.ps1"
+  "tools/build_shared_overlay_fixture.ps1",
+  "src/base_roster.h"
  ],
  "tests": [
   "advisor-briefing",
@@ -101,6 +105,10 @@
   {
    "section": "advisor_briefing",
    "key": "native_hud"
+  },
+  {
+   "section": "advisor_briefing",
+   "key": "skin"
   },
   {
    "section": "compat",
@@ -679,7 +687,7 @@
     "off_id": 26,
     "wanted": "mod_features.advisor_briefing",
     "install": "package_rows::install(\"advisor_briefing\")",
-    "refused": "split_disable(mod_features.advisor_briefing,26)",
+    "refused": "split_disable(mod_features.advisor_briefing,26);split_recruit_follows()",
     "after": [],
     "seq": 230
    }

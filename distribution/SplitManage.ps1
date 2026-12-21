@@ -479,7 +479,7 @@ function New-ManagerBackup([string]$Prefix,$Files) {
 # 리팩토링 2단계 (2026-12-14): feature packages SAN14F_<id>.dll (src/package_api.h) are optional modules like SAN14_Host.dll, and
 # AI_TacticsMod\load_list.ini ([packages] name=1/0, src/load_list.h) names the installed ones for the loader. Apply writes it from the
 # package's SAN14F_ files, keeping a 0 (switched off) that the file already holds; Restore deletes it. No package = no file.
-$taskPackageModules=@('SAN14F_advisor.dll','SAN14F_caravan_stay.dll','SAN14F_duel.dll','SAN14F_hire.dll','SAN14F_info.dll','SAN14F_merit.dll','SAN14F_name_lookup.dll','SAN14F_modpack.dll','SAN14F_perf.dll','SAN14F_personnel.dll','SAN14F_quick.dll','SAN14F_tactics.dll')
+$taskPackageModules=@('SAN14F_advisor.dll','SAN14F_caravan_stay.dll','SAN14F_duel.dll','SAN14F_encircle.dll','SAN14F_hire.dll','SAN14F_info.dll','SAN14F_merit.dll','SAN14F_name_lookup.dll','SAN14F_modpack.dll','SAN14F_perf.dll','SAN14F_personnel.dll','SAN14F_quick.dll','SAN14F_tactics.dll')
 $taskLoadList=Join-Path $taskProject 'load_list.ini'
 function Get-LoadListBytes([string[]]$Names) {
     $packages=@($taskPackageModules | Where-Object { $Names -contains $_ })
@@ -494,6 +494,8 @@ function Get-LoadListBytes([string[]]$Names) {
     foreach($name in $packages){$lines+=($name+'='+$(if($old.ContainsKey($name)){$old[$name]}else{'1'}))}
     return [byte[]](@(0xFF,0xFE)+[Text.Encoding]::Unicode.GetBytes(($lines -join "`r`n")+"`r`n"))
 }
+# 2026-12-17: $x=if(..){ReadAllBytes} unrolls the file byte by byte through the pipeline (3 s per run for our DLLs); the comma keeps byte[].
+function Read-FileOrNull([string]$Path){if([IO.File]::Exists($Path)){return ,[IO.File]::ReadAllBytes($Path)};return $null}
 function Test-SameBytes([byte[]]$A,[byte[]]$B) {
     if($null -eq $A -or $null -eq $B){return $null -eq $A -and $null -eq $B}
     if($A.Length -ne $B.Length){return $false}
@@ -563,7 +565,7 @@ function Invoke-SplitPackage {
         # removal. Changed files go to backup\split_restore_* first; a foreign dinput8.dll stays where it is.
         $taskLoader=Get-AiLoaderPlan $taskAllowed
         $taskOldFiles=@{$taskStateFile=[IO.File]::ReadAllBytes($taskStateFile)}
-        foreach($taskPath in @($taskTarget,$taskChain,$taskLoader.Path)){if(-not $taskOldFiles.ContainsKey($taskPath)){$taskOldFiles[$taskPath]=if([IO.File]::Exists($taskPath)){[IO.File]::ReadAllBytes($taskPath)}else{$null}}}
+        foreach($taskPath in @($taskTarget,$taskChain,$taskLoader.Path)){if(-not $taskOldFiles.ContainsKey($taskPath)){$taskOldFiles[$taskPath]=Read-FileOrNull $taskPath}}
         $taskKeep=@{}
         foreach($taskName in @($taskOwned.Keys)) {
             $taskPath=Join-Path $taskGame $taskName
@@ -580,7 +582,7 @@ function Invoke-SplitPackage {
         foreach($taskPath in @($taskLayout.Writes.Keys)+$taskLayout.Deletes){if([IO.File]::Exists($taskPath)){$taskOldFiles[$taskPath]=[IO.File]::ReadAllBytes($taskPath)}}
         if([IO.File]::Exists($taskLoadList)){$taskOldFiles[$taskLoadList]=[IO.File]::ReadAllBytes($taskLoadList)}
         # The chained previous DLL goes back to where our loader sat; a chain file that is our own loader is only dropped.
-        $taskOriginal=if([IO.File]::Exists($taskChain) -and -not $taskLoader.ChainJunk){[IO.File]::ReadAllBytes($taskChain)}else{$null}
+        $taskOriginal=if([IO.File]::Exists($taskChain) -and -not $taskLoader.ChainJunk){,[IO.File]::ReadAllBytes($taskChain)}else{$null}
         if($taskLoader.ChainJunk -or ($taskLoader.Kind -eq 'foreign' -and [IO.File]::Exists($taskChain))){$taskKeep[$taskChain]=$taskOldFiles[$taskChain]}
         $taskRestoreBackup=if($taskKeep.Count){New-ManagerBackup 'split_restore_' $taskKeep}else{$null}
         Assert-GameClosed
@@ -705,9 +707,9 @@ function Invoke-SplitPackage {
         # v18.1: a changed own module or one left without a record (deleted AI_TacticsMod folder) is backed up and replaced.
         if($taskName -ne 'dinput8.dll' -and $null -ne $taskHash -and (-not $taskWasInstalled -or -not $taskOwned.ContainsKey($taskName) -or $taskHash -ne $taskOwned[$taskName])){$taskRepaired+=$taskName}
         if($taskHash -ne $taskHashes[$taskName]){$taskAllCurrent=$false}
-        $taskOldFiles[$taskPath]=if($null -ne $taskHash){[IO.File]::ReadAllBytes($taskPath)}else{$null}
+        $taskOldFiles[$taskPath]=Read-FileOrNull $taskPath
     }
-    foreach($taskPath in @($taskTarget,$taskChain)){if(-not $taskOldFiles.ContainsKey($taskPath)){$taskOldFiles[$taskPath]=if([IO.File]::Exists($taskPath)){[IO.File]::ReadAllBytes($taskPath)}else{$null}}}
+    foreach($taskPath in @($taskTarget,$taskChain)){if(-not $taskOldFiles.ContainsKey($taskPath)){$taskOldFiles[$taskPath]=Read-FileOrNull $taskPath}}
     foreach($taskName in $taskDropModules){$taskAllCurrent=$false;$taskPath=Join-Path $taskGame $taskName;$taskOldFiles[$taskPath]=[IO.File]::ReadAllBytes($taskPath)}
     # Feature switches are chosen before any file changes (menu unless -NonInteractive).
     $taskSettings=Join-Path $taskProject '기능설정.ini'
@@ -717,7 +719,7 @@ function Invoke-SplitPackage {
     Add-MotionBindPlan $taskLayout $true
     if($taskLayout.Changed -or $taskLayout.Writes.Count){$taskAllCurrent=$false}
     $taskLoadBytes=Get-LoadListBytes $taskNames
-    $taskLoadNow=if([IO.File]::Exists($taskLoadList)){[IO.File]::ReadAllBytes($taskLoadList)}else{$null}
+    $taskLoadNow=Read-FileOrNull $taskLoadList
     if(-not (Test-SameBytes $taskLoadBytes $taskLoadNow)){$taskAllCurrent=$false}
     if($taskAllCurrent) {
         # Files are current; still record a new release number or a released optional file.
@@ -738,9 +740,9 @@ function Invoke-SplitPackage {
         Write-Host '모든 DLL이 최신 버전입니다.';return
     }
     foreach($taskPath in @($taskLayout.Writes.Keys)+$taskLayout.Deletes) {
-        if(-not $taskOldFiles.ContainsKey($taskPath)){$taskOldFiles[$taskPath]=if([IO.File]::Exists($taskPath)){[IO.File]::ReadAllBytes($taskPath)}else{$null}}
+        if(-not $taskOldFiles.ContainsKey($taskPath)){$taskOldFiles[$taskPath]=Read-FileOrNull $taskPath}
     }
-    $taskOldFiles[$taskStateFile]=if([IO.File]::Exists($taskStateFile)){[IO.File]::ReadAllBytes($taskStateFile)}else{$null}
+    $taskOldFiles[$taskStateFile]=Read-FileOrNull $taskStateFile
     $taskOldFiles[$taskLoadList]=$taskLoadNow
     $taskBackupRoot=[IO.Path]::GetFullPath((Join-Path $taskProject 'backup'))
     $taskBackup=[IO.Path]::GetFullPath((Join-Path $taskBackupRoot ('split_install_'+[Guid]::NewGuid().ToString('N'))))

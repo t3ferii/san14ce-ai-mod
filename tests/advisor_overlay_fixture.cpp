@@ -12,13 +12,16 @@
 #include <cstdlib>
 #include <thread>
 #define COST_SCOPE(name) do {} while(0)
-namespace unified_overlay {static int buffer_width=1920,buffer_height=1080;static unsigned starts;static void install(){++starts;}}
+namespace unified_overlay {static int buffer_width=1920,buffer_height=1080;static unsigned starts;static void install(){++starts;}static HWND bound_window(){return nullptr;}}
 #ifndef NO_RUNTIME_LOG
 static unsigned portrait_sample_logs,portrait_accept_logs;
 static void log_event(const char *kind,unsigned,unsigned,unsigned accepted){if(strcmp(kind,"advisor_portrait_sample")==0){++portrait_sample_logs;portrait_accept_logs+=accepted;}}
 #endif
 namespace layout_client {static int input_block(const char *,int){return 0;} static bool input_blocked(){return false;}}   // local471 keyboard block (Layout)
+static const wchar_t *skin_pack=L"../../assets/advisor/skins.bin";   // run from build/development
+static bool mod_ini_path(wchar_t *out,const wchar_t *file){return wcscmp(file,L"assets\\advisor\\skins.bin")==0 && wcscpy_s(out,MAX_PATH,skin_pack)==0;}
 #include "../src/native_advisor_overlay.inl"
+#include "../src/native_advisor_companion.inl"
 #include <memory>
 #include "../src/native_advisor_overlay_bridge.inl"
 static unsigned checks;
@@ -266,7 +269,7 @@ static void bridge_checks() {
         [](Model &m){m.open=false;},[](Model &m){m.city_list=false;},[](Model &m){m.offer=false;},[](Model &m){m.advice=false;},[](Model &m){m.settings=false;},[](Model &m){m.names.pop_back();},
         [](Model &m){m.cities[0]=L"";},[](Model &m){m.report=false;},[](Model &m){m.kinds=false;},[](Model &m){++m.selected;},[](Model &m){m.tabs.push_back(L"새");},[](Model &m){m.facts.clear();},
         [](Model &m){m.records[1]+=L"x";},[](Model &m){m.rows.pop_back();},[](Model &m){m.detail_title+=L"x";},[](Model &m){m.detail_caption+=L"x";},[](Model &m){m.detail_body+=L"x";},
-        [](Model &m){++m.every_tab;},[](Model &m){m.log_view=false;},[](Model &m){m.rows[0].name+=L"x";},[](Model &m){m.rows[0].summary+=L"x";},[](Model &m){m.rows[0].day+=L"x";},
+        [](Model &m){++m.every_tab;},[](Model &m){m.log_view=false;},[](Model &m){m.estate=false;},[](Model &m){m.rows[0].name+=L"x";},[](Model &m){m.rows[0].summary+=L"x";},[](Model &m){m.rows[0].day+=L"x";},
         [](Model &m){m.rows[0].detail+=L"x";},[](Model &m){m.rows[0].topic+=L"x";},[](Model &m){m.rows[0].chips.pop_back();},[](Model &m){++m.rows[0].person;},[](Model &m){m.rows[0].unread=false;},
         [](Model &m){m.rows[0].named=false;},[](Model &m){m.rows[0].place=false;},[](Model &m){m.rows[0].header=false;},[](Model &m){m.rows[1].chips[0].text+=L"x";},[](Model &m){++m.rows[1].chips[0].tone;}};
     check(sizeof(changes)/sizeof(*changes)==std::tuple_size_v<decltype(fields(whole))>+std::tuple_size_v<decltype(fields(ReportRow{}))>+std::tuple_size_v<decltype(fields(ReportChip{}))>,"one change per field");
@@ -284,10 +287,139 @@ static void bridge_checks() {
     check(model.unread==shut.unread,"a refused model changes nothing");
     sender->send(counted,other,true,false);check(bridge_full==3 && model.unread==99,"and is handed over again at the next frame");
     B::ModelView wrong=*B::flatten(whole,flat);wrong.size-=8;check(!t.publish(&wrong,true,false) && model.unread==99,"a view of another build is refused");
-    t.toast(L"알림");check(toast_text==L"알림" && t.available()==available(),"toast text crosses");
+    t.toast(L"알림");check(messages.text()==L"알림" && t.available()==available(),"toast text crosses");
     t.start();check(unified_overlay::starts==1,"the report starts the shared overlay");
     const float rect[4]={1,2,3,4};t.request_portrait(rect,77);check(source_revision==77 && source.x==1 && source.y==2 && source.w==3 && source.h==4,"portrait rectangle order");
     unsigned generation=0;post_input(8,5);check(t.take(&generation)==8 && generation==5 && t.take(&generation)==0,"an input and its generation cross once");
+}
+// 2026-12-18 skins: the page, the pictures, the colours and what happens without the file. Writes advisor_skin_<n>.png (the report view with
+// every skin) and advisor_skin_page_<n>.png for looking at.
+static briefing_overlay::Model skin_report;
+static void skins_checks(ID3D11Device *d,ID3D11DeviceContext *c,ID3D11Texture2D *back,ID3D11Texture2D *readback,const D3D11_TEXTURE2D_DESC &desc) {
+    using namespace briefing_overlay;
+    std::vector<unsigned> scene(1920*1080),shot(1920*1080);
+    for(int y=0;y<1080;++y)for(int x=0;x<1920;++x)scene[static_cast<size_t>(y)*1920+x]=0xff000000u|static_cast<unsigned>(70+(x*7+y*3)%60)<<16|static_cast<unsigned>(100+(x+y)%50)<<8|60u;
+    auto frame=[&]{c->UpdateSubresource(back,0,nullptr,scene.data(),1920*4,0);draw(d,c,back,desc);};
+    auto grab=[&]{D3D11_MAPPED_SUBRESOURCE at{};c->CopyResource(readback,back);check(SUCCEEDED(c->Map(readback,0,D3D11_MAP_READ,0,&at)),"skin preview mapped");
+        for(unsigned y=0;y<1080;++y)memcpy(shot.data()+static_cast<size_t>(y)*1920,static_cast<unsigned char *>(at.pData)+static_cast<size_t>(y)*at.RowPitch,1920*4);c->Unmap(readback,0);};
+    auto settle=[&](const Model &m){   // the loader thread, then the frame that takes the picture
+        for(int i=0;i<500;++i){publish(m,true);frame();AcquireSRWLockShared(&skin_loader.lock);const bool idle=!skin_loader.busy && !skin_loader.ready;ReleaseSRWLockShared(&skin_loader.lock);if(idle)break;Sleep(10);}
+        publish(m,true);opened_at=GetTickCount64()-300;frame();grab();
+    };
+    namespace S=advisor_skins;
+    check(S::kCount==12 && S::kSkins[0].name==std::wstring(L"기본"),"기본 and eleven pictures");
+    {const S::Palette p=S::palette(0);check(p.panel_fill==look::kPanelFill && p.inset==look::kInset && p.text==look::kText && p.table_head==look::kGold && p.card_top==look::kHeaderFill && p.card_bottom==look::kButtonFill && p.names[5]==look::kNames[5],"기본 has the colours of look::");}
+    auto luma=[](unsigned v){return ((v>>16)&255)*.299+((v>>8)&255)*.587+(v&255)*.114;};
+    for(unsigned i=1;i<S::kCount;++i){const S::Palette p=S::palette(i);const bool light=S::kSkins[i].light;bool apart=true;
+        for(unsigned v:{p.text,p.title,p.dim,p.dimmer,p.positive,p.negative,p.gold})apart=apart && (light?luma(v)<110:luma(v)>110);
+        for(unsigned v:p.names)apart=apart && (light?luma(v)<110:luma(v)>110);check(apart,"words are dark on a bright skin and bright on a dark one");}
+    player_context(true);head=HeadMotion{};hover=armed=0;scrolling.reset();detail_scroll.reset();
+    const Rect panel=panel_rect(head.x);
+    // the info bar's four buttons stand side by side, [스킨 설정] at the right end
+    check(control(14,panel).x==panel.x+panel.w-160 && control(7,panel).x+120==control(14,panel).x && control(8,panel).x+120==control(7,panel).x && control(13,panel).x+120==control(8,panel).x && control(14,panel).w==112,"수집 설정, 군사 제안, 부동산 개발, 스킨 설정 in one line");
+    Model m=skin_report;m.open=true;m.generation=900;
+    settle(m);check(!skin_shown && !skin_view,"no skin: no picture is read");const auto plain=shot;
+    check(widget(control(14,panel,info_drop(m)).x+50,control(14,panel,info_drop(m)).y+10,true)==14,"[스킨 설정] is its own hit target");
+    png(L"advisor_skin_0.png",shot,1920,1080);
+    {   // report1220-4 (user 2026-12-20 「부동산개발 체크안하면 군사보고에서도 빼는걸로하자」): no button, no hit target, no gap
+        Model bare=m;bare.estate=false;++bare.generation;settle(bare);
+        const float drop=info_drop(bare);const Rect seven=control(7,panel,drop),eight=button_place(bare,8,panel,drop),thirteen=button_place(bare,13,panel,drop);
+        check(!button_shown(bare,7) && button_shown(m,7),"부동산 개발 is offered only with its switch");
+        check(eight.x==seven.x && thirteen.x+120==eight.x && button_place(bare,14,panel,drop).x==control(14,panel,drop).x,"the two left buttons close the gap");
+        check(widget(eight.x+50,eight.y+10,true)==8 && widget(thirteen.x+50,thirteen.y+10,true)==13 && widget(control(13,panel,drop).x+50,thirteen.y+10,true)!=13,"the hit targets moved with them");
+        check(shot!=plain,"the picture changed");png(L"advisor_no_estate.png",shot,1920,1080);
+        ++m.generation;m.generation+=2;settle(m);
+    }
+    for(unsigned i=1;i<S::kCount;++i) {
+        m.skin=i;const auto before=raster_calls;settle(m);
+        check(skin_shown==i && painted_skin==i && skin_view && raster_calls>before,"the chosen picture is on the window");
+        check(shot!=plain,"the picture changes the window");
+        wchar_t name[64];swprintf_s(name,L"advisor_skin_%u.png",i);png(name,shot,1920,1080);
+        const auto still=raster_calls;for(int k=0;k<10;++k){hover=k%2?1001:14;frame();}hover=0;check(raster_calls==still,"hover reuses the rasters with a skin");
+    }
+    {   // the picture stays still while the rows scroll: compare a pixel column left of every word (row-local x 1..3 has none)
+        Model bare=m;bare.skin=9;for(auto &r:bare.rows){r.unread=false;}bare.selected=~0u;bare.detail_title.clear();bare.detail_caption.clear();bare.detail_body.clear();bare.records.clear();
+        settle(bare);const auto top=shot;const Rect rows=rows_rect(panel,report_tabs(bare));
+        scrolling.shown=scrolling.target=kRowPitch*2;publish(bare,true);frame();grab();bool same=true;
+        for(int y=static_cast<int>(rows.y)+4;y<static_cast<int>(rows.y+rows.h)-4;++y)for(int x=static_cast<int>(rows.x)+1;x<static_cast<int>(rows.x)+4;++x){const unsigned a=top[static_cast<size_t>(y)*1920+x],b=shot[static_cast<size_t>(y)*1920+x];
+            for(int shift=0;shift<24;shift+=8)same=same && std::abs(static_cast<int>((a>>shift)&255)-static_cast<int>((b>>shift)&255))<=2;}
+        check(same,"two rows of scrolling move the words, not the picture");scrolling.reset();
+        LARGE_INTEGER t0,t1,hz;QueryPerformanceFrequency(&hz);QueryPerformanceCounter(&t0);raster(c,bare,Layer::Body);raster(c,bare,Layer::Detail);raster(c,bare,Layer::Chrome);QueryPerformanceCounter(&t1);const double with=(t1.QuadPart-t0.QuadPart)*1000.0/hz.QuadPart;
+        const unsigned keep=skin_shown;skin_shown=0;QueryPerformanceCounter(&t0);raster(c,bare,Layer::Body);raster(c,bare,Layer::Detail);raster(c,bare,Layer::Chrome);QueryPerformanceCounter(&t1);skin_shown=keep;painted_content=~0u;
+        fprintf(stderr,"skin raster ms: with %.1f, without %.1f\n",with,(t1.QuadPart-t0.QuadPart)*1000.0/hz.QuadPart);
+    }
+    Model page=m;page.skins=page.city_list=true;page.title=L"보고 창의 배경";page.cities.clear();for(const auto &each:S::kSkins)page.cities.push_back(each.name);
+    for(unsigned i:{0u,1u,9u}){
+        page.skin=i;settle(page);check(skin_loader.thumbs_ready && max_scroll==0,"twelve pictures fit the body without scrolling");
+        wchar_t name[64];swprintf_s(name,L"advisor_skin_page_%u.png",i);png(name,shot,1920,1080);
+        for(unsigned k=0;k<S::kCount;++k){const Rect cell=skin_cell(panel,k);check(cell.x>=body_rect(panel).x && cell.y+cell.h<=body_rect(panel).y+body_rect(panel).h+.5f && widget(cell.x+cell.w/2,cell.y+60,true)==100+static_cast<int>(k),"each picture is its own hit target inside the body");}
+        for(unsigned id:kButtons){const Rect b=control(id,panel);const int got=widget(b.x+b.w/2,b.y+b.h/2,true);check((got==static_cast<int>(id))==(id==2 || id==14),"the page shows only × and 보고로");}
+    }
+    {   // a picture drawn at its hit cell: the first pixel row of skin 1's small picture
+        const Rect cell=skin_cell(panel,1);const unsigned want=skin_loader.thumbs[S::kThumbW*80+120],got=shot[(static_cast<size_t>(cell.y)+kSkinPictureY+80)*1920+static_cast<size_t>(cell.x)+kSkinPictureX+120];
+        bool near_it=true;for(int shift=0;shift<24;shift+=8)near_it=near_it && std::abs(static_cast<int>((want>>shift)&255)-static_cast<int>((got>>shift)&255))<=2;check(near_it,"the small picture stands at its hit cell");
+    }
+    m.skin=0;settle(m);
+    {bool same=true;for(size_t k=0;k<shot.size();++k)same=same && shot[k]==plain[k];check(same && !skin_view,"back to 기본: every pixel as before");}
+    release_device();skin_loader.ready=0;m.skin=3;settle(m);settle(m);check(skin_shown==3,"a lost device reads the picture again");
+    m.skin=0;settle(m);const wchar_t *kept=skin_pack;skin_pack=L"no_such_file.bin";skin_loader.path[0]=0;m.skin=5;settle(m);
+    {bool same=true;for(size_t k=0;k<shot.size();++k)same=same && shot[k]==plain[k];check(same && skin_loader.failed==(1u<<5),"a missing file draws 기본, asked once");}
+    skin_pack=kept;skin_loader.path[0]=0;skin_loader.failed=0;m.skin=77;settle(m);check(!skin_shown,"an unknown number is 기본");
+    m.open=false;m.skin=0;publish(m,true);
+}
+// 등용 조언 (hireadv1218): the adviser beside a recruit window.
+static void companion_checks(ID3D11Device *d,ID3D11DeviceContext *c,ID3D11Texture2D *back,ID3D11Texture2D *readback,const D3D11_TEXTURE2D_DESC &desc) {
+    using namespace briefing_overlay;
+    const Rect side{1120,257,380,590},low{1118,872,786,200};
+    for(const Rect area:{side,low})for(float h:{0.0f,72.0f,advisor_companion::beside(area)?200.0f:330.0f}) {
+        advisor_companion::Follow f;const Rect room=advisor_companion::head_area(area,h);f.advance(room,false,true,300,300,0);
+        for(int i=0;i<600;++i) {   // ten seconds of a pointer that runs all over the list
+            const float px=300+200*std::sin(i*.11f),py=560+300*std::sin(i*.037f);const float x=f.x,y=f.y;f.advance(room,false,true,px,py,1/60.0);
+            check(f.x>=area.x+44 && f.x<=area.x+area.w-44 && f.y>=area.y+44 && f.y<=area.y+area.h-44,"companion head stays in its area, off the stats");
+            check(std::fabs(f.x-x)<60 && std::fabs(f.y-y)<60,"companion head comes late, never jumps");
+            if(h==0)continue;
+            const Rect b=advisor_companion::box(area,f.x,f.y,h);
+            check(b.x>=area.x-.01f && b.x+b.w<=area.x+area.w+.01f && b.y>=area.y-.01f && b.y+b.h<=area.y+area.h+.01f,"companion words stay in the area");
+            check(b.x>=f.x+44 || b.x+b.w<=f.x-44 || b.y>=f.y+44,"companion words do not cover the head");
+        }
+        const float x=f.x,y=f.y;f.advance(room,true,true,area.x+area.w/2,area.y+10,1);check(std::fabs(f.x-x)<.01f && std::fabs(f.y-y)<.01f,"a pointer inside the area finds a head that stands still");
+        if(!advisor_companion::beside(area)){for(int i=0;i<200;++i)f.advance(advisor_companion::head_area(area,330),true,true,0,0,1/60.0);check(f.y+54+330<=area.y+area.h+1,"longer words: he goes up to make room");}
+    }
+    toast(L"지금 화면에 있던 소식");check(needs_draw(),"a usual message waits on the usual head");
+    const recruit_advice_bridge::Companion *t=recruit_advice_bridge::companion;check(t && t->size==sizeof(*t) && !companion::needs_draw(),"companion table is set, nothing shown yet");
+    recruit_advice_bridge::View v={sizeof(v),{side.x,side.y,side.w,side.h},L"세작을 보내 장료의 정보를 얻어 오겠습니다. 금 200을 주시면 헛걸음할 사람을 몇 명 가려내겠습니다.",5,true};
+    std::vector<unsigned> pixels(1920*1080);
+    const auto shot=[&](const wchar_t *path){
+        const float olive[4]={.16f,.14f,.07f,1};ID3D11RenderTargetView *rt=nullptr;check(SUCCEEDED(d->CreateRenderTargetView(back,nullptr,&rt)),"companion target");c->ClearRenderTargetView(rt,olive);rt->Release();
+        t->show(&v);companion::draw(d,c,back,desc);c->CopyResource(readback,back);D3D11_MAPPED_SUBRESOURCE mapped{};check(SUCCEEDED(c->Map(readback,0,D3D11_MAP_READ,0,&mapped)),"companion mapped");
+        for(unsigned y=0;y<1080;++y)memcpy(pixels.data()+y*1920,static_cast<unsigned char *>(mapped.pData)+y*mapped.RowPitch,7680);c->Unmap(readback,0);
+        if(path)png(path,pixels,1920,1080);
+    };
+    const auto changed=[&](int x0,int y0,int x1,int y1){unsigned n=0;const unsigned ground=pixels[0];for(int y=y0;y<y1;++y)for(int x=x0;x<x1;++x)n+=pixels[static_cast<size_t>(y)*1920+x]!=ground;return n;};
+    shot(nullptr);check(companion::needs_draw() && !needs_draw() && is_visible(),"while he stands there the usual head waits");
+    check(changed(1120,257,1500,847)>5000 && changed(0,0,1110,1080)==0,"words in the area, nothing over the list");
+    check(companion::typing.shown()<10,"words start from the first letter");
+    HWND hwnd=CreateWindowExW(0,L"STATIC",L"",WS_POPUP,0,0,1920,1080,nullptr,nullptr,nullptr,nullptr);
+    RECT client{};GetClientRect(hwnd,&client);
+    const auto at=[&](Rect r){return MAKELPARAM(static_cast<int>((r.x+r.w/2)*client.right/1920),static_cast<int>((r.y+r.h/2)*client.bottom/1080));};
+    const LPARAM yes=at(advisor_companion::button(companion::shown_box,true)),no=at(advisor_companion::button(companion::shown_box,false)),outside=MAKELPARAM(100,400);
+    LPARAM words=at({companion::shown_box.x,companion::shown_box.y,companion::shown_box.w,60});
+    check(!companion::input(hwnd,WM_LBUTTONDOWN,0,outside) && !companion::input(hwnd,WM_LBUTTONUP,0,outside) && !input(hwnd,WM_LBUTTONDOWN,0,MAKELPARAM(74,1000)),"list clicks pass to the game");
+    check(companion::input(hwnd,WM_LBUTTONDOWN,0,words) && companion::input(hwnd,WM_LBUTTONUP,0,words) && companion::typing.done() && !t->take(5),"a click on the words shows them all");
+    shot(L"recruit_advice_offer.png");
+    check(companion::input(hwnd,WM_LBUTTONDOWN,0,yes) && flag(&block_buttons) && companion::input(hwnd,WM_LBUTTONUP,0,yes) && !t->take(4),"the answer belongs to its words");
+    check(companion::input(hwnd,WM_LBUTTONDOWN,0,yes) && companion::input(hwnd,WM_LBUTTONUP,0,yes) && t->take(5)==1 && !t->take(5),"accept comes back once");
+    check(companion::input(hwnd,WM_LBUTTONDOWN,0,no) && companion::input(hwnd,WM_LBUTTONUP,0,no) && t->take(5)==2,"decline comes back");
+    check(companion::input(hwnd,WM_LBUTTONDOWN,0,yes),"press");v.serial=6;v.text=L"장료. 의리가 두터운 사람입니다. 충성이 91 이하로 떨어져야 말을 들을 것입니다. 지금은 95입니다.";v.buttons=false;
+    shot(nullptr);check(companion::typing.shown()<10 && companion::state.text==v.text,"new words take the place at once");
+    companion::input(hwnd,WM_LBUTTONUP,0,yes);check(!t->take(5) && !t->take(6),"a press on old words does not answer the new ones");
+    companion::typing.finish();shot(L"recruit_advice_target.png");
+    v.area[0]=low.x;v.area[1]=low.y;v.area[2]=low.w;v.area[3]=low.h;v.serial=7;v.buttons=true;v.text=L"세작이 돌아왔습니다. 어둡게 칠한 18명은 가도 소용없습니다. 금 800을 더 주시면 누가 가야 하는지 밝혀내겠습니다.";
+    companion::follow.placed=false;shot(nullptr);companion::typing.finish();shot(L"recruit_advice_low.png");
+    check(changed(0,0,1110,1080)==0 && changed(1112,0,1920,866)==0,"the low place covers neither the list nor the buttons");
+    t->hide();check(!companion::needs_draw() && needs_draw() && !flag(&block_buttons),"closed: gone at once, the usual head is back");
+    t->show(&v);Sleep(450);check(!companion::needs_draw(),"gone by itself when nobody asks for him any more");t->hide();
+    DestroyWindow(hwnd);InterlockedExchange(&visible,0);InterlockedExchange(&toast_only,0);messages.clear();
 }
 int main() {
     using namespace briefing_overlay;
@@ -431,10 +563,48 @@ int main() {
     check(bubble.w==1160 && bubble.h==1000,"user 2026-10-27: window width and height double independently");
     check(widget(1252,79,true)==2 && widget(1000,79,true)==3 && widget(1168,79,true)==4,"user 2026-10-27: top-right arrows and close hit boxes match the header controls");
     check(widget(208,985,true)==9 && widget(260,985,true)==9,"old footer arrow positions no longer dispatch navigation");
-    check(widget(1078,985,true)==5 && widget(1194,985,true)==6 && widget(400,800,true)==9 && widget(1198,230,true)==7,"deletion, real-estate and body input stay within the redesigned bubble");
+    check(widget(1078,985,true)==5 && widget(1194,985,true)==6 && widget(400,800,true)==9 && widget(1078,230,true)==7 && widget(1198,230,true)==14,"deletion, real-estate and body input stay within the redesigned bubble");
     toast(L"지금부터 낙양의 토목공사를 시작합니다.");
-    check(!toast_text.empty() && toast_at && raster_toast(c,toast_text) && toast_view,"the 5-second military toast rasterizes through the real device");
-    toast_text.clear();toast_at=0;
+    check(!messages.empty() && raster_toast(c,L"지금부터 낙양의 토목공사를 시작합니다.") && toast_view,"the military message rasterizes through the real device");
+    messages.clear();
+    {   // 2026-12-18 user: one message at a time, letter by letter; a click shows the rest, the next click goes on, the last one closes
+        using advisor_messages::Queue;using namespace advisor_messages;
+        Queue q;unsigned long long t=1000;auto run=[&](unsigned long long ms){for(;ms;){const auto step=(std::min)(ms,16ull);t+=step;ms-=step;q.advance(t,false);}};
+        q.push(L"첫 번째 소식입니다",0,0,t);q.push(L"두 번째",0,0,t);q.push(L"두 번째",0,0,t);
+        check(q.items.size()==2 && q.typing.shown()==1,"two messages wait in line; the same words are not repeated");
+        run(kLetterMs*4);check(q.typing.shown()==5 && !q.typing.done(),"a letter at a time");
+        run(kLetterMs*10);check(q.typing.done() && q.typing.shown()==10,"the whole message");
+        run(5500-kLetterMs*4);check(q.text()==L"첫 번째 소식입니다","5 s later it still stands although another waits");
+        while(q.text()!=L"두 번째" && t<9000)run(16);check(q.text()==L"두 번째" && q.items.size()==1,"after 6 s the next one comes");
+        q.click(t);check(q.typing.shown()==4 && q.items.size()==1,"a click shows all of it");q.click(t);check(q.empty(),"the next click closes the last one");
+        q.push(L"긴 안내",15000,0,t);run(4*kLetterMs+14000);check(!q.empty(),"a message may ask for a longer time");q.push(L"다음",0,0,t);run(16);check(q.text()==L"다음","once its 6 s are over it gives way to a new one");
+        q.clear();q.push(L"켬",0,1,t);q.push(L"다른 소식",0,0,t);q.push(L"끔",0,1,t);check(q.items.size()==2 && q.text()==L"끔","a button's new message takes the old one's place");
+        q.clear();for(int i=0;i<40;++i)q.push(std::to_wstring(i),0,0,t);check(q.items.size()==kWaiting+1 && q.text()==L"0" && q.items.back().text==L"39","the line has an end: the oldest waiting ones go");
+        q.clear();q.push(L"보고 창이 열린 동안",0,0,t);for(int i=0;i<900;++i){t+=16;q.advance(t,true);}check(q.typing.shown()==1,"it waits while the report is open");
+        t+=60000;q.advance(t,false);check(!q.empty() && !q.typing.done(),"a long stop without frames does not use the message up");
+        // through the real input and the real device: the message holds the proposal back, both at the same place
+        Model before=model;Model idle;idle.offers=1;idle.generation=before.generation+1;idle.adviser=before.adviser;publish(idle,true);closing=false;
+        messages.clear();const std::wstring words=L"파괴공작 준비를 마쳤습니다. 어느 지역에서든 계략 [건물파괴]를 쓰면 실패할 계략도 성공합니다.";
+        HWND hwnd=CreateWindowExW(0,L"STATIC",L"message input fixture",WS_POPUP,0,0,1920,1080,nullptr,nullptr,GetModuleHandleW(nullptr),nullptr);
+        const int saved_w=unified_overlay::buffer_width,saved_h=unified_overlay::buffer_height;unified_overlay::buffer_width=1920;unified_overlay::buffer_height=1080;
+        auto shoot=[&](const wchar_t *name){c->UpdateSubresource(back,0,nullptr,scene.data(),1920*4,0);draw(d,c,back,desc);if(!name)return;
+            D3D11_MAPPED_SUBRESOURCE map{};std::vector<unsigned> shot(1920*1080);c->CopyResource(readback,back);check(SUCCEEDED(c->Map(readback,0,D3D11_MAP_READ,0,&map)),"message picture");
+            for(unsigned y=0;y<1080;++y)memcpy(shot.data()+y*1920,static_cast<unsigned char *>(map.pData)+y*map.RowPitch,1920*4);c->Unmap(readback,0);png(name,shot,1920,1080);};
+        shoot(nullptr);shoot(nullptr);check(offer_typing_kind==0 && !offer_typing.done(),"the proposal's words come letter by letter too");shoot(L"advisor_message_offer.png");
+        const Rect ob=offer_box(head.x,head.y),yes=offer_button(ob,true);check(widget(yes.x+9,yes.y+9,false)==10,"its buttons work from the start");
+        toast(words);toast(L"둘째 소식");shoot(nullptr);const void *made=toast_view;
+        check(toast_lines.size()==3 && letters(toast_lines)+2==words.size(),"a long message wraps instead of being cut");
+        const Rect box=message_box(head.x,head.y,message_h);check(box.y+box.h<=head.y-44 && box.y>=16 && widget(yes.x+9,yes.y+9,false)!=10,"the proposal waits behind the message");
+        messages.typing.age=kLetterMs*20;shoot(L"advisor_message_half.png");check(made==toast_view && messages.typing.shown()>=20 && messages.typing.shown()<words.size(),"typing draws no text again");
+        auto press=[&](UINT kind){return input(hwnd,kind,0,MAKELPARAM(static_cast<int>(box.x+60),static_cast<int>(box.y+30)));};
+        check(press(WM_LBUTTONDOWN) && press(WM_LBUTTONUP) && messages.typing.done() && messages.text()==words,"a click on the box shows the whole message and does not reach the map");shoot(L"advisor_message_full.png");
+        press(WM_LBUTTONDOWN);press(WM_LBUTTONUP);check(messages.text()==L"둘째 소식" && !messages.typing.done(),"the next click brings the next message");
+        press(WM_LBUTTONDOWN);messages.next(GetTickCount64());press(WM_LBUTTONUP);check(messages.empty(),"a click begun on a message that has gone does nothing");
+        unsigned none=0;check(!take(none),"the clicks never reach the report's actions");
+        shoot(nullptr);check(widget(yes.x+9,yes.y+9,false)==10,"then the proposal is back");
+        publish({},false);toast(L"다른 화면");check(is_visible() && flag(&toast_only),"a message shows on other screens");messages.clear();shoot(nullptr);check(!is_visible(),"and the overlay goes with the last one");
+        DestroyWindow(hwnd);unified_overlay::buffer_width=saved_w;unified_overlay::buffer_height=saved_h;before.generation+=2;publish(before,true);opened_at=GetTickCount64()-300;
+    }
     {   // 2026-11-08 user: the seventh button opens the owned-castle list; rows are direct hit targets.
         m.city_list=true;m.cities={L"낙양",L"허창",L"업"};++m.generation;publish(m,true);opened_at=GetTickCount64()-300;
         Rect panel=panel_rect(head.x);
@@ -579,6 +749,7 @@ int main() {
         rm.facts=report_info(rm.rows,rm.rows.size(),1,10,0);rm.detail_title=report_detail_title(chosen);rm.detail_caption=report_detail_caption(chosen);rm.detail_body=chosen.detail;rm.records=report_records(rm.rows,chosen);rm.kinds=report_kinds(rm.rows);
         check(rm.kinds && rm.detail_title==L"전령" && rm.detail_caption==chosen.topic+L", 2일차","local228 preview: 전체 shows 구분; the detail heading is the name and \"topic, day\"");
         check(chosen.name==L"전령" && chosen.person==0 && rm.records.size()==2 && starts_with(rm.records[0],L"9일차\t") && starts_with(rm.records[1],L"8일차\t"),"preview: the chosen row's other messages under the same name are its records, newest first");
+        skin_report=rm;
         ++rm.generation;publish(rm,true,false);opened_at=GetTickCount64()-300;hover=armed=0;frame();
         check(row_view_first()==0,"the UI thread sees which rows are on screen");
         D3D11_TEXTURE2D_DESC rows_desc{};body_texture->GetDesc(&rows_desc);
@@ -591,7 +762,7 @@ int main() {
             const Rect a=tab_rect(rp,0,tabs),b=tab_rect(rp,6,tabs),last=tab_rect(rp,tabs-1,tabs);
             check(b.x==a.x && b.y==a.y+kTabHeight+kTabGap && last.y==b.y && a.w==b.w && tab_rect(rp,5,tabs).y==a.y,"two lines: 6 + 5, the same width, the second line one tab line lower");
             check(info_rect(rp,tabs).y==info_rect(rp).y+kTabHeight+kTabGap && column_rect(rp,tabs).y==column_rect(rp).y+kTabHeight+kTabGap && rows_rect(rp,tabs).y+rows_rect(rp,tabs).h==rows_rect(rp).y+rows_rect(rp).h,"the info bar and header move down, the rows end where they did (the detail panel stays)");
-            for(unsigned id:{7u,8u,13u}){const Rect bt=control(id,rp,tab_shift(tabs));check(bt.y==control(id,rp).y+kTabHeight+kTabGap && widget(bt.x+bt.w/2,bt.y+bt.h/2,true)==static_cast<int>(id),"the info bar's buttons move with it and stay clickable");}
+            for(unsigned id:{7u,8u,13u,14u}){const Rect bt=control(id,rp,tab_shift(tabs));check(bt.y==control(id,rp).y+kTabHeight+kTabGap && widget(bt.x+bt.w/2,bt.y+bt.h/2,true)==static_cast<int>(id),"the info bar's buttons move with it and stay clickable");}
             for(unsigned n=1;n<=kTabsPerLine;++n){const Rect t=tab_rect(rp,n-1,n);const float width=(std::min)(static_cast<float>(kTabMaxWidth),(rp.w-48-kTabGap*static_cast<float>(n-1))/n);
                 check(tab_shift(n)==0 && t.y==rp.y+kTabTop && t.w==width && t.x==rp.x+24+static_cast<float>(n-1)*(width+kTabGap),"nine tabs or fewer: one line exactly as before");}
             check(tab_lines(kReportTabs)==2 && tab_rect(rp,kReportTabs-1,kReportTabs).x+tab_rect(rp,kReportTabs-1,kReportTabs).w<=rp.x+rp.w-24+0.5f,"eighteen tabs fit two lines");
@@ -854,6 +1025,8 @@ int main() {
     DestroyWindow(outside_window);
     portrait_confirmation.present=true;forget();check(!available() && !is_visible(),"world teardown clears readiness and portrait capture");
     check(!portrait_confirmation.present,"forget clears the CPU confirmation sample");
+    skins_checks(d,c,back,readback,desc);
+    companion_checks(d,c,back,readback,desc);
     portrait_confirmation.present=true;release_device();check(!portrait_confirmation.present,"device release clears the CPU confirmation sample");
     c->ClearState();readback->Release();original_target->Release();back->Release();c->Release();d->Release();CoUninitialize();
     printf("{\"status\":\"advisor_overlay_warp_fixture_passed\",\"checks\":%u,\"game_launched\":false,\"live_game\":false}\n",checks);return 0;

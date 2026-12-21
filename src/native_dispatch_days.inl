@@ -11,6 +11,7 @@
 // 2026-10-23: the return-trip estimate was removed. vtable+118 is the position getter only on the
 // return-trip unit 1F6720 builds; on search/recruit units it is another method, and calling it
 // crashed the game in 32F500 right after a dispatch (user reports, WER offset 32F509).
+#include "base_roster.h"
 #include "game_addresses.h"
 namespace dispatch_days {
 static const unsigned kTextCall=GA(GA_89A373),kText=GA(GA_9332B0);
@@ -28,7 +29,7 @@ static int virtual_int(Obj o,unsigned slot) {return (*reinterpret_cast<int(__fas
     int today=game_day();
     for(auto &c:cache)if(c.unit==unit && c.day==today)return c.days;
     int days=0;
-    Obj home=word(person,0xE2)<0x3E?fn<Obj(__fastcall *)(Obj,unsigned)>(GA(GA_32E3B0))(world(),word(person,0xE2)):nullptr;
+    Obj home=!word(person,0xE2) || base_roster::base(word(person,0xE2))?fn<Obj(__fastcall *)(Obj,unsigned)>(GA(GA_32E3B0))(world(),word(person,0xE2)):nullptr;
     if(valid(home)) {
         Obj from=(*reinterpret_cast<Obj(__fastcall **)(Obj)>(pointer(unit,0)+0x118))(unit);
         Obj to=fn<Obj(__fastcall *)(Obj)>(GA(GA_22EF50))(home);

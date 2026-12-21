@@ -34,7 +34,7 @@ python -B -X utf8 AI_TacticsMod/tools/run_checks.py --routes split-module,native
 python -B -X utf8 AI_TacticsMod/tools/run_checks.py --routes split-module --keep-going     # 실패해도 나머지 계속
 ```
 
-- 한 번의 실행 전체가 하나의 풀(`--jobs`, 기본 min(4, CPU), 상한 4)을 공유한다. 자식 프로세스는 BELOW_NORMAL(`-Priority idle`이면 IDLE; 환경변수 `SAN14_CHECK_PRIORITY`).
+- 한 번의 실행 전체가 하나의 풀(`--jobs`, 기본·상한 8, 게임이 켜져 있으면 4, CPU 절반 이하; 2026-12-17)을 공유한다. 자식 프로세스는 BELOW_NORMAL(`-Priority idle`이면 IDLE; 환경변수 `SAN14_CHECK_PRIORITY`).
 - 단계(step) 종류: `{"py","args"}`(python -B -X utf8) / `{"ps1","args"}`(powershell -File) / `{"exe","args","cwd","save"}`(`save`는 마지막 stdout 줄을 BOM 없이 저장) / `{"cl":{flags,defs,inc,src,out,dll,link},"cwd"}`(MSVC 경로·`flags:"split"`은 `tools/build_split.ps1`에서 읽음, 오브젝트는 `cwd/obj/<out>/`로 분리). 인자 `@split_image`는 build_split.ps1이 fixture exe에 넘기는 이미지 경로.
 - 단계 키: `id`, `needs`(같은 경로의 단계 id, 기본 = 바로 앞 단계, `[]` = 바로 시작), `lock`(같은 lock 단계는 동시에 안 돎), `prio`(경로 안 시작 순서, 클수록 먼저), `cwd`. 경로 키: `parallel_safe`(true인 경로만 풀을 나눠 쓴다. 아니거나 없으면 그 경로 단계가 도는 동안 다른 것이 시작하지 않는다), `est_s`, `budget_s`(없으면 est_s; 마지막 실행이 1.5배를 넘으면 `-List`·계획에 경고).
 - 순서: always 경로 먼저 → 단계 `prio` → 추정 시간 긴 순. 실패하면 그 경로의 남은 단계는 건너뛰고 새 단계를 더 시작하지 않는다(`--keep-going`이면 다른 경로 계속). 통과한 경로만 캐시에 기록한다(계획 JSON의 키, 실행 중 입력이 바뀌면 기록 안 함).

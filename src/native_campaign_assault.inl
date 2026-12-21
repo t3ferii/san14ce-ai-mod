@@ -1,9 +1,10 @@
 // Order ownership on existing AI caller threads. No new hooks or disk I/O.
 // Actual hostile castle damage locks a castle attack. A rallied cohort
 // stationary for thirty days locks its shared formation advance.
+#include "base_roster.h"
 #include "game_addresses.h"
 static Obj campaign_assault_goal(unsigned city) { COST_SCOPE("campaign_assault:campaign_assault_goal");
-    if(!city || city>61)return nullptr;
+    if(!base_roster::base(city))return nullptr;
     Obj goal=fn<Obj(__fastcall *)(Obj,unsigned)>(GA(GA_32E3B0))(world(),city);
     return valid(goal) && word(goal,0x4E)==city?goal:nullptr;
 }
@@ -31,7 +32,8 @@ static bool campaign_commit_castle(Obj army,Progress &p,unsigned city,unsigned r
     }
     // Skip reissuing an already correct order; the native path owns travel.
     // local354: a gate target is the gate number - 51 (1..10), as 61F10/69AB0/66AE0 write it (native_sortie sortie_assault too).
-    unsigned action=city<=51?4:5,kind=city<=51?5:6,target=city<=51?city:city-51;
+    const bool town=base_roster::city(city);
+    unsigned action=town?4:5,kind=town?5:6,target=town?city:city-51;
     if((army[0x37]!=action || army[0x38]!=kind || word(army,0x3A)!=target) && order_layer::allow(army,order_layer::kCampaign,12)) {
         fn<void(__fastcall *)(Obj)>(GA(GA_A3370))(army);
         fn<void(__fastcall *)(Obj,int)>(GA(GA_2ECEA0))(army,static_cast<int>(action));

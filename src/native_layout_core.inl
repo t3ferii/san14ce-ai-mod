@@ -38,6 +38,11 @@ static void emit(const char *kind,unsigned a,unsigned b,unsigned c) {
     (void)kind;(void)a;(void)b;(void)c;
 #endif
 }
+// report1220-13: a failure the player may see: the log line plus one line in fail_notes.txt, which the release build has too.
+static void emit_fail(const char *kind,unsigned a,unsigned b,unsigned c) {
+    fail_note::add(kind,"a=%X b=%X c=%X",a,b,c);
+    emit(kind,a,b,c);
+}
 static void set_sink(San14LayoutLogSink next) {
 #ifndef NO_RUNTIME_LOG
     AcquireSRWLockExclusive(&log_lock);
@@ -771,7 +776,7 @@ struct Hook {
 };
 // local236 (2026-11-18): 384 → 512. 307 registry rows + 14 traits9 patches + 16 stats200 + 70E9C1 + Present = 339, and the traits9
 // all-screens rows (owner traits9_screens, about 70 including the 34 info-panel call sites and 2 unit-tab spans) would pass 384.
-static const unsigned kMaxHooks=512;
+static const unsigned kMaxHooks=4096;   // baseid-42: the scenario editor's base numbers are about 1,150 places (native_base_wide.inl)
 static Hook hooks[kMaxHooks];
 static unsigned hook_total;
 static const char *state_event(LONG state) {
@@ -1300,6 +1305,17 @@ static int api_rehook(int handle) {
     AcquireSRWLockExclusive(&table_lock);
     int result=LAYOUT_REHOOK_INVALID;
     if(static_cast<unsigned>(handle)<=hook_total)result=rehook_locked(hooks[handle-1]);
+    ReleaseSRWLockExclusive(&table_lock);
+    return result;
+}
+static int api_hook_patch(int handle,const uint8_t *patch,uint32_t len) {
+    if(handle<=0 || !patch)return -1;
+    AcquireSRWLockExclusive(&table_lock);
+    int result=-1;
+    if(static_cast<unsigned>(handle)<=hook_total) {
+        Hook &h=hooks[handle-1];
+        if(h.raw && h.len==len && (h.state==LAYOUT_STATE_REMOVED || h.state==LAYOUT_STATE_PENDING)) {memcpy(h.patch,patch,len);result=0;}
+    }
     ReleaseSRWLockExclusive(&table_lock);
     return result;
 }

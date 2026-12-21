@@ -1,9 +1,10 @@
+#include "base_roster.h"
 #include "game_addresses.h"
 #include "siege_guard_policy.h"   // military_layer_policy: the saturated sortie numbers (local351)
 /* Periodic departures use the existing AI callback, native candidate list,
  * command preparation and paid dispatcher. No fabricated behavior node. */
 struct CampaignDepartureAudit {Obj root;int day;};
-static CampaignDepartureAudit campaign_departure_force[52],campaign_departure_city[52];
+static CampaignDepartureAudit campaign_departure_force[52],campaign_departure_city[base_roster::kSlots];
 // intercept (gate_intercept, user 2026-11-13): exactly `wanted` soldiers in 안행 (formation 3) from an officer who holds
 // it, leaving toward `hex` through the relay points of the way around hostile armies; the caller marks the unit.
 // helm (helm_intercept, local148): with intercept, only an officer holding 조타 (trait 154, person +0x118 u16[9]) leaves,
@@ -242,7 +243,7 @@ static void campaign_proactive_departures(Obj actor) {
     auto &audit=campaign_departure_force[force];
     if(audit.root==world() && day>=audit.day && day-audit.day<10)return;
     audit={world(),day};
-    for(unsigned id=1;id<=51;++id) {
+    for(unsigned id=1;id<=base_roster::last_city();++id) {
         Obj source=campaign_goal(id);if(!source || campaign_city_owner(source)!=force || campaign::available(dword(source,0x3C))<1000)continue;
         auto &used=campaign_departure_city[id];if(used.root==world() && day>=used.day && day-used.day<10)continue;
         used={world(),day};
@@ -252,7 +253,7 @@ static void campaign_proactive_departures(Obj actor) {
             if(!campaign_paid_single(source,source,bases[0],1000,true))break;
         }
         Obj target=nullptr;int score=INT32_MAX;unsigned source_hex=fn<unsigned(__fastcall *)(Obj)>(GA(GA_22F190))(source);
-        for(unsigned city=1;city<=51;++city) {
+        for(unsigned city=1;city<=base_roster::last_city();++city) {
             Obj g=campaign_goal(city);if(!g || !hostile_city(actor,city) || tribe_goal(city))continue;
             unsigned budget=campaign::available(dword(source,0x3C));bool weak=dword(g,0x3C)<10000;
             if(budget<(weak?3000u:20000u))continue;
@@ -281,12 +282,12 @@ static void campaign_proactive_departures(Obj actor) {
 // 8,000), another column the same day while 10,000+ can still leave (at most 3). Once per city in 30 days; a city that found no
 // target or sent nothing asks again after 10 days. The columns' groups (kind 10, that city) are the military layer's from the next
 // day. Off = no mod departure here; the original corps decides every attack sortie.
-static CampaignDepartureAudit campaign_saturated_city[52];
+static CampaignDepartureAudit campaign_saturated_city[base_roster::kSlots];
 static void campaign_saturated_departures(unsigned own) {
     COST_SCOPE("campaign_saturated_departures");
     if(!mod_features.saturated_departures || !own || own>51)return;
     const int day=game_day();
-    for(unsigned id=1;id<=51;++id) {
+    for(unsigned id=1;id<=base_roster::last_city();++id) {
         Obj source=campaign_goal(id);if(!source || campaign_city_owner(source)!=own)continue;
         const unsigned stock=dword(source,0x3C);
         if(!military_layer_policy::saturated(stock))continue;
@@ -294,7 +295,7 @@ static void campaign_saturated_departures(unsigned own) {
         if(used.root==world() && day>=used.day && day-used.day<military_layer_policy::kSaturatedDays)continue;
         const unsigned source_hex=fn<unsigned(__fastcall *)(Obj)>(GA(GA_22F190))(source);
         Obj target=nullptr;int best=military_layer_policy::kSaturatedRange+1;
-        for(unsigned city=1;city<=51;++city) {
+        for(unsigned city=1;city<=base_roster::last_city();++city) {
             Obj g=campaign_goal(city);if(!g || city==id)continue;
             const unsigned owner=campaign_city_owner(g);
             if(!owner || owner==own || owner>51 || tribe_force_id(owner) ||

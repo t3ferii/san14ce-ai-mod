@@ -76,13 +76,13 @@ def cpp_tokens(text):
 # doc or catalog cannot silently go missing from the public source.
 # Kept out: the public repository's own workflow/site/ignore files and public
 # CURRENT.md, the reference-mod inventory (research), and backups.
-EXCLUDE_PREFIX = ('.github/', 'site/')
-EXCLUDE_FILES = {'.gitignore', '.gitattributes', 'development/CURRENT.md', 'development/reference_inventory.json', 'development/USER_REQUESTS.md', 'development/LOCAL_BUILDS.md',
+EXCLUDE_PREFIX = ('.github/', 'site/', 'tools/report_server/')   # report server: private repository and intake limits (user 2026-12-19)
+EXCLUDE_FILES = {'docs/INSTALLER.md', 'docs/REPORTS.md', 'docs/INSTALLER_SKIN.md', '.gitignore', '.gitattributes', 'development/CURRENT.md', 'development/reference_inventory.json', 'development/USER_REQUESTS.md', 'development/archive/USER_REQUESTS_2026-10_12.md', 'development/LOCAL_BUILDS.md',
                  # Stale pre-v16 package list (still names the .cmd launchers); build_share.py writes the real one into the ZIP.
                  'package_files.txt'}
 # Untracked (gitignored) text that the published source references. Binary
 # payloads (*.bin, images) and game-derived data/ tables stay excluded.
-EXTRA_UNTRACKED = ['assets/ccz/README.md', 'assets/ccz/ccz_catalog.json', 'assets/ccz/ccz_units.json', 'assets/ccz/band_portraits.json']
+EXTRA_UNTRACKED = ['assets/ccz/README.md', 'assets/ccz/ccz_catalog.json', 'assets/ccz/ccz_units.json', 'assets/ccz/band_portraits.json', 'assets/advisor/skins.json']
 
 
 def tracked_text():
@@ -161,6 +161,8 @@ def main():
         else:
             target.write_text(text, encoding='utf-8-sig' if raw.startswith(b'\xef\xbb\xbf') else 'utf-8', newline='\n')
         records.append(dict(path=rel, original_sha256=hashlib.sha256(raw).hexdigest(), published_sha256=hashlib.sha256(target.read_bytes()).hexdigest(), ai_contracts=len(COMMENTS.get(rel, []))))
+    import sys; sys.path.insert(0, str(PROJECT / 'tools')); import check_secrets   # user 2026-12-19: no token in the public source
+    check_secrets.check([DEST])
     template = DEST / 'distribution/기능설정.ini'
     (DEST / '기능설정.ini').write_bytes(template.read_bytes())
     report = dict(snapshot=LABEL, files=len(records), ai_contracts=sum(r['ai_contracts'] for r in records), cpp_executable_tokens_unchanged=True, excluded=['game binaries/assets', 'third-party payloads', 'save data', 'logs', 'backups', 'runtime settings', 'research dumps'], files_detail=records)

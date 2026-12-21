@@ -24,7 +24,8 @@
   "src/native_adjacency.inl",
   "src/native_split_install.inl",
   "tests/expert_settings_fixture.inl",
-  "tests/split_module_fixture.cpp"
+  "tests/split_module_fixture.cpp",
+  "src/base_roster.h"
  ],
  "tests": [
   "native",

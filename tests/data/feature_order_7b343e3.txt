@@ -19,6 +19,7 @@ dispatch_days
 fast_menu
 area_index
 route_display
+encircle
 path_fast
 path_count
 appear_batch

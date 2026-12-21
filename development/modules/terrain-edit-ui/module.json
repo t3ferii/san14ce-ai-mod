@@ -38,7 +38,8 @@
   "tests/terrain_edit_ui_fixture.cpp",
   "tests/terrain_edit_split_fixture.cpp",
   "tests/terrain_edit_verify.py",
-  "tests/terrain_edit_build.ps1"
+  "tests/terrain_edit_build.ps1",
+  "src/base_roster.h"
  ],
  "tests": [
   "terrain-edit-ui",

@@ -9,6 +9,7 @@
 // The award command is the original one-per-base command (253F0 init, 18C30 ticket slot, 1F3C90 issue,
 // 9E00 cleanup); a base is only touched when its corps (vtable+0x80) is the player's corps, and the
 // decision table skips gold-short bases and stops when the corps has no command ticket left.
+#include "base_roster.h"
 #include "auto_commands_policy.h"
 #include "scenario_editor_link.h"   // v4 scenario editor: 탐색/포상위임 buttons stay hidden while its panel stands
 #include "scenario_editor_search.h"  // 위임 설정 무장 검색: the editor's Korean search (pure header)
@@ -18,7 +19,7 @@ namespace unified_dialogs {bool number_pad(int initial,int minimum,int maximum,s
 #include <string>
 // PW25b: native_advisor_overlay.inl (briefing_overlay) is included later in this translation unit by
 // native_unified_overlay.inl; the same-TU forward declaration keeps the toast call here.
-namespace briefing_overlay { bool available(); void toast(const std::wstring &); void hold_input(bool on); void hold_input_mode(int mode); void hold_keys(bool on); void hold_keys_by(int owner,bool on); }
+namespace briefing_overlay { bool available(); void toast(const std::wstring &); void toast_for(const std::wstring &,unsigned); void hold_input(bool on); void hold_input_mode(int mode); void hold_keys(bool on); void hold_keys_by(int owner,bool on); }
 // PW36a: the military-report card (add_item in native_advisor_briefing.inl) and its switch [game_flow] advisor_briefing reach this module through
 // these links (module boundary 2026-11-16, feature_deps D1/D4/D5). The split install hub fills them (native_split_install.inl
 // split_bind_links, first thing in split_prepare); the switch goes by address, so a later split_feature_off is seen as before.
@@ -129,7 +130,7 @@ static unsigned button_flag_pair(Obj button) { COST_SCOPE("auto_commands:button_
 #endif
 static void show_toggle_toast(unsigned which,const std::wstring &text) { COST_SCOPE("auto_commands:show_toggle_toast");
     bool shown=false;
-    if(auto_commands_links::briefing && *auto_commands_links::briefing && briefing_overlay::available()) {briefing_overlay::toast(text);shown=true;}
+    if(auto_commands_links::briefing && *auto_commands_links::briefing && briefing_overlay::available()) {briefing_overlay::toast_for(text,(which+1)<<24);shown=true;}   // group (advisor_messages.h): the same button pressed again replaces its message
 #ifndef NO_RUNTIME_LOG
     log_event("auto_toast",which,shown?1u:0u,0);
 #else
@@ -428,7 +429,7 @@ static void __fastcall reward_site(Obj a) { COST_SCOPE("auto_commands::reward_si
 // 소속 거점 (user 2026-12-08 「제외도시 진류 고르면 소속이 진류인 무장들은 탐색 안하게」): person +0xE2 home base (San14Library structs.md
 // PERSON), +0xE4 the current location. local440 excluded by +0xE2 alone and still sent everyone from the chosen cities, so both count
 // until the auto_search_candidate log settles which one the 소속 column of the original list shows.
-static unsigned home_base(Obj p) {const unsigned h=word(p,0xE2);return h>=1 && h<=0x3D?h:word(p,0xE4);}
+static unsigned home_base(Obj p) {const unsigned h=word(p,0xE2);return base_roster::base(h)?h:word(p,0xE4);}
 static unsigned candidate_logs;
 struct SearchCount {int tokens=0,cost=0,paper=0;unsigned listed=0,allowed=0,issued=0;bool built=false;};
 static SearchCount search_pass(auto_commands_policy::SearchWidgets shown,const std::vector<unsigned short> &officers,
@@ -1005,14 +1006,14 @@ static std::wstring person_name(Obj p) {
 static Obj base_object(unsigned id);
 static std::wstring base_name(unsigned id);
 static Obj base_object(unsigned id) {
-    Obj root=world();if(!root || id<1 || id>0x3D)return nullptr;
+    Obj root=world();if(!root || !base_roster::base(id))return nullptr;
     Obj b=fn<Obj(__fastcall *)(Obj,unsigned)>(GA(GA_32E3B0))(root,id);
     if(!valid(b))return nullptr;
     return id>51 || word(b,0x4E)==id?b:nullptr;   // gates (0x34..0x3D): the object 32E3B0 returns for the id
 }
 static std::wstring base_name(unsigned id) {
     Obj b=base_object(id);std::wstring name;
-    if(b && id<=51) {
+    if(b && base_roster::city(id)) {
         const unsigned hex=fn<unsigned short(__fastcall *)(Obj)>(GA(GA_22F190))(b);
         Obj tile=hex<48400?table(0xE270,hex,48399):nullptr;
         const unsigned area=valid(tile)?word(tile,0x12):0;
@@ -1024,14 +1025,14 @@ static std::wstring base_name(unsigned id) {
 // Bases of the force for the lists: the owned cities, and every base (성 or 관문) an officer of the force belongs to or stands in
 // (local441 log: officers in gates 53..55 kept searching with 「제외 도시」 all chosen - the city owner test 22E3E0 does not take gates).
 static std::vector<unsigned> owned_bases(unsigned force) {
-    bool has[0x3E]={};
-    for(unsigned id=1;id<=51;++id)if(Obj b=base_object(id))if(city_of_force(b,force))has[id]=true;
+    bool has[base_roster::kSlots]={};
+    for(unsigned id=1;id<=base_roster::last_city();++id)if(Obj b=base_roster::city(id)?base_object(id):nullptr)if(city_of_force(b,force))has[id]=true;
     for(unsigned id=1;id<=6000;++id) {
         Obj p=table(0x158,id,6000);
         if(!valid(p) || fn<unsigned(__fastcall *)(Obj)>(GA(GA_22E870))(p)!=force)continue;
-        for(unsigned at:{0xE2u,0xE4u}){const unsigned b=word(p,at);if(b>=1 && b<=0x3D && base_object(b))has[b]=true;}
+        for(unsigned at:{0xE2u,0xE4u}){const unsigned b=word(p,at);if(base_roster::base(b) && base_object(b))has[b]=true;}
     }
-    std::vector<unsigned> out;for(unsigned id=1;id<=0x3D;++id)if(has[id])out.push_back(id);
+    std::vector<unsigned> out;for(unsigned id=1;id<base_roster::kSlots;++id)if(has[id])out.push_back(id);
     return out;
 }
 static std::wstring trait_name(unsigned t) {
@@ -1120,10 +1121,10 @@ static void panel_list(int list) {
             Row r;r.id=b;const std::wstring who=g?person_name(table(0x158,g,6000)):std::wstring();
             // local468 (v7 v-e 군단): the base's corps slot City +0x30 (native_ai_trace base_corps), its order W+0xE0D0[slot] +0x11
             std::wstring corps=L"—";
-            if(Obj city=b<=61?fn<Obj(__fastcall *)(Obj,unsigned)>(GA(GA_32E3B0))(root,b):nullptr)
+            if(Obj city=base_roster::base(b)?fn<Obj(__fastcall *)(Obj,unsigned)>(GA(GA_32E3B0))(root,b):nullptr)
                 if(*reinterpret_cast<unsigned short *>(city+0x4E)==b && city[0x30]<52)
                     if(Obj d=pointer(root,0xE0D0+city[0x30]*8))if(d[0x11]>=1 && d[0x11]<=9)corps=L"제"+std::to_wstring(d[0x11])+L"군단";
-            r.cells={base_name(b),b<=51?L"성":L"관문",who.empty()?std::wstring(L"—"):who,std::to_wstring(members[b<256?b:0])+L"명",corps};
+            r.cells={base_name(b),base_roster::city(b)?L"성":L"관문",who.empty()?std::wstring(L"—"):who,std::to_wstring(members[b<256?b:0])+L"명",corps};
             rows.push_back(std::move(r));
         }
     }

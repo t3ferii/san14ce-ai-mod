@@ -22,7 +22,7 @@ gen = (ROOT / 'tools/gen_installer_catalog.py').read_text(encoding='utf-8')
 m = re.search(r'LIVE_KEYS = \{([^}]*)\}', gen, re.S)
 gen_keys = set(re.findall(r"'([a-z_]+\.[a-z0-9_]+)'", m.group(1))) if m else set()
 hdr = (ROOT / 'src/settings_live.h').read_text(encoding='utf-8')
-rows = re.findall(r'\{L"([a-z_]+)",L"([a-z0-9_]+)",&ModFeatures::([a-z0-9_]+),(\d),(?:nullptr|"[a-z0-9_]+")(?:,&also_[a-z_]+)?\}', hdr)
+rows = re.findall(r'\{L"([a-z_]+)",L"([a-z0-9_]+)",&ModFeatures::([a-z0-9_]+),(\d),(?:nullptr|"[a-z0-9_]+")(?:,(?:&also_[a-z_]+|nullptr))?(?:,&ModFeatures::[a-z0-9_]+)?\}', hdr)
 hdr_keys = {s + '.' + k for s, k, _, _ in rows}
 for s, k, f, _ in rows:
     if FIELD_ALIAS.get(s + '.' + k, k) != f:
@@ -114,7 +114,7 @@ _load = re.sub(r'//[^\n]*', '', _load[:_load.index('\n}')])
 _follows = dict(re.findall(r'\bf\.(\w+) = (?:on && )?f\.(\w+);', _load))
 _follows.update((c, 'performance') for c in re.findall(r'\bf\.(\w+) = fast;', _load))   # fast = f.performance: the lag-removal switch
 _also = {n: set(re.findall(r'd\.(\w+)=s\.\w+', b)) for n, b in re.findall(r'inline void (also_\w+)\(ModFeatures &d,const ModFeatures &s\) \{(.*?)\n?\}', hdr, re.S)}
-_field_also = dict(re.findall(r'&ModFeatures::([a-z0-9_]+),\d,(?:nullptr|"[a-z0-9_]+")(?:,&(also_[a-z_]+))?\}', hdr))
+_field_also = dict(re.findall(r'&ModFeatures::([a-z0-9_]+),\d,(?:nullptr|"[a-z0-9_]+")(?:,(?:&(also_[a-z_]+)|nullptr))?(?:,&ModFeatures::[a-z0-9_]+)?\}', hdr))
 # Read by hand: the child needs no copy, or the gap is known.
 FOLD_READ = {
     'scenery_skip': 'the field is read at the start only; its hooks ask scenery_collect_live, which the briefing package sets from its topic list',
@@ -162,6 +162,7 @@ JOURNALED = {'call_prepare', 'prepare_link', 'patch_pointer', 'prepare_bytes', '
 # Hook map owners of a row whose owner names differ from the row name.
 ROW_OWNERS = {'auto_commands': ['auto_buttons'], 'face_keep': ['face_keep', 'face_keep_portrait'], 'ccz_combat': ['ccz_bridge']}
 HAND_READ = {'route_display': ('src/native_route_display.inl', 'call_prepare(l,site,relay) || !call_publish(l)'),
+             'encircle': ('src/native_encircle.inl', 'bool install() {log_event('),   # encircle1218: no hook, only Host extension entries
              'ambush': ('src/native_ambush.inl', 'static bool usable() {return mod_features.ambush && shared;}'),   # bridge row: no game write
              'strategy_chain': ('src/native_progress.inl', 'static bool install() {'),   # owner 'progress' in the hook map
              'tactic_priority': ('src/native_tactic_priority.inl', 'layout_client::')}
@@ -228,7 +229,7 @@ if hook_map is not None:
 # through the Present overlay installs the overlay itself at start; before, only CCZ / terrain / the briefing did, so without
 # SAN14_CCZ.dll the route labels never showed.
 _table = (ROOT / 'src/module_table_convenience.inl').read_text(encoding='utf-8')
-for _row in ('route_display', 'auto_commands'):
+for _row in ('route_display', 'auto_commands', 'encircle'):
     _m = re.search(r'\{"%s",0,.*\n' % _row, _table)
     if not _m or 'unified_overlay::install()' not in _m.group(0):
         fail.append('%s: install row must call unified_overlay::install() (labels/input without SAN14_CCZ.dll)' % _row)

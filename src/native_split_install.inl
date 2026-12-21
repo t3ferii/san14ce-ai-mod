@@ -314,7 +314,7 @@ static void split_feature_guards() {
     if(f.diplomacy_counterturn && !diplomacy_intel_guards_match()) {
         split_disable(f.diplomacy_counterturn,25);
     }
-    if(f.advisor_briefing && !advisor_briefing_stage::guards_match())split_disable(f.advisor_briefing,26);
+    if(f.advisor_briefing && !advisor_briefing_stage::guards_match()){split_disable(f.advisor_briefing,26);split_disable(f.recruit,8);}   // 등용 조언 is its child
     if(f.terrain_edit && terrain_edit_stage::guards(terrain_edit_parts::kBytes))split_disable(f.terrain_edit,27);
     if(f.ccz_sprites
 #ifdef SPLIT_MODULE_FIXTURE
@@ -481,7 +481,7 @@ static bool split_prepare() {
     if(split_fixture_disabled&1)mod_features.ccz_sprites=false;
     if(split_fixture_disabled&2)mod_features.merit=false;
     if(split_fixture_disabled&4)mod_features.convenience=false;
-    if(split_fixture_disabled&8)mod_features.advisor_briefing=true; // fixture-only independent HUD owner case
+    if(split_fixture_disabled&8)mod_features.advisor_briefing=mod_features.recruit=true; // fixture-only independent HUD owner case
     if(split_fixture_disabled&16)mod_features.ccz_sprites=true; // fixture-only shared dialog owner case
 #endif
 #endif
@@ -965,6 +965,7 @@ static void split_ai_trace_install() {
 #include <memory>
 #include "package_entry.h"   // s56a: relay entries for Layout whitelist slots (core.runtime layout_entry)
 #include "advisor_overlay_bridge.h"   // s63c: core.runtime bridge_cell (the overlay sets it, the report reads it)
+#include "recruit_advice_bridge.h"   // hireadv1218: core.runtime bridge_cell (SAN14F_personnel.dll)
 #include "hire_title_bridge.h"   // hire1217: core.runtime bridge_cell (SAN14F_hire.dll sets it, the title row reads it)
 #include "advisor_ambush_bridge.h"   // s62c: core.runtime bridge_cell (ambush sets it, the briefing reads it)
 #include "person_list_tables.h"   // s57: core.runtime bridge_cell (traits9 sets it, the officer filter reads it)
@@ -1019,6 +1020,8 @@ static void **__cdecl bridge_cell(const char *name) {
     if(!strcmp(name,"building_destruction.ticket_ready"))return reinterpret_cast<void **>(&building_destruction::ticket_ready);
     if(!strcmp(name,"trait_hover.yield"))return reinterpret_cast<void **>(&trait_hover_yield);
     if(!strcmp(name,"collab.yield"))return reinterpret_cast<void **>(&modpack_yield_collab);
+    if(!strcmp(name,"recruit_advice.frame"))return reinterpret_cast<void **>(&recruit_advice_bridge::frame);   // hireadv1218 (SAN14F_personnel.dll): 등용 조언
+    if(!strcmp(name,"advisor_overlay.companion"))return (void **)&recruit_advice_bridge::companion;
     if(!strcmp(name,"hire.title"))return (void **)&hire_title_bridge::window;   // hire1217 (SAN14F_hire.dll)
     if(!strcmp(name,"scenery_collect_live"))return reinterpret_cast<void **>(const_cast<LONG *>(&scenery_collect_live));
     return nullptr;
@@ -1097,6 +1100,21 @@ static void take(const San14HostApiV1 *api) {
     if(ext_taken || ext_refused)log_event("svc_ext",ext_taken,ext_refused,0); \
     for(unsigned i=0;i<taken.overlay;++i)log_event("overlay_sub",core_ext::overlay_slot[i]->order,core_ext::overlay_slot[i]->gate_order,0); \
     package_runtime::take(host_services::host());} while(0)
+#endif
+#if defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)   // as its caller, the advisor_briefing row
+static int split_layout_unhook(int);static int split_layout_rehook(int);
+// 등용 조언 goes with the report also when the report's own row is refused after the core steps are in (hireadv1218-20): its hooks are taken
+// out through their journal row as the mod window does it.
+[[maybe_unused]] static void split_recruit_follows() {
+    if(!mod_features.recruit || mod_features.advisor_briefing)return;
+    split_disable(mod_features.recruit,8);
+    unsigned char &st=split_core_state[kCoreRecruit];bool ok=true;
+    if(st==1) {
+        ok=patch_journal::replay(kSplitCoreRow+kCoreRecruit,false,&split_layout_unhook,&split_layout_rehook).ok;
+        if(ok)st=2;
+    }
+    log_event("recruit_follows_report",st,ok?1u:0u,0);
+}
 #endif
 #include "module_table_convenience.inl"
 // 2026-11-18 (ic_gate.h): rows whose patch sites lie inside the integrated patch IC's start-up check ranges
@@ -1226,6 +1244,7 @@ static const SplitLiveRow kSplitLiveRows[]={
     {"stat_exp",nullptr,nullptr,nullptr,nullptr,nullptr,false,nullptr},
     {"dispatch_days",nullptr,nullptr,nullptr,nullptr,nullptr,false,nullptr},
     {"route_display",nullptr,"fast_menu",nullptr,&split_live_overlay,nullptr,false,nullptr},
+    {"encircle",nullptr,"fast_menu",nullptr,&split_live_overlay,nullptr,false,nullptr},
     {"lord_change",nullptr,"fast_menu",nullptr,nullptr,nullptr,false,nullptr},
     {"officer_filter",nullptr,nullptr,nullptr,nullptr,nullptr,false,nullptr},
     {"region_officers",nullptr,nullptr,nullptr,nullptr,nullptr,false,nullptr},

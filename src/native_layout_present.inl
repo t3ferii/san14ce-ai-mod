@@ -56,6 +56,7 @@ static const LONG kPresentRetries=8;
 static const ULONGLONG kPresentRetryMs=2000;
 static volatile LONG present_retries;
 static ULONGLONG present_retry_at;
+static const unsigned kNoSwapChain=5;   // retry stage: the game has no swap chain yet (a slow start, not a failure)
 #ifdef LAYOUT_FIXTURE
 static int fixture_present_fail;   // fixture seam: >0 = the next probes fail transiently
 #endif
@@ -70,8 +71,10 @@ static void **fixture_table,**fixture_table1;
 // Not created yet (title still loading) = transient failure, re-armed by present_retry_tick like the old probe failures.
 static void present_transient_failure(unsigned stage) {
     LONG n=InterlockedIncrement(&present_retries);
-    emit("layout_present_retry",stage,static_cast<unsigned>(n),0);
-    if(n>kPresentRetries)return;   // bounded: stays attempted (permanent)
+    if(n==30)fail_note::add("layout_present","not_connected stage=%u tries=30",stage);   // a minute or more without the game's swap chain
+    if(n==kPresentRetries+1 && stage!=kNoSwapChain)fail_note::add("layout_present","gave_up stage=%u",stage);
+    if(n<=kPresentRetries+1)emit("layout_present_retry",stage,static_cast<unsigned>(n),0);
+    if(n>kPresentRetries && stage!=kNoSwapChain)return;   // bounded: stays attempted (permanent). Waiting for the game's swap chain never gives up
     present_retry_at=GetTickCount64()+kPresentRetryMs;
     InterlockedExchange(&present_attempted,0);
 }
@@ -89,7 +92,7 @@ static void install_present_once() {
     if(fixture_table) {install_present_tables(fixture_table,fixture_table1);return;}
 #endif
     IDXGISwapChain *chain=game_swap_chain();
-    if(!chain) {present_transient_failure(5);return;}   // 5 = the game has no swap chain yet
+    if(!chain) {present_transient_failure(kNoSwapChain);return;}
     auto table=*reinterpret_cast<void ***>(chain);
     IDXGISwapChain1 *extended=nullptr;
     void **extra=nullptr;
@@ -106,9 +109,13 @@ static void present_retry_tick() {
     if(GetTickCount64()<present_retry_at)return;
     install_present_once();
 }
+static void observe_now();   // native_layout_ui.inl
 static int api_overlay_subscribe(void (*draw)(void *,void *),void *ctx) {
     int index=subscribe(overlay_subs,&overlay_count,reinterpret_cast<void *>(draw),ctx);
-    if(index>=0)install_present_once();
+    if(index>=0) {
+        install_present_once();
+        observe_now();   // report1220-3: the built event drives the retry. Until v18.8 only diagnostic builds had it registered
+    }
     return index;
 }
 // ---- window procedure ----

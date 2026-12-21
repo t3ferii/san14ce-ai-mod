@@ -11,6 +11,8 @@ launch. Then narrow with --event / --grep.
   python -B -X utf8 tools/log_summary.py --grep "army=54 " --log combat
   python -B -X utf8 tools/log_summary.py --session -2         # the launch before
   python -B -X utf8 tools/log_summary.py --shadow --log tactics  # local346 original-vs-mod cost, force gaps
+  python -B -X utf8 tools/log_summary.py --bases             # new castles / gates / areas over a whole demo game
+  python -B -X utf8 tools/log_summary.py --audit             # an edited scenario: who points at whom, at the start and every 순
   python -B -X utf8 tools/log_summary.py --selftest
 
 Line format: "YYYY-MM-DD HH:MM:SS day=N thread=T event army=A value=V hex=H".
@@ -224,6 +226,162 @@ def shadow(lines: list[str]) -> list[str]:
     return out or ["  (no shadow lines: [progress_native] profile=1 on a diagnostic build?)"]
 
 
+BAD_KINDS = {1: "a new base is gone", 2: "lookup by number fails", 3: "no 3D model", 4: "no name label", 5: "owner of the building and of the corps differ",
+             6: "no cell carries its number", 7: "a new city has no area", 8: "its own number changed", 9: "durability", 10: "troops out of range",
+             11: "its corps is gone", 12: "its centre cell lost the number"}
+
+
+def bases(lines) -> list[str]:
+    """baseid-52: the daily watch of the scenario editor (native_base_create.inl, namespace watch), one launch, any iterable of lines."""
+    def day_now(m):
+        return int(m.group(2))
+    changes, lands, goals, stands, still, months, state = [], [], collections.Counter(), collections.Counter(), [], [], {}
+    bad: dict[tuple[int, int], list] = {}
+    other: collections.Counter = collections.Counter()
+    for l in lines:
+        if " scenario_editor_" not in l and " exception_" not in l:
+            continue
+        m = LINE.match(l)
+        if not m:
+            continue
+        e, a, v = m.group(4), int(m.group(5) or 0) & 0xFFFFFFFF, int(m.group(6) or 0) & 0xFFFFFFFF
+        if e.startswith("exception_") and e != "exception_diagnostic_ready":
+            other[e] += 1
+        if e in ("scenario_editor_late_write", "scenario_editor_effect_broken", "scenario_editor_far_label", "scenario_editor_model_none", "scenario_editor_base_wide_failed",
+                 "scenario_editor_watch_off"):
+            other[e] += 1
+        if not e.startswith("scenario_editor_watch_"):
+            continue
+        k = e[22:]
+        if k == "owner":
+            changes.append((day_now(m), a & 255, a >> 8 & 255, a >> 16 & 255, v))
+        elif k == "land":
+            lands.append((day_now(m), a & 0xFFFF, a >> 16 & 255, a >> 24, v))
+        elif k == "goal":
+            goals[a & 255, a >> 16] += 1
+        elif k == "at":
+            stands[a & 255, a >> 8 & 255 == a >> 16 & 255] += 1
+        elif k == "still":
+            still.append((day_now(m), a & 255, a >> 8 & 255, a >> 16, v & 0xFFFF, v >> 16))
+        elif k == "base":
+            state[a & 255] = (day_now(m), a >> 8 & 255, a >> 16 & 255, (a >> 24) * 100, v)
+        elif k == "month":
+            months.append((day_now(m), a & 255, a >> 8 & 0xFFF, a >> 20, v & 255, v >> 8))
+        elif k == "bad":
+            bad.setdefault((a & 255, a >> 8 & 255), []).append((day_now(m), a >> 16, v))
+    if not months:
+        return ["  (no scenario_editor_watch lines: local667 or later, diagnostic build, a game whose days passed)"]
+    out = [f"  {day_text(months[0][0])} -> {day_text(months[-1][0])}, {len(months)} months; new bases {months[-1][4]}, new areas {months[-1][5]}"]
+    out.append("  forces / troops / troops still 40 days, by year: " + ", ".join(f"{day_text(d)[:-2]} {f}/{t}/{s}" for d, f, t, s, _, _ in months[::12][:40]))
+    out.append("  WRONG: " + ("none" if not bad and not other else ""))
+    for (kind, n), rows in sorted(bad.items()):
+        out.append(f"    base {n}: {BAD_KINDS.get(kind, kind)} x{len(rows)}, first {day_text(rows[0][0])} detail {rows[0][1]:#x} value {rows[0][2]}")
+    for e, c in other.most_common():
+        out.append(f"    {e} x{c}")
+    start = {n for _, n, old, _, _ in changes if old == 255}
+    moved = [c for c in changes if c[2] != 255]
+    out.append(f"  bases at the start {len(start)}; changes of owner {len(moved)}, of them new bases {sum(c[1] > 61 for c in moved)}")
+    out += [f"    {day_text(d)} base {n}: force {o} -> {f}, troops {t}" for d, n, o, f, t in moved if n > 61][:60]
+    for n, (d, f, people, wall, troops) in sorted(state.items()):
+        out.append(f"  base {n} ({day_text(d)}): force {f}, troops {troops}, officers {people}, durability {wall}; marches to it {goals[n, 0]}, own troops at it {stands[n, True]}, others {stands[n, False]}")
+    late = [x for x in lands if x[2] != 255]
+    out.append(f"  new areas: changes of city or owner {len(late)}; marches to one {sum(c for (n, a), c in goals.items() if a)}")
+    out.append(f"  troops stuck on the way to a new place: {len(still)}")
+    out += [f"    {day_text(d)} troop {t} of force {f} to base {n}: {days} days at cell {cell}" for d, n, f, days, t, cell in still[:20]]
+    return out
+
+
+AUDIT_HEADER = ROOT / "src" / "scenario_editor_audit.h"
+# What the original does by itself: 군웅할거 without an edit, one year in the headless engine (2026-12-19). rule -> (new, still there after 30 days) of that year.
+AUDIT_NORMAL = {0: (13, 11), 1: (1, 0), 5: (4, 5), 12: (21, 0), 19: (1, 0), 28: (3, 1), 30: (8, 3), 33: (1, 1)}
+AUDIT_TRIBES = range(46, 51)  # 46-50 and the bandits stand still for months in the original too
+
+
+def audit_names() -> list[str]:
+    m = re.search(r"\*n\[Rules\]=\{(.*?)\};", AUDIT_HEADER.read_text(encoding="utf-8"), re.S) if AUDIT_HEADER.exists() else None
+    return re.findall(r'"([^"]*)"', m.group(1)) if m else []
+
+
+def audit(lines) -> list[str]:
+    """baseid-96: sedit::audit::Follow's lines (scenario_editor_audit.h) of one launch; a game runs from one scenario_editor_audit_start to the next."""
+    games: list[dict] = []
+    other: collections.Counter = collections.Counter()
+    for l in lines:
+        m = LINE.match(l)
+        if not m:
+            continue
+        d, e, a, v = int(m.group(2)), m.group(4), int(m.group(5) or 0) & 0xFFFFFFFF, int(m.group(6) or 0) & 0xFFFFFFFF
+        if (e.startswith("exception_") and e != "exception_diagnostic_ready") or e in ("scenario_editor_late_write", "scenario_editor_watch_off", "scenario_editor_watch_bad"):
+            other[e] += 1
+        if not e.startswith("scenario_editor_audit_"):
+            continue
+        k = e[22:]
+        if not games or k == "start":
+            games.append({"ms": None, "hits": [], "months": [], "force": {}, "idle": [], "start": (a, v) if k == "start" else None, "last": d, "first": d, "people": [], "goods": [], "food": []})
+        g = games[-1]
+        g["last"] = d
+        if k == "hit":
+            g["hits"].append((d, a & 63, a >> 6 & 3, a >> 8, v))
+        elif k == "ms":
+            g["ms"] = a
+        elif k == "month":
+            g["months"].append((d, a & 255, a >> 8 & 255, a >> 16, v & 0xFFFF, v >> 16))
+        elif k == "people":
+            g["people"].append((a & 0xFFFF, a >> 16, v))
+        elif k == "goods":
+            g["goods"].append((a, v))
+        elif k == "food":
+            g["food"].append(a * 100)
+        elif k == "force":
+            g["force"].setdefault(a & 255, []).append((d, a >> 8 & 255, a >> 16, v & 0xFFFF, v >> 16))
+        elif k == "idle":
+            g["idle"].append((d, a & 255, a >> 8, v))
+    if not games:
+        return ["  (no scenario_editor_audit lines: local678 or later, diagnostic build, an edited scenario whose days passed)"]
+    names = audit_names()
+    out = []
+    for g in games:
+        days = g["last"] - g["first"]
+        out.append(f"  {day_text(g['first'])} -> {day_text(g['last'])} ({days // 30} months), scenario {g['start'][1] if g['start'] else '?'}, edits {g['start'][0] if g['start'] else '?'}, first look {g['ms']} ms")
+        wrong, usual = [], []
+        for r in sorted({h[1] for h in g["hits"]}):
+            rows = [h for h in g["hits"] if h[1] == r]
+            n = [sum(h[2] == p for h in rows) for p in range(3)]
+            rate = max(days, 90) / 360
+            fine = r in AUDIT_NORMAL and not n[0] and n[1] <= 3 * max(1, AUDIT_NORMAL[r][0] * rate) and n[2] <= 3 * max(1, AUDIT_NORMAL[r][1] * rate)
+            label = names[r] if r < len(names) else "?"
+            first = ", ".join(f"{day_text(d)} #{i}:{v:#x}{'*' if p == 2 else ''}" for d, _, p, i, v in rows[:8])
+            (usual if fine else wrong).append(f"    rule {r} {label}: at start {n[0]}, new {n[1]}, still after 30 days {n[2]} | {first}")
+        idle = [x for x in g["idle"] if x[1] not in AUDIT_TRIBES]
+        out.append("  WRONG: " + ("none" if not wrong and not idle else f"{len(wrong)} rules, {len(idle)} idle forces"))
+        out += wrong + [f"    force {f} did nothing for {n} months at {day_text(d)} (officers {p})" for d, f, n, p in idle]
+        out.append("  as in the original: " + ("none" if not usual else ""))
+        out += usual
+        if g["months"]:
+            a, b = g["months"][0], g["months"][-1]
+            p, q = (g["people"] or [(0, 0, 0)])[0], (g["people"] or [(0, 0, 0)])[-1]
+            s, e = (g["goods"] or [(0, 0)])[0], (g["goods"] or [(0, 0)])[-1]
+            out.append(f"  world: forces {a[1]}->{b[1]}, bases {a[2]}->{b[2]}, troops on the map {a[3]}->{b[3]}, serving {a[4]}->{b[4]}, free {a[5]}->{b[5]}, captive {p[0]}->{q[0]}, dead {p[1]}->{q[1]}")
+            out.append(f"         soldiers {s[0]}->{e[0]}, gold {s[1]}->{e[1]}, food {(g['food'] or [0])[0]}->{(g['food'] or [0])[-1]}")
+        quiet = [f for f, rows in sorted(g["force"].items()) if f not in AUDIT_TRIBES and len(rows) >= 4 and not any(r[2] for r in rows)]
+        out.append("  forces without a unit on the map at any month's start (3 months or more): " + (", ".join(map(str, quiet)) or "none"))
+    if other:
+        out.append("  other: " + ", ".join(f"{e} x{c}" for e, c in other.most_common()))
+    return out
+
+
+def last_launch(path: Path) -> list[str]:
+    """Only the editor's and exception lines since the last launch: a whole demo game writes a log of hundreds of MB."""
+    keep: list[str] = []
+    with path.open(encoding="utf-8", errors="replace") as f:
+        for l in f:
+            if any(f" {e} " in l for e in START_EVENTS):
+                keep = []
+            elif " scenario_editor_" in l or " exception_" in l:
+                keep.append(l)
+    return keep
+
+
 def selftest() -> int:
     fake = [
         "2026-11-19 23:20:51 day=-1 thread=1 exception_diagnostic_ready army=0 value=0 hex=0",
@@ -264,6 +422,18 @@ def selftest() -> int:
     assert "median original 9.00 ns vs kernel 7.00 ns per call (kernel faster in 2/3)" in t, t
     assert "original 3000 ns vs kernel 500 ns" in t, t
     assert "208.10.1: 2, 0.00, 0.00, 1/0.5/0.5" in t and "208.10.11: 1, 0.00, 0.00, 0/0.0/0.0" in t, t
+    w = "2026-12-18 20:00:00 day=%d thread=1 scenario_editor_watch_%s army=%d value=%d hex=0"
+    t = "\n".join(bases([w % (68400, "owner", 62 | 255 << 8 | 3 << 16, 3000), w % (68400, "month", 20 | 35 << 8 | 2 << 20, 6 | 9 << 8), w % (68400, "base", 62 | 3 << 8 | 1 << 16 | 50 << 24, 3000),
+                         w % (68500, "goal", 62 | 4 << 8, 17), w % (68510, "owner", 62 | 3 << 8 | 4 << 16, 900), w % (68520, "bad", 4 | 62 << 8, 0), w % (68540, "still", 62 | 4 << 8 | 41 << 16, 17 | 300 << 16)]))
+    assert "new bases 6, new areas 9" in t and "190.4.21 base 62: force 3 -> 4, troops 900" in t and "base 62: no name label x1" in t, t
+    assert "durability 5000; marches to it 1" in t and "troop 17 of force 4 to base 62: 41 days at cell 300" in t, t
+    w = "2026-12-19 20:00:00 day=%d thread=1 scenario_editor_audit_%s army=%d value=%d hex=0"
+    t = "\n".join(audit([w % (69990, "start", 12, 3), w % (69990, "hit", 26 | 7 << 8, 9), w % (69990, "month", 25 | 43 << 8, 600 | 30 << 16), w % (69990, "people", 2 | 100 << 16, 600), w % (69990, "ms", 4, 0),
+                         w % (70020, "hit", 5 | 1 << 6 | 52 << 8, 3), w % (70050, "hit", 8 | 1 << 6 | 77 << 8, 1), w % (70080, "hit", 8 | 2 << 6 | 77 << 8, 1), w % (70080, "idle", 3 | 2 << 8, 9),
+                         w % (70080, "idle", 46 | 2 << 8, 9), w % (70080, "month", 24 | 44 << 8 | 5 << 16, 601)]))
+    assert "WRONG: 2 rules, 1 idle forces" in t and "rule 8 " in t and "still after 30 days 1" in t and "force 3 did nothing for 2 months" in t and "force 46" not in t, t
+    assert "forces 25->24, bases 43->44" in t and t.index("rule 5 ") > t.index("as in the original"), t
+    assert len(audit_names()) == 35, audit_names()
     print("log_summary selftest ok")
     return 0
 
@@ -279,11 +449,23 @@ def main(argv: list[str]) -> int:
     ap.add_argument("--top", type=int, default=15)
     ap.add_argument("--dir", type=Path, help="folder holding the logs (default: game folder)")
     ap.add_argument("--shadow", action="store_true", help="local346 one-run cost report (tactics log)")
+    ap.add_argument("--bases", action="store_true", help="new castles, gates, towns and ports over the last launch (baseid-52, tactics log)")
+    ap.add_argument("--audit", action="store_true", help="edited scenario: wrong references and idle forces over the last launch (baseid-96, tactics log)")
     ap.add_argument("--selftest", action="store_true")
     a = ap.parse_args(argv)
     if a.selftest:
         return selftest()
     base = a.dir or game_dir()
+    if a.bases:
+        path = base / (LOGS["tactics"].replace(".log", ".old.log") if a.old else LOGS["tactics"])
+        print(f"## {path.name}: new bases and areas, last launch")
+        print("\n".join(bases(last_launch(path))))
+        return 0
+    if a.audit:
+        path = base / (LOGS["tactics"].replace(".log", ".old.log") if a.old else LOGS["tactics"])
+        print(f"## {path.name}: audit of the edited scenario, last launch")
+        print("\n".join(audit(last_launch(path))))
+        return 0
     names = ["tactics", "combat"] if a.log == "both" else [a.log]
     cut_times: list[str] = []
     tpath = base / (LOGS["tactics"].replace(".log", ".old.log") if a.old else LOGS["tactics"])

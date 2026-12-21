@@ -35,7 +35,8 @@
   "tools/build_path_count_fixture.ps1",
   "installer/InstallerGui.cs",
   "distribution/FeatureSelect.ps1",
-  "FeatureSelect.ps1"
+  "FeatureSelect.ps1",
+  "src/base_roster.h"
  ],
  "tests": [
   "path-count"

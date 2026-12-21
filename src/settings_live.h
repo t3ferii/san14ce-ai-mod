@@ -25,7 +25,8 @@ namespace settings_live {
 // also (compat1211-24): copies the fields that ride with the key (its derived values, numbers and children: duel_relay_join,
 // band_troops, path_alt ...) from a fresh parse; they follow while the key is on, also when only a number changed.
 struct Key {const wchar_t *section,*key;bool ModFeatures::*field;unsigned char records;const char *row;
-            void (*also)(ModFeatures &,const ModFeatures &);};
+            void (*also)(ModFeatures &,const ModFeatures &);
+            bool ModFeatures::*parent=nullptr;};   // hireadv1218-20: a live child of another live key listed before it: never on without it
 // Riding fields (compat1211-24): derived values and children copied from a fresh parse with their key.
 inline void also_duel(ModFeatures &d,const ModFeatures &s) {d.duel_relay_gap=s.duel_relay_gap;d.duel_relay_join=s.duel_relay_join;d.duel_relay_cam=s.duel_relay_cam;}
 inline void also_drag(ModFeatures &d,const ModFeatures &s) {d.drag_learn_multi=s.drag_learn_multi;}
@@ -84,6 +85,7 @@ inline const Key kLive[]={
     {L"officer_ui",L"stat_exp",&ModFeatures::stat_exp,0,"stat_exp"},
     {L"officer_ui",L"dispatch_days",&ModFeatures::dispatch_days,0,"dispatch_days"},
     {L"officer_ui",L"damage_preview",&ModFeatures::damage_preview,0,"damage_preview"},
+    {L"officer_ui",L"encircle_helper",&ModFeatures::encircle_helper,0,"encircle"},
     {L"officer_ui",L"route_display",&ModFeatures::route_display,0,"route_display"},
     {L"domestic",L"region_officers",&ModFeatures::region_officers,0,"region_officers"},
     {L"game_flow",L"occupy_fast",&ModFeatures::occupy_fast,0,"occupy_fast"},
@@ -112,7 +114,7 @@ inline const Key kLive[]={
     {L"groups",L"performance",&ModFeatures::performance,0,"performance",&also_performance},
     {L"domestic",L"region_officer_trait_text",&ModFeatures::region_officer_trait_text,0,"region_officers",&also_traits},
     // compat1211-24 core bundle (split_publish steps in their own journal rows; native_split_install.inl kCoreLiveRows)
-    {L"personnel",L"recruit",&ModFeatures::recruit,0,"recruit"},
+    {L"personnel",L"recruit",&ModFeatures::recruit,0,"recruit",nullptr,&ModFeatures::advisor_briefing},
     {L"personnel",L"recruit_ai",&ModFeatures::recruit_ai,0,"recruit_ai"},
     {L"personnel",L"awards",&ModFeatures::awards,0,"awards"},
     {L"personnel",L"awards_ai",&ModFeatures::awards_ai,0,"awards_ai",&also_awards_ai},
@@ -259,6 +261,9 @@ inline unsigned apply(LONG generation) {
     // 3. rows: hooks follow the switches; a row that cannot switch keeps every key of it as it was
     for(unsigned i=0;i<kLiveCount;++i) {
         const Key &k=kLive[i];
+        if(k.parent && next[i] && !(mod_features.*k.parent)) {   // its parent's row could not go in: the child stays out too
+            put(k,false);next[i]=false;++held;log_event("settings_live_parent_off",i,before[i]?1u:0u,gen);
+        }
         if(next[i]==before[i] || !rowed(k))continue;
         bool first=true;
         for(unsigned j=0;j<i;++j)if(kLive[j].row && !strcmp(kLive[j].row,k.row) && next[j]!=before[j]) {first=false;break;}

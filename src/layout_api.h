@@ -180,6 +180,10 @@ struct San14LayoutApiV1 {
     // Appended by refactor stage 4.7 (2026-12-14; size-gated, any thread). save_write_slot(): the target slot of Layout's early 3FA342
     // claim (compat1212-31; nullptr when not claimed), where Convenience stores merit_file_write.
     void **(*save_write_slot)();
+    // Appended by the new gates (baseid-29, user 2026-12-18 「그럼 관문 상한을 40개로 하자」; size-gated, any thread). hook_patch(handle,patch,len):
+    // the new bytes of a hook_bytes entry whose site holds the original now (REMOVED by unhook, or still PENDING). Nothing is written to the
+    // site; the next rehook writes them. 0 = taken, -1 = not a byte patch, another length, or the old bytes are in place.
+    int (*hook_patch)(int handle,const uint8_t *patch,uint32_t len);
 };
 // destroy() results: 0 destroyed now, 1 hidden and left to its owner layout (freed when the owner dies), -1 rejected (not created by us / outside an event).
 enum : int {LAYOUT_DESTROY_DONE=0,LAYOUT_DESTROY_DEFERRED=1,LAYOUT_DESTROY_REJECTED=-1};

@@ -30,6 +30,7 @@ static void legacy_closure(ModFeatures &f) {
     f.awards_horse=f.awards_ai && f.awards_horse;f.awards_v16=f.awards_ai && f.awards_v16;f.merit_bond16=f.merit && f.merit_bond16;
     f.briefing16=f.advisor_briefing && f.briefing16;f.expert_ingame=f.battle_rules && f.expert_ingame;
     f.drag_learn_multi=f.drag_learn && f.drag_learn_multi;f.sprite_fallback=f.ccz_sprites && f.sprite_fallback;
+    f.recruit=f.advisor_briefing && f.recruit;   // 2026-12-18: 등용 조언 is the report's child (hireadv1218-5/20)
 }
 static std::set<std::string> off_set(const ModFeatures &f) {
     std::set<std::string> out;

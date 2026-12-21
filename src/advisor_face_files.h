@@ -270,6 +270,17 @@ inline void sprite_faces(const std::uint8_t *d,size_t n,std::vector<std::pair<un
         faces.emplace_back(v,u32(d+4+104*i+64));
     }
 }
+// Treasure pictures of the scenario editor (user 2026-12-19 baseid-85): 「sti_item%03d」, one whole 512 x 512 BC3 page each.
+inline void sprite_items(const std::uint8_t *d,size_t n,std::vector<std::pair<unsigned,unsigned>> &items) {
+    if(n<4)return;
+    const std::uint32_t count=u32(d);if(count>4096 || 4+104ull*count>n)return;
+    for(std::uint32_t i=0;i<count;++i) {
+        const char *name=reinterpret_cast<const char *>(d+4+104*i);unsigned v=0,k=8;if(std::memcmp(name,"sti_item",8))continue;
+        for(;k<12 && name[k]>='0' && name[k]<='9';++k)v=v*10+static_cast<unsigned>(name[k]-'0');
+        if(k==8 || name[k])continue;
+        items.emplace_back(v,u32(d+4+104*i+64));
+    }
+}
 // The IDRK head of an entry stored in a bank file: its total size (+8), ktid (+0x24) and type (+0x28).
 struct StoredHead {std::uint64_t total=0;std::uint32_t ktid=0,type=0;};
 inline bool stored_head(const std::uint8_t *d,size_t n,StoredHead &h) {
@@ -328,6 +339,35 @@ inline bool head_from_g1t(const std::uint8_t *g,size_t n,unsigned page,std::vect
             s.a+=t.a;s.ar+=t.ar;s.ag+=t.ag;s.ab+=t.ab;s.r+=t.r;s.g+=t.g;s.b+=t.b;
         }
         put_pixel(level1+(y*kSmall+x)*4,s,64);
+    }
+    return true;
+}
+// A whole 512 x 512 BC3 page in the two sizes of a head.
+inline bool page_from_g1t(const std::uint8_t *g,size_t n,unsigned page,std::vector<std::uint8_t> &pixels) {
+    if(n<0x14 || std::memcmp(g,"GT1G",4))return false;
+    const std::uint32_t table=u32(g+0xC),count=u32(g+0x10);
+    if(page>=count || table>n || 4ull*count>n-table)return false;
+    const size_t head=static_cast<size_t>(table)+u32(g+table+4*page),end=page+1<count?static_cast<size_t>(table)+u32(g+table+4*(page+1)):n;
+    constexpr size_t level0=512*512;
+    if(head>n || end>n || end<head || end-head<level0+4 || g[head+1]!=0x5b || (g[head+2]!=0x99))return false;
+    // one level, or all of them down to 1 x 1: the biggest comes first either way
+    const unsigned levels=g[head]>>4;size_t all=0;for(unsigned k=0,side=512;k<(levels?levels:1u);++k,side=side>1?side/2:1)all+=static_cast<size_t>((side+3)/4)*((side+3)/4)*16;
+    if(all>end-head)return false;
+    const std::uint8_t *data=g+end-all;std::vector<std::uint8_t> full(512*512*4);std::uint8_t px[16][4];
+    for(unsigned by=0;by<128;++by)for(unsigned bx=0;bx<128;++bx) {
+        bc3_block(data+(static_cast<size_t>(by)*128+bx)*16,px);
+        for(unsigned k=0;k<16;++k)std::memcpy(&full[((static_cast<size_t>(by)*4+k/4)*512+bx*4+k%4)*4],px[k],4);
+    }
+    pixels.assign(kPixelBytes,0);std::uint8_t *to=pixels.data();
+    for(const unsigned side:{kLarge,kSmall}) {
+        for(unsigned y=0;y<side;++y)for(unsigned x=0;x<side;++x,to+=4) {
+            Sums s;unsigned k=0;
+            for(unsigned v=y*512/side;v<(y+1)*512/side;++v)for(unsigned u=x*512/side;u<(x+1)*512/side;++u,++k) {
+                const std::uint8_t *p=&full[(static_cast<size_t>(v)*512+u)*4];
+                s.a+=p[3];s.ar+=p[0]*p[3];s.ag+=p[1]*p[3];s.ab+=p[2]*p[3];s.r+=p[0];s.g+=p[1];s.b+=p[2];
+            }
+            put_pixel(to,s,k);
+        }
     }
     return true;
 }

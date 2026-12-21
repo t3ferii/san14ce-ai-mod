@@ -6,6 +6,7 @@
 #include <tuple>
 #include <vector>
 #include "advisor_briefing.h"
+#include "advisor_skins.h"
 namespace briefing_overlay {
 using advisor_briefing_core::ReportChip;
 using advisor_briefing_core::ReportRow;
@@ -15,6 +16,8 @@ struct Model {std::wstring adviser=L"군사",title=L"열흘 보고",body,note;un
     // local228: kinds = the 구분 column is shown (report_kinds); detail_caption = "topic, day" after the detail title.
     bool report=false,kinds=false;unsigned selected=0;std::vector<std::wstring> tabs,facts,records;std::vector<ReportRow> rows;std::wstring detail_title,detail_caption,detail_body;
     int every_tab=-1;   // local232: the 전체 tab's index (-2 none); -1 = the last of several tabs, as before the 로그 tab came after it
+    unsigned skin=0;bool skins=false;   // 2026-12-18: the chosen background (advisor_skins.h) and its page, whose names are in cities (skins implies city_list)
+    bool estate=true;   // report1220-4: [부동산 개발] is offered (its switch is on); off = no button, its left neighbours close the gap
     bool log_view=false;};   // local235: the 로그 tab is open: no detail panel, the rows run to its bottom edge (rows_rect tall)
 // Every field, so that a field added to one of the structs does not compile until it is named here and in advisor_overlay_bridge.h.
 inline auto fields(const ReportChip &c) {const auto &[text,tone]=c;return std::tie(text,tone);}
@@ -24,8 +27,8 @@ inline auto fields(const ReportRow &r) {
 }
 inline auto fields(const Model &m) {
     const auto &[adviser,title,body,note,unread,page,pages,generation,tickets,offers,offer_kind,collecting,open,city_list,offer,advice,settings,names,cities,
-        report,kinds,selected,tabs,facts,records,rows,detail_title,detail_caption,detail_body,every_tab,log_view]=m;
+        report,kinds,selected,tabs,facts,records,rows,detail_title,detail_caption,detail_body,every_tab,skin,skins,estate,log_view]=m;
     return std::tie(adviser,title,body,note,unread,page,pages,generation,tickets,offers,offer_kind,collecting,open,city_list,offer,advice,settings,names,cities,
-        report,kinds,selected,tabs,facts,records,rows,detail_title,detail_caption,detail_body,every_tab,log_view);
+        report,kinds,selected,tabs,facts,records,rows,detail_title,detail_caption,detail_body,every_tab,skin,skins,estate,log_view);
 }
 }

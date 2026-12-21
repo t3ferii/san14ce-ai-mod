@@ -5,6 +5,7 @@
 #include <memory>
 #include <string>
 #include "native_ui_call_trace.inl"
+#include "recruit_advice_bridge.h"
 namespace unified_dialogs {
 // 2C1381 loads this native CDataSelectDlg change delegate before binding 0x514.
 // 13AEFA0 is unrelated data with a null first slot (2026-11-03 crash dump).
@@ -206,6 +207,7 @@ void *next_frame,*next_controls,*next_destroy;   // Layout manager chain (null: 
 void __fastcall frame(Obj object) { COST_SCOPE("unified_dialogs::frame"); COST_CRUMB("unified_dialogs_object",object);
     if(ui_call_trace::sample(ui_call_trace::DialogFrame,4))ui_call_trace::call(ui_call_trace::DialogFrame,GA(GA_2FD830),next_or<void(__fastcall *)(Obj)>(next_frame,GA(GA_2FD830)),object);
     else next_or<void(__fastcall *)(Obj)>(next_frame,GA(GA_2FD830))(object);
+    if(recruit_advice_bridge::frame && mod_features.recruit)recruit_advice_bridge::frame(object);   // 등용 조언 (SAN14F_personnel.dll): the windows of the recruit screen
     Dialog *owner=nullptr;
     for(auto &request:retained)if(auto r=dynamic_cast<Dialog *>(request.get()))
         if(!r->completed && r->object==object){owner=r;break;}

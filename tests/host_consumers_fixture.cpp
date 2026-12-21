@@ -31,6 +31,7 @@
 static void log_event(const char *event,unsigned a,unsigned b,unsigned c);   // scenario_editor_link.h writes to Convenience's log
 #include "../src/host_links.h"
 #include "../src/scenario_editor_link.h"
+#include "../src/base_roster.h"
 #include "../src/package_rows.h"
 #include "../src/package_entry.h"
 using namespace host;
@@ -280,6 +281,20 @@ int main() {
     }
     fresh(false);
     check(host_links::overlay_first()==0,"overlay.first, no Host (0)");
+
+    // ===== base.roster (baseid-10): the editor's table of new cities and gates =====
+#ifndef NO_RUNTIME_LOG
+    fresh(true);
+    check(!base_roster::extended() && base_roster::city(51) && base_roster::gate(61) && !base_roster::base(62),"base.roster, no editor: the original numbers");
+    {
+        static unsigned char kinds[256];static uint32_t last=61;static const San14BaseRosterV1 roster={sizeof(San14BaseRosterV1),kinds,&last};
+        broker().svc_provide("scenario_editor",SAN14_SVC_BASE_ROSTER,san14_base_roster_version,&roster,sizeof(roster));
+        check(!base_roster::extended() && !base_roster::base(62),"base.roster, a game without new bases");
+        kinds[62]=6;kinds[126]=5;last=126;
+        check(base_roster::extended() && base_roster::last()==126 && base_roster::gate(62) && base_roster::city(126) && !base_roster::base(127),"base.roster, the table changes with the game");
+    }
+    fresh(false);check(!base_roster::extended() && !base_roster::base(126),"base.roster, no Host");
+#endif
 
     // ===== core.module / core.runtime (stage 2 pilots, PACKAGE_RULES 1.6): the moved rows of the convenience table =====
     fresh(true);

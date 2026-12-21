@@ -64,7 +64,7 @@ int main() {
     all_permutations("domestic_tick",services::domestic_tick,{"awards","injury","domestic"},
         [](auto &l,const ModuleSubscription &s){return l.add(s.owner,services::DomesticTick{&note_city<1>,nullptr},yes,s.order);},"domestic-tick order");
     // overlay draw order
-    all_permutations("overlay",services::overlay,{"terrain_render","ccz_sprites","ccz_preview","advisor_briefing","delegate_panel"},
+    all_permutations("overlay",services::overlay,{"terrain_render","ccz_sprites","ccz_preview","advisor_briefing","advisor_companion","delegate_panel"},
         [](auto &l,const ModuleSubscription &s){return l.add(s.owner,services::OverlaySub{0,s.gate_order,nullptr,nullptr,nullptr,nullptr},yes,s.order);},"overlay draw order");
     // overlay entry gate order (probe order of the old short-circuit chain), independent of the registration order
     {
@@ -72,10 +72,10 @@ int main() {
         for(const auto &s:kSubscriptions)if(!strcmp(s.service,"overlay"))gate.push_back({s.gate_order,s.owner});
         std::sort(gate.begin(),gate.end());
         std::vector<std::string> owners;for(auto &g:gate)owners.push_back(g.second);
-        check(owners==std::vector<std::string>({"advisor_briefing","terrain_render","ccz_sprites","ccz_preview","delegate_panel"}),"overlay gate order");
+        check(owners==std::vector<std::string>({"advisor_briefing","advisor_companion","terrain_render","ccz_sprites","ccz_preview","delegate_panel"}),"overlay gate order");
     }
-    // ui-dialogs: the CCZ editor is the only user
-    all_permutations("ui_dialogs",services::ui_dialogs,{"ccz_sprites"},[](auto &l,const ModuleSubscription &s){return l.add(s.owner,nullptr,yes,s.order);},"ui-dialogs users");
+    // ui-dialogs: the CCZ editor, then the recruit windows' advice (hireadv1218)
+    all_permutations("ui_dialogs",services::ui_dialogs,{"ccz_sprites","advisor_companion"},[](auto &l,const ModuleSubscription &s){return l.add(s.owner,nullptr,yes,s.order);},"ui-dialogs users");
     // equal orders keep registration order; any() follows the live predicate; overflow is refused
     {
         services::Subscribers<services::MapTick,2> list;
@@ -88,8 +88,8 @@ int main() {
     }
     // the hash printed by svc_install matches the owner order
     unsigned expected_hash=kModuleHashSeed;
-    for(const char *owner:{"terrain_render","ccz_sprites","ccz_preview","advisor_briefing","delegate_panel"})expected_hash=module_name_hash(owner,expected_hash);
-    std::vector<unsigned> identity={0,1,2,3,4};
+    for(const char *owner:{"terrain_render","ccz_sprites","ccz_preview","advisor_briefing","advisor_companion","delegate_panel"})expected_hash=module_name_hash(owner,expected_hash);
+    std::vector<unsigned> identity={0,1,2,3,4,5};
     registered("overlay",services::overlay,identity,[](auto &l,const ModuleSubscription &s){return l.add(s.owner,services::OverlaySub{0,s.gate_order,nullptr,nullptr,nullptr,nullptr},yes,s.order);});
     check(services::overlay.order_hash()==expected_hash,"overlay svc_install hash");
     // core.* extension points (core_ext.h, 리팩토링 1.5단계 2026-12-14): entries that feature packages register on SAN14_Host.dll join the
@@ -212,17 +212,17 @@ int main() {
             host_rows.clear();for(auto &x:tk)host_rows.push_back({SAN14_EXT_CORE_MAP_TICK,&x});for(auto &x:io)host_rows.push_back({SAN14_EXT_CORE_OVERLAY,&x});
             fill();t=core_ext::take_all(&api);
             check(t.map_tick==3 && t.overlay==3 && t.refused==0,"the info package's four list entries, the personnel package's one and the duel package's one are taken");
-            unsigned h=kModuleHashSeed;for(const char *o:{"terrain_render","route_display","ccz_sprites","ccz_preview","duel_digits","advisor_briefing","army_label","delegate_panel"})h=module_name_hash(o,h);
+            unsigned h=kModuleHashSeed;for(const char *o:{"terrain_render","route_display","ccz_sprites","ccz_preview","duel_digits","advisor_briefing","advisor_companion","army_label","delegate_panel"})h=module_name_hash(o,h);
             check(services::overlay.order_hash()==h,"overlay svc_install hash as before the info package");
             h=kModuleHashSeed;for(const char *o:{"lord_change","governor_lead","army_label","route_display","panel_test","layout_preload"})h=module_name_hash(o,h);   // s65: +layout_preload
             check(services::map_tick.order_hash()==h,"map-tick svc_install hash as before the info package");
-            check(services::overlay.rows[1].fn.gate_order==services::kGateRoute && services::overlay.rows[6].fn.gate_order==services::kGateArmyLabel &&
-                  services::overlay.rows[1].order==services::kOverlayRoute && services::overlay.rows[6].order==services::kOverlayArmyLabel &&
+            check(services::overlay.rows[1].fn.gate_order==services::kGateRoute && services::overlay.rows[7].fn.gate_order==services::kGateArmyLabel &&
+                  services::overlay.rows[1].order==services::kOverlayRoute && services::overlay.rows[7].order==services::kOverlayArmyLabel &&
                   services::overlay.rows[1].fn.flags==services::kOverlayContext,"the info package's overlay orders are the convenience module's constants");
             check(services::overlay.rows[4].fn.gate_order==services::kGateDuel && services::overlay.rows[4].order==services::kOverlayDuel &&
                   services::overlay.rows[4].fn.flags==services::kOverlayContext,"the duel package's overlay orders are the convenience module's constants");
         }
-        // overlay: 5 built-in rows + 4 thunk slots; the thunks pass the description by pointer and the window procedure's arguments through
+        // overlay: 6 built-in rows + 4 thunk slots; the thunks pass the description by pointer and the window procedure's arguments through
         static const void *seen_desc;static unsigned seen_message;static uintptr_t seen_w;static intptr_t seen_l;static void *seen_window;
         static San14CoreOverlayV1 ov[5];
         static const char *const ov_names[5]={"ov0","ov1","ov2","ov3","ov4"};
@@ -237,13 +237,13 @@ int main() {
         static San14CoreOverlayV1 ov_nodraw={sizeof(San14CoreOverlayV1),"ov_nodraw",1,0,1,nullptr,nullptr,nullptr,nullptr,nullptr};
         host_rows.insert(host_rows.begin(),{SAN14_EXT_CORE_OVERLAY,&ov_nodraw});
         fill();t=core_ext::take_all(&api);
-        check(t.overlay==4 && t.refused==2 && services::overlay.count==9,"core.overlay: 4 slots taken after the 5 built-in rows; no draw and the fifth refused");
-        const services::OverlaySub &row=services::overlay.rows[5].fn;
-        check(std::string(services::overlay.rows[5].owner)=="ov0" && row.flags==(services::kOverlayContext|services::kOverlayWindow) && row.gate_order==200,"core.overlay: flags masked, gate order kept");
+        check(t.overlay==4 && t.refused==2 && services::overlay.count==10,"core.overlay: 4 slots taken after the 6 built-in rows; no draw and the fifth refused");
+        const services::OverlaySub &row=services::overlay.rows[6].fn;
+        check(std::string(services::overlay.rows[6].owner)=="ov0" && row.flags==(services::kOverlayContext|services::kOverlayWindow) && row.gate_order==200,"core.overlay: flags masked, gate order kept");
         int marker=0;const D3D11_TEXTURE2D_DESC &desc=*reinterpret_cast<const D3D11_TEXTURE2D_DESC *>(&marker);
         row.draw(nullptr,nullptr,nullptr,desc,true);check(seen_desc==&marker,"core.overlay: the draw thunk passes the description's address");
         check(row.input && row.input(reinterpret_cast<HWND>(&marker),0x201,7,-3) && seen_window==&marker && seen_message==0x201 && seen_w==7 && seen_l==-3,"core.overlay: the input thunk passes the window procedure through");
-        check(!services::overlay.rows[6].fn.input,"core.overlay: no input = no input row");
+        check(!services::overlay.rows[7].fn.input,"core.overlay: no input = no input row");
         host_rows.clear();services::reset_all();
     }
     printf("{\"status\":\"core_services_fixture_passed\",\"checks\":%u,\"overlay_hash\":\"%08x\",\"gameplay_verified\":false}\n",checks,expected_hash);

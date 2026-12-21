@@ -67,7 +67,8 @@
   "src/native_campaign_reinforcements.inl",
   "src/campaign_policy.h",
   "src/native_campaign_operations.inl",
-  "src/wall_age_shared.h"
+  "src/wall_age_shared.h",
+  "src/base_roster.h"
  ],
  "tests": [
   "native"

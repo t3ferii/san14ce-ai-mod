@@ -1,7 +1,7 @@
 삼국지14 CE (한국어판) AI 모드 설치 안내
 
 [버전]
-v14.1: 격류 물살이 지형 변경을 따라가는 판(미서명).
+v18.8.5: 업데이트하면 내려받은 폴더의 설치 파일도 모두 새 판으로 바뀜(미서명).
 이 ZIP의 버전은 AI_TacticsMod/build/input_package/manifest.json의 release_version이 기준입니다.
 기존 dist의 구버전 ZIP도 보존됩니다. 작업공간의 최신 설치 상태와 ZIP 버전은 다를 수 있습니다.
 

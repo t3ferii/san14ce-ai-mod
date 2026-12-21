@@ -14,6 +14,9 @@ static bool personnel_relay_write(bool on) {   // a late prepare writes its stub
 }
 // The links between the bundle's own files, first thing in a prepare and before any slot is published (was split_bind_links).
 static void personnel_bind_links() {
+#ifdef SPLIT_PACKAGE
+    recruit_advisor::bind();   // 등용 조언: the officer windows' frame (native_recruit_advice.inl)
+#endif
 #ifdef CORPS_DOMESTIC_HOOKS
     personnel_links::skip_second_search=&corps_domestic::skip_second_search;personnel_links::arm=&corps_domestic::arm;
     personnel_links::learn_instead=&corps_domestic::learn_instead;personnel_links::injury=&mod_features.injury;

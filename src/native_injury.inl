@@ -1,3 +1,4 @@
+#include "base_roster.h"
 #include "game_addresses.h"
 /* Existing AI/UI caller threads only. Manual dispatchers are not hooked. */
 static bool injury_auto_district(Obj district) {
@@ -91,7 +92,7 @@ static bool policy_naval_flag_native(Obj force) {
     if(!self)return false;
     for(const auto &set:sets) {
         bool own=false,hostile=false;
-        for(unsigned id=1;id<=51;++id) {
+        for(unsigned id=1;id<=base_roster::last_city();++id)if(base_roster::city(id)) {
             Obj city=fn<Obj(__fastcall *)(Obj,unsigned)>(GA(GA_32E3B0))(world(),id);
             if(!valid(city))continue;
             bool member=false;for(unsigned char s:set)if(city[0xCE]==s)member=true;

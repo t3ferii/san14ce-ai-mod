@@ -15,7 +15,8 @@
   "src/native_dispatch_days.inl"
  ],
  "sources": [
-  "src/native_dispatch_days.inl"
+  "src/native_dispatch_days.inl",
+  "src/base_roster.h"
  ],
  "tests": [
   "layout-registry",

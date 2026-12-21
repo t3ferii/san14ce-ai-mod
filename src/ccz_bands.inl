@@ -7,6 +7,7 @@
 //  - 268070: 무리 부대의 정기 사기 감소 0.  2ECEA0/2ECF00: 모드 종군 명령 밖에서 무리 부대 명령 쓰기를 거절하고 기록한다.
 //  - 2DC550(하루 처리 이동 단계) 앞: 종군 명령, 뒤: 주인 점검·해체(같은 날)·대기 무리의 생성 점검·대기 기록 규칙(군주 성의 전선 거점).
 // 기록 표는 하루 처리 스레드만 쓰고(잠금), hook의 조회는 slots 한 번 읽기로 끝난다.
+#include "base_roster.h"
 #include <intrin.h>
 namespace ccz_bands {
 constexpr unsigned kFirstGeneric=4033,kSlots=68,kMaxBands=16,kNoHex=48400,kBandit=51;
@@ -457,7 +458,7 @@ static unsigned host_why(const Band &b) {
     if(original.army_force(h)!=b.force)return 4;
     unsigned tile=word(h,0x2A);Obj hex=hex_at(tile);
     unsigned facility=hex?word(hex,0x1A):0;
-    if(!hex || (facility>=1 && facility<=51))return 5;   // off the map or on a city's seven tiles (own gates are walked through)
+    if(!hex || base_roster::city(facility))return 5;   // off the map or on a city's seven tiles (own gates are walked through)
     return 0;
 }
 static bool unit_alive(const Band &b) {
@@ -541,8 +542,8 @@ static bool free_land(unsigned t,const Occupied &o) {   // a land tile with an a
 // Building table tile of the host's goal: city 5 (id 1~51), gate 6 (id 1~10 = base 52~61, as native_adjacency.inl reads target records),
 // facility 0xB (building id). kNoHex if none.
 static unsigned base_tile(unsigned kind,unsigned id) {
-    if(kind==6){if(!id || id>10)return kNoHex;id+=51;}
-    else if(kind==5 && (!id || id>51))return kNoHex;
+    if(kind==6){if(!base_roster::gate(id+51))return kNoHex;id+=51;}
+    else if(kind==5 && !base_roster::city(id))return kNoHex;
     Obj b=id>=1 && id<3000?table(0x6DA98,id,3000):nullptr;
     return b && word(b,0x10)<kNoHex?word(b,0x10):kNoHex;
 }
@@ -690,7 +691,7 @@ static bool force_alive(unsigned f) {
     return fo && valid(fo) && word(fo,0x10)!=0;
 }
 static unsigned base_hex(unsigned id) {   // building table tile of base 1..61 (cities 1..51, gates 52..61), kNoHex if none
-    Obj b=id>=1 && id<=61?table(0x6DA98,id,3000):nullptr;
+    Obj b=base_roster::base(id)?table(0x6DA98,id,3000):nullptr;
     return b && word(b,0x10)<kNoHex?word(b,0x10):kNoHex;
 }
 static bool base_of(unsigned id,unsigned force) {
@@ -699,7 +700,7 @@ static bool base_of(unsigned id,unsigned force) {
 }
 static unsigned nearest_base(unsigned force,unsigned from) {
     unsigned best=0,best_d=~0u;
-    for(unsigned id=1;id<=61;++id) {
+    for(unsigned id=1;id<=base_roster::last();++id) {
         if(!base_of(id,force))continue;
         const unsigned d=hex_distance(base_hex(id),from);
         if(d<best_d){best_d=d;best=id;}
@@ -727,11 +728,11 @@ static void lose_host(Band &b,unsigned why) {
     unsigned base=0;
     if(Obj h=why==5?b.host:nullptr) {   // the host stands on a base's tiles
         Obj hex=hex_at(word(h,0x2A));const unsigned id=hex?word(hex,0x1A):0u;
-        if(id>=1 && id<=61 && base_of(id,f))base=id;
+        if(base_roster::base(id) && base_of(id,f))base=id;
     }
     if(!base && (b.seen_goal_kind==5 || b.seen_goal_kind==6)) {   // the host's last goal (a retreat or march into a base)
         const unsigned id=b.seen_goal_kind==6?b.seen_goal+51u:b.seen_goal;
-        if(id>=1 && id<=61 && base_of(id,f))base=id;
+        if(base_roster::base(id) && base_of(id,f))base=id;
     }
     if(!base)base=nearest_base(f,word(b.unit,0x2A));
     if(!base){disband(b,10);return;}   // why 10: F holds no base
@@ -751,7 +752,7 @@ static void rehost(Band &b) {
         const unsigned d=hex_distance(ut,word(u,0x2A));if(d>=best_d)continue;
         if(original.army_force(u)!=b.force || hosts_band(u))continue;
         Obj hex=hex_at(word(u,0x2A));const unsigned facility=hex?word(hex,0x1A):0;
-        if(!hex || (facility>=1 && facility<=51))continue;   // still on a city's tiles: host_why would drop it at once
+        if(!hex || base_roster::city(facility))continue;   // still on a city's tiles: host_why would drop it at once
         best=u;best_d=d;
     }
     if(!best)return;
@@ -1234,8 +1235,8 @@ static void idle_rule(int day) {
     struct Post {unsigned area,center,enemy_tile;bool ready;};
     Post post[64];unsigned posts=0,regions=0,front=0;   // front = ready count (log field kept)
     unsigned why=0;   // 0 ok, 1 no player force, 2 ruler not in a city, 3 the city has no player 거점, 4 none at 치안 100, 5 over kMaxPlayerCities cities
-    unsigned castle[62]={};   // building tiles of cities and gates (any owner): a 거점 center never sits on one
-    for(unsigned c=1;c<=61;++c){Obj bld=table(0x6DA98,c,3000);castle[c]=bld?word(bld,0x10):kNoHex;}
+    unsigned castle[base_roster::kSlots]={};   // building tiles of cities and gates (any owner): a 거점 center never sits on one
+    for(unsigned c=1;c<=base_roster::last();++c){Obj bld=base_roster::base(c)?table(0x6DA98,c,3000):nullptr;castle[c]=bld?word(bld,0x10):kNoHex;}
     // 2026-11-20 user "의용병무리가 플레이어 세력이가진 성이 10개 이하일때만 켜지도록" / "성 11개 이상일때 종군무리 그대로 둬": cities
     // 1..46 whose building tile the player holds. Over kMaxPlayerCities: no idle record (the existing ones go, why 8); live bands stay.
     // 2026-12-09 user "플레이어 성이 3개 이하일때만 나오도록 바꿔줘": 10 -> 3.
@@ -1249,7 +1250,7 @@ static void idle_rule(int day) {
         for(unsigned a=1;a<=500;++a) {
             Obj area=table(0x6CAF0,a,500);if(!area || area[0x35]!=city || !valid(area))continue;
             const unsigned center=word(area,0x3A);Obj hex=hex_at(center);if(!hex || hex[0x14]!=player)continue;
-            bool on_castle=false;for(unsigned c=1;c<=61 && !on_castle;++c)on_castle=castle[c]==center;
+            bool on_castle=false;for(unsigned c=1;c<=base_roster::last() && !on_castle;++c)on_castle=castle[c]==center;
             if(on_castle)continue;
             ++regions;
             unsigned enemy_tile=kNoHex;

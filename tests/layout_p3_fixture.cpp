@@ -151,6 +151,11 @@ int main() {
         static void *vt[6]={};
         vt[5]=reinterpret_cast<void *>(static_cast<void(__fastcall *)(pick_window::Bytes *,pick_window::Bytes *)>([](pick_window::Bytes *,pick_window::Bytes *c){order+=c?"leave ":"null ";}));
         vt[0]=reinterpret_cast<void *>(static_cast<void(__fastcall *)(pick_window::Bytes *,int)>([](pick_window::Bytes *,int d){order+=d==1?"delete":"?";}));
+        {   // report1220-7: the 습득 button never stays over a balloon of the info page
+            TipOver t;check(!t.raise(0,false) && t.raise(0,true) && !t.raise(0,true),"raised once when it appears");
+            t.button_raised();check(t.raise(0,true) && !t.raise(0,true),"again after the button was raised");
+            check(!t.raise(0,false) && t.raise(0,true) && t.raise(1,true),"each appearance, each balloon");
+        }
         alignas(8) static pick_window::Bytes window[0x2F0],other[0x2F0],config[0x400],context[8];
         int result=0,foreign=0;
         auto ready=[&](void *answers) {
@@ -190,7 +195,7 @@ int main() {
         for(unsigned i=0;i<layout_row_count;++i)for(unsigned j=i+1;j<layout_row_count;++j)
             check(layout_rows[i].rva!=layout_rows[j].rva,"registry RVAs are unique");
         static const struct {const char *owner;unsigned rows;} expected[]={
-            {"speed_buttons",4},{"lord_change",2},{"domestic_shortcut",8},{"officer_filter",3},{"region_officers",6},{"ccz_title",4},{"ccz_sprites",1},{"layout_wait",3},{"layout_keep_wrap",1},{"face_keep_portrait",4},
+            {"speed_buttons",4},{"lord_change",2},{"domestic_shortcut",8},{"officer_filter",3},{"region_officers",6},{"ccz_title",5},{"ccz_sprites",1},{"layout_wait",3},{"layout_keep_wrap",1},{"face_keep_portrait",4},
             {"fast_menu",3},{"stat_exp",31},{"dispatch_days",1},{"damage_preview",2},{"expert_links",28},{"unified_dialogs",3},
             {"advisor_hud",2},{"recruit_ui",4},{"merit_save",2},{"merit_prisoner",1},{"merit",2},{"start_guard",1},
             {"collab",2},{"scenery",2},{"domestic_selection",2},{"mediation_plus",7},{"trait_hover",156},{"battle_deaths",4},{"tactic_priority",5},{"drag_learn",1},{"auto_buttons",6},{"advisor_briefing",20},
@@ -228,8 +233,8 @@ int main() {
             check(row.rva+8<=kImage && row.original<kImage,"row inside the image");
         }
         check(whitelist==6+1+1+1,"whitelist rows: 1473F50, six region officer slots, ccz_sprites, merit 1413600");
-        check(layout_row_count==413,"registry holds 413 manager rows (2026-12-16 refactor1214-19 +3 layout_residue; 2026-12-14 ui1214-3 +1 officer_filter tab call 2C2CA2; 2026-12-13 ui1213-59 +1 area entry, ui1213-11 -3 +2, ui1213-14 -2, ui1213-12 +1, ui1213-1/2 +9 domestic_shortcut; 2026-12-12 compat1212-13 +1 traits9 sortie list CALL 7D791F; 2026-12-10 local504 tactic_priority pick limit: -1 CALL 7CA732, +2 pick dialog slots 2/73; 2026-12-09 +1 tactic_priority pick limit CALL 7CA732; 2026-12-09 +1 award_board enter 1447270; 2026-12-09 +1 award_board leave 1447278; 2026-12-08 +2 officer_filter: CALL 2C37B1, 2FD856; 2026-12-08 +2 auto_buttons: player frame 44EDD1, 진행 44F281; 2026-11-24 +3 multiplay: CStrategyState slot 5, 세력상세 slots 81/79; 2026-11-22 -1 tactic_priority footer CALL 7DE5BD; local283 +1 duel_multi bottom bar owner; local237 +16 traits9_screens detail tabs; local236 +66 traits9_screens; interop S7 +20 advisor_briefing state slots; local166 +1 start_guard; local105 +2 normal-mode frame and 확인; local102 +10 normal-mode rows; U35 local29 +4 face_keep_portrait); (local17: +3 expert_ingame, +1 drag_learn, +4 auto_buttons; U35 +1 layout_keep_wrap; 31 stat_exp + 66 others + 156 trait_hover + 4 battle_deaths + 3 tactic_priority) beside 13 traits9 patches and 70E9C1");
-        check(layout_row_count+layout_traits9_site_count+2+16+1+1<=kMaxHooks,"manager capacity (512, local236) covers every row, the traits9 patches, the 2 traits9_screens unit-tab spans, the 16 stats200 registrations, 70E9C1 and Present");
+        check(layout_row_count==414,"registry holds 414 manager rows (2026-12-17 title1217-2 +1 ccz_title submit 13E7D20; 2026-12-16 refactor1214-19 +3 layout_residue; 2026-12-14 ui1214-3 +1 officer_filter tab call 2C2CA2; 2026-12-13 ui1213-59 +1 area entry, ui1213-11 -3 +2, ui1213-14 -2, ui1213-12 +1, ui1213-1/2 +9 domestic_shortcut; 2026-12-12 compat1212-13 +1 traits9 sortie list CALL 7D791F; 2026-12-10 local504 tactic_priority pick limit: -1 CALL 7CA732, +2 pick dialog slots 2/73; 2026-12-09 +1 tactic_priority pick limit CALL 7CA732; 2026-12-09 +1 award_board enter 1447270; 2026-12-09 +1 award_board leave 1447278; 2026-12-08 +2 officer_filter: CALL 2C37B1, 2FD856; 2026-12-08 +2 auto_buttons: player frame 44EDD1, 진행 44F281; 2026-11-24 +3 multiplay: CStrategyState slot 5, 세력상세 slots 81/79; 2026-11-22 -1 tactic_priority footer CALL 7DE5BD; local283 +1 duel_multi bottom bar owner; local237 +16 traits9_screens detail tabs; local236 +66 traits9_screens; interop S7 +20 advisor_briefing state slots; local166 +1 start_guard; local105 +2 normal-mode frame and 확인; local102 +10 normal-mode rows; U35 local29 +4 face_keep_portrait); (local17: +3 expert_ingame, +1 drag_learn, +4 auto_buttons; U35 +1 layout_keep_wrap; 31 stat_exp + 66 others + 156 trait_hover + 4 battle_deaths + 3 tactic_priority) beside 13 traits9 patches and 70E9C1");
+        check(layout_row_count+layout_traits9_site_count+2+16+1+1<=kMaxHooks,"manager capacity (4096) covers every row, the traits9 patches, the 2 traits9_screens unit-tab spans, the 16 stats200 registrations, 70E9C1 and Present");
         // C-4 / 8.3: no row is an entry patch of a blocked entry (calls are 5-byte patches at the site, vtable rows write data)
         const unsigned blocked_count=sizeof(layout_blocked_entries)/sizeof(layout_blocked_entries[0]);
         check(blocked_count==sizeof(blocked_entries)/sizeof(blocked_entries[0]),"registry blocklist matches the manager's");
@@ -949,6 +954,13 @@ int main() {
               api.hook_bytes("t",0x5000,expect,expect,0,0)==-1 && api.hook_bytes("t",0x5000,expect,expect,33,0)==-1 && api.hook_bytes("t",0x5000,nullptr,expect,4,0)==-1,"span/bytes argument limits");
         // single-block hook_block keeps its stage-1 limits (an unchanged contract)
         check(api.hook_block("t",0x500C,expect,9,region+kOurs+0x2000,0)==-1 && api.hook_block("t",0x5040,expect,17,region+kOurs+0x2000,0)==-1,"hook_block still refuses block-crossing and 17-byte requests");
+        {   // hook_patch: other bytes for a byte patch that is out; never while it is in, never another length or another kind of hook
+            fresh();memcpy(image+0x5000,expect,4);uint8_t first[4],second[4];memcpy(first,expect,4);memcpy(second,expect,4);first[0]^=1;second[0]^=2;
+            const int h=api.hook_bytes("wide",0x5000,expect,first,4,0);layout::publish_hooks();
+            check(h>0 && !memcmp(image+0x5000,first,4) && api.hook_patch(h,second,4)==-1,"new bytes are refused while the old ones are in");
+            check(api.unhook(h)==0 && !memcmp(image+0x5000,expect,4) && api.hook_patch(h,second,3)==-1 && api.hook_patch(h,nullptr,4)==-1 && api.hook_patch(0,second,4)==-1 && api.hook_patch(999999,second,4)==-1,"and for a wrong length or handle");
+            check(api.hook_patch(h,second,4)==0 && !memcmp(image+0x5000,expect,4) && api.rehook(h)==0 && !memcmp(image+0x5000,second,4),"the next rehook writes the new bytes");
+        }
         // traits9 owner yields as a group when R1 Traits9 is enabled
         fresh();fixture_root[0]=0;wcscpy_s(fixture_root,root.c_str());
         write_text(root,kMods+L"Traits9Check.ini",r1_ini(1));

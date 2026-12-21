@@ -15,6 +15,7 @@
 #include <string.h>
 #include <wchar.h>
 #include "layout_api.h"
+#include "fail_note.h"
 // Layout has no cost profiler (that lives in the module that owns the profile); the macro keeps the hook-scope audit
 // (tests/verify_hook_scopes.py) meaningful for the hooks defined here, same as ccz_module.cpp.
 #ifndef COST_SCOPE
@@ -47,7 +48,7 @@ static const San14LayoutApiV1 api={sizeof(San14LayoutApiV1),san14_layout_abi,
     api_wndproc_bind,api_set_log_sink,api_hook_jump,api_peer_for_owner,api_hook_owner_state,api_hook_span,api_hook_bytes,
     api_note_layout_load,api_layout_unsubscribe,api_set_position,api_get_position,api_ga_resolve,api_ga_table,
     api_ui_begin,api_ui_end,api_ui_create_window,api_ui_activate,api_ui_node,api_ui_set_node_text,api_ui_set_node_visible,api_ui_select,
-    api_ui_sync_visibility,api_ui_release,api_ui_enable,api_ui_tooltip,api_ui_duel_gauge,api_ui_pane_scale,api_ui_node_rects,api_input_block,api_input_blocked,api_ui_hover_reset,api_ui_cells,api_ui_cell_text,api_ui_node_image,api_rehook,api_ui_forget,api_save_write_slot};
+    api_ui_sync_visibility,api_ui_release,api_ui_enable,api_ui_tooltip,api_ui_duel_gauge,api_ui_pane_scale,api_ui_node_rects,api_input_block,api_input_blocked,api_ui_hover_reset,api_ui_cells,api_ui_cell_text,api_ui_node_image,api_rehook,api_ui_forget,api_save_write_slot,api_hook_patch};
 // ---- unpack wait (moved from the convenience coordinator; same five-byte probes, 3/4 stable match) ----
 struct Probe {unsigned rva;unsigned char bytes[5];};
 // 12 prologues identical in every known build (game_addresses_data.inl ga_probes, same set as the other modules).

@@ -2,6 +2,7 @@
 // the journal (army_journal, native_ai_core.inl), the mission table (military_layer::mission_of), the layer stage, the order layer's
 // owner this 순 and the army's current order. Called by the convenience DLL on its UI thread through SAN14CombatDescribeArmy; it only
 // reads (no game call but the name / goal getters, no write).
+#include "base_roster.h"
 #include "army_journal_shared.h"
 namespace army_journal {
 static const wchar_t *family_name(unsigned f) {
@@ -46,7 +47,7 @@ static const wchar_t *region_name(unsigned area) {
     return valid(place) ? reinterpret_cast<const wchar_t *>(place + 0x10) : L"?";
 }
 static const wchar_t *city_name(unsigned id) {
-    if (!id || id > 61 || !world()) return L"?";
+    if (!base_roster::base(id) || !world()) return L"?";
     Obj city = fn<Obj(__fastcall *)(Obj, unsigned)>(GA(GA_32E3B0))(world(), id);
     if (!valid(city)) return L"?";
     const unsigned hex = fn<unsigned(__fastcall *)(Obj)>(GA(GA_22F190))(city);
@@ -63,17 +64,17 @@ static void group_text(unsigned mode, unsigned target, wchar_t *out, size_t cap)
     case 5: put_hex(where, 64, target); swprintf_s(out, cap, L"건설 · %s", where); return;
     case 7: put_hex(where, 64, target); swprintf_s(out, cap, L"신규·대기 · %s", where); return;
     // 2026-12-07 (KB rulebase.md 4절: 0 일반, 6 이동(칸), 12 수송, 17 귀환(도시), 18 귀환(관문); target = a building number / hex)
-    case 0: swprintf_s(out, cap, L"일반(종류 0) · %s", target && target <= 61 ? city_name(target) : L"-"); return;
+    case 0: swprintf_s(out, cap, L"일반(종류 0) · %s", base_roster::base(target) ? city_name(target) : L"-"); return;
     case 6: put_hex(where, 64, target); swprintf_s(out, cap, L"이동·집결 · %s", where); return;
-    case 12: swprintf_s(out, cap, L"수송 · 목표 %s", target && target <= 61 ? city_name(target) : L"-"); return;
-    case 17: swprintf_s(out, cap, L"귀환(도시) · %s", target && target <= 61 ? city_name(target) : L"-"); return;
-    case 18: swprintf_s(out, cap, L"귀환(관문) · %s", target && target <= 61 ? city_name(target) : L"-"); return;
+    case 12: swprintf_s(out, cap, L"수송 · 목표 %s", base_roster::base(target) ? city_name(target) : L"-"); return;
+    case 17: swprintf_s(out, cap, L"귀환(도시) · %s", base_roster::base(target) ? city_name(target) : L"-"); return;
+    case 18: swprintf_s(out, cap, L"귀환(관문) · %s", base_roster::base(target) ? city_name(target) : L"-"); return;
     case 3: case 13: case 14: case 15: case 16: case 21: case 23:   // a region number (365A0), or the 2AB90 / 28030 region centre hex
         if (target > 500) { put_hex(where, 64, target); swprintf_s(out, cap, L"지역 행동(종류 %u) · %s", mode, where); }
         else swprintf_s(out, cap, L"지역 행동(종류 %u) · %s", mode, region_name(target));
         return;
     case 2: case 8: case 9: case 10: case 11: case 22:
-        swprintf_s(out, cap, L"공격(방식 %u) · 목표 %s", mode, target && target <= 61 ? city_name(target) : L"-"); return;
+        swprintf_s(out, cap, L"공격(방식 %u) · 목표 %s", mode, base_roster::base(target) ? city_name(target) : L"-"); return;
     default: swprintf_s(out, cap, L"종류 %u · 값 %u", mode, target); return;
     }
 }

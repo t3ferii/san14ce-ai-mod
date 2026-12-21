@@ -1,0 +1,15 @@
+# Read by tools/check_log_side_effects.py (third check): places where the release build returns something else than the diagnostic build.
+# Add a line only after reading what uses the answer; the reason goes after two spaces and #.
+src/ccz_bands.inl | return original.face_texture(manager,bytes,id,p4);  # the same picture without the timing around it
+src/native_ai_trace.inl | template<unsigned I> static uint64_t __fastcall wrap(Obj node,Obj context,Obj subject){ COST_SCOPE(t  # cost measurement only
+src/native_crash_diagnostic.inl | (void)info;return EXCEPTION_CONTINUE_SEARCH;  # crash record only, the search goes on in both
+src/native_domestic_shortcut.inl | return 0;  # a clock that is only logged
+src/native_layout_client.inl | return false; // production: no subscriber exists yet (P5 adds the subscribing features)  # a subscriber by layout name: diagnostic research only so far. A released feature that subscribes by name must change this first
+src/native_layout_ui.inl | return false;  # the probe; observation_wanted no longer depends on it alone (report1220-11, layout_release_fixture)
+src/native_path_fast.inl | if(!f_18B410(pointer(ctx,0),cell,force,flags&0x40,c4,&goal,1))return false;  # the diagnostic build compares some answers with the original, the release build takes the fast one
+src/native_path_fast.inl | return false;  # the diagnostic build compares some answers with the original, the release build takes the fast one
+src/native_path_fast.inl | if(fast(army,target,f,nullptr,nullptr))return f;  # the diagnostic build compares some answers with the original, the release build takes the fast one
+src/native_split_install.inl | return mod_features.ai_trace;  # trace switch
+src/native_terrain_render.inl | return false;  # the season probe is research only
+src/native_ui_call_trace.inl | static bool sample(unsigned,unsigned){return false;}  # trace only
+src/terrain_call_profile.h | template<class F,class... A> inline decltype(auto) invoke(Id,F &&fn,A &&... args) {return std::forwa  # the same call without the timing around it

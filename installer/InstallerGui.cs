@@ -98,7 +98,7 @@ static class Catalog {
         new Feature("편의성", "convenience", "compat", "range_wedge", 1, "battle_rules.battle_rules", "", "통합패치 사거리 설정과 겹치면 우리 안행 사거리 쓰기", "원작: 통합패치 사거리 설정이 안행·누선 사거리를 넓혀 두면 우리 숙련 설정의 안행 사거리는 원작 2칸으로 둡니다.\n변경: 켜면 게임을 시작할 때 통합패치의 안행·누선 사거리만 표준(2칸)으로 돌리고 우리 안행 사거리를 씁니다. 투석 사거리는 통합패치 것 그대로입니다. 이 칸을 끄면 원래 값으로 되돌립니다.\n효과: 안행 사거리를 어느 쪽 설정으로 정할지 고릅니다."),
         new Feature("편의성", "convenience", "battle_rules", "expert_ingame", 0, "battle_rules.battle_rules", "", "숙련 설정 게임 중 변경", "원작: 숙련 설정은 게임 중에는 볼 수만 있습니다.\n변경: 게임 중 설정 화면에서 위 네 줄을 바꾸고 확인으로 적용합니다.\n효과: 새 게임을 시작하지 않고 난이도를 고칩니다.\n필요: 숙련 모드 공방 설정"),
         new Feature("편의성", "convenience", "personnel", "awards", 1, "", "", "명품창고·6슬롯·명품/관직 수여", "원작: 같은 종류 명품은 가장 좋은 하나만 효과가 있고, 나머지는 묵힙니다.\n변경: 명품을 6칸으로 정리해 칸마다 가장 좋은 것만 들게 하고, 남는 것은 세력창고로 돌립니다. 명품·관직 수여 화면도 편해집니다.\n효과: 묵히는 명품 없이 필요한 장수에게 나눠 줍니다."),
-        new Feature("편의성", "convenience", "personnel", "recruit", 1, "", "", "등용 보조 (등용 화면·자동 등용·결과 안내)", "원작: 등용은 한 명씩 고르고, 될지 안 될지 알기 어렵습니다.\n변경: 등용 대상을 여러 명 한 번에 고릅니다. 군사가 반대하는 대상에는 보내지 않고, 숨은 인물 경고가 실제 성공 여부를 알려 줍니다.\n효과: 등용을 한 번에 걸고, 될 사람만 보냅니다."),
+        new Feature("편의성", "convenience", "personnel", "recruit", 1, "game_flow.advisor_briefing", "", "등용 조언 (등용 창의 군사 조언·여러 명 등용)", "원작: 될 리 없는 무장에게도 사람을 보내게 되고, 까닭은 하나씩 찾아봐야 합니다.\n변경: 등용 창에서 군사가 마우스를 따라다니며 고른 무장이 왜 오지 않는지, 누구를 보내면 반드시 오는지 말해 줍니다. 실행무장을 고를 때는 금을 받고 세작을 보내 헛걸음할 사람을 어둡게 지워 줍니다. 대상은 여러 명을 한 번에 고를 수 있습니다.\n효과: 헛걸음이 줄고 등용을 한 번에 겁니다."),
         new Feature("편의성", "convenience", "domestic", "region_officers", 1, "", "", "월드맵 지역담당관 초상화", "원작: 월드맵에서는 지역담당관이 보이지 않습니다.\n변경: 내 도시·지역 이름표에 담당관 얼굴과 내정 개성을 띄웁니다. 빈자리는 회색으로 보입니다.\n효과: 담당관이 빈 지역을 한눈에 찾습니다."),
         new Feature("편의성", "convenience", "domestic", "region_officer_traits", 1, "domestic.region_officers", "", "지역담당관 이름 옆 내정 관련 개성 표시", "원작: 담당관의 내정 개성은 무장 정보를 열어야 보입니다.\n변경: 담당관 이름 옆에 내정에 도움이 되는 개성을 적습니다.\n효과: 누구를 어디에 둘지 바로 판단합니다.\n필요: 월드맵 지역담당관 초상화"),
         new Feature("편의성", "convenience", "domestic", "region_officer_trait_text", 1, "domestic.region_officers", "", "내정 관련 개성 표시", "원작: 담당관의 내정 개성은 무장 정보를 열어야 보입니다.\n변경: 월드맵 담당관 이름 옆에 내정에 도움이 되는 개성을 적습니다. 끄면 얼굴만 보입니다.\n효과: 누구를 어디에 둘지 바로 판단합니다.\n필요: 월드맵 지역담당관 초상화"),
@@ -136,7 +136,8 @@ static class Catalog {
         new Feature("편의성", "convenience", "officer_ui", "officer_filter", 1, "", "", "무장 목록 찾기 패널 (원작식 창)", "원작: 무장을 고르는 목록에는 검색 기능이 없습니다.\n변경: 출진·무장일람 등 무장 목록 옆에 원작과 같은 모양의 찾기 창이 붙습니다. 이름으로 찾고, 능력·내면 조건, 연계·의형제·부모 같은 관계, 시정·전법·소속 도시로 거를 수 있습니다. 마우스를 올린 무장의 얼굴도 옆에 보입니다.\n효과: 수백 명 가운데 원하는 무장을 바로 찾습니다. 목록 자체는 원작 그대로입니다."),
         new Feature("편의성", "convenience", "officer_ui", "move_estimate", 1, "", "", "이동 예상 정확히 (흰 테두리·출진 소요일)", "원작: 부대 이동 범위(흰 테두리)와 출진 화면의 「이동 N일 소요」가 실제 이동과 어긋날 때가 있습니다.\n변경: 진형·정책 보너스와 적 ZOC까지 넣어 실제 이동과 같은 방식으로 계산합니다.\n효과: 보이는 범위와 날짜가 실제 이동과 맞아집니다.\n주의: 적이 움직이면 소요일도 바뀝니다. 「모드 전투 지휘」(전투 탭)가 설치되어 있어야 동작합니다."),
         new Feature("편의성", "convenience", "officer_ui", "route_display", 1, "", "", "아군 이동경로·소요일 표시", "원작: 이동 명령을 내린 뒤에는 부대가 어느 길로 가는지 보이지 않습니다.\n변경: 이동 명령을 받은 아군 부대의 길을 지도에 흐리게 그립니다. 마우스를 올린 부대는 진하게 그리고, 중계점마다 「N일」, 끝에는 장수 이름과 도착 일수를 씁니다. 중계점을 찍을 때도 일수가 보입니다. 지도를 멀리 줌아웃하면 숨습니다.\n효과: 어느 부대가 어디로, 며칠 걸려 가는지 한눈에 봅니다.\n주의: 적이 움직이면 일수도 바뀝니다. 중계점을 찍을 때의 일수는 「모드 전투 지휘」(전투 탭)가 설치되어 있어야 나옵니다(「이동 예상 정확히」를 꺼도 나옵니다)."),
-        new Feature("맵에디터", "", "scenario_editor", "enabled", 1, "", "", "시나리오 편집기 (나만의 시나리오를 만들고 공유)", "원작: 시나리오는 정해진 그대로만 할 수 있습니다.\n변경: 시작 메뉴의 「시나리오 편집」으로 실제 전략 지도 위에서 나만의 시나리오를 만듭니다. 땅 타일·높이·영역을 붓으로 칠해 지형을 바로 바꾸고, 무장 능력·개성·전법·소속·관계와 세력·외교·군단을 마음대로 고칩니다. 관직과 명품에 개성을 달 수 있고, 개성은 9칸, 능력치는 200까지 넣을 수 있습니다.\n효과: 만든 시나리오는 작은 파일(.s14scn) 하나입니다. 모드를 설치한 사람끼리 그 파일만 주고받으면 바로 같은 시나리오로 즐길 수 있습니다. 원래 시나리오는 바뀌지 않습니다.\n주의: 영웅집결 시나리오는 편집할 수 없고, DLC 시나리오는 그 DLC가 있어야 보입니다. 편집한 시나리오의 세이브는 이 기능을 켜 둬야 지형·영역이 그대로 돌아옵니다.\n출처: SAN14CE Editor · Noto Sans KR(SIL OFL 1.1)"),
+        new Feature("편의성", "convenience", "officer_ui", "encircle_helper", 1, "", "", "포위점령 도우미", "원작: 포위점령은 어느 곳을 점령해야 일어나는지 화면에 나오지 않습니다.\n변경: 전략턴에 왼쪽 위 패도·왕도 동그라미에 마우스를 대면 뒤에서 단추와 도우미 창이 나오고, 단추를 누르면 닫힙니다. 지도를 처음 줌아웃할 때도 열립니다. 1곳이나 2곳을 점령하면 포위점령이 일어나는 자리, 반대로 빼앗기면 우리가 포위점령을 당하는 자리를 골라 지도에서 테두리로 봅니다. 포위되는 땅은 주황색, 점령할 곳은 세력색입니다. 목록을 누르면 그곳으로 지도가 움직입니다. 지도에서 원하는 곳을 직접 찍으면 어디를 점령해야 하는지도 알려 줍니다.\n효과: 점령하기 쉬운 거점과 항구부터 보여 주어 포위점령을 쉽게 노릴 수 있습니다.\n주의: 군주의 작위가 중랑장 이상일 때만 나옵니다. 점령률이 아니라 거점을 누가 가졌는지로 계산합니다."),
+        new Feature("맵에디터", "", "scenario_editor", "enabled", 1, "", "", "시나리오 편집기 (나만의 시나리오를 만들고 공유)", "원작: 시나리오는 정해진 그대로만 할 수 있습니다.\n변경: 시작 메뉴의 「시나리오 편집」으로 실제 전략 지도 위에서 나만의 시나리오를 만듭니다. 땅 타일·높이·영역을 붓으로 칠해 지형을 바로 바꾸고, 무장 능력·개성·전법·소속·관계와 세력·외교·군단을 마음대로 고칩니다. 새 성·관문·마을·항구를 세우거나 없애고, 거점을 옮기고 이름을 바꿀 수 있습니다. 무장 여러 명은 표에서 한꺼번에 고치고, 고친 내용은 프리셋으로 저장해 다른 시나리오에 옮깁니다. 관직과 명품에 개성을 달 수 있고, 개성은 9칸, 능력치는 200까지 넣을 수 있습니다.\n효과: 만든 시나리오는 작은 파일(.s14scn) 하나입니다. 모드를 설치한 사람끼리 그 파일만 주고받으면 바로 같은 시나리오로 즐길 수 있습니다. 원래 시나리오는 바뀌지 않습니다.\n주의: 영웅집결 시나리오는 편집할 수 없고, DLC 시나리오는 그 DLC가 있어야 보입니다. 편집한 시나리오의 세이브는 이 기능을 켜 둬야 지형·영역이 그대로 돌아옵니다.\n출처: SAN14CE Editor · Noto Sans KR(SIL OFL 1.1)"),
         new Feature("맵에디터", "convenience", "compat", "stats200", 1, "scenario_editor.enabled", "", "통합패치 능력치 상한 200과 겹치면 우리 것 쓰기", "원작: 통합패치 17번(능력치 상한 200)이 켜져 있으면 편집기의 능력치 상한 200은 양보하고 통합패치 것이 돕니다.\n변경: 켜면 게임을 시작할 때 상대 모드의 그 기능 스위치를 끄고 우리 기능을 씁니다. 상대의 원래 값은 기능설정.ini에 적어 두고, 이 칸을 끄면 게임 시작 때 되돌립니다. 상대 모드가 우리보다 먼저 올라와 있으면 다음 시작부터 바뀝니다.\n효과: 같은 기능이 둘일 때 어느 쪽을 쓸지 고릅니다. 상대 모드가 없거나 그 기능이 꺼져 있으면 아무것도 하지 않습니다."),
         new Feature("게임렉제거(성능)", "", "groups", "performance", 1, "", "", "게임 렉 제거", "원작: 전략중·순 진행·부대 등장·화면 전환·자동저장 때 화면이 자주 멈춥니다.\n변경: 길찾기·거리 계산·화면 전환·무장 얼굴 읽기·자동저장을 빠르게 하고, 세력 사이 대기를 줄입니다. 계산 결과는 원작과 같습니다(컴퓨터 부대의 길만 조금 다를 수 있음). 다른 세력 성 7칸을 지나가는 잘못된 예상 경로도 바로잡습니다.\n효과: 전략중·순 진행 멈춤과 자동저장 시간이 줄어듭니다. 끄면 모두 원작입니다.\n주의: 무장 얼굴을 미리 읽어 두느라 램을 최대 600MB쯤 더 씁니다(램이 모자라면 줄입니다)."),
         new Feature("게임렉제거(성능)", "performance", "compat", "fast_menu", 1, "groups.performance", "", "통합패치 메뉴 빠르게와 겹치면 우리 렉 제거 쓰기", "원작: 통합패치 30번(메뉴 빠르게)이 켜져 있으면 지도 메뉴 대기 줄이기와 느린 화면 붙잡아 두기는 양보하고 통합패치 것이 돕니다.\n변경: 켜면 게임을 시작할 때 상대 모드의 그 기능 스위치를 끄고 우리 기능을 씁니다. 상대의 원래 값은 기능설정.ini에 적어 두고, 이 칸을 끄면 게임 시작 때 되돌립니다. 상대 모드가 우리보다 먼저 올라와 있으면 다음 시작부터 바뀝니다.\n효과: 같은 기능이 둘일 때 어느 쪽을 쓸지 고릅니다. 상대 모드가 없거나 그 기능이 꺼져 있으면 아무것도 하지 않습니다."),
@@ -263,8 +264,8 @@ static class Catalog {
     public static Feature ById(string id) { return Items.First(f => f.Id == id); }
     // Structured game-menu settings, deliberately outside the integer/checkbox catalogue.
     // Empty/missing = current default art. FeatureIni preserves this raw string verbatim.
-    public static readonly string[] RawSettings = { "ccz_appearance.profile", "tactic_priority.profile", "advisor_briefing.collect", "advisor_briefing.collect2", "advisor_briefing.native_hud", "battle_rules.link_range", "battle_rules.wedge_range",
-        "hire_editor.count", "hire_editor.traits_on", "hire_editor.traits_off", "hire_editor.traits_prob", "hire_editor.stats", "hire_editor.resign" };   // hire_editor (2026-12-17): 시작 화면 「고용무장 편집기」에서 정함. collect, collect2 (local273, 주제 28번부터): 군사 보고 [수집 설정], link_range/wedge_range: 숙련 설정3 (게임 안에서 바꿈)
+    public static readonly string[] RawSettings = { "ccz_appearance.profile", "tactic_priority.profile", "advisor_briefing.collect", "advisor_briefing.collect2", "advisor_briefing.native_hud", "advisor_briefing.skin", "battle_rules.link_range", "battle_rules.wedge_range",
+        "hire_editor.count", "hire_editor.traits_on", "hire_editor.traits_off", "hire_editor.traits_prob", "hire_editor.stats", "hire_editor.resign" };   // hire_editor (2026-12-17): 시작 화면 「고용무장 편집기」에서 정함. collect, collect2 (local273, 주제 28번부터): 군사 보고 [수집 설정], advisor_briefing.skin (2026-12-18): [스킨 설정], link_range/wedge_range: 숙련 설정3 (게임 안에서 바꿈)
     // user 2026-10-28: retired, conflicts with mission_v2; independent of its current value.
     public static readonly HashSet<string> Retired = new HashSet<string> {
         "diplomacy.diplomacy_overinvest", "combat.sortie_formation", "combat.departures", "combat.group_advance",
@@ -310,6 +311,8 @@ static class Catalog {
     // scenario_editor.enabled) is a feature of its own and is counted; a group master is not (its items are).
     // 2026-12-09 (user 「이거 설치기에 0/0으로 뜨는문제 해결좀해줘 맵에디터떄도 그러더니」): only live (non-retired) children make a
     // group master; when every child is retired (게임 렉 제거, 15 keys retired) the master is a standalone switch again.
+    // 설치기 목록에 보이는 줄. [compat] 줄은 게임 안 모드 탭에만 보인다. 탭 숫자도 이 줄만 센다 (사용자 2026-12-20 「게임성 다 설치했는데 왜 15/16으로 나오지?」).
+    public static bool Listed(Feature f) { return !Retired.Contains(f.Id) && f.Section != "compat"; }
     public static bool Counted(Feature f) { return !f.IsMaster || !Items.Any(c => !c.IsMaster && c.Group == f.Key && !Retired.Contains(c.Id)); }
     public static readonly Dictionary<string, string[]> Choices = new Dictionary<string, string[]> {
         { "diagnostics.terrain_diag_mode", new[] { "0 — 기준: foam ON / renderer ON", "1 — A: foam OFF / renderer ON", "2 — B: foam ON / renderer OFF", "3 — C: foam OFF / renderer OFF" } },
@@ -481,10 +484,57 @@ static class Folders {
             var rel = raw.Trim().Replace('/', '\\');
             if (rel.Length == 0 || Path.IsPathRooted(rel) || rel.Split('\\').Contains("..")) continue;
             if (!rel.Contains('\\') && rel.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)) continue;
+            // 사용자 2026-12-21: 설치 관리자(루트 .exe)는 게임 폴더로 복사하지 않는다. 설치 관리자는 실행한 자리에서만 바뀐다.
+            if (!rel.Contains('\\') && rel.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) continue;
             if (string.Equals(rel, @"AI_TacticsMod\기능설정.ini", StringComparison.OrdinalIgnoreCase)) continue;
             result.Add(rel);
         }
         return result;
+    }
+    // 내려받은 배포 폴더인가: 파일 목록과 관리 스크립트가 있고, 게임 폴더도 개발 저장소도 아니다.
+    static bool IsPackage(string dir) {
+        return dir != null && !IsGame(dir) && File.Exists(Path.Combine(dir, @"AI_TacticsMod\package_files.txt")) &&
+               File.Exists(Path.Combine(dir, @"AI_TacticsMod\관리.ps1")) &&
+               !Directory.Exists(Path.Combine(dir, @"AI_TacticsMod\.git")) && !File.Exists(Path.Combine(dir, @"AI_TacticsMod\.git"));
+    }
+    static List<string> AllListed(string dir) {
+        return File.ReadAllLines(Path.Combine(dir, @"AI_TacticsMod\package_files.txt"), Encoding.UTF8).Select(x => x.Trim().Replace('/', '\\'))
+            .Where(x => x.Length > 0 && !Path.IsPathRooted(x) && !x.Split('\\').Contains("..")).ToList();
+    }
+    // 사용자 2026-12-21 "그 구버전 설치파일도 통째로 같이 교체해줘야지": 내려받은 폴더(target)의 배포 파일을 새 판(files = 푼 ZIP)으로 바꾼다.
+    // 옛 목록에만 있는 파일은 지우고, 목록에 없는 파일(사용자가 넣은 것)은 두고, 루트 EXE는 부르는 쪽이 바꾼다. manifest.json을 맨 끝에
+    // 써서, 중간에 실패한 폴더는 옛 판으로 읽힌다(옛 판 폴더의 파일은 게임 폴더로 복사되지 않는다). 바꾼 파일 수, 대상이 아니면 -1.
+    public static int ReplacePackage(string files, string target) {
+        if (!IsPackage(target) || !IsPackage(files) || Same(files, target)) return -1;
+        Func<string, bool> rootExe = x => !x.Contains('\\') && x.EndsWith(".exe", StringComparison.OrdinalIgnoreCase);
+        const string last = @"AI_TacticsMod\build\input_package\manifest.json";
+        var old = AllListed(target);
+        var list = AllListed(files);
+        list.Add(@"AI_TacticsMod\package_files.txt");
+        var fresh = new HashSet<string>(list, StringComparer.OrdinalIgnoreCase);
+        int count = 0;
+        foreach (var rel in fresh.Where(x => !rootExe(x)).OrderBy(x => string.Equals(x, last, StringComparison.OrdinalIgnoreCase) ? 1 : 0).ToList()) {
+            var src = Path.Combine(files, rel); var dst = Path.Combine(target, rel);
+            if (!File.Exists(src)) continue;
+            Directory.CreateDirectory(Path.GetDirectoryName(dst));
+            if (File.Exists(dst)) File.SetAttributes(dst, FileAttributes.Normal);
+            File.Copy(src, dst, true); ++count;
+        }
+        foreach (var rel in old.Where(x => !rootExe(x) && !fresh.Contains(x))) {
+            var path = Path.Combine(target, rel);
+            if (!File.Exists(path)) continue;
+            File.SetAttributes(path, FileAttributes.Normal); File.Delete(path); ++count;
+            for (var dir = Path.GetDirectoryName(path); !Same(dir, target) && Directory.GetFileSystemEntries(dir).Length == 0; dir = Path.GetDirectoryName(dir)) Directory.Delete(dir);
+        }
+        return count;
+    }
+    // 실행 중인 EXE는 지울 수 없지만 이름은 바꿀 수 있다: .old로 옮기고 새 EXE를 그 자리에 둔다(.old는 새 EXE가 시작할 때 지운다).
+    public static void SwapInstaller(string target, string source) {
+        var old = target + ".old";
+        if (File.Exists(old)) File.Delete(old);
+        File.Move(target, old);
+        try { File.Copy(source, target, true); }
+        catch { if (File.Exists(target)) File.Delete(target); File.Move(old, target); throw; }
     }
     public static int Changed(string package, string game, List<string> files) {
         int changed = 0;
@@ -533,26 +583,31 @@ static class Credits {
     };
 }
 
+// 낙양 스킨의 색 (docs/INSTALLER_SKIN.md 2절): 옻칠 흑·주칠·기와 회청. 주칠 단추는 화면마다 하나만 둔다.
 static class Theme {
-    public static readonly Color Header = Color.FromArgb(28, 32, 42);
-    public static readonly Color HeaderText = Color.FromArgb(240, 236, 226);
-    public static readonly Color HeaderMuted = Color.FromArgb(200, 196, 186);
-    public static readonly Color Accent = Color.FromArgb(196, 154, 64);
-    public static readonly Color AccentDark = Color.FromArgb(150, 112, 36);
-    public static readonly Color Page = Color.FromArgb(246, 244, 239);
-    public static readonly Color Card = Color.White;
-    public static readonly Color MasterCard = Color.FromArgb(252, 246, 232);
-    public static readonly Color ChildCard = Color.FromArgb(250, 249, 246);
-    public static readonly Color Border = Color.FromArgb(224, 219, 207);
-    public static readonly Color Text = Color.FromArgb(36, 38, 44);
-    public static readonly Color Muted = Color.FromArgb(118, 116, 110);
-    public static readonly Color Disabled = Color.FromArgb(160, 158, 152);
-    public static readonly Color Link = Color.FromArgb(40, 98, 170);
-    public static readonly Color Bad = Color.FromArgb(178, 52, 46);
-    public static readonly Color NewCard = Color.FromArgb(228, 245, 230);
-    public static readonly Color ChangedCard = Color.FromArgb(253, 238, 218);
-    public static readonly Color NewText = Color.FromArgb(36, 128, 64);
-    public static readonly Color ChangedText = Color.FromArgb(196, 110, 20);
+    public static readonly Color Header = Color.FromArgb(29, 25, 23);
+    public static readonly Color HeaderHover = Color.FromArgb(56, 49, 45);
+    public static readonly Color HeaderText = Color.FromArgb(244, 241, 234);
+    public static readonly Color HeaderMuted = Color.FromArgb(201, 205, 203);
+    public static readonly Color Lantern = Color.FromArgb(226, 162, 74);
+    public static readonly Color Accent = Color.FromArgb(163, 50, 42);
+    public static readonly Color AccentDark = Color.FromArgb(126, 35, 29);
+    public static readonly Color Tile = Color.FromArgb(102, 117, 122);
+    public static readonly Color Page = Color.FromArgb(236, 238, 235);
+    public static readonly Color Card = Color.FromArgb(250, 251, 249);
+    public static readonly Color MasterCard = Color.FromArgb(224, 230, 228);
+    public static readonly Color ChildCard = Color.FromArgb(243, 245, 243);
+    public static readonly Color Border = Color.FromArgb(205, 211, 209);
+    public static readonly Color Text = Color.FromArgb(29, 25, 23);
+    public static readonly Color Muted = Color.FromArgb(83, 97, 102);
+    public static readonly Color Disabled = Color.FromArgb(140, 148, 150);
+    public static readonly Color Link = Color.FromArgb(36, 88, 120);
+    public static readonly Color Bad = Color.FromArgb(138, 84, 16);
+    public static readonly Color NewCard = Color.FromArgb(224, 240, 228);
+    public static readonly Color ChangedCard = Color.FromArgb(250, 235, 212);
+    public static readonly Color NoticeCard = Color.FromArgb(252, 236, 233);
+    public static readonly Color NewText = Color.FromArgb(32, 108, 58);
+    public static readonly Color ChangedText = Color.FromArgb(166, 92, 14);
     public static Font Ui(float size, FontStyle style = FontStyle.Regular) { return new Font("맑은 고딕", size, style); }
 }
 
@@ -560,13 +615,41 @@ sealed class FlatButton : Button {
     public FlatButton(string text, bool primary) {
         Text = text; FlatStyle = FlatStyle.Flat; Cursor = Cursors.Hand;
         Font = Theme.Ui(10f, primary ? FontStyle.Bold : FontStyle.Regular);
-        Height = 38; Padding = new Padding(14, 0, 14, 0); AutoSize = true; AutoSizeMode = AutoSizeMode.GrowAndShrink;
-        MinimumSize = new Size(110, 38);
+        Height = Skin.S(38); Padding = new Padding(Skin.S(14), 0, Skin.S(14), 0); AutoSize = true; AutoSizeMode = AutoSizeMode.GrowAndShrink;
+        MinimumSize = new Size(Skin.S(110), Skin.S(38));
         BackColor = primary ? Theme.Accent : Theme.Card;
         ForeColor = primary ? Color.White : Theme.Text;
         FlatAppearance.BorderColor = primary ? Theme.AccentDark : Theme.Border;
         FlatAppearance.MouseOverBackColor = primary ? Theme.AccentDark : Theme.Page;
-        Margin = new Padding(8, 0, 0, 0);
+        Margin = new Padding(Skin.S(8), 0, 0, 0);
+        // 꺼진 주칠 단추는 회색 바탕으로 바꾼다(주칠 위의 어두운 글자는 읽히지 않는다).
+        if (primary) EnabledChanged += (s, e) => { BackColor = Enabled ? Theme.Accent : Theme.Border; FlatAppearance.BorderColor = Enabled ? Theme.AccentDark : Theme.Border; };
+    }
+}
+
+// 전투 탭 맨 위의 빨간 안내 (사용자 2026-12-20 「제일 위에 빨간색 Warning 경고문」, 「숙련자가 아니더라도 불쾌해하지 않을정도로」).
+// 사람의 실력을 평가하지 않는다: 싸움이 어떻게 달라지는지, 누구에게 맞췄는지, 원작으로 돌아가는 길.
+sealed class CombatNotice : Panel {
+    public const string Title = "⚠  더 어려운 전투를 원하는 분을 위한 기능입니다";
+    public const string Body = "삼국지14 궁극 난이도에 익숙하고, 병참·진형·시정 같은 시스템을 두루 활용하는 분에게 맞춰 만들었습니다. 컴퓨터가 원작보다 훨씬 집요하게 싸우므로, 처음에는 많이 밀릴 수 있습니다.\n원작의 전투가 더 편하면 아래 「모드 전투 지휘」를 끄세요. 컴퓨터가 원작 AI로 싸웁니다. 나중에 언제든 다시 켤 수 있습니다.";
+    readonly Label title = new Label(), body = new Label();
+    public CombatNotice() {
+        Dock = DockStyle.Top; BackColor = Theme.NoticeCard; Padding = new Padding(Skin.S(20), Skin.S(12), Skin.S(16), Skin.S(14));
+        title.AutoSize = true; title.Text = Title; title.Font = Theme.Ui(12f, FontStyle.Bold); title.ForeColor = Theme.Accent; title.BackColor = Color.Transparent; title.Location = new Point(Padding.Left, Padding.Top);
+        body.AutoSize = false; body.Text = Body; body.Font = Theme.Ui(9.5f); body.ForeColor = Theme.AccentDark; body.BackColor = Color.Transparent;
+        Controls.Add(title); Controls.Add(body);
+        Paint += (s, e) => {
+            using (var bar = new SolidBrush(Theme.Accent)) e.Graphics.FillRectangle(bar, 0, 0, Skin.S(5), Height - Skin.S(10));
+            using (var gap = new SolidBrush(Theme.Page)) e.Graphics.FillRectangle(gap, 0, Height - Skin.S(10), Width, Skin.S(10));   // 아래 목록과의 사이
+        };
+        Resize += (s, e) => Relayout();
+        Relayout();
+    }
+    void Relayout() {
+        int width = Math.Max(200, Width - Padding.Horizontal);
+        body.Location = new Point(Padding.Left, title.Bottom + Skin.S(4));
+        body.Size = new Size(width, TextRenderer.MeasureText(body.Text, body.Font, new Size(width - 8, 0), TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl).Height + 4);
+        Height = body.Bottom + Padding.Bottom + Skin.S(10); Invalidate();
     }
 }
 
@@ -574,35 +657,37 @@ sealed class FeatureRow : Panel {
     public readonly Feature Item;
     public readonly CheckBox Box;
     public readonly ComboBox Choice;
-    public readonly LinkLabel Fix;
+    public readonly LinkLabel Fix, Look;   // Look: 설명 사진·영상이 있는 기능에만 글자가 있다
+    public event Action<FeatureRow> MediaAsked;
     readonly Label tag, note;
+    readonly bool nested;
     bool hasNote; // Control.Visible은 숨은 탭 안에서 항상 false라 높이 계산에 쓰지 않는다.
     // depth: 같은 탭 안에서 상위 기능 아래로 몇 단계 들여 쓰는지(0 = 독립). 상위 기능이 다른 탭에 있는 종속 기능은
     // depth 0으로 오지만 종속 표시(탭 이름 포함)는 똑같이 단다 (사용자 2026-11-12 "종속 표시를 좀 더 확실하게").
     public FeatureRow(Feature item, int depth) {
         Item = item;
         bool foreign = depth == 0 && item.IsChild && !item.IsMaster;
-        bool nested = depth > 0 || foreign;
-        int step = Math.Max(0, depth - 1) * 28;   // 손자 기능은 한 단계 더 들여 쓴다
+        nested = depth > 0 || foreign;
+        int step = Math.Max(0, depth - 1) * Skin.S(28);   // 손자 기능은 한 단계 더 들여 쓴다
         Dock = DockStyle.Top;
         BackColor = item.IsMaster ? Theme.MasterCard : nested ? Theme.ChildCard : Theme.Card;
         tag = new Label {
-            Text = foreign ? "└ 종속 (" + Catalog.ById(item.Requires).Tab + " 탭)" : "└ 종속", AutoSize = true, ForeColor = Theme.AccentDark, Font = Theme.Ui(8.5f, FontStyle.Bold),
+            Text = foreign ? "└ 종속 (" + Catalog.ById(item.Requires).Tab + " 탭)" : "└ 종속", AutoSize = true, ForeColor = Theme.Tile, Font = Theme.Ui(8.5f, FontStyle.Bold),
             Visible = nested, BackColor = Color.Transparent, Cursor = Cursors.Hand
         };
         // 종속 표시의 실제 글자 폭(DPI·글꼴 배율 포함) 뒤에 체크박스를 둔다. 고정 간격이면
         // 125%/150% 배율에서 표시가 체크박스를 덮어 클릭이 잘 안 된다.
         int tagWidth = nested ? TextRenderer.MeasureText(tag.Text, tag.Font).Width : 0;
-        Padding = new Padding(item.IsMaster ? 16 : nested ? 28 + tagWidth + 16 + step : 40, 10, 16, 10);
-        tag.Location = new Point(28 + step, Padding.Top + 2);
-        Box = new CheckBox {
+        Padding = new Padding(item.IsMaster ? Skin.S(16) : nested ? Skin.S(28) + tagWidth + Skin.S(16) + step : Skin.S(40), Skin.S(10), Skin.S(16), Skin.S(10));
+        tag.Location = new Point(Skin.S(28) + step, Padding.Top + 2);
+        Box = new LacquerCheck {
             Text = item.Label, AutoSize = true, Cursor = Cursors.Hand, ForeColor = Theme.Text,
             Font = Theme.Ui(item.IsMaster ? 11.5f : 10.5f, item.IsMaster ? FontStyle.Bold : FontStyle.Regular),
             Location = new Point(Padding.Left, Padding.Top), BackColor = Color.Transparent
         };
         Choice = new ComboBox {
             DropDownStyle = ComboBoxStyle.DropDownList, Font = Theme.Ui(10f),
-            Location = new Point(Padding.Left, Padding.Top), Width = 430, Visible = Catalog.Choices.ContainsKey(item.Id)
+            Location = new Point(Padding.Left, Padding.Top), Width = Skin.S(430), Visible = Catalog.Choices.ContainsKey(item.Id)
         };
         if (Catalog.Choices.ContainsKey(item.Id)) Choice.Items.AddRange(Catalog.Choices[item.Id]);
         // 2026-12-10 (user 「릴레이 일기토 끄는 스위치가 없는거야」 「논공 병력 스위치도 없네」 「인구수 스위치도 없고」): a switch row with a
@@ -612,16 +697,22 @@ sealed class FeatureRow : Panel {
             AutoSize = true, Font = Theme.Ui(9f, FontStyle.Bold), LinkColor = Theme.Link, ActiveLinkColor = Theme.AccentDark,
             Visible = false, BackColor = Color.Transparent
         };
+        Look = new LinkLabel {
+            Text = Media.LinkText(item.Id), AutoSize = true, Font = Theme.Ui(9f, FontStyle.Bold), LinkColor = Theme.Link, ActiveLinkColor = Theme.AccentDark, BackColor = Color.Transparent
+        };
+        Look.Visible = Look.Text.Length > 0;
         note = new Label {
             AutoSize = false, ForeColor = Theme.Muted, Font = Theme.Ui(9f),
-            Location = new Point(Padding.Left + (Choice.Visible ? 4 : 20), (Choice.Visible ? Choice.Bottom : Box.Bottom) + 2), BackColor = Color.Transparent
+            Location = new Point(Padding.Left + (Choice.Visible ? Skin.S(4) : Skin.S(24)), (Choice.Visible ? Choice.Bottom : Box.Bottom) + 2), BackColor = Color.Transparent
         };
         tag.Click += (s, e) => { if (Box.Enabled) Box.Checked = !Box.Checked; }; // 표시를 눌러도 같은 항목이 바뀐다
-        Controls.Add(tag); Controls.Add(Box); Controls.Add(Choice); Controls.Add(Fix); Controls.Add(note);
+        Controls.Add(tag); Controls.Add(Box); Controls.Add(Choice); Controls.Add(Fix); Controls.Add(Look); Controls.Add(note);
+        // 「사진 보기」「영상 보기」 글자를 눌렀을 때만 연다 (사용자 2026-12-20 「스위치만 체크해제해도 사진이나 영상이 떠서 매우 불편하네」).
+        Look.LinkClicked += (s, e) => { if (MediaAsked != null) MediaAsked(this); };
         SetState(true, item.Note, null);
         Paint += (s, e) => {
             using (var pen = new Pen(Theme.Border)) e.Graphics.DrawLine(pen, 0, Height - 1, Width, Height - 1);
-            if (Change != 0) using (var brush = new SolidBrush(Change == 1 ? Theme.NewText : Theme.ChangedText)) e.Graphics.FillRectangle(brush, 0, 0, 5, Height);
+            if (Change != 0) using (var brush = new SolidBrush(Change == 1 ? Theme.NewText : Theme.ChangedText)) e.Graphics.FillRectangle(brush, 0, 0, Skin.S(5), Height);
         };
         Resize += (s, e) => Relayout();
     }
@@ -631,7 +722,7 @@ sealed class FeatureRow : Panel {
         if (kind == Change) return;
         Change = kind;
         Box.Text = (kind == 1 ? "[새 기능] " : kind == 2 ? "[바뀜] " : "") + Item.Label;
-        BackColor = kind == 1 ? Theme.NewCard : kind == 2 ? Theme.ChangedCard : Item.IsMaster ? Theme.MasterCard : Padding.Left > 40 ? Theme.ChildCard : Theme.Card;
+        BackColor = kind == 1 ? Theme.NewCard : kind == 2 ? Theme.ChangedCard : Item.IsMaster ? Theme.MasterCard : nested ? Theme.ChildCard : Theme.Card;
         Relayout(); Invalidate();
     }
     // effective=false면 회색 글자 + 이유(빨강) + 바로 켜는 링크.
@@ -643,13 +734,19 @@ sealed class FeatureRow : Panel {
         Fix.Text = fix ?? ""; Fix.Visible = fix != null;
         Relayout();
     }
+    string measuredText; int measuredWidth = -1, measuredHeight;
     void Relayout() {
-        if (Choice.Visible && Box.Visible) Choice.Location = new Point(Padding.Left + 20, Box.Bottom + 4);   // switch + list: list under the box
+        if (Choice.Visible && Box.Visible) Choice.Location = new Point(Padding.Left + Skin.S(24), Box.Bottom + 4);   // switch + list: list under the box
         Control primary = Choice.Visible ? (Control)Choice : Box;
         Fix.Location = new Point(primary.Right + 10, primary.Top + 3);
+        Look.Location = new Point((Fix.Text.Length > 0 ? Fix.Right : primary.Right) + 10, primary.Top + 3);
         int width = Math.Max(200, Width - note.Left - 24);
-        var size = TextRenderer.MeasureText(note.Text, note.Font, new Size(width - 8, 0), TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl);
-        note.Size = new Size(width, size.Height);
+        // 2026-12-17: measuring every note again on each click cost 0.26 s (93 rows); only a changed text or width is measured.
+        if (measuredText != note.Text || measuredWidth != width) {
+            measuredText = note.Text; measuredWidth = width;
+            measuredHeight = TextRenderer.MeasureText(note.Text, note.Font, new Size(width - 8, 0), TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl).Height + 4;
+        }
+        note.Size = new Size(width, measuredHeight);
         note.Top = primary.Bottom + 2;
         Height = (hasNote ? note.Bottom : primary.Bottom) + Padding.Bottom;
     }
@@ -794,7 +891,7 @@ sealed class History {
     }
 }
 
-sealed class MainForm : Form {
+sealed partial class MainForm : Form {
     readonly string package;   // 이 EXE와 배포 파일이 있는 폴더(게임 폴더와 같을 수 있음)
     string game, project, settings, manager;
     bool packageCopyApproved;
@@ -804,7 +901,10 @@ sealed class MainForm : Form {
     readonly Dictionary<string, Panel> pages = new Dictionary<string, Panel>();
     readonly Dictionary<string, RadioButton> tabButtons = new Dictionary<string, RadioButton>();
     readonly Label status = new Label(), folder = new Label(), summary = new Label();
-    readonly Panel content = new Panel(), logPage = new Panel();
+    readonly Panel content = new Panel(), logPage = new Panel(), footer = new Panel();
+    const int NavWidth = 204;
+    CityHeader header;
+    NavButton reportNav;
     readonly TextBox log = new TextBox();
     readonly List<Control> actions = new List<Control>();
     string lastLinked = "";
@@ -832,11 +932,12 @@ sealed class MainForm : Form {
         package = packageDir;
         Text = "삼국지14 CE AI 모드 설치 관리자";
         Font = Theme.Ui(10f); BackColor = Theme.Page; StartPosition = FormStartPosition.CenterScreen;
-        AutoScaleMode = AutoScaleMode.Dpi; ClientSize = new Size(900, 720); MinimumSize = new Size(800, 580);
-        WindowState = FormWindowState.Maximized;   // 2026-11-01 사용자: 최대 화면으로 연다(복원 시 900×720)
+        AutoScaleMode = AutoScaleMode.Dpi; ClientSize = new Size(Skin.S(1080), Skin.S(760)); MinimumSize = new Size(Skin.S(980), Skin.S(640));
+        WindowState = FormWindowState.Maximized;   // 2026-11-01 사용자: 최대 화면으로 연다(복원 시 1080×760)
 
         BuildFooter(); BuildBody(); BuildTabs(); BuildHeader();
         content.BringToFront(); // Fill는 마지막에 배치되어야 머리/탭/하단을 침범하지 않는다.
+        Icon = Skin.AppIcon() ?? Icon;
         SetGame(gameDir);
         ShowLastGameRun();   // 작업 기록 탭에만: 지난 게임 실행에서 다른 모드와 겹쳐 꺼진 기능
         ShowTab(Catalog.Tabs[0]);
@@ -1031,20 +1132,19 @@ sealed class MainForm : Form {
         }
         var running = Path.GetFullPath(Application.ExecutablePath);
         string installer = null;
-        var copy = new List<string>();
-        foreach (var rel in list) {
-            bool rootExe = !rel.Contains('\\') && rel.EndsWith(".exe", StringComparison.OrdinalIgnoreCase);
-            if (!rootExe) { copy.Add(rel); continue; }
-            if (rollback) continue;   // 되돌리기는 지금 설치 관리자를 그대로 둔다(다시 업데이트할 수 있게)
-            installer = Path.Combine(files, rel);
-            if (!string.Equals(Path.GetFullPath(Path.Combine(game, rel)), running, StringComparison.OrdinalIgnoreCase)) copy.Add(rel);
-        }
-        Append("배포 파일 " + Folders.Copy(files, game, copy) + "개 복사");
+        // 되돌리기는 지금 설치 관리자를 그대로 둔다(다시 업데이트할 수 있게). 업데이트는 새 설치 관리자를 찾아 둔다(복사 목록에는 없다).
+        if (!rollback) installer = Directory.GetFiles(files, "*.exe", SearchOption.TopDirectoryOnly).FirstOrDefault();
+        Append("배포 파일 " + Folders.Copy(files, game, list) + "개 복사");
         Append(r.Version + " 관리 스크립트로 적용…");
         if (RunManagerSync("Apply") != 0) throw new InvalidOperationException(r.Version + " 적용에 실패했습니다. 위 메시지를 확인해 주세요.");
         Directory.CreateDirectory(Path.GetDirectoryName(UpdateState));
         File.WriteAllText(UpdateState, "{\r\n  \"installed\": \"" + r.Version + "\",\r\n  \"previous\": \"" + (installed ?? "") + "\",\r\n  \"changed_at\": \"" +
             DateTime.Now.ToString("s") + "\",\r\n  \"zip_sha256\": \"" + r.ZipSha + "\"\r\n}\r\n", new UTF8Encoding(false));
+        // 내려받은 폴더에서 실행했으면 그 폴더의 배포 파일도 같은 판으로 맞춘다. 실패해도 모드 업데이트는 끝난 것이다.
+        if (package != null && !Folders.Same(package, game)) try {
+            int replaced = Folders.ReplacePackage(files, package);
+            if (replaced >= 0) Append("이 설치 폴더의 파일도 " + r.Version + "(으)로 바꿨습니다: " + package);
+        } catch (Exception ex) { Append("이 설치 폴더의 파일을 바꾸지 못했습니다(모드 업데이트는 끝났습니다): " + ex.Message); }
         if (installer != null && !File.ReadAllBytes(installer).SequenceEqual(File.ReadAllBytes(running))) return installer;
         return null;
     }
@@ -1073,29 +1173,13 @@ sealed class MainForm : Form {
         versionChanged = true;
         if (relaunch != null) {
             var running = Path.GetFullPath(Application.ExecutablePath);
-            // PW31(사용자 2026-11-09): 내려받은 폴더에서 실행 중이면 그 폴더의 EXE를 바꾸지 않고,
-            // 게임 폴더에 새로 들어간 설치 관리자를 같은 인수로 다시 연다(다시 열린 설치 관리자는 package=게임 폴더).
-            var gameInstaller = Path.Combine(game, Path.GetFileName(relaunch));
-            bool runningInGame = string.Equals(Path.GetFullPath(Path.GetDirectoryName(running)), Path.GetFullPath(game), StringComparison.OrdinalIgnoreCase);
-            if (!runningInGame && File.Exists(gameInstaller)) {
-                try {
-                    Process.Start(new ProcessStartInfo(gameInstaller, "\"" + game + "\" --updated=" + r.Version) { UseShellExecute = false, WorkingDirectory = game });
-                    Append("게임 폴더의 새 설치 관리자를 다시 엽니다: " + gameInstaller);
-                    dirty = false; Close(); return;
-                } catch (Exception ex) {
-                    Append("게임 폴더의 설치 관리자를 열지 못해 내려받은 폴더의 설치 관리자를 바꿉니다: " + ex.Message);
-                }
-            }
-            // 실행 중인 EXE는 지울 수 없지만 이름은 바꿀 수 있다: .old로 옮기고 새 EXE를 그 자리에 둔 뒤 다시 연다.
+            // 사용자 2026-12-21(PW31 대체): 설치 관리자는 실행한 자리에서 그 자리의 EXE만 새 판으로 바꾼다.
+            // 게임 폴더에는 설치 관리자를 복사하지 않는다.
             try {
-                var old = running + ".old";
-                if (File.Exists(old)) File.Delete(old);
-                File.Move(running, old);
-                File.Copy(relaunch, running, true);
+                Folders.SwapInstaller(running, relaunch);
                 Process.Start(new ProcessStartInfo(running, "\"" + game + "\" --updated=" + r.Version) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(running) });
                 dirty = false; Close(); return;
             } catch (Exception ex) {
-                if (!File.Exists(running) && File.Exists(running + ".old")) try { File.Move(running + ".old", running); } catch { }
                 Append("설치 관리자 교체 실패(모드 업데이트는 끝났습니다): " + ex.Message);
             }
         }
@@ -1125,56 +1209,41 @@ sealed class MainForm : Form {
         manager = Path.Combine(project, "관리.ps1");
         packageCopyApproved = false;
         CleanupUpdates();
-        try { Icon = Icon.ExtractAssociatedIcon(Path.Combine(game, Folders.GameExe)); } catch { }
         LoadValues(); RefreshStatus();
     }
 
     void BuildHeader() {
-        // 앵커는 추가 시점의 부모 폭을 기준으로 하므로 폼 폭을 먼저 준다.
-        var header = new Panel { Dock = DockStyle.Top, Height = 118, Width = ClientSize.Width, BackColor = Theme.Header };
-        var title = new Label { Text = "AI 모드 설치 관리자", Font = Theme.Ui(17f, FontStyle.Bold), ForeColor = Theme.HeaderText, AutoSize = true, Location = new Point(24, 14) };
-        var bar = new Panel { BackColor = Theme.Accent, Location = new Point(24, 54), Size = new Size(48, 3) };
-        status.Font = Theme.Ui(9.5f); status.ForeColor = Theme.HeaderMuted; status.AutoSize = false; status.AutoEllipsis = true;
-        status.Location = new Point(24, 64); status.Size = new Size(ClientSize.Width - 48, 20); status.Anchor = AnchorStyles.Left | AnchorStyles.Top | AnchorStyles.Right;
-        folder.Font = Theme.Ui(9.5f); folder.ForeColor = Theme.HeaderMuted; folder.AutoSize = false; folder.AutoEllipsis = true;
-        folder.Location = new Point(24, 88); folder.Size = new Size(ClientSize.Width - 200, 20); folder.Anchor = AnchorStyles.Left | AnchorStyles.Top | AnchorStyles.Right;
+        header = new CityHeader { Dock = DockStyle.Top, Height = Skin.S(164), Width = ClientSize.Width };
+        foreach (var l in new[] { status, folder }) { l.Font = Theme.Ui(9.5f); l.ForeColor = Theme.HeaderMuted; l.AutoSize = false; l.AutoEllipsis = true; l.BackColor = Color.Transparent; }
         // 사용자 2026-11-01: 버튼 글자가 잘리지 않게 글자 폭(DPI 포함)에 맞춰 늘린다.
         Func<string, Button> headerButton = text => {
             var b = new Button {
                 Text = text, FlatStyle = FlatStyle.Flat, ForeColor = Theme.HeaderText, BackColor = Theme.Header,
-                Font = Theme.Ui(9.5f, FontStyle.Bold), AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
-                MinimumSize = new Size(120, 32), Padding = new Padding(10, 2, 10, 2), Cursor = Cursors.Hand, Margin = new Padding(8, 0, 0, 0)
+                Font = Theme.Ui(9.5f), AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+                MinimumSize = new Size(Skin.S(110), Skin.S(32)), Padding = new Padding(8, 2, 8, 2), Cursor = Cursors.Hand, Margin = new Padding(0, 0, Skin.S(8), 0)
             };
-            b.FlatAppearance.BorderColor = Theme.Accent; b.FlatAppearance.MouseOverBackColor = Color.FromArgb(48, 54, 68);
+            b.FlatAppearance.BorderColor = Theme.Tile; b.FlatAppearance.MouseOverBackColor = Theme.HeaderHover;
             return b;
         };
-        rollbackButton = headerButton("버전 되돌리기…");
-        rollbackButton.Click += (s, e) => ShowTab("업데이트");
         updateButton = headerButton("업데이트 확인");
         updateButton.Click += (s, e) => OnUpdateButton();
+        rollbackButton = headerButton("버전 되돌리기…");
+        rollbackButton.Click += (s, e) => ShowTab("업데이트");
         var change = headerButton("게임 폴더 변경…");
         change.Click += (s, e) => ChangeFolder();
         actions.Add(change); actions.Add(updateButton); actions.Add(rollbackButton);
-        var buttons = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, BackColor = Theme.Header, Location = new Point(0, 16) };
-        buttons.Controls.Add(rollbackButton); buttons.Controls.Add(updateButton); buttons.Controls.Add(change);
-        Action placeButtons = () => buttons.Left = Math.Max(title.Right + 16, header.ClientSize.Width - buttons.Width - 20);
-        buttons.SizeChanged += (s, e) => placeButtons();
-        header.Resize += (s, e) => placeButtons();
-        header.Controls.Add(title); header.Controls.Add(bar); header.Controls.Add(status); header.Controls.Add(folder); header.Controls.Add(buttons);
-        placeButtons();
-        var creditsSummary = new Label {
-            Name = "creditsSummary", Text = Credits.Summary, Font = Theme.Ui(9f), ForeColor = Theme.HeaderText,
-            Location = new Point(24, 114), AutoSize = false
+        var buttons = new FlowLayoutPanel { AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false, BackColor = Color.Transparent, Location = new Point(Skin.Edge, Skin.S(114)) };
+        buttons.Controls.Add(updateButton); buttons.Controls.Add(rollbackButton); buttons.Controls.Add(change);
+        header.Controls.Add(status); header.Controls.Add(folder); header.Controls.Add(buttons);
+        Action place = () => {
+            int width = Math.Max(Skin.S(300), header.ClientSize.Width * 56 / 100);
+            int left = Skin.Edge - Skin.Lead(status.Font), top = header.TextTop;
+            status.SetBounds(left, Skin.S(60) + top, width, Skin.S(22)); folder.SetBounds(left, Skin.S(84) + top, width, Skin.S(22)); buttons.Top = Skin.S(114) + top;
         };
-        header.Controls.Add(creditsSummary);
-        Action layoutCredits = () => {
-            int width = Math.Max(200, header.ClientSize.Width - 48);
-            var size = TextRenderer.MeasureText(creditsSummary.Text, creditsSummary.Font, new Size(width, 0), TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl);
-            creditsSummary.Size = new Size(width, size.Height + 4);
-            header.Height = creditsSummary.Bottom + 12;
-        };
-        header.Resize += (s, e) => layoutCredits();
-        layoutCredits();
+        header.Resize += (s, e) => place();
+        Action height = () => { int h = ClientSize.Height >= Skin.S(820) ? Skin.S(204) : Skin.S(164); if (header.Height != h) header.Height = h; };
+        Resize += (s, e) => height();
+        height(); place();
         Controls.Add(header);
     }
 
@@ -1195,25 +1264,23 @@ sealed class MainForm : Form {
         Append("설치 대상 폴더: " + game);
     }
 
+    // 왼쪽 세로 목록. 창이 낮으면 줄 높이를 줄여 모든 줄이 보이게 한다.
     void BuildTabs() {
-        var strip = new FlowLayoutPanel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, BackColor = Theme.Card, Padding = new Padding(18, 8, 18, 2), WrapContents = true };
-        foreach (var name in Catalog.Tabs.Concat(new[] { "출처", "업데이트", "작업 기록" })) {
+        var strip = new Panel { Dock = DockStyle.Left, Width = Skin.S(NavWidth), BackColor = Theme.Header };
+        var list = new List<NavButton>();
+        foreach (var name in Catalog.Tabs.Concat(new[] { ReportTab, "업데이트", "출처", "작업 기록" })) {
             var tab = name;
-            var b = new RadioButton {
-                Appearance = Appearance.Button, FlatStyle = FlatStyle.Flat, AutoSize = true, MinimumSize = new Size(128, 42),
-                Padding = new Padding(10, 0, 10, 0), TextAlign = ContentAlignment.MiddleCenter, Font = Theme.Ui(10.5f, FontStyle.Bold),
-                Cursor = Cursors.Hand, BackColor = Theme.Card, ForeColor = Theme.Muted, Margin = new Padding(0, 0, 4, 0), Text = Catalog.TabLabel(tab)
-            };
-            b.FlatAppearance.BorderSize = 0; b.FlatAppearance.CheckedBackColor = Theme.Card; b.FlatAppearance.MouseOverBackColor = Theme.Page;
-            b.Paint += (s, e) => {
-                if (!b.Checked) return;
-                using (var brush = new SolidBrush(Theme.Accent)) e.Graphics.FillRectangle(brush, 10, b.Height - 4, b.Width - 20, 4);
-            };
-            b.CheckedChanged += (s, e) => { b.ForeColor = b.Checked ? Theme.Text : Theme.Muted; if (b.Checked) ShowTab(tab); b.Invalidate(); };
-            tabButtons[tab] = b; strip.Controls.Add(b);
+            var b = new NavButton { Text = Catalog.TabLabel(tab) };
+            b.CheckedChanged += (s, e) => { if (b.Checked) ShowTab(tab); b.Invalidate(); };
+            if (tab == ReportTab) reportNav = b;
+            tabButtons[tab] = b; list.Add(b); strip.Controls.Add(b);
         }
-        var line = new Panel { Dock = DockStyle.Top, Height = 1, BackColor = Theme.Border };
-        Controls.Add(line); Controls.Add(strip);
+        Action place = () => {
+            int space = Skin.S(12), h = Math.Max(Skin.S(22), Math.Min(Skin.S(40), (strip.ClientSize.Height - space * 2) / list.Count)), y = 0;   // 첫 줄은 오른쪽 화면과 같은 높이에서 시작한다 (사용자 2026-12-19)
+            foreach (var b in list) { if (b == reportNav) y += space; b.SetBounds(0, y, strip.ClientSize.Width, h); y += h; }
+        };
+        strip.Resize += (s, e) => place(); place();
+        Controls.Add(strip);
     }
 
     // 탭마다 독립 기능을 차례로, 같은 탭의 종속 기능은 상위 바로 아래에 들여 쓴다.
@@ -1221,7 +1288,7 @@ sealed class MainForm : Form {
     // (이전에는 한 단계만 따라가서, 상위가 이미 종속인 기능은 탭에 나오지 않았다.)
     static List<KeyValuePair<Feature, int>> TabOrder(string tab) {
         // compat1212-05 (사용자 「설치기에서 호환코드 빼주고 메인화면 모드탭에서만보여야돼」): [compat] 줄은 게임 안 모드 탭에만 보인다.
-        var items = Catalog.Items.Where(f => f.Tab == tab && !Catalog.Retired.Contains(f.Id) && f.Section != "compat").ToList();
+        var items = Catalog.Items.Where(f => f.Tab == tab && Catalog.Listed(f)).ToList();
         var order = new List<KeyValuePair<Feature, int>>();
         Action<Feature, int> add = null;
         add = (f, depth) => {
@@ -1236,7 +1303,7 @@ sealed class MainForm : Form {
     }
 
     void BuildBody() {
-        content.Dock = DockStyle.Fill; content.Padding = new Padding(24, 16, 24, 8); content.BackColor = Theme.Page;
+        content.Dock = DockStyle.Fill; content.Padding = new Padding(Skin.S(20), Skin.S(14), Skin.S(20), Skin.S(8)); content.BackColor = Theme.Page;
         foreach (var tab in Catalog.Tabs) {
             var page = new Panel { Dock = DockStyle.Fill, AutoScroll = true, BackColor = Theme.Page, Visible = false };
             var card = new Panel { Dock = DockStyle.Top, AutoSize = true, BackColor = Theme.Border, Padding = new Padding(1) };
@@ -1247,9 +1314,11 @@ sealed class MainForm : Form {
                 row.Box.CheckedChanged += (s, e) => OnToggle(row);
                 row.Choice.SelectedIndexChanged += (s, e) => OnChoice(row);
                 row.Fix.LinkClicked += (s, e) => EnableChain(row.Item, true);
+                row.MediaAsked += r => ShowMedia(r.Item);
                 rows.Add(row); card.Controls.Add(row);
             }
             page.Controls.Add(card);
+            if (tab == "전투") page.Controls.Add(new CombatNotice());   // Dock=Top는 뒤에 넣은 것이 위로 간다
             pages[tab] = page; content.Controls.Add(page);
         }
         var creditsPage = new Panel {
@@ -1283,13 +1352,13 @@ sealed class MainForm : Form {
         pages["출처"] = creditsPage; content.Controls.Add(creditsPage);
         // 업데이트 탭: 왼쪽 배포 목록, 오른쪽 패치 노트와 바뀌는 기능, 아래 실행 버튼.
         var updatePage = new Panel { Dock = DockStyle.Fill, BackColor = Theme.Page, Visible = false };
-        versionInfo.Dock = DockStyle.Top; versionInfo.Height = 30; versionInfo.Font = Theme.Ui(10.5f, FontStyle.Bold); versionInfo.ForeColor = Theme.Text;
+        versionInfo.Dock = DockStyle.Top; versionInfo.Height = Skin.S(30); versionInfo.Font = Theme.Ui(10.5f, FontStyle.Bold); versionInfo.ForeColor = Theme.Text;
         versionInfo.Text = "배포 목록을 불러오는 중…";
-        versionList.Dock = DockStyle.Left; versionList.Width = 340; versionList.Font = Theme.Ui(10.5f); versionList.IntegralHeight = false;
+        versionList.Dock = DockStyle.Left; versionList.Width = Skin.S(320); versionList.BorderStyle = BorderStyle.FixedSingle; versionList.BackColor = Theme.Card; versionList.Font = Theme.Ui(10.5f); versionList.IntegralHeight = false;
         versionList.SelectedIndexChanged += (s, e) => OnVersionSelected();
         notesBox.Multiline = true; notesBox.ReadOnly = true; notesBox.ScrollBars = ScrollBars.Vertical; notesBox.Dock = DockStyle.Fill;
         notesBox.Font = Theme.Ui(9.5f); notesBox.BackColor = Theme.Card; notesBox.BorderStyle = BorderStyle.FixedSingle;
-        var bottom = new Panel { Dock = DockStyle.Bottom, Height = 54, BackColor = Theme.Page, Padding = new Padding(0, 8, 0, 0) };
+        var bottom = new Panel { Dock = DockStyle.Bottom, Height = Skin.S(54), BackColor = Theme.Page, Padding = new Padding(0, Skin.S(8), 0, Skin.S(8)) };
         versionDiff.Dock = DockStyle.Fill; versionDiff.Font = Theme.Ui(9.5f); versionDiff.ForeColor = Theme.Muted; versionDiff.TextAlign = ContentAlignment.MiddleLeft; versionDiff.AutoEllipsis = true;
         versionAction = new FlatButton("이 버전 설치", true) { Dock = DockStyle.Right, Enabled = false };
         versionAction.Click += (s, e) => { var r = versionList.SelectedItem as ReleaseItem; if (r != null) StartVersionChange(r.Release); };
@@ -1300,23 +1369,24 @@ sealed class MainForm : Form {
         updatePage.VisibleChanged += (s, e) => { if (!updatePage.Visible) ApplyDefaultChanges(); else OnVersionSelected(); };
         pages["업데이트"] = updatePage; content.Controls.Add(updatePage);
         log.Multiline = true; log.ReadOnly = true; log.ScrollBars = ScrollBars.Vertical; log.Dock = DockStyle.Fill;
-        log.Font = new Font("Consolas", 9.5f); log.BackColor = Color.FromArgb(24, 26, 32); log.ForeColor = Color.FromArgb(220, 220, 214);
+        log.Font = new Font("Consolas", 9.5f); log.BackColor = Theme.Header; log.ForeColor = Color.FromArgb(220, 220, 214);
         log.BorderStyle = BorderStyle.None;
-        logPage.Dock = DockStyle.Fill; logPage.Visible = false; logPage.Padding = new Padding(10); logPage.BackColor = Color.FromArgb(24, 26, 32);
+        logPage.Dock = DockStyle.Fill; logPage.Visible = false; logPage.Padding = new Padding(10); logPage.BackColor = Theme.Header;
         logPage.Controls.Add(log); content.Controls.Add(logPage);
+        BuildReport(); BuildMedia();
         Controls.Add(content);
     }
 
     void BuildFooter() {
-        var footer = new Panel { Dock = DockStyle.Bottom, Height = 108, BackColor = Theme.Card, Padding = new Padding(24, 10, 24, 14) };
+        footer.Dock = DockStyle.Bottom; footer.Height = Skin.S(124); footer.BackColor = Theme.Card; footer.Padding = new Padding(Skin.S(20), Skin.S(6), Skin.S(20), Skin.S(6));
         var line = new Panel { Dock = DockStyle.Top, Height = 1, BackColor = Theme.Border };
-        summary.Dock = DockStyle.Top; summary.Height = 28; summary.ForeColor = Theme.Muted; summary.Font = Theme.Ui(9.5f);
+        summary.Dock = DockStyle.Top; summary.Height = Skin.S(26); summary.ForeColor = Theme.Muted; summary.Font = Theme.Ui(9.5f);
         summary.TextAlign = ContentAlignment.MiddleLeft; summary.AutoEllipsis = true;
-        var left = new FlowLayoutPanel { Dock = DockStyle.Left, AutoSize = true, WrapContents = false, Padding = new Padding(0, 8, 0, 0) };
-        var right = new FlowLayoutPanel { Dock = DockStyle.Right, AutoSize = true, WrapContents = false, FlowDirection = FlowDirection.LeftToRight, Padding = new Padding(0, 8, 0, 0) };
+        var left = new FlowLayoutPanel { Dock = DockStyle.Left, AutoSize = true, WrapContents = false, Padding = new Padding(0, Skin.S(6), 0, 0) };
+        var right = new FlowLayoutPanel { Dock = DockStyle.Right, AutoSize = true, WrapContents = false, FlowDirection = FlowDirection.LeftToRight, Padding = new Padding(0, Skin.S(6), 0, 0) };
         var defaults = new FlatButton("배포 기본값", false); defaults.Margin = new Padding(0);
         var allOn = new FlatButton("모두 켜기", false);
-        var restore = new FlatButton("모드 해제 (원본 복구)", false); restore.ForeColor = Theme.Bad;
+        var restore = new FlatButton("모드 해제 (원본 복구)", false); restore.ForeColor = Theme.Accent;
         var save = new FlatButton("설정만 저장", false);
         var apply = new FlatButton("설치 / 적용", true);
         defaults.Click += (s, e) => SetAll(f => f.Default);
@@ -1330,13 +1400,25 @@ sealed class MainForm : Form {
         left.Controls.Add(defaults); left.Controls.Add(allOn);
         right.Controls.Add(restore); right.Controls.Add(save); right.Controls.Add(apply);
         actions.AddRange(new Control[] { defaults, allOn, restore, save, apply });
-        footer.Controls.Add(left); footer.Controls.Add(right); footer.Controls.Add(summary); footer.Controls.Add(line);
+        // 사용자 2026-10-30: 출처 요약은 늘 보이는 자리에 둔다.
+        var creditsSummary = new Label { Name = "creditsSummary", Text = Credits.Summary, Font = Theme.Ui(8.5f), ForeColor = Theme.Muted, Dock = DockStyle.Bottom, AutoSize = false };
+        footer.Controls.Add(left); footer.Controls.Add(right); footer.Controls.Add(summary); footer.Controls.Add(line); footer.Controls.Add(creditsSummary);
+        Action layoutCredits = () => {
+            int width = Math.Max(200, ClientSize.Width - Skin.S(NavWidth) - footer.Padding.Horizontal);
+            creditsSummary.Height = TextRenderer.MeasureText(creditsSummary.Text, creditsSummary.Font, new Size(width, 0), TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl).Height + 4;
+            int height = footer.Padding.Vertical + summary.Height + Skin.S(6) + apply.Height + Skin.S(8) + creditsSummary.Height;
+            if (footer.Height != height) footer.Height = height;
+        };
+        Resize += (s, e) => layoutCredits();   // 바닥 칸의 Resize 안에서 높이를 바꾸면 이번 배치에 반영되지 않는다
         Controls.Add(footer);
+        layoutCredits();
     }
 
     void ShowTab(string tab) {
         foreach (var p in pages) p.Value.Visible = p.Key == tab;
         logPage.Visible = tab == "작업 기록";
+        footer.Visible = tab != ReportTab && tab != "업데이트";   // 이 두 화면은 자기 단추를 따로 가진다
+        HideMedia();
         if (!tabButtons[tab].Checked) tabButtons[tab].Checked = true;
     }
 
@@ -1484,15 +1566,14 @@ sealed class MainForm : Form {
         }
         syncing = false;
         foreach (var tab in Catalog.Tabs) {
-            var items = Catalog.Items.Where(f => f.Tab == tab && Catalog.Counted(f) && !Catalog.Retired.Contains(f.Id)).ToList();
-            int changed = Catalog.Items.Count(f => f.Tab == tab && changes.ContainsKey(f.Id));
+            var items = Catalog.Items.Where(f => f.Tab == tab && Catalog.Counted(f) && Catalog.Listed(f)).ToList();
+            int changed = Catalog.Items.Count(f => f.Tab == tab && Catalog.Listed(f) && changes.ContainsKey(f.Id));
             tabButtons[tab].Text = Catalog.TabLabel(tab) + "  " + items.Count(Effective) + "/" + items.Count + (changed > 0 ? "  ●" + changed : "");
-            tabButtons[tab].ForeColor = changed > 0 ? Theme.ChangedText : tabButtons[tab].Checked ? Theme.Text : Theme.Muted;
         }
     }
 
     void UpdateSummary() {
-        int active = Catalog.Items.Count(f => Catalog.Counted(f) && Effective(f));
+        int active = Catalog.Items.Count(f => Catalog.Counted(f) && Catalog.Listed(f) && Effective(f));
         string text = "설치될 세부 기능 " + active + "개";
         if (changeLegend.Length > 0) text = changeLegend + "  ·  " + text;
         if (lastLinked.Length > 0) text += "  ·  " + lastLinked;
@@ -1506,19 +1587,21 @@ sealed class MainForm : Form {
     }
 
     void RefreshStatus() {
-        string state = "설치 기록 없음";
+        string state = "설치 기록 없음"; bool installedNow = false;
         try {
             var file = Path.Combine(project, @"backup\input_state.json");
             if (File.Exists(file)) {
                 var json = File.ReadAllText(file);
                 bool installed = Regex.IsMatch(json, "\"installed\"\\s*:\\s*true");
                 var version = Regex.Match(json, "\"release_version\"\\s*:\\s*\"([^\"]+)\"");
+                installedNow = installed;
                 state = installed ? "설치됨" + (version.Success ? " (" + version.Groups[1].Value + ")" : "") : "해제됨";
             } else if (!File.Exists(manager)) state = "모드 파일 없음 — 설치 시 복사";
         } catch { state = "설치 상태 확인 실패"; }
         bool running = GameRunning();
         status.Text = "상태: " + state + "    ·    게임: " + (running ? "실행 중 — 종료 후 설치/해제하세요" : "종료됨");
-        status.ForeColor = running ? Color.FromArgb(240, 150, 120) : Theme.HeaderMuted;
+        status.ForeColor = running ? Theme.Lantern : Theme.HeaderMuted;
+        header.SetInstalled(installedNow, Visible);
         folder.Text = "게임 폴더: " + game + (package != null && !Folders.Same(package, game) ? "    (배포 파일: " + package + ")" : "");
     }
 
@@ -1623,10 +1706,10 @@ sealed class MainForm : Form {
     }
 
     // PW31(사용자 2026-11-09): 배포 폴더의 배포판 버전(manifest.json). 없거나 읽지 못하면 null(기존 동작).
-    string PackageVersion() {
-        if (package == null) return null;
+    static string PackageVersion(string dir) {
+        if (dir == null) return null;
         try {
-            var file = Path.Combine(package, @"AI_TacticsMod\build\input_package\manifest.json");
+            var file = Path.Combine(dir, @"AI_TacticsMod\build\input_package\manifest.json");
             if (!File.Exists(file)) return null;
             var manifest = new JavaScriptSerializer().Deserialize<Dictionary<string, object>>(File.ReadAllText(file));
             object version;
@@ -1647,8 +1730,9 @@ sealed class MainForm : Form {
             Append("이번 실행에서 버전을 바꿨으므로 배포 폴더(" + package + ")의 파일은 복사하지 않고 게임 폴더의 현재 파일로 적용합니다.");
             return File.Exists(manager);
         }
-        string pkgVersion = PackageVersion();
-        string installedVersion = InstalledVersion();
+        string pkgVersion = PackageVersion(package);
+        // 모드를 해제하면 설치 기록의 버전이 비므로 게임 폴더에 있는 배포 파일의 버전을 본다(옛 폴더의 「적용」이 새 파일을 덮지 않게).
+        string installedVersion = InstalledVersion() ?? PackageVersion(game);
         if (pkgVersion != null && installedVersion != null && Updates.Compare(pkgVersion, installedVersion) < 0) {
             Append("배포 폴더(" + package + ")의 파일은 " + pkgVersion + "로 설치본 " + installedVersion +
                    "보다 오래되어 복사하지 않습니다. 게임 폴더의 현재 파일로 적용합니다.");
@@ -1744,6 +1828,40 @@ sealed class MainForm : Form {
 static class Program {
     [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
 
+    // 사용자 2026-12-21 "구버전 설치기에서도 이 설치기 폴더실행경로를 감지해서 교체": v18.8.3까지의 설치 관리자는 업데이트하면 새 EXE를 게임
+    // 폴더에 넣고 그것을 연다. 이 EXE가 그렇게 열렸으면 관리.ps1이 적어 둔 실행 경로(옛 설치 관리자)의 폴더를 통째로 새 판으로 바꾸고,
+    // 거기서 다시 연 뒤 끝낸다. 하나라도 맞지 않으면 false: 게임 폴더에서 그대로 연다.
+    static bool ReturnToOrigin(string game, string version) {
+        var record = Path.Combine(game, @"AI_TacticsMod\updates\installer_origin.txt");
+        try {
+            if (!File.Exists(record)) return false;
+            var origin = Path.GetFullPath(File.ReadAllText(record, Encoding.UTF8).Trim());
+            File.Delete(record);
+            var self = Path.GetFullPath(Application.ExecutablePath); var dir = Path.GetDirectoryName(origin);
+            if (!Folders.Same(Path.GetDirectoryName(self), game) || Folders.Same(dir, game) || !File.Exists(origin)) return false;
+            // 압축 프로그램이 ZIP 안의 EXE를 임시 폴더에 풀어 연 경우: 곧 지워지는 폴더이므로 게임 폴더의 설치 관리자를 남긴다.
+            if (origin.StartsWith(Path.GetFullPath(Path.GetTempPath()), StringComparison.OrdinalIgnoreCase)) return false;
+            if (System.Reflection.AssemblyName.GetAssemblyName(origin).Name != System.Reflection.Assembly.GetExecutingAssembly().GetName().Name) return false;
+            var files = Path.Combine(game, @"AI_TacticsMod\updates\" + version + @"\files");
+            try { if (Directory.Exists(files)) Folders.ReplacePackage(files, dir); } catch { }   // 옛 판 폴더로 남아도 게임 폴더로 복사되지 않는다
+            Folders.SwapInstaller(origin, self);
+            Process.Start(new ProcessStartInfo(origin, "\"" + game + "\" --updated=" + version + " \"--copied=" + self + "\"") { UseShellExecute = false, WorkingDirectory = dir });
+            return true;
+        } catch { return false; }
+    }
+    // 옛 설치 관리자가 게임 폴더에 넣은 EXE를 지운다. 이 EXE와 내용이 같을 때만.
+    static void RemoveCopy(string copy) {
+        var self = Path.GetFullPath(Application.ExecutablePath);
+        new Thread(() => {
+            for (int i = 0; i < 20; ++i) {
+                try {
+                    if (!File.Exists(copy) || Folders.Same(copy, self) || !File.ReadAllBytes(copy).SequenceEqual(File.ReadAllBytes(self))) return;
+                    File.Delete(copy); return;
+                } catch { Thread.Sleep(500); }
+            }
+        }) { IsBackground = true }.Start();
+    }
+
     [STAThread]
     static void Main(string[] args) {
         try { SetProcessDPIAware(); } catch { }
@@ -1756,6 +1874,8 @@ static class Program {
             for (int i = 0; i < 20 && File.Exists(leftover); ++i) { try { File.Delete(leftover); } catch { Thread.Sleep(500); } }
         }) { IsBackground = true }.Start();
         string updated = args.Where(a => a.StartsWith("--updated=")).Select(a => a.Substring(10)).FirstOrDefault();
+        string copied = args.Where(a => a.StartsWith("--copied=")).Select(a => a.Substring(9)).FirstOrDefault();
+        if (copied != null) RemoveCopy(copied);
         args = args.Where(a => !a.StartsWith("--")).ToArray();
         string package = File.Exists(Path.Combine(here, @"AI_TacticsMod\관리.ps1")) ? here : null;
         // 우선순위: 인수 → EXE가 있는 게임 폴더 → 지난번 폴더 → Steam 라이브러리 → 직접 선택.
@@ -1771,6 +1891,19 @@ static class Program {
             return;
         }
         Folders.Remember(game);
+        if (updated != null) {
+            if (ReturnToOrigin(game, updated)) return;
+            // 더 오래된 설치 관리자(v15.7쯤까지)나 이름을 바꾼 EXE는 실행한 자리의 EXE만 스스로 바꾸고 여기서 연다: 나머지 배포 파일을 맞춘다.
+            if (package != null && !Folders.Same(package, game)) {
+                try {
+                    var files = Path.Combine(game, @"AI_TacticsMod\updates\" + updated + @"\files");
+                    const string manifest = @"AI_TacticsMod\build\input_package\manifest.json";
+                    if (File.Exists(Path.Combine(files, manifest)) && !File.ReadAllBytes(Path.Combine(files, manifest)).SequenceEqual(File.ReadAllBytes(Path.Combine(package, manifest))))
+                        Folders.ReplacePackage(files, package);
+                } catch { }   // 옛 판 폴더로 남아도 게임 폴더로 복사되지 않는다
+            }
+            if (copied == null && !Folders.IsGame(here)) RemoveCopy(Path.Combine(game, "AI모드_설치관리자.exe"));
+        }
         MainForm.AutoCheck = true;
         Application.Run(new MainForm(package, game) { UpdatedTo = updated });
     }

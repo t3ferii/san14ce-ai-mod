@@ -18,7 +18,8 @@
   "src/native_corps_domestic.inl",
   "src/computer_tactics.h",
   "src/native_personnel.inl",
-  "src/native_split_install.inl"
+  "src/native_split_install.inl",
+  "src/base_roster.h"
  ],
  "tests": [
   "personnel",

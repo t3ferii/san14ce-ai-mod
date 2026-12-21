@@ -37,7 +37,7 @@ inline bool obstacle_oscillating(const ObstacleHistory &h) {
 }
 namespace wall_path {
 constexpr unsigned width=220, cells=220u*220u;
-constexpr unsigned max_city=64;
+constexpr unsigned max_city=128;   // base numbers (base_roster.h)
 // A provides: unsigned base(unsigned area) (0 = none), unsigned neighbour(unsigned area,unsigned i) (i<8, 0 = none).
 // The area itself or one of its eight neighbours belongs to `home` (PW15: shared by
 // wall_cities and the path_wall waypoint choice).

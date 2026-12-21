@@ -45,6 +45,9 @@ def main():
     assert not stage.exists(),'Existing stage is protected'
     # v18.5 (2026-12-17): the hire editor opened only in our diagnostic build, its open call stood in a log_event argument.
     __import__('subprocess').run([__import__('sys').executable,'-X','utf8',str(P/'tools/check_log_side_effects.py')],check=True)
+    # user 2026-12-19: no token or key may leave this PC (repository files, then the built EXE).
+    __import__('subprocess').run([__import__('sys').executable,'-X','utf8',str(P/'tools/check_secrets.py')],check=True)
+    __import__('subprocess').run([__import__('sys').executable,'-X','utf8',str(P/'tools/check_secrets.py'),str(P/'build/development/installer/AI모드_설치관리자.exe')],check=True)
     binary=P/'build/development/loader_split'
     original=read(P/'build/input_package/manifest.json')
     m=read(P/'build/input_package/manifest.json')
@@ -67,6 +70,14 @@ def main():
             assert (binary/n).stat().st_mtime>=newest,'Stale release build: '+n
             b=(binary/n).read_bytes()
             assert b'day=' not in b and 'function_cost_'.encode('utf-16le') not in b,'Diagnostic binary: '+n
+            # The scenario editor's watchers are diagnostic code too (its base / area extension itself is released since 2026-12-19, user
+            # 「배포판 lock거는 코드 풀어」). Its event names stay in a public DLL, so the marks are those only a diagnostic build has.
+            marks=(b'base_ext_compare',b'scenario_editor_watch',b'scenario_editor_audit',b'scenario_editor_integrity',b'scenario_editor_troops_most',b'scenario_editor_start_ms',b'scenario_editor_links_us',
+                   b'scenario_editor_moved_state',b'scenario_editor_late_write',b'scenario_editor_effect_node',b'scenario_editor_gate_model',b'scenario_editor_model_taken',b'scenario_editor_base_state',b'scenario_editor_city_asks')
+            found=[k.decode() for k in marks if k in b]
+            assert not found,'Diagnostic code of the scenario editor in a public DLL: '+n+' '+', '.join(found)
+            # ...and the extension has to be whole: the path search trusts the editor's entry patch (base_ext_site.h) in the same release.
+            assert n!='SAN14_ScenarioEditor.dll' or b'scenario_editor_base_create' in b,'The public editor lost the base extension'
     layout=(P/args.layout).resolve()
     assert layout.is_relative_to(P.resolve())
     j=read(layout/'traits9_layout.json')
@@ -96,6 +107,7 @@ def main():
     m['gui_installer'].update(sha256=sha(stage/gui))
     # The title editor needs the complete lazy-loaded gallery as well as the battle atlas.
     m['ccz_assets']={n:sha(P/n) for n in ('assets/ccz/ccz_units.bin','assets/ccz/ccz_catalog.bin','assets/ccz/band_portraits.bin')}   # 2026-12-09 band portraits
+    m['advisor_assets']={'assets/advisor/skins.bin':sha(P/'assets/advisor/skins.bin')}   # 2026-12-18 report window skins
     # v15.17..2026-12-03: SAN14_ModPack.dll / season bake read the 4계절 data (data/season). 2026-12-04: the 4계절 keys are retired and
     # the DLL is not shipped, so the package carries no season data (the guarded Apply removes the old copy; GitHub keeps it).
     m.pop('season_assets',None)

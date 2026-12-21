@@ -1,4 +1,4 @@
-// [game_flow] hire_editor (hire1217): the 「고용무장 편집기」 window of the title screen. Body = the mod window's layout data (96 nodes,
+// [game_flow] hire_editor (hire1217): the 「고용무장 편집기」 window of the title screen. Body = the mod window's layout data (100 nodes,
 // native_mod_window.inl, tools/build_native_panels.py MOD_PRESETS): seven of its tabs, one bar per value, 적용 / 뒤로. A number opens the
 // original number pad under its bar. The row itself belongs to native_ccz_title.inl (SAN14_Convenience.dll), which calls the table at the
 // end of this file (hire_title_bridge.h). Values go to 기능설정.ini [hire_editor] on 적용, so every save follows them.
@@ -8,11 +8,11 @@ namespace model=hire_model;
 static const char kName[]="11_01_01_00_info_seiryoku0_en",kOwner[]="ccz_title",kInputOwner[]="hire_editor";
 constexpr int kRows=11,kTabs=7,kTabNodes=8,kThumbs=9,kX=320,kY=80;
 enum : int {nTitle=40,nState=41,nDesc=42,nHint=43,nTrack=44,nThumb0=45,nTab0=54,nRow0=62,nSave=73,nClose=74,
-    nPart0=75,nMark0=79,nArrow0=82,nValue0=85,nName0=88,nZero=92,nFull=93,nSum=94,nGold=95,nNodes=96};
+    nPart0=75,nBarFrame=79,nShine=80,nMark0=81,nMarkLit=84,nTag0=85,nTagLit=88,nValue0=89,nName0=92,nZero=96,nFull=97,nSum=98,nGold=99,nNodes=100};
 static_assert(nThumb0+kThumbs==nTab0 && nTab0+kTabNodes==nRow0 && nRow0+kRows==nSave,"MOD_PRESETS order");
 enum : int {cTab0=100,cRow0=1000,cSave=900,cClose=901};
 enum : int {TCount,TType0,TType3=TType0+3,TResign,TReset};
-constexpr int kBarRows=5,kBarX=76,kBarW=1100,kBarY=216,kBarH=84,kMarkW=8,kTrackX=1228,kTrackY=136,kTrackH=568,kGoldH=80;   // 개성 수: one bar of 100 over the first five rows (HIRE_PRESETS)
+constexpr int kBarRows=5,kBarX=76,kBarW=1100,kBarY=212,kBarH=84,kEdgeY=15,kTagW=100,kTagH=56,kNeedleW=40,kShineW=240,kBarArt=148,kTrackX=1228,kTrackY=136,kTrackH=568,kGoldH=80;   // 개성 수: one bar of 100 over the first five rows (HIRE_PRESETS)
 enum : int {OMark,OStat,OResign,OPick,OReset};
 constexpr int kCells=3,kInk=4,kInkChosen=5;
 static const int kCell[kCells*6]={20,10,700,28,24,3, 740,10,300,28,22,4, 1052,10,128,28,24,4};
@@ -38,25 +38,33 @@ static void clear_queue() {AcquireSRWLockExclusive(&qlock);queued=0;ReleaseSRWLo
 // the 명품 board, UI_ADD_GUIDE 7.6a). This thread only notes places on the 1920x1080 design screen; the title frame applies them.
 enum : LONG {DNone,DMark,DScroll};
 static volatile LONG drag,drag_from,drag_x,drag_y,grip,mark_x[model::kMarks];   // grip: what can be taken now
+static volatile LONG tag_x[model::kMarks],drag_tag,hover_x,hover_y;   // title1217-11: a plate pushed aside by its neighbour is taken by the plate (drag_tag = mark + 1)
+static int tag_at(int x,int y) {
+    if(y<kBarY-kEdgeY-kTagH || y>=kBarY-kEdgeY)return 0;
+    for(int i=0;i<model::kMarks;++i) {const int d=x-static_cast<int>(InterlockedCompareExchange(&tag_x[i],0,0));if(d>-kTagW/2 && d<kTagW/2)return i+1;}
+    return 0;
+}
 static int __cdecl window_proc(void *window,unsigned message,uintptr_t wparam,intptr_t lparam,void *) {   // game window thread: counted here, applied in the title frame
     if(!InterlockedCompareExchange(&visible,0,0)) {InterlockedExchange(&drag,DNone);return 0;}
     if(message==WM_LBUTTONDOWN || message==WM_LBUTTONDBLCLK || message==WM_MOUSEMOVE || message==WM_LBUTTONUP) {
         const bool press=message==WM_LBUTTONDOWN || message==WM_LBUTTONDBLCLK;
-        if(!press && !InterlockedCompareExchange(&drag,0,0))return 0;
+        if(!press && message!=WM_MOUSEMOVE && !InterlockedCompareExchange(&drag,0,0))return 0;
         if(message==WM_LBUTTONUP) {InterlockedExchange(&drag,DNone);return 1;}
-        if(message==WM_MOUSEMOVE && !(wparam&MK_LBUTTON)) {InterlockedExchange(&drag,DNone);return 0;}   // let go outside the window
+        if(message==WM_MOUSEMOVE && !(wparam&MK_LBUTTON) && InterlockedCompareExchange(&drag,0,0)) {InterlockedExchange(&drag,DNone);return 0;}   // let go outside the window
         HWND hwnd=static_cast<HWND>(window);RECT c{};if(!hwnd || !GetClientRect(hwnd,&c) || c.bottom<=0)return 0;
         const double sc=c.bottom/1080.0,ox=(c.right-1920.0*sc)/2.0;
         const int x=static_cast<int>((static_cast<short>(LOWORD(static_cast<DWORD>(lparam)))-ox)/sc)-kX,y=static_cast<int>(static_cast<short>(HIWORD(static_cast<DWORD>(lparam)))/sc)-kY;
+        InterlockedExchange(&hover_x,x);InterlockedExchange(&hover_y,y);
         if(press) {
             const LONG can=InterlockedCompareExchange(&grip,0,0);bool hit=false;
-            if(can==DMark && y>=kBarY-70 && y<kBarY+kBarH+12)for(volatile LONG &m:mark_x) {const int d=x-static_cast<int>(InterlockedCompareExchange(&m,0,0));hit=hit || (d>=-22 && d<=22);}
+            const int tag=can==DMark?tag_at(x,y):0;hit=tag!=0;
+            if(can==DMark && !tag && y>=kBarY-kEdgeY && y<kBarY+kBarH+28)for(volatile LONG &m:mark_x) {const int d=x-static_cast<int>(InterlockedCompareExchange(&m,0,0));hit=hit || (d>=-22 && d<=22);}
             if(can==DScroll)hit=x>=kTrackX-10 && x<kTrackX+22 && y>=kTrackY-10 && y<kTrackY+kTrackH+10;
             if(!hit)return 0;
-            InterlockedExchange(&drag_from,x);InterlockedExchange(&drag_x,x);InterlockedExchange(&drag_y,y);InterlockedExchange(&drag,can);
+            InterlockedExchange(&drag_tag,tag);InterlockedExchange(&drag_from,x);InterlockedExchange(&drag_x,x);InterlockedExchange(&drag_y,y);InterlockedExchange(&drag,can);
             return 1;
         }
-        InterlockedExchange(&drag_x,x);InterlockedExchange(&drag_y,y);
+        if(InterlockedCompareExchange(&drag,0,0)) {InterlockedExchange(&drag_x,x);InterlockedExchange(&drag_y,y);}
         return 0;
     }
     if(message==WM_RBUTTONDOWN || message==WM_RBUTTONUP || (message==WM_KEYDOWN && wparam==VK_ESCAPE)) {
@@ -120,32 +128,72 @@ static void place(int node,int x,int y,int wide) {   // the duel gauge's own pai
     if(wide>0)fn<void(__fastcall *)(Obj,int,int)>(GA(GA_9338A0))(table,node,wide);
     fn<void(__fastcall *)(Obj,int,int,int)>(GA(GA_932500))(table,node,x+base_x,y+base_y);
 }
-static int at(int v) {return kBarX+kBarW*v/100;}
-static void bar() {
-    const bool on=w.tab_now==TCount;const model::Config &c=w.value;const model::Config d;
-    for(int k=nPart0;k<nGold;++k)layout_client::ui_node_visible(w.pane,k,on?1:0);
-    for(int r=0;r<kBarRows;++r)layout_client::ui_show(w.row[r],on?0:1);
-    InterlockedExchange(&grip,on?DMark:static_cast<int>(w.lines.size())>kRows?DScroll:DNone);
-    if(!on)return;
-    int cut[model::kMarks+2]={0,0,0,0,100};for(int i=0;i<model::kMarks;++i)cut[i+1]=model::mark(c,i);
-    for(int i=0;i<=model::kMarks;++i) {   // i traits; the share of none stands last in count[]
+// title1217-11 (user 「0-100 막대도 뭔가 이미지로 동적으로 할 수 있나? 지금은 너무 딱딱이라서」): painted pieces (item picture 148, tools/make_hire_bar.py).
+// The shares slide to a new value, the mark under the mouse or in the hand is lit, and a faint sheen crosses the bar. The fabric and the
+// frame are one fixed picture over the plain fills, so a wider share does not stretch them.
+static double seat[model::kMarks];static bool seated,painted;static int held_mark=-1,lit_now=-2;   // seat: where a mark is drawn, 0..100
+static int at(double v) {return kBarX+static_cast<int>(kBarW*v/100.0+0.5);}
+static int lit_mark() {
+    if(held_mark>=0)return held_mark;
+    const int x=static_cast<int>(InterlockedCompareExchange(&hover_x,0,0)),y=static_cast<int>(InterlockedCompareExchange(&hover_y,0,0));
+    if(const int tag=tag_at(x,y))return tag-1;
+    int best=-1,far_off=23;
+    if(y>=kBarY-kEdgeY && y<kBarY+kBarH+28)for(int i=0;i<model::kMarks;++i) {int d=x-static_cast<int>(InterlockedCompareExchange(&mark_x[i],0,0));d=d<0?-d:d;if(d<far_off) {far_off=d;best=i;}}
+    return best;
+}
+static void bar_places() {
+    double cut[model::kMarks+2]={0,0,0,0,100};for(int i=0;i<model::kMarks;++i)cut[i+1]=seat[i];
+    const int lit=lit_mark();
+    for(int i=0;i<=model::kMarks;++i) {
         const int wide=at(cut[i+1])-at(cut[i]);
-        layout_client::ui_node_visible(w.pane,nPart0+i,wide>0?1:0);
+        layout_client::ui_node_visible(w.pane,nPart0+i,wide>0 && painted?1:0);
         if(wide>0)place(nPart0+i,at(cut[i]),kBarY,wide);
         layout_client::ui_node_visible(w.pane,nName0+i,wide>=120?1:0);   // a narrow part: its number stands in the line below
-        if(wide>=120) {place(nName0+i,at(cut[i])+wide/2-100,kBarY+26,0);text(nName0+i,std::to_wstring(i)+L"개 "+percent(cut[i+1]-cut[i]));}
+        if(wide>=120)place(nName0+i,at(cut[i])+wide/2-100,kBarY+26,0);
     }
-    int number[model::kMarks];for(int i=0;i<model::kMarks;++i)number[i]=at(cut[i+1]);
-    model::spread(number,80,kBarX-10,kBarX+kBarW+10);   // marks close together: their numbers move apart
+    int plate[model::kMarks];for(int i=0;i<model::kMarks;++i)plate[i]=at(cut[i+1]);
+    model::spread(plate,kTagW-12,kBarX-10,kBarX+kBarW+10);   // marks close together: their plates move apart
     for(int i=0;i<model::kMarks;++i) {
-        const int x=at(cut[i+1]);InterlockedExchange(&mark_x[i],x);
-        place(nMark0+i,x-kMarkW/2,kBarY-10,kMarkW);
-        place(nArrow0+i,x-30,kBarY-36,0);text(nArrow0+i,L"▼");
-        place(nValue0+i,number[i]-50,kBarY-70,0);text(nValue0+i,percent(cut[i+1]));
+        const int x=at(cut[i+1]);InterlockedExchange(&mark_x[i],at(static_cast<double>(model::mark(w.value,i))));InterlockedExchange(&tag_x[i],plate[i]);
+        place(nMark0+i,x-kNeedleW/2,kBarY-kEdgeY,0);place(nTag0+i,plate[i]-kTagW/2,kBarY-kEdgeY-kTagH,0);
+        place(nValue0+i,plate[i]-50,kBarY-kEdgeY-kTagH+6,0);
+        layout_client::ui_node_visible(w.pane,nMark0+i,painted && i!=lit?1:0);layout_client::ui_node_visible(w.pane,nTag0+i,painted && i!=lit?1:0);
     }
+    if(lit>=0) {place(nMarkLit,at(cut[lit+1])-kNeedleW/2,kBarY-kEdgeY,0);place(nTagLit,plate[lit]-kTagW/2,kBarY-kEdgeY-kTagH,0);}
+    layout_client::ui_node_visible(w.pane,nMarkLit,painted && lit>=0?1:0);layout_client::ui_node_visible(w.pane,nTagLit,painted && lit>=0?1:0);
+    lit_now=lit;
+}
+static void bar() {
+    const bool on=w.tab_now==TCount;const model::Config &c=w.value;const model::Config d;
+    for(int k=nPart0;k<nGold;++k)layout_client::ui_node_visible(w.pane,k,on && k!=nShine && (painted || k>=nValue0)?1:0);
+    if(!on)layout_client::ui_node_visible(w.pane,nShine,0);
+    for(int r=0;r<kBarRows;++r)layout_client::ui_show(w.row[r],on?0:1);
+    InterlockedExchange(&grip,on?DMark:static_cast<int>(w.lines.size())>kRows?DScroll:DNone);
+    if(!on) {seated=false;lit_now=-2;return;}
+    if(!seated) {for(int i=0;i<model::kMarks;++i)seat[i]=model::mark(c,i);seated=true;}
+    int cut[model::kMarks+2]={0,0,0,0,100};for(int i=0;i<model::kMarks;++i)cut[i+1]=model::mark(c,i);
+    for(int i=0;i<=model::kMarks;++i)text(nName0+i,std::to_wstring(i)+L"개 "+percent(cut[i+1]-cut[i]));
+    for(int i=0;i<model::kMarks;++i)text(nValue0+i,percent(cut[i+1]));
+    bar_places();
     text(nZero,L"0%");text(nFull,L"100%");
     const auto shares=[](const model::Config &v,const wchar_t *head) {return std::wstring(head)+percent(v.count[3])+L" · 1개 "+percent(v.count[0])+L" · 2개 "+percent(v.count[1])+L" · 3개 "+percent(v.count[2]);};
     text(nSum,shares(c,L"개성 0개 ")+L"   ("+shares(d,L"원작 0개 ")+L")");
+}
+static void bar_frame() {   // every title frame with the 개성 수 page up
+    if(w.tab_now!=TCount || !seated)return;
+    bool moved=false;
+    for(int i=0;i<model::kMarks;++i) {
+        const double to=model::mark(w.value,i),by=to-seat[i];
+        if(by==0.0)continue;
+        seat[i]=by<0.05 && by>-0.05?to:seat[i]+by*0.3;moved=true;
+    }
+    if(moved || lit_mark()!=lit_now)bar_places();
+    if(!painted)return;
+    const int t=static_cast<int>(GetTickCount64()%5200),span=kBarW+kShineW,x=kBarX-kShineW+span*t/1700;   // 1.7 s across, then 3.5 s of rest
+    const int left=(std::max)(x,kBarX),right=(std::min)(x+kShineW,kBarX+kBarW);
+    const bool seen=t<1700 && right-left>8;
+    layout_client::ui_node_visible(w.pane,nShine,seen?1:0);
+    if(seen)place(nShine,left,kBarY,right-left);
 }
 static int clamp_top(int top) {return (std::max)(0,(std::min)(top,static_cast<int>(w.lines.size())-kRows));}
 static void text(int node,const std::wstring &v) {layout_client::ui_node_text(w.pane,node,v.empty()?L" ":v.c_str());}
@@ -154,6 +202,7 @@ static void show() {
     for(int c=0;c<kTabs;++c)layout_client::ui_select(w.tab[c],c==w.tab_now?1:0);
     for(int r=0;r<kRows;++r) {
         const size_t k=static_cast<size_t>(w.top+r-first_row());const Line *l=r>=first_row() && k<w.lines.size()?&w.lines[k]:nullptr;
+        if(r>=first_row())layout_client::ui_show(w.row[r],l?1:0);   // title1217-11: no black bars below the last line (as title1217-6)
         layout_client::ui_enable(w.row[r],l?1:0);layout_client::ui_select(w.row[r],l && l->on?1:0);
         const std::wstring cell[kCells]={l?l->name:std::wstring(),l?l->note:std::wstring(),l?l->value:std::wstring()};
         for(int i=0;i<kCells;++i)layout_client::ui_cell_text(w.row[r],i,cell[i].empty()?L" ":cell[i].c_str(),l && l->on?kInkChosen:kInk);
@@ -194,7 +243,11 @@ static bool build() {
         if(w.save)layout_client::ui_text(w.save,L"적용");
         if(w.close)layout_client::ui_text(w.close,L"뒤로");
         text(nTitle,L"고용무장 편집기");text(nState,L"모든 세이브 적용");
-        {int at[2]={};fn<void(__fastcall *)(Obj,int *,int)>(GA(GA_92EE30))(p+0x130,at,nZero);base_x=at[0]-(kBarX-40);base_y=at[1]-(kBarY+kBarH+6);}
+        {int at[2]={};fn<void(__fastcall *)(Obj,int *,int)>(GA(GA_92EE30))(p+0x130,at,nZero);base_x=at[0]-(kBarX-40);base_y=at[1]-(kBarY+kBarH+30);}
+        {   // one load fills the texture all the pieces are cut from; the fills, marks and frame stay hidden when it fails (numbers and rows still work)
+            const int r=layout_client::ui_node_image(p,nBarFrame,0x11,kBarArt);painted=r==0;seated=false;lit_now=-2;held_mark=-1;
+            log_event("hire_bar_picture",static_cast<unsigned>(kBarArt),static_cast<unsigned>(r));
+        }
         log_event("hire_bar_base",static_cast<unsigned>(base_x),static_cast<unsigned>(base_y));
         layout_client::ui_node_visible(p,nTrack,0);
         for(int k=0;k<kThumbs;++k)layout_client::ui_node_visible(p,nThumb0+k,0);   // the mod window's
@@ -262,7 +315,7 @@ static void pad(int row,int now,int low,int high,int op,int a,int b) {   // the 
 static bool drag_frame() {   // title frame: the taken mark or scroll box follows the mouse
     static int held=-1,start=0;static bool was=false;
     const LONG kind=InterlockedCompareExchange(&drag,0,0);
-    if(!kind || kind!=InterlockedCompareExchange(&grip,0,0)) {if(was && w.tab_now==TCount)log_event("hire_mark_drag",static_cast<unsigned>(held+1),static_cast<unsigned>(held<0?0:model::mark(w.value,held)));was=false;held=-1;return false;}
+    if(!kind || kind!=InterlockedCompareExchange(&grip,0,0)) {held_mark=-1;if(was && w.tab_now==TCount)log_event("hire_mark_drag",static_cast<unsigned>(held+1),static_cast<unsigned>(held<0?0:model::mark(w.value,held)));was=false;held=-1;return false;}
     const int x=static_cast<int>(InterlockedCompareExchange(&drag_x,0,0)),from=static_cast<int>(InterlockedCompareExchange(&drag_from,0,0)),n=static_cast<int>(w.lines.size());
     was=true;
     if(kind==DScroll) {
@@ -272,7 +325,9 @@ static bool drag_frame() {   // title frame: the taken mark or scroll box follow
         w.top=top;return true;
     }
     if(held<0) {
-        held=model::pick_mark(w.value,(from-kBarX)*100/kBarW,x-from);if(held<0)return false;
+        const int tag=static_cast<int>(InterlockedCompareExchange(&drag_tag,0,0));
+        held=tag?tag-1:model::pick_mark(w.value,(from-kBarX)*100/kBarW,x-from);if(held<0)return false;
+        held_mark=held;
         start=model::mark(w.value,held);w.focus=held;w.asked=false;w.note.clear();
     }
     const int moved=x-from,v=start+(moved*100+(moved<0?-kBarW/2:kBarW/2))/kBarW,before=model::mark(w.value,held);
@@ -342,6 +397,7 @@ static void __cdecl tick(void *title,unsigned phase,bool top) {
     if(const LONG by=InterlockedExchange(&wheel,0)) {w.top=clamp_top(w.top+by);dirty=true;}
     if(drag_frame())dirty=true;
     if(dirty)show();
+    bar_frame();
     if(w.held && GetTickCount64()-w.input_ms>60000) {layout_client::input_block(kInputOwner,1);w.input_ms=GetTickCount64();}   // lease 10 min
     Obj lit[kTabs+kRows+2];int k=0;
     for(Obj o:w.tab)lit[k++]=o;

@@ -67,165 +67,13 @@ static unsigned recruit_district_id(Obj district) {
         if(table(0xE0D0,i,51)==district)return i;
     return 0;
 }
-static SRWLOCK recruit_context_lock=SRWLOCK_INIT;
-static Obj recruit_bound_world,recruit_bound_district;
-static unsigned recruit_bound_district_id;
-static void recruit_bind_context(Obj district) {
-    Obj root=world();unsigned id=recruit_district_id(district);
-    AcquireSRWLockExclusive(&recruit_context_lock);
-    recruit_bound_world=id?root:nullptr;recruit_bound_district=id?district:nullptr;recruit_bound_district_id=id;
-    ReleaseSRWLockExclusive(&recruit_context_lock);
-}
-static Obj recruit_display_district() {
-    if(valid(recruit_district))return recruit_district;
-    AcquireSRWLockShared(&recruit_context_lock);
-    Obj root=recruit_bound_world,district=recruit_bound_district;unsigned id=recruit_bound_district_id;
-    ReleaseSRWLockShared(&recruit_context_lock);
-    // Drawing/sorting may occur after the initiating UI update has returned.
-    // Keep the selector's context, but reject a new world or replaced district.
-    return root && root==world() && id && table(0xE0D0,id,51)==district && valid(district)?district:nullptr;
-}
 struct RecruitScope {
     Obj previous;
     explicit RecruitScope(Obj district):previous(recruit_district) {recruit_district=district;}
     ~RecruitScope() {recruit_district=previous;}
 };
-[[maybe_unused]] static bool recruit_family_available(Obj target,Obj district) {
-    Obj own_force=valid(district)?table(0xDF30,district[0x10],51):nullptr;
-    if(!valid(target) || !valid(own_force))return false;
-    GameList candidates;list_init(candidates,GA(GA_13466B0));
-    fn<unsigned(__fastcall *)(Obj,GameList *)>(GA(GA_6DCBB0))(district,&candidates);
-    bool found=false;unsigned count=0;
-    for(Link *link=list_first(candidates);link && count<6000;link=link->next,++count) {
-        Obj actor=link->value;
-        if(!valid(actor) || personnel_force(actor)!=own_force || actor[0x161] || (word(actor,0x15E)&1) ||
-           !personnel_family_envoy(target,actor))continue;
-        PersonnelEmployCommand command={target,actor,0,0};
-        if(fn<int(__fastcall *)(PersonnelEmployCommand *)>(GA(GA_1F1210))(&command)) {found=true;break;}
-    }
-    list_free(candidates);return found;
-}
-// User 2026-11-15: the column tells only what the original rules make impossible
-// (279DE0's early "never" exits), never the day's success or failure, in short
-// period-drama lines (10 characters at most).
-// 279DE0(target, envoy, int *roll): roll != -1 replaces the day's draw (3FDAF0 is a
-// pure hash of ids + date, so the outcome is fixed per day). Success is
-// roll < clamp(score,0,100) and the score holds (9-roll/5)*5 + roll; with this roll
-// those terms cancel to 45 and every clamped score clears it, so 0 comes only from
-// an early "never" exit. The ruler as envoy keeps envoy-only exits (dislike of the
-// envoy) out of the column, as the user asked.
-static constexpr int kRecruitProbeRoll=-1000000;
-// 1 never, 0 possible, -1 the original function is not resolved in this build.
-static int recruit_native_never(Obj target,Obj ruler) {
-    if(!GA(GA_279DE0) || !valid(ruler))return -1;
-    int roll=kRecruitProbeRoll;
-    return fn<int(__fastcall *)(Obj,Obj,int *)>(GA(GA_279DE0))(target,ruler,&roll)==0?1:0;
-}
 static bool recruit_status(Obj person,unsigned status) {
     return fn<bool(__fastcall *)(Obj,unsigned)>(GA(GA_234FF0))(person,status);
-}
-// 279DE0 rule 10/12: a spouse or sworn sibling (a parent too, for a prisoner) already
-// serving the recruiting force makes the target join. User: show that person's name.
-static Obj recruit_kin_in_force(Obj target,Obj force,bool prisoner,const wchar_t *&relation) {
-    auto ours=[&](unsigned id) {
-        Obj person=id<=6000?table(0x158,id,6000):nullptr;
-        return valid(person) && person!=target && person[0xE6]!=7 && person[0xE6]!=9 && personnel_force(person)==force?person:nullptr;
-    };
-    if(Obj spouse=ours(word(target,0xBA))) {relation=L"배필입니다";return spouse;}
-    Obj found=nullptr;
-    GameList siblings;list_init(siblings,GA(GA_13466B0));
-    fn<unsigned(__fastcall *)(Obj,GameList *)>(GA(GA_2B79A0))(target,&siblings);
-    unsigned scanned=0;
-    for(Link *link=list_first(siblings);link && scanned<64;link=link->next,++scanned)
-        if(valid(link->value) && (found=ours(word(link->value,0x10))))break;
-    list_free(siblings);
-    if(found) {relation=L"의형제입니다";return found;}
-    if(prisoner)for(unsigned field:{0xB4u,0xB6u})if(Obj parent=ours(word(target,field))) {relation=L"자식입니다";return parent;}
-    return nullptr;
-}
-static const wchar_t *recruit_reason_line(Obj target,Obj district,wchar_t *buffer,size_t size) {
-    unsigned reason=personnel_recruitment_reason(target,district,nullptr);
-    if(reason & personnel::MissingContext)return L"";
-    Obj force=table(0xDF30,district[0x10],51),ruler=table(0x158,word(force,0x10),6000);
-    const bool prisoner=recruit_status(target,6);
-    int never=recruit_native_never(target,ruler);
-    if(never<0)never=personnel::recruitment_blocked(reason)?1:0; // unresolved build: mod rules only
-    if(never) {
-        if(reason & personnel::ServiceBan)return L"원한이 있어 보입니다";
-        if(reason & personnel::HighLoyalty)
-            return (reason & personnel::LikesCurrentRuler)?L"주군을 바꿀 사람이 아닙니다":L"충성심이 높군요";
-        if(reason & personnel::ForeignSpouse)return L"배필이 있군요";
-        if(reason & personnel::ForeignSwornSibling)return L"의형제라...";
-        if(reason & personnel::DislikedRuler)return L"우리 군에 불순한 자입니다";
-        // User 2026-11-15: show only the fixed "never" cases above. Any other native
-        // refusal (279DE0 rule 13: 의리/5 + loyalty > 95, which loyalty loss lifts)
-        // counts as possible; success or failure is the strategist's to tell.
-    }
-    const wchar_t *relation=nullptr;
-    if(Obj kin=recruit_kin_in_force(target,force,prisoner,relation)) {
-        const wchar_t *name=fn<const wchar_t *(__fastcall *)(Obj)>(GA(GA_230950))(kin);
-        if(name && *name) {_snwprintf_s(buffer,size,_TRUNCATE,L"%s의 %s",name,relation);return buffer;}
-    }
-    if(reason & personnel::LikesCurrentRuler)return L"주군을 흠모합니다";
-    return L"청해 볼 만합니다";
-}
-// The column sort compares every pair, so keep each target's line for a moment.
-struct RecruitLineCache {Obj world,district;unsigned long long tick;const wchar_t *text;wchar_t buffer[32];};
-static RecruitLineCache recruit_line_cache[6001];
-[[maybe_unused]] static void recruit_line_cache_clear() {for(auto &entry:recruit_line_cache)entry.text=nullptr;}
-static const wchar_t *__fastcall recruit_reason_text(Obj target) { COST_SCOPE("recruit_ui_recruit_reason_text");
-    Obj district=enabled?recruit_display_district():nullptr;
-    if(!district || !valid(target))return L"";
-    const unsigned id=word(target,0x10);
-    if(id>6000) {static wchar_t scratch[32];return recruit_reason_line(target,district,scratch,32);}
-    RecruitLineCache &cache=recruit_line_cache[id];
-    const unsigned long long now=GetTickCount64();
-    if(cache.text && cache.world==world() && cache.district==district && now-cache.tick<1500)return cache.text;
-    cache.text=recruit_reason_line(target,district,cache.buffer,32);
-    cache.world=world();cache.district=district;cache.tick=now;
-    return cache.text;
-}
-static int __fastcall recruit_reason_compare(Obj left,Obj right) { COST_SCOPE("recruit_ui_recruit_reason_compare");
-    return wcscmp(recruit_reason_text(left),recruit_reason_text(right));
-}
-struct RecruitTab {const int *ids;const wchar_t *name;int message_id;int padding;};
-static_assert(sizeof(RecruitTab)==24,"native tab metadata ABI");
-static unsigned char recruit_columns[214][0x60];
-static int recruit_tab_ids[3][65];
-static RecruitTab recruit_tabs[4];
-static bool recruit_columns_ready;
-static bool recruit_prepare_columns() {
-    if(recruit_columns_ready)return true;
-    Obj original=image+GA(GA_1A2E830);
-    // The captured table has 213 entries. Preserve aliases at IDs 13..17.
-    if(dword(original,0)!=0 || dword(original,0x60)!=1 || dword(original,212*0x60)!=212)return false;
-    const auto *tabs=reinterpret_cast<const RecruitTab *>(image+GA(GA_1A34310));
-    if(tabs[3].ids)return false;
-    for(unsigned tab=0;tab<3;++tab) {
-        if(!tabs[tab].ids)return false;
-        unsigned out=0;
-        // Append after the final native column (dispatching officer on tab 0).
-        for(unsigned i=0;i<63;++i) {
-            int id=tabs[tab].ids[i];
-            if(id==-1) {recruit_tab_ids[tab][out++]=213;recruit_tab_ids[tab][out]=-1;break;}
-            if(id<0 || id>=213)return false;
-            recruit_tab_ids[tab][out++]=id;
-            if(i==62)return false;
-        }
-        recruit_tabs[tab]=tabs[tab];recruit_tabs[tab].ids=recruit_tab_ids[tab];
-    }
-    memcpy(recruit_columns,original,213*0x60);
-    Obj column=recruit_columns[213];memcpy(column,recruit_columns[3],0x60);
-    *reinterpret_cast<unsigned *>(column)=213;
-    *reinterpret_cast<const wchar_t **>(column+8)=L"등용가능성";
-    *reinterpret_cast<unsigned *>(column+0x10)=300; // user 2026-11-15: wider for named lines
-    *reinterpret_cast<void **>(column+0x18)=reinterpret_cast<void *>(&recruit_reason_text);
-    *reinterpret_cast<void **>(column+0x28)=nullptr;
-    *reinterpret_cast<void **>(column+0x30)=reinterpret_cast<void *>(&recruit_reason_compare);
-    *reinterpret_cast<void **>(column+0x38)=nullptr;
-    *reinterpret_cast<void **>(column+0x40)=nullptr;
-    *reinterpret_cast<int *>(column+0x48)=-1; // 2D6Fxx uses the literal at +8.
-    recruit_columns_ready=true;return true;
 }
 struct RecruitMultiSnapshot {
     Obj root,district,layout;
@@ -251,7 +99,9 @@ static bool recruit_multi_matches(Obj layout,Obj district) {
 static Obj recruit_pick_dialog,recruit_pick_dialog_layout,recruit_pick_dialog_district,recruit_pick_dialog_world;
 static Obj volatile recruit_cached_dialog; // local178: last target selector built by our init (vt+1F8)
 static unsigned recruit_pick_dialog_district_id;
+namespace recruit_advisor {static void closed();}   // native_recruit_advice.inl
 static void __fastcall recruit_selector_close(Obj dialog,unsigned code) { COST_SCOPE("recruit_ui_recruit_selector_close");
+    recruit_advisor::closed();
     // local178: 74FDD0 (case 2) keeps the selector in 1427D6CF0. The next pick
     // reuses it through 45E090 -> vt+200 (2F0A80, rows only; mode/limit stay
     // from our init) without vt+1F8 init, so arm the capture here while
@@ -296,12 +146,8 @@ static uint64_t __fastcall recruit_selector_init(Obj dialog,Obj config) { COST_S
     // A new selector at a reused address is no longer the cached target picker.
     if(dialog==recruit_cached_dialog)recruit_cached_dialog=nullptr;
     if(!enabled || !config || !valid(recruit_district) || pointer(config,8)!=image+GA(GA_1A34310) ||
-       pointer(config,16)!=image+GA(GA_1A2E830) || !recruit_prepare_columns()) {
-        recruit_bind_context(nullptr);return original(dialog,config);
-    }
-    recruit_bind_context(recruit_district);
-    // 2C0820 copies the configuration. Restore caller settings after the copy.
-    Obj old_tabs=pointer(config,8),old_columns=pointer(config,16);
+       pointer(config,16)!=image+GA(GA_1A2E830))return original(dialog,config);
+    // 2C2BA0 copies the configuration. Restore caller settings after the copy.
     unsigned old_mode=dword(config,0x18),old_limit=dword(config,0x1C);
     bool multi=false;
     if(recruit_target_pick && old_mode==1 && old_limit==1) {
@@ -318,15 +164,13 @@ static uint64_t __fastcall recruit_selector_init(Obj dialog,Obj config) { COST_S
         }
     }
     log_event("recruit_multi_init",multi?1u:0u,recruit_target_pick?1u:0u,recruit_multi.count);
-    *reinterpret_cast<Obj *>(config+8)=reinterpret_cast<Obj>(recruit_tabs);
-    *reinterpret_cast<Obj *>(config+16)=reinterpret_cast<Obj>(recruit_columns);
     uint64_t result=original(dialog,config);
-    *reinterpret_cast<Obj *>(config+8)=old_tabs;*reinterpret_cast<Obj *>(config+16)=old_columns;
     if(multi) {
         *reinterpret_cast<unsigned *>(config+0x18)=old_mode;*reinterpret_cast<unsigned *>(config+0x1C)=old_limit;
     }
     return result;
 }
+#include "native_recruit_advice.inl"
 // Keep the published hook, but leave the original layout entirely native.
 static unsigned __fastcall recruit_layout_init(Obj layout,Obj district) { COST_SCOPE("recruit_ui_recruit_layout_init");
     return next_or<unsigned(__fastcall *)(Obj,Obj)>(next_recruit_layout_init,GA(GA_6F3FF0))(layout,district);
@@ -453,12 +297,10 @@ static void __fastcall recruit_state_update(Obj state) { COST_SCOPE("recruit_ui_
         }
     }
     const unsigned init_calls=recruit_selector_init_calls;
-    // local217 (user 2026-11-17 "등용가능성이 아군 실행무장창을 들렀다가 다시 등용대상창에 들어가면 다 사라져버리네"): from the
-    // second target pick on, 74FDD0 shows the cached selector again without our init (local178), and the actor selector's
-    // init in between (another config) unbound the column context, so the rows drew empty. Bind it for every target pick.
-    if(operation==2)recruit_bind_context(district);
     {
         RecruitTargetScope target_scope(layout,operation==2);
+        recruit_advisor::Scope advice(operation==1?recruit_advisor::kEnvoys:operation==2?recruit_advisor::kTargets:recruit_advisor::kNone,
+            layout,district,recruit_multi_matches(layout,district));   // 등용 조언 speaks while this call waits for the window
         original(state);
     }
     if(operation==3)return; // Never read a potentially closed layout.

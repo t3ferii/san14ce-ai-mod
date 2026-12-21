@@ -3,7 +3,7 @@
 
   python -X utf8 tools/gen_signatures.py analyze --ref current --target <sha8|path> [--out DIR]   # values of the target build, per id
   python -X utf8 tools/gen_signatures.py analyze --ref current --target current                     # self test: every id must stay as it is
-  python -X utf8 tools/gen_signatures.py addid <hex rva> [...] [--apply] [--table-only]            # new ids for the reference table
+  python -X utf8 tools/gen_signatures.py addid <hex rva> [...] [--apply] [--table-only] [--resign] # new ids for the reference table
 
 The reference build is the one the table is named by (ids GA_<RVA of the reference build>, src/game_addresses_data.inl, one column). The
 target build is the next Steam build (an unpacked EXE, see tools/pelib.py). For every id the existing resolution method of the table is run
@@ -683,7 +683,16 @@ def cmd_addid(a):
     for s in a.rvas:
         rva = int(s, 16)
         if rva in have:
-            print('GA_%X exists' % rva)
+            i = A.rva_idx[rva]
+            e = T.entries[i]
+            if a.resign and e.kind == K_FUNC and e.method == M_TABLE:   # 2026-12-17: a table-only id gets a signature (an unknown build can find it)
+                if A.set_sig(i):
+                    new.append(i)
+                    print('GA_%X: signature added, %d bytes' % (rva, e.len))
+                else:
+                    print('GA_%X: no unique signature, stays table-only' % rva)
+            else:
+                print('GA_%X exists (%s)' % (rva, G.METHOD[e.method]))
             continue
         sec = ref.sec_of(rva)
         e = G.Entry()
@@ -721,7 +730,7 @@ def cmd_addid(a):
     if a.apply and new:
         hdr = open(INL, encoding='utf-8').read().split('enum GaId')[0].rstrip('\n').split('\n')
         open(INL, 'w', encoding='utf-8', newline='\n').write(G.emit(T, hdr))
-        print('wrote', INL, '(%d ids added; rebuild the fixtures and run tools/check_addresses.py)' % len(new))
+        print('wrote', INL, '(%d ids added or changed; rebuild the fixtures and run tools/check_addresses.py)' % len(new))
     elif new:
         print('dry run: pass --apply to write src/game_addresses_data.inl')
     return 0
@@ -739,6 +748,7 @@ def main():
     p.add_argument('rvas', nargs='+')
     p.add_argument('--ref', default='current')
     p.add_argument('--apply', action='store_true')
+    p.add_argument('--resign', action='store_true', help='existing table-only function ids get a signature')
     p.add_argument('--table-only', action='store_true',
                    help='function / mid ids keep method table (no signature): unknown builds leave them unresolved (bulk trace hooks, local339)')
     a = ap.parse_args()

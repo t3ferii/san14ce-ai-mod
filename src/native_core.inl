@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <initializer_list>
 #include "game_addresses.h"
+#include "fail_note.h"   // why something of ours failed, kept in the release build (report1220-13)
 #include "game_view.h"   // generated read-only views of officer/city/world fields (docs/GAME_VIEW.md)
 #include <stdint.h>
 #include <stdio.h>
@@ -226,6 +227,7 @@ unsigned merit_troops_level = 4;                                       // [perso
     bool path_alt = false;    // [performance] 2026-12-08 path_core landmark bound in computer-force path searches (child of path_fast)
     bool sort_cache = false;  // [performance] 2026-12-08 one commander-leadership value per 24D230 unit sort (child of path_fast)
     bool path_city_ring = false;   // [performance] 2026-12-09 castle 7 cells refused at any distance, own castles too since hl1210-21 (child of path_fast)
+    bool encircle_helper = false;   // [officer_ui] 2026-12-18 포위점령 도우미 (SAN14F_encircle.dll)
     bool rank_fast = false;   // [performance] local382: officer-move rank comparator 97700 without its no-op relation blocks
     bool strategy_chain = false;   // [performance] 2026-12-09: a computer force's strategy hand-over in one frame (native_progress.inl)
     bool stat_exp = false, dispatch_days = false, mediation_plus = false, drag_learn = false, lord_change = false; // [officer_ui] 2026-10-23
@@ -382,10 +384,9 @@ inline void load_mod_features_into(ModFeatures &f)
     f.merit_friendship = false;   // 2026-12-07 retired (user 「논공에 군주친애 군주가족은 퇴역하자. 아무도 안써」); key not read
     f.merit_troops_level = merit_choice ? 5u - merit_choice : 4u;
     f.awards = on && feature_key(config, L"personnel", L"awards", true);
-    f.recruit = on && feature_key(config, L"personnel", L"recruit", true);
     f.injury = on && feature_key(config, L"personnel", L"injury", true);
     // v12.8: keys absent from older files inherit the switch they were split from.
-    f.recruit_ai = on && feature_key(config, L"personnel", L"recruit_ai", f.recruit);
+    f.recruit_ai = on && feature_key(config, L"personnel", L"recruit_ai", feature_key(config, L"personnel", L"recruit", true));   // the computer's own switch: not the report's child
     // 2026-12-07 (user 「명품 자동배분은 코드를 나누자」): independent of the warehouse UI (personnel.awards); with the warehouse off it
     // keeps the warehouse bookkeeping for computer forces only (native_awards.inl award_managed_force).
     f.awards_ai = on && feature_key(config, L"personnel", L"awards_ai", true);
@@ -460,6 +461,8 @@ inline void load_mod_features_into(ModFeatures &f)
     f.auto_reward = on && feature_key(config, L"game_flow", L"auto_reward", false);
     f.hotseat = false;   // retired 2026-12-04 with the 멀티플레이 tab (SAN14_Multiplay.dll out of the package); key no longer read, code kept
     f.advisor_briefing = on && feature_key(config, L"game_flow", L"advisor_briefing", false);
+    // hireadv1218-5 (user 2026-12-18 「등용보조를 등용조언으로 군사보고 밑에다가 종속키로」): the adviser speaks there, so it needs his report.
+    f.recruit = f.advisor_briefing && feature_key(config, L"personnel", L"recruit", true);
     f.scenery_skip = f.advisor_briefing;   // local99: no own key; the briefing topic "명승지 발견" decides at run time
     f.terrain_edit = f.advisor_briefing && feature_key(config, L"real_estate", L"terrain_edit", false);
     // 2026-12-09 게임 렉 제거 (user 「스위치 다 퇴역시키고 렉제거 하나로 합치고 싶어」, 「성7칸도 렉제거에 넣는게 맞아 게임성이 아니라 원래
@@ -481,6 +484,7 @@ inline void load_mod_features_into(ModFeatures &f)
     f.stat_exp = on && feature_key(config, L"officer_ui", L"stat_exp", false);
     f.dispatch_days = on && feature_key(config, L"officer_ui", L"dispatch_days", false);
     f.move_estimate = on && feature_key(config, L"officer_ui", L"move_estimate", false);
+    f.encircle_helper = on && feature_key(config, L"officer_ui", L"encircle_helper", false);
     f.route_display = on && feature_key(config, L"officer_ui", L"route_display", false);
     f.mediation_plus = on && feature_key(config, L"officer_ui", L"mediation_plus", false);
     f.drag_learn = on && feature_key(config, L"officer_ui", L"drag_learn", false);

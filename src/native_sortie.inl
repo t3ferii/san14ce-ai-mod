@@ -1,3 +1,4 @@
+#include "base_roster.h"
 #include "game_addresses.h"
 #include "sortie_policy.h"
 #include "tribe_sortie_policy.h"
@@ -122,7 +123,7 @@ static bool sortie_controlled(Obj army) { COST_SCOPE("sortie:sortie_controlled")
     return valid(army) && !army[0x140] && sortie_auto_person(table(0x158,word(army,0x12),6000));
 }
 static Obj sortie_goal(unsigned city) { COST_SCOPE("sortie:sortie_goal");
-    if(!city || city>61)return nullptr;
+    if(!base_roster::base(city))return nullptr;
     Obj goal=fn<Obj(__fastcall *)(Obj,unsigned)>(GA(GA_32E3B0))(world(),city);
     return valid(goal) && word(goal,0x4E)==city?goal:nullptr;
 }
@@ -133,10 +134,10 @@ static bool sortie_hostile(Obj army,unsigned city) { COST_SCOPE("sortie:sortie_h
     return fn<int(__fastcall *)(unsigned,unsigned)>(GA(GA_2CC630))(army_force(army),id(force))!=0;
 }
 static void sortie_assault(Obj army,unsigned city,bool clear) { COST_SCOPE("sortie:sortie_assault");
-    if(city<=51) {offensive_order(army,city,clear);return;}
+    if(base_roster::city(city)) {offensive_order(army,city,clear);return;}
     // local354: a gate target is the gate number - 51 (1..10), as 61F10/69AB0/66AE0 write it and native_campaign reads it back
     // (+0x3A + 51); the raw 52..61 made the mod's siege progress miss the gate (40-day stall retreat). 61F10 writes no order past 61.
-    if(city>61)return;
+    if(!base_roster::gate(city))return;
     if(!order_layer::allow(army,order_layer::kCampaign,23))return;   // local360 order layer
     if(clear)fn<void(__fastcall *)(Obj)>(GA(GA_A3370))(army);
     fn<void(__fastcall *)(Obj,int)>(GA(GA_2ECEA0))(army,5);
@@ -154,8 +155,8 @@ static bool sortie_recover(Obj army,Obj group,SortieGroup &g) { COST_SCOPE("sort
         unsigned f=a[0x1B],troops=word(a,0x16);
         Obj p=table(0x158,word(a,0x12),6000);
         unsigned support=troops<=1000?sortie_support(p):0;
-        if(f!=1 && f!=3 && f!=4 && f!=7 && !(word(group,0x16)>51 && sortie::siege(f)) && !support)return false;
-        facts[count]={word(a,0x12),1u<<f,troops,support,0,word(group,0x16)>51};actors[count++]=a;total+=troops;
+        if(f!=1 && f!=3 && f!=4 && f!=7 && !(base_roster::gate(word(group,0x16)) && sortie::siege(f)) && !support)return false;
+        facts[count]={word(a,0x12),1u<<f,troops,support,0,base_roster::gate(word(group,0x16))};actors[count++]=a;total+=troops;
     }
     unsigned chosen[7];if(!sortie::roster(facts,count,chosen,total))return false;
     unsigned assigned=0;
@@ -435,10 +436,10 @@ static Obj __fastcall sortie_dispatch(unsigned *command,int spend) {
         if(budget<1000) {log_event("dispatch_reserve_rejected",copy[0],dword(source,0x3C),copy[15]);return nullptr;}
         copy[2]=(std::min)(copy[2],budget);}
     Obj goal=sortie_planner_node?pointer(sortie_planner_node,0x60):campaign_goal(command[14]==5?command[15]:0);
-    bool weak=valid(goal) && word(goal,0x4E)<=51 && dword(goal,0x3C)<10000;
+    bool weak=valid(goal) && (!word(goal,0x4E) || base_roster::city(word(goal,0x4E))) && dword(goal,0x3C)<10000;
     if(sortie::siege(copy[3])) {
         if(copy[2]>8000)copy[2]=8000;
-        bool city=goal?valid(goal) && word(goal,0x4E)>0 && word(goal,0x4E)<=51:command[14]==5;
+        bool city=goal?valid(goal) && base_roster::city(word(goal,0x4E)):command[14]==5;
         if(city) {unsigned formation=sortie_field_formation(person);
             if(formation) {copy[3]=formation;
                 fn<void(__fastcall *)(Obj,Obj,unsigned *)>(GA(GA_D1120))(person,table(0x77428,formation,20),copy);
@@ -478,7 +479,7 @@ static Obj sortie_issue(unsigned *cmd,int spend) { COST_SCOPE("sortie:sortie_iss
 // take_over (local226): the 20,000 single-army takeover - the city's 40,000 rule is not asked, the stock still caps it.
 static bool sortie_departure_from(Obj node,Obj target,const std::vector<Obj> &sources,unsigned cap=0,bool take_over=false) {
     COST_SCOPE("sortie_departure_from");
-    if(!valid(target) || !word(target,0x4E) || word(target,0x4E)>61)return false;
+    if(!valid(target) || !base_roster::base(word(target,0x4E)))return false;
     Obj target_owner=fn<Obj(__fastcall *)(Obj)>(GA(GA_22E3E0))(target);if(!valid(target_owner))return false;
     unsigned target_force=(*reinterpret_cast<unsigned(__fastcall **)(Obj)>(pointer(target_owner,0)+0x60))(target_owner);
     // local209 (user 2026-11-17 "공성군세가 작동안하는것처럼 보여"; log 11-16 09:09 on: 297 sortie_split_unavailable, no departure): why each
@@ -509,7 +510,7 @@ static bool sortie_departure_from(Obj node,Obj target,const std::vector<Obj> &so
             // Female officers only fill the 1,000 support seat; an ally-area trait holder over 통솔 60 joins the list.
             const bool ranged=!support && p[0xA9]!=1 && score>60 && sortie_area_trait(p);
             if(p[0xA9]==1) {if(!support)continue;capacity=1000;}
-            facts[count]={word(p,0x10),dword(p,0x12C),static_cast<unsigned>(capacity),support,score+static_cast<int>(support*200),word(target,0x4E)>51};
+            facts[count]={word(p,0x10),dword(p,0x12C),static_cast<unsigned>(capacity),support,score+static_cast<int>(support*200),base_roster::gate(word(target,0x4E))};
             // local58: rank = score + 8 for an ally-area trait (list only: capacity and seat rules stay as they are).
             rank[count]=facts[count].score+(ranged?8:0);area[count]=ranged;
             actors[count++]=p;
@@ -598,7 +599,7 @@ static bool sortie_departure_from(Obj node,Obj target,const std::vector<Obj> &so
         // Use all stock across main+helper when a legal spare officer and a
         // second capture target exist. Otherwise keep the full main budget.
         unsigned companion_budget=0;
-        if(mod_features.support && word(target,0x4E)<=51 && stock>=5500 && district[0x14]>number) {
+        if(mod_features.support && base_roster::city(word(target,0x4E)) && stock>=5500 && district[0x14]>number) {
             bool spare=false;for(unsigned k=0;k<count;++k) {
                 bool used=false;for(unsigned i=0;i<7;++i)if(capacities[i] && chosen[i]==k)used=true;
                 if(!used && !actors[k][0x161] && facts[k].capacity>=1000 && sortie_field_formation(actors[k]))spare=true;
@@ -696,7 +697,7 @@ static bool sortie_departure_from(Obj node,Obj target,const std::vector<Obj> &so
 static unsigned sortie_big_takeover(Obj person,Obj source,Obj goal,const unsigned *copy) { COST_SCOPE("sortie:sortie_big_takeover");
     if(!mod_features.sortie_formation || sortie_mod_issue_depth || sortie_cohort_dispatch_scope || copy[2]<sortie_big_army)return 0;
     if(copy[13]!=4 && !(sortie_planner_node && copy[13]==5))return 0;
-    if(!valid(goal) || !valid(source) || !word(goal,0x4E) || word(goal,0x4E)>61)return 0;
+    if(!valid(goal) || !valid(source) || !base_roster::base(word(goal,0x4E)))return 0;
     Obj corps=table(0xE0D0,person[0xE0],51);
     if(!valid(corps) || fn<int(__fastcall *)(Obj)>(GA(GA_2350F0))(corps)!=0)return 0;
     Obj owner=fn<Obj(__fastcall *)(Obj)>(GA(GA_22E3E0))(source),target_owner=fn<Obj(__fastcall *)(Obj)>(GA(GA_22E3E0))(goal);
@@ -1342,7 +1343,7 @@ static bool sortie_step(Obj actor) {
             Progress &p=progress[army_id(g.army[i])];
             if(p.forced_return || p.combat_target || p.combat_city || p.facility || p.morale_recovering)continue;
             if(sortie::role(i)==0 || (sortie::role(i)==1 && word(g.army[i],0x16)>=5000)) {
-                p.siege_city=g.city<=51?g.city:0;sortie_assault(g.army[i],g.city,true);{COST_EXTRA("mod_repath:sortie");fn<void(__fastcall *)(Obj)>(GA(GA_26E260))(g.army[i]);}
+                p.siege_city=base_roster::city(g.city)?g.city:0;sortie_assault(g.army[i],g.city,true);{COST_EXTRA("mod_repath:sortie");fn<void(__fastcall *)(Obj)>(GA(GA_26E260))(g.army[i]);}
             } else sortie_short_move(g.army[i],sortie::slot_hex(word(g.army[6],0x2A),i,g.facing));
         }
         return true;

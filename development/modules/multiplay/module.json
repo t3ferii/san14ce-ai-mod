@@ -30,7 +30,8 @@
   "src/multiplay_policy.h",
   "src/multiplay_dll.cpp",
   "src/multiplay_dll_api.h",
-  "tests/multiplay_fixture.inl"
+  "tests/multiplay_fixture.inl",
+  "src/base_roster.h"
  ],
  "tests": [
   "split-module"

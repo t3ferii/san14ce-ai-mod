@@ -1,6 +1,6 @@
 # 소스 수정·빌드
 
-v18.6(`SAN14_AI_v18.6`, 2026-12-17) 배포 DLL·설치기를 빌드한 작업 폴더의 소스를 그대로 옮겼다. 개인 PC 경로만 `<user>`로 가렸고 C/C++ 실행 토큰은 원본과 같다. 실게임 검증이 남은 개발 후보와 이전 설계도 포함되어 있다. 설치·사용은 기존 [릴리스](https://github.com/t3ferii/san14ce-ai-mod/releases)를 따른다.
+v18.8.5(`SAN14_AI_v18.8.5`, 2026-12-21) 배포 DLL·설치기를 빌드한 작업 폴더의 소스를 그대로 옮겼다. 개인 PC 경로만 `<user>`로 가렸고 C/C++ 실행 토큰은 원본과 같다. 개발 중인 후보와 이전 설계도 포함되어 있다. 설치·사용은 기존 [릴리스](https://github.com/t3ferii/san14ce-ai-mod/releases)를 따른다.
 
 원하는 기능을 fork해서 수정할 수 있다. 프로젝트가 권리를 가진 독자 코드의 수정·재배포 허용은 [LICENSE](../LICENSE), 외부 구성요소의 예외는 [THIRD_PARTY](../THIRD_PARTY.md)를 따른다. AI 작업자는 [AI_EDITING](AI_EDITING.md)과 루트 [AGENTS](../AGENTS.md)부터 읽는다.
 

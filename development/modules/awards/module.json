@@ -19,7 +19,11 @@
   "src/native_awards.inl",
   "src/native_awards_links.inl",
   "src/native_awards_save.inl",
-  "tests/awards_native_fixture.cpp"
+  "tests/awards_native_fixture.cpp",
+  "tools/make_award_back.py",
+  "development/native_art/award_back_512x1024.bc3z",
+  "tools/make_hire_bar.py",
+  "development/native_art/hire_bar_2048x256.bc3z"
  ],
  "sources": [
   "src/award_policy.h",
@@ -29,10 +33,12 @@
   "src/host_api.h",
   "src/host_services.h",
   "src/service_contracts.h",
-  "src/host_links.h"
+  "src/host_links.h",
+  "src/base_roster.h"
  ],
  "tests": [
   "awards",
+  "native-panels",
   "native",
   "merit",
   "recruitment"
@@ -42,6 +48,7 @@
  ],
  "checks": [
   "awards",
+  "native-panels",
   "native",
   "merit",
   "recruitment"

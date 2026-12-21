@@ -8,6 +8,7 @@
 // The search inside the engage branch (2B76B0 at 27402F, native radius 3) uses radius 5 for that guard.
 // The guard set is a memory-only table, rebuilt once per game day. Switch off or DLL unload = the three
 // CALLs are restored; no Army field keeps a mod value.
+#include "base_roster.h"
 #include "siege_guard_policy.h"
 
 static Obj allocate_near(Obj call,unsigned bytes);   // defined later in native_adapter.cpp
@@ -421,7 +422,7 @@ static unsigned mission_of(Obj army) {
 static bool owned(Obj troops, Group &g, unsigned *why = nullptr) { COST_SCOPE("military_layer:owned");
     if (!enabled || !mod_features.military_layer || !valid(troops) || !attack_mode(word(troops, 0x14))) return false;
     const unsigned city = word(troops, 0x16);
-    if (!city || city > 61) return false;
+    if (!base_roster::base(city)) return false;
     g = Group{};
     g.troops = troops; g.city = city;
     auto refuse = [&](unsigned w) { if (why) *why = w; return false; };
@@ -479,7 +480,7 @@ static bool hold(Obj a) { COST_SCOPE("military_layer:hold");
 }
 // 61F10's city attack: a city 2ECEA0(4) + 2ECF00(5, city) (offensive_order), a gate 2ECEA0(5) + 2ECF00(6, gate - 51).
 static bool assault(Obj a, unsigned city) { COST_SCOPE("military_layer:assault");
-    const bool gate = city > 51;
+    const bool gate = base_roster::gate(city);
     const unsigned act = gate ? 5u : 4u, kind = gate ? 6u : 5u, target = gate ? city - 51 : city;
     if (a[0x37] == act && a[0x38] == kind && word(a, 0x3A) == target) return false;
     if (path_wall_locked(a, 0) || path_wall_done(a, 0)) return false;
@@ -1132,7 +1133,7 @@ static bool run(Obj troops) { COST_SCOPE("military_layer:run");
                 d = {world(), troops, m.leader, m.city};
                 Obj origin = fn<Obj(__fastcall *)(Obj)>(GA(GA_22BFE0))(g.rep);
                 const unsigned source = valid(origin) ? word(origin, 0x4E) : 0u;
-                if (source && source < 52 && g.city < 52) siege_detach::request(g.own, source, g.city);
+                if (base_roster::city(source) && base_roster::city(g.city)) siege_detach::request(g.own, source, g.city);
             }
         }
     }
