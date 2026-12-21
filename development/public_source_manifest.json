@@ -21,7 +21,7 @@
     },
     {
       "path": "README.md",
-      "sha256": "1c814ed4edd09b81dab0b6ef211d3df42cbb58851af5d3e96223d261f380bffc"
+      "sha256": "f38fba53068ef335e5222f0e95396151f87ff792bd2d727fe54edb1c60a62c5b"
     },
     {
       "path": "SplitManage.ps1",
@@ -873,7 +873,7 @@
     },
     {
       "path": "docs/CHANGES_ALL.md",
-      "sha256": "ef3e2a53809cfaa6396ef664996c3f417963e9b4cfd7f6b6bca5453869eef1ca"
+      "sha256": "1bb626890bb473531290a6d49efc4d8e556fb7dfee53a36a524ef037b51fabeb"
     },
     {
       "path": "docs/CHECKS.md",
@@ -1069,7 +1069,7 @@
     },
     {
       "path": "docs/RELEASE_NOTES.md",
-      "sha256": "c5853f30a5b74e04c9814a8b5877984113777ca4eb72aed43264d52c6bf64c0b"
+      "sha256": "dd95e6dfefacea99aa60acecdc659be725f7015fbcc5ff558530a317850ba072"
     },
     {
       "path": "docs/RUNTIME_SMOKE.md",
