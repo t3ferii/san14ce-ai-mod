@@ -89,6 +89,12 @@ inline const TerrainInfo &terrain_info(unsigned id) {
 }
 // Same rule as terrain_edit::allowed (부동산 개발): towns, cities, gates, ports and the closed tiles are never painted or painted over.
 inline bool paintable_terrain(unsigned id) {return (id>=1 && id<=14) || (id>=19 && id<=21) || id==24;}
+// te1221 round 1 (user 「이동불가 타일이 아직도 편집이 안되는 문제」): the brush may paint over 통행불가 22·23 too (it never paints them: no
+// picture). Impassable = cost 0 (19 험산, 20 절벽, 21 급류, 22, 23; San14Library rules_movement.md): such cells have no area (structs.md
+// +0x12), so a cell painted passable takes the area of its neighbours (nearest_area, the DLL's live_cell and the HexArea op below).
+inline bool repaintable_terrain(unsigned id) {return paintable_terrain(id) || id==22 || id==23;}
+inline bool impassable_terrain(unsigned id) {return id>=19 && id<=23;}
+constexpr uint32_t TerrainOptionPadsOff=1;
 struct BrushGroup {const wchar_t *name;unsigned ids[3];};
 inline const BrushGroup *brush_groups(unsigned &count) {
     static const BrushGroup groups[]={
@@ -127,6 +133,16 @@ inline unsigned hex_distance(unsigned a,unsigned b) {
     int ax,az,bx,bz;cube(a,ax,az);cube(b,bx,bz);
     const int dx=ax-bx,dz=az-bz,dy=-dx-dz;
     return static_cast<unsigned>((abs(dx)+abs(dy)+abs(dz))/2);
+}
+// te1221 round 2 (원작 지형 붙이기): the cell `hex` moved by the step from `from` to `to` (a translation of the hex lattice, so a pasted group
+// keeps its shape whatever the columns' parity); HexCount when it leaves the map.
+inline unsigned hex_translate(unsigned hex,unsigned from,unsigned to) {
+    if(hex>=HexCount || from>=HexCount || to>=HexCount)return HexCount;
+    auto cube=[](unsigned h,int &x,int &z) {const int c=static_cast<int>(h%MapSide),r=static_cast<int>(h/MapSide);x=c;z=r-(c+(c&1))/2;};
+    int hx,hz,fx,fz,tx,tz;cube(hex,hx,hz);cube(from,fx,fz);cube(to,tx,tz);
+    const int x=hx+tx-fx,z=hz+tz-fz,r=z+(x+(x&1))/2;
+    if(x<0 || r<0 || x>=static_cast<int>(MapSide) || r>=static_cast<int>(MapSide))return HexCount;
+    return static_cast<unsigned>(r*static_cast<int>(MapSide)+x);
 }
 // ---- officer fields (v4, user 2026-12-02 「무장편집 무장개성편집등 그런게 내가 첨부했던 에디터수준으로」). Runtime person object offsets of
 // San14Library/docs/orig/structs.md (person table): 충성 +0xE8, 상성 +0xBE (0..149), 능력 +0xEC..+0xF0, 성장여유 +0xF2[5], 개성 u16[9]
@@ -226,9 +242,19 @@ enum class OpKind : uint8_t {Terrain=1,HexArea=2,AreaBase=3,PersonMove=4,PersonF
     GateTurn=45,GateAngle=46,AreaKind=47,
     AreaLink=48,BaseVoid=49,BaseFound=50,BaseStand=51,AreaVoid=52,
     PersonCapture=53,   // baseid-89: officer a becomes a prisoner in base c
-    CityProvince=54};   // baseid-104, 121: city a is in the 주 c (city +0xCE, common data)
+    CityProvince=54,   // baseid-104, 121: city a is in the 주 c (city +0xCE, common data)
+    AreaNeutral=55,   // 2026-12-21: area a (a town, a port or plain land) starts with no owner (c 1) or with its city's force (c 0); keyed
+    // te1221 round 1: how the terrain renderer draws cell a (c = San14MarkFlags: edge softness, place pad forced); keyed, drawing only.
+    TerrainStyle=56,
+    TerrainOption=57,   // te1221 round 1: map-wide drawing option a (1 = the automatic place pads off when c is 1); keyed, drawing only
+    // te1221 round 2 (user 「진행해」 on 판정만 / 그림만): cell a is drawn as terrain c whatever its rule value (판정만: c = the original
+    // terrain, the cell's value changed; 그림만: c = the painted terrain, the value kept); keyed, drawing only.
+    TerrainLook=58,
+    // te1221 round 2 (원작 지형 가져오기·붙이기): cell a takes the original relief and ground pattern of cell (c & 0xFFFF), raised by the
+    // signed 16-bit (c >> 16) heightmap units (the pasted group's level at its new place); keyed, drawing only.
+    TerrainCopy=59};
       // 지역 인접선 (place_edit_model.h, baseid-33): the same.   // 관문 돌리기·모델 각도 (place_edit_model.h, baseid-23): the same
-constexpr int OpKindLast=54;
+constexpr int OpKindLast=59;
 // v12 PostSet (user 2026-12-04 「관직 수치」): post a, field b (PostField*), value c. The post record (CPostData, 88 B, common data like the
 // tactics) keeps 지휘병사 and 통솔·무력·지력·정치 in an encoded vector (+0x40/+0x48, 20 B): 93590 decodes entry 0 (u16, vt+0x58 key 13) for
 // 지휘병사, 1EF620(post, i) entry i+1 (byte, vt+0x48 key 5) for the stats, i >= 4 (매력) is 0 with a vector; without one the plain
@@ -265,7 +291,8 @@ inline bool frozen_op(OpKind k) {return k==OpKind::AreaMove || k==OpKind::GateTu
 // Keyed ops: one value per (kind, a, b); a later one replaces the earlier one in place (definitions and relations do not depend on order).
 inline bool keyed(OpKind k) {return k==OpKind::TraitDef || k==OpKind::TraitName || k==OpKind::TacticDef || k==OpKind::PersonRelation ||
     k==OpKind::TreasureSet || k==OpKind::TreasureName || k==OpKind::FormationDef || k==OpKind::GeoDef || k==OpKind::PerkDef || k==OpKind::AreaFieldSet ||
-    k==OpKind::PaletteDef || k==OpKind::CapDef || k==OpKind::PostTrait || k==OpKind::PostSet || k==OpKind::TreasureTrait || k==OpKind::PlaceName || k==OpKind::AreaLink || k==OpKind::CityProvince;}
+    k==OpKind::PaletteDef || k==OpKind::CapDef || k==OpKind::PostTrait || k==OpKind::PostSet || k==OpKind::TreasureTrait || k==OpKind::PlaceName || k==OpKind::AreaLink || k==OpKind::CityProvince || k==OpKind::AreaNeutral ||
+    k==OpKind::TerrainStyle || k==OpKind::TerrainOption || k==OpKind::TerrainLook || k==OpKind::TerrainCopy;}
 // Tail-joined ops (v6): pressing + again on the same target replaces only the last op (other ops write the same fields, so an op is never
 // moved before them: an emptied base keeps the order 「병사 5000 → 빈 성으로」 or the reverse). v9: the force colour and diplomacy ops
 // too (NewForce / 멸망 / 흡수 clear the force record, so a later edit must replay after them).
@@ -415,7 +442,8 @@ inline const char *op_word(OpKind k) {
     case OpKind::AreaCreate:return "areacreate";case OpKind::BaseCreate:return "basecreate";case OpKind::BaseState:return "basestate";
     case OpKind::AreaMove:return "areamove";case OpKind::PlaceName:return "placename";
     case OpKind::GateTurn:return "gateturn";case OpKind::GateAngle:return "gateangle";case OpKind::AreaKind:return "areakind";case OpKind::AreaLink:return "arealink";
-    case OpKind::BaseVoid:return "basevoid";case OpKind::BaseFound:return "basefound";case OpKind::BaseStand:return "basestand";case OpKind::AreaVoid:return "areavoid";case OpKind::PersonCapture:return "personcapture";case OpKind::CityProvince:return "cityprovince";
+    case OpKind::BaseVoid:return "basevoid";case OpKind::BaseFound:return "basefound";case OpKind::BaseStand:return "basestand";case OpKind::AreaVoid:return "areavoid";case OpKind::PersonCapture:return "personcapture";case OpKind::CityProvince:return "cityprovince";case OpKind::AreaNeutral:return "areaneutral";
+    case OpKind::TerrainStyle:return "terrainstyle";case OpKind::TerrainOption:return "terrainoption";case OpKind::TerrainLook:return "terrainlook";case OpKind::TerrainCopy:return "terraincopy";
     case OpKind::PersonMove:return "personmove";case OpKind::PersonFree:return "personfree";case OpKind::PersonKill:return "personkill";
     case OpKind::ForceDisband:return "forcedisband";case OpKind::ForceAbsorb:return "forceabsorb";case OpKind::CorpsMerge:return "corpsmerge";
     case OpKind::BaseOwner:return "baseowner";case OpKind::NewForce:return "newforce";case OpKind::PersonFieldSet:return "personfield";
@@ -493,6 +521,11 @@ inline bool op_valid(const Op &o) {
     case OpKind::CityProvince:return city_number(o.a) && !(o.a>=FirstTribeCity && o.a<=LastTribeCity) && !o.b && o.c>=1 && o.c<=MaxState;   // the tribes' cities stay where they are
     case OpKind::Terrain:return o.a<HexCount && paintable_terrain(o.b) && as_signed(o.c)>=-HeightMax && as_signed(o.c)<=HeightMax;
     case OpKind::HexArea:return o.a<HexCount && o.b>=1 && o.b<=MaxArea;
+    case OpKind::AreaNeutral:return o.a>=1 && o.a<=MaxArea && o.b==0 && o.c<=1;
+    case OpKind::TerrainStyle:return o.a<HexCount && o.b==0 && o.c>=1 && o.c<=63 && (o.c&3u)!=3u && (o.c&48u)!=48u;   // 16 칸 안 평평, 32 울퉁불퉁
+    case OpKind::TerrainOption:return o.a==TerrainOptionPadsOff && o.b==0 && o.c<=1;
+    case OpKind::TerrainLook:return o.a<HexCount && o.b==0 && (repaintable_terrain(o.c) || o.c==25);
+    case OpKind::TerrainCopy:return o.a<HexCount && o.b==0 && (o.c&0xFFFFu)<HexCount && (o.c&0xFFFFu)!=o.a;
     case OpKind::AreaBase:return o.a>=1 && o.a<=MaxArea && o.b>=1 && o.b<=LastCity && (o.b<FirstGate || o.b>MaxBase);   // local378: cities only (the rebuild 242340 clamps to 0..0x33)
     case OpKind::PersonMove:return person_number_ok(o.a) && o.b>=1 && o.b<=MaxForce && o.c<=LastCity;   // baseid-35: a new gate too, baseid-42: a new city
     case OpKind::PersonFree:case OpKind::PersonKill:return person_number_ok(o.a);
@@ -770,14 +803,16 @@ inline bool apply_map_op(const World &w,const Op &o,bool live) {
         uint8_t *h=hex_at(w,o.a);if(!h)return false;
         uint8_t &t=field<uint8_t>(h,off::HexTerrain);
         if(t==o.b)return true;
-        if(!paintable_terrain(t) || (live && cell_occupied(w,o.a)))return false;
+        if(!repaintable_terrain(t) || (live && cell_occupied(w,o.a)))return false;
         t=static_cast<uint8_t>(o.b);return true;
     }
     case OpKind::HexArea: {
         uint8_t *h=hex_at(w,o.a);if(!h)return false;
         uint16_t &a=field<uint16_t>(h,off::HexArea);
         if(a==o.b)return true;
-        if(!a || !area_at(w,o.b) || (!paintable_terrain(field<uint8_t>(h,off::HexTerrain)) && !gate_wall_cell(o.b,field<uint8_t>(h,off::HexTerrain))) || field<uint16_t>(h,off::HexFacility))return false;
+        // te1221: a cell with no area may take one once it is passable ground (painted over 통행불가 / 험산 / 절벽 / 급류)
+        const bool joins=!a && !impassable_terrain(field<uint8_t>(h,off::HexTerrain)) && paintable_terrain(field<uint8_t>(h,off::HexTerrain));
+        if((!a && !joins) || !area_at(w,o.b) || (!paintable_terrain(field<uint8_t>(h,off::HexTerrain)) && !gate_wall_cell(o.b,field<uint8_t>(h,off::HexTerrain))) || field<uint16_t>(h,off::HexFacility))return false;
         if(area_center_cell(w,o.a))return false;   // v6: an area's centre cell never moves (the area would lose its anchor)
         if(uint8_t *from=area_at(w,a)) {uint16_t &n=field<uint16_t>(from,off::AreaTiles);if(n)--n;}
         ++field<uint16_t>(area_at(w,o.b),off::AreaTiles);
@@ -1247,11 +1282,29 @@ inline unsigned rehome_after_new_force(const World &w,const std::vector<unsigned
     }
     return moved;
 }
+// 2026-12-21 무소속 (user 「거점이나 항구 영역을 재조정할 수 있는데 그때마다 세력 소속으로 색칠되는게 아쉽다 … 무소속세력으로 둘 수 있는
+// 인터페이스」, proposal 8절, 「1~3단계와 무소속 함께」): areaneutral <area> 0 <1 무소속 | 0 성을 따라감>, keyed by the area. A 무소속 area's cells start
+// with owner 0 (무주, as 63 % of a shipped save's cells; the area's owner is its centre cell's, 22E260), while its home city (+0x35) stays, as
+// the original keeps it for an unowned area (186E60 puts +0x34 back there). Only a town, a port or plain land: a city's or gate's own area
+// follows its base (「빈 땅으로」 is the base owner op). The area's scenario force byte (+0x6A) is not written: what the original new game
+// reads from it is not known yet (PC check), and the cell owners are what the game plays with and saves.
+inline bool area_can_be_neutral(const World &w,unsigned area) {
+    uint8_t *a=area_at(w,area);if(!a)return false;
+    uint8_t *c=hex_at(w,field<uint16_t>(a,off::AreaCenter));if(!c)return false;
+    const unsigned t=field<uint8_t>(c,off::HexTerrain);
+    return t!=TerrainCity && t!=TerrainGate;
+}
+inline std::vector<uint8_t> neutral_areas(const std::vector<Op> *ops) {   // [area] = 1 when the last areaneutral of the area says 무소속
+    std::vector<uint8_t> out(MaxArea+1,0);
+    if(ops)for(const Op &o:*ops)if(o.kind==OpKind::AreaNeutral && o.a>=1 && o.a<=MaxArea)out[o.a]=o.c?1u:0u;
+    return out;
+}
 // Live preview only (the edit screen is never played): cell owner (hex +0x14) = force of the cell's area home base, the start state
-// the original rebuild derives at a new game. Returns the cells changed.
-inline unsigned recompute_owners(const World &w) {
+// the original rebuild derives at a new game (0 for a 무소속 area of `ops`). Returns the cells changed.
+inline unsigned recompute_owners(const World &w,const std::vector<Op> *ops=nullptr) {
     unsigned area_force[MaxArea+1]={};
-    for(unsigned a=1;a<=MaxArea;++a)if(uint8_t *ar=area_at(w,a))area_force[a]=base_force(w,field<uint8_t>(ar,off::AreaHomeBase));
+    const std::vector<uint8_t> neutral=neutral_areas(ops);
+    for(unsigned a=1;a<=MaxArea;++a)if(uint8_t *ar=area_at(w,a))area_force[a]=neutral[a] && area_can_be_neutral(w,a)?0u:base_force(w,field<uint8_t>(ar,off::AreaHomeBase));
     unsigned changed=0;
     for(unsigned h=0;h<HexCount;++h) {
         uint8_t *x=hex_at(w,h);if(!x)continue;
@@ -1972,6 +2025,13 @@ inline bool apply_structure_one(const World &w,const Op &o) {
     case OpKind::TreasureSet:return apply_treasure_set(w,o);
     case OpKind::TreasureOwner:return apply_treasure_owner(w,o);
     case OpKind::TreasureName:return apply_treasure_name(w,o);
+    case OpKind::TerrainStyle:case OpKind::TerrainOption:case OpKind::TerrainLook:case OpKind::TerrainCopy:return true;   // te1221: drawing only (the DLL sends them with the marks)
+    case OpKind::AreaNeutral: {   // 2026-12-21: the area's cells now (the edit screen and the new game's replay; refresh_owners keeps it)
+        if(!area_can_be_neutral(w,o.a))return false;
+        uint8_t *a=area_at(w,o.a);const unsigned force=o.c?0u:base_force(w,field<uint8_t>(a,off::AreaHomeBase));
+        for(unsigned h=0;h<HexCount;++h)if(uint8_t *x=hex_at(w,h))if(field<uint16_t>(x,off::HexArea)==o.a)field<uint8_t>(x,off::HexOwner)=static_cast<uint8_t>(force);
+        return true;
+    }
     default:return false;   // NewForce: the DLL (original 2DA030 on the game UI thread); TacticDef / FormationDef: the DLL (encoded copy)
     }
 }
@@ -2228,6 +2288,23 @@ inline void count_base_hexes(const World &w,unsigned counts[LastCity+1]) {
 inline bool hex_movable(const World &w,unsigned hex) {
     uint8_t *h=hex_at(w,hex);
     return h && field<uint16_t>(h,off::HexArea) && paintable_terrain(field<uint8_t>(h,off::HexTerrain)) && !field<uint16_t>(h,off::HexFacility);
+}
+// te1221 round 1: the area a cell with none joins when it is painted passable: the area most of its six neighbours hold (the first of
+// equals), else the most common one two cells out; 0 when none is near.
+inline unsigned nearest_area(const World &w,unsigned hex) {
+    for(unsigned radius=1;radius<=2;++radius) {
+        unsigned seen[19]={},counts[19]={},n=0,best=0,best_count=0;
+        for(unsigned c:hex_disc(hex,radius)) {
+            if(c==hex)continue;
+            uint8_t *h=hex_at(w,c);if(!h)continue;
+            const unsigned a=field<uint16_t>(h,off::HexArea);if(!a || !area_at(w,a))continue;
+            unsigned i=0;while(i<n && seen[i]!=a)++i;
+            if(i==n) {if(n>=19)continue;seen[n++]=a;}
+            if(++counts[i]>best_count) {best_count=counts[i];best=a;}
+        }
+        if(best)return best;
+    }
+    return 0;
 }
 // Area of base `to` for cell `hex`: a neighbouring cell's area that belongs to `to` (planned changes first), else the `to` area whose centre
 // cell is nearest (the brush may paint away from the border). 0 = `to` has no area.

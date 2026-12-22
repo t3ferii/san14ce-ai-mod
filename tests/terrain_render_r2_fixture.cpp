@@ -176,7 +176,7 @@ int main() {
     auto clipped=pixel_box(0,2048);require(clipped.left==0 && clipped.top==2042 && clipped.right==7 && clipped.bottom==2049,"box clips texture edges");
     const int terrain_map[][2]={{1,0},{3,1},{2,2},{5,4},{6,4},{8,5},{9,5},{10,5},{11,5},{19,6},{20,6},{4,7},{7,8},{12,9},{13,9},{14,9},{24,9},{21,9}};
     for(const auto &pair:terrain_map)require(material(pair[0])==pair[1],"specified terrain material table");
-    mark(48400,3,1);mark(0,15,1);require(!dirty_count && !needs_present(),"invalid hex/material do not enqueue");
+    mark(48400,3,1);mark(0,22,1);require(!dirty_count && !needs_present(),"invalid hex/material do not enqueue");   // 2026-12-21 step 5: 15..18 on land are pads now (a goal); 22 has no material
     gpu=expected;
     for(unsigned hex:{0u,22101u,22100u,48399u}) {
         mark(hex,3,1);mark(hex,5,1);require(dirty_count==1 && needs_present(),"same-cell updates coalesce and publish atomically");

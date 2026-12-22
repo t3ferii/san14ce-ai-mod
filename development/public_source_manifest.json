@@ -1,6 +1,6 @@
 {
   "snapshot_date": "2026-12-21",
-  "type": "v18.8.5 public build source",
+  "type": "v18.9 public build source",
   "ai_contract_comments": 19,
   "cpp_files_token_equal": true,
   "assets_not_included": [
@@ -9,7 +9,7 @@
     "assets/ccz/preview_classes.png",
     "data/ (game-derived tables, 4계절 payload)"
   ],
-  "manifest_scope": "Every git-tracked text file of the v18.8.5 build plus assets/ccz metadata, as staged (LF); excludes this manifest and repository-only files",
+  "manifest_scope": "Every git-tracked text file of the v18.9 build plus assets/ccz metadata, as staged (LF); excludes this manifest and repository-only files",
   "files": [
     {
       "path": "AGENTS.md",
@@ -21,7 +21,7 @@
     },
     {
       "path": "README.md",
-      "sha256": "f38fba53068ef335e5222f0e95396151f87ff792bd2d727fe54edb1c60a62c5b"
+      "sha256": "ffbbd47660dd4b62947914c16a53e5d5bbb54587060210191ec05cdd3e3c31a7"
     },
     {
       "path": "SplitManage.ps1",
@@ -53,11 +53,11 @@
     },
     {
       "path": "development/FUNCTION_AUDIT.md",
-      "sha256": "416851bbc3bc4e7a468f3d6c65d15f05b0393bb1dca52e04e9a037ff2e1de789"
+      "sha256": "996387d9d3ea3b0ff5437973eff236d1ffaffba54214223b21812e74776d316d"
     },
     {
       "path": "development/FUNCTION_INDEX.csv",
-      "sha256": "2a299f8adabb854f1b638769cf601731822b107129f8f434454e4237b6aeeaf7"
+      "sha256": "6ba6ec269c6a4b8b4883d4d14710b75045281d420c2cc6ac90f742ba3dc41590"
     },
     {
       "path": "development/HETERO_FIELD_COMMAND_DESIGN.md",
@@ -745,7 +745,7 @@
     },
     {
       "path": "development/source_audit.json",
-      "sha256": "44a06dc2aa07aea92948e10817f71f2ab8eee9f49be81db50675369b83d3be32"
+      "sha256": "6b17396f3229c9392ef8657599a3ae8a44fa81dacf69a6421fb563e3258dc0fb"
     },
     {
       "path": "development/switch_deps_baseline.json",
@@ -873,7 +873,7 @@
     },
     {
       "path": "docs/CHANGES_ALL.md",
-      "sha256": "1bb626890bb473531290a6d49efc4d8e556fb7dfee53a36a524ef037b51fabeb"
+      "sha256": "58e74160b59dc76b51d22c9bed273d70075330ee72a9c12647d3d014e67dceff"
     },
     {
       "path": "docs/CHECKS.md",
@@ -1045,11 +1045,11 @@
     },
     {
       "path": "docs/PUBLISH.md",
-      "sha256": "7d449b40668273924fdb7ce1a6eba1d6a5a35bdc1e49acbdff1a6518a5463bfe"
+      "sha256": "aac98cff108369d826e8394fe0eda40d623357128d613c021b37906cf268c2b4"
     },
     {
       "path": "docs/README.md",
-      "sha256": "125a353b8b32c8373a568fee2ef80000ad528be8925cb8e114b7931256708825"
+      "sha256": "1a67a97c5ebd236357499be4ede27f3d5addb327f48b8af6363c635034fc9736"
     },
     {
       "path": "docs/REFACTOR_EQUIVALENCE.md",
@@ -1077,7 +1077,7 @@
     },
     {
       "path": "docs/SCENARIO_EDITOR.md",
-      "sha256": "2222cdec5bf2fe89c71ff95131e9848e37d3b43612b7737ce657fae1848d52d4"
+      "sha256": "def54bcf5cee770c27bc3e3d2d819321bd8d42f1329f5ce2a936308066cd2570"
     },
     {
       "path": "docs/SCENARIO_EDITOR_HANDOFF_1219.md",
@@ -1118,6 +1118,10 @@
     {
       "path": "docs/TACTIC_PRIORITY_V2_PLAN.md",
       "sha256": "6150b34048b2be2f52fc4e7449f5a7ddb69ce6f0f71ba7fe1cc8a8c34768adbe"
+    },
+    {
+      "path": "docs/TERRAIN_EDIT_V2.md",
+      "sha256": "2b8eb19b840dc7b0b1a4a97ea39fc948bf6a755bff0dd467a23d0c42c750cf2e"
     },
     {
       "path": "docs/TRAIT_HOVER_TACTIC_TEXT.md",
@@ -1617,7 +1621,7 @@
     },
     {
       "path": "src/game_addresses_data.inl",
-      "sha256": "a6692ac0c827b0cc177c6975a35b1533dc7dcfec293f359750765cf0c4c96c0e"
+      "sha256": "5f988bf94c447a5237e8beac859c06eac03fb2558d0e8bcda014570380547c1c"
     },
     {
       "path": "src/game_addresses_gates.inl",
@@ -2329,7 +2333,7 @@
     },
     {
       "path": "src/native_terrain_edit.inl",
-      "sha256": "bccbef14c411be5d15dae06ca0d96db79e0c7d0cbdd1da19c482c1598edb391a"
+      "sha256": "02eedee0616c5421a165120dead54e9088d078a95d5b2d6aac8507d33c432101"
     },
     {
       "path": "src/native_terrain_edit_save.inl",
@@ -2349,7 +2353,7 @@
     },
     {
       "path": "src/native_terrain_render.inl",
-      "sha256": "7120f385bb8ed038f997363881d379d72e39373e3d44b0cf7e92e9e9f792bd3e"
+      "sha256": "70f8be1d7189f3e9ed0e997e51fd30e8a5eff7bd8bfb18d96a4422ca387faf56"
     },
     {
       "path": "src/native_terrain_trees.inl",
@@ -2585,7 +2589,7 @@
     },
     {
       "path": "src/scenario_editor_dll.cpp",
-      "sha256": "763bd0d2de89b445ff53903b669fd313223b10e59b504b98d72e281af99661e9"
+      "sha256": "fbfbeecce04199388003fcf9363ea9f96920fe5459891aa23fa924e954e5eefa"
     },
     {
       "path": "src/scenario_editor_faces.inl",
@@ -2593,7 +2597,7 @@
     },
     {
       "path": "src/scenario_editor_icons.h",
-      "sha256": "842ee2270f05dd503933f4a53e2b31c83d0c81c335273cf55fc2d522a5f9e357"
+      "sha256": "f3be36b659dd12a1a98b9f3eb9dc34b4bf043e51c532c901f43a2325fd99743f"
     },
     {
       "path": "src/scenario_editor_link.h",
@@ -2601,7 +2605,7 @@
     },
     {
       "path": "src/scenario_editor_model.h",
-      "sha256": "db6e2d1856da9611ecbea071551301681410e93b8e787bf8709d5134afe95e46"
+      "sha256": "2a7672acd9a0a8e28281edef343a31a50df92fc62d48b726fd87fa72a9f9e89a"
     },
     {
       "path": "src/scenario_editor_names.h",
@@ -2617,7 +2621,7 @@
     },
     {
       "path": "src/scenario_editor_screen.inl",
-      "sha256": "f592a60a968de9fe96874a1d34fd1daa8ed09bc0eb97eccf9bbb01df11f41f47"
+      "sha256": "cc701dff9fd776738138522cc634314b5302a66fec73924c23ba826221450bf4"
     },
     {
       "path": "src/scenario_editor_search.h",
@@ -2633,7 +2637,7 @@
     },
     {
       "path": "src/scenario_editor_ui.inl",
-      "sha256": "9d867eedd9ff30cfef8c7014c7a9485157cc82871be654240fb6537c2b5bce27"
+      "sha256": "3e3cd3287df9a645244847d49dca7cae72390772216be9c23412184b4f9ac6e2"
     },
     {
       "path": "src/scenario_start_model.h",
@@ -2689,7 +2693,7 @@
     },
     {
       "path": "src/service_contracts.h",
-      "sha256": "c9d4666486fa79e36befb9048067a6c8893bf4c2361c66c1c94214e6fbccf530"
+      "sha256": "6ff05900410421407d9c988c5ea3f5e703b9f8ef0631e2325881916666b310e0"
     },
     {
       "path": "src/settings_live.h",
@@ -3229,11 +3233,11 @@
     },
     {
       "path": "tests/scenario_editor_fixture.cpp",
-      "sha256": "3975ab2441e43363ac9940ee32b97c1d561f9c654e1b5c628438d9639385bf43"
+      "sha256": "ce84b8b72cfd8e0d72ce0695985da2a4d83a3ef4ff8a7f6fc88918dc938d524d"
     },
     {
       "path": "tests/scenario_editor_panel_harness.cpp",
-      "sha256": "38315b58b76aea9cc6e56aad387e92a03e89e07cd8b6949642a276033b5ca718"
+      "sha256": "15e4098a93bb77f298583c9a7bc9b2e6cac5365ca9dddc6778c51473419ecd92"
     },
     {
       "path": "tests/scenario_editor_panel_harness.ps1",
@@ -3301,7 +3305,7 @@
     },
     {
       "path": "tests/terrain_edit_fixture.cpp",
-      "sha256": "051303df1979ef7f9fafe8d7ffea3b3d207c17c768db317bebabca6e8bba962a"
+      "sha256": "db77ccc28ab4aac9b108459f195da7d91fb6f10c0e52672408ef966a3495af21"
     },
     {
       "path": "tests/terrain_edit_split_fixture.cpp",
@@ -3337,7 +3341,7 @@
     },
     {
       "path": "tests/terrain_render_cliff_fixture.cpp",
-      "sha256": "e2d15a74590b86439bbc0c26b806625faeb6ea8562216c3a446d63fbb87a1656"
+      "sha256": "6230ac0851ea0fc9a842aaef7ac59b2175bf01046a09fecd1ae3c5691e72ebf8"
     },
     {
       "path": "tests/terrain_render_early_fixture.cpp",
@@ -3349,11 +3353,11 @@
     },
     {
       "path": "tests/terrain_render_overlay_fixture.cpp",
-      "sha256": "aac3b0fb3ae1e6b73f13d53dbb9e84a2b0d71153e371c827c3342419a4a827df"
+      "sha256": "b82ba0936dccbadb16fbf30b476f29b22db8717c8dee0ae80804c19b2af2b3eb"
     },
     {
       "path": "tests/terrain_render_r2_fixture.cpp",
-      "sha256": "9defa802f5f489c32106a8d3d4cf3bd76952bf244420e2e7b3558c143aebb512"
+      "sha256": "f5f0e965e27d1a1eeb1dc8ffab55a419effbcf40939916cc736c91ffe68e257c"
     },
     {
       "path": "tests/terrain_render_r2b_fixture.cpp",
@@ -3365,7 +3369,7 @@
     },
     {
       "path": "tests/terrain_render_verify.py",
-      "sha256": "db11b8581fbfab0b348b62e161b877f5101a6dcd2feaef65894207cad1f9e7f1"
+      "sha256": "7b2d3545705b0670ba5245957bac9b227be718a148350a66d5e10f7a77dcfbce"
     },
     {
       "path": "tests/terrain_render_water_mask_fixture.cpp",
@@ -4197,7 +4201,7 @@
     },
     {
       "path": "tools/release_features.py",
-      "sha256": "ecd7406a5b895ce2746b7c44459c87ec4146b7e512a1c1dc87e03e7beb40b0da"
+      "sha256": "3789fc1e09b39df1bfac4fa8842f496581da555be1aabfce6b3eec4af1d478f9"
     },
     {
       "path": "tools/render_stall_report.py",
@@ -4265,7 +4269,7 @@
     },
     {
       "path": "tools/worktree.ps1",
-      "sha256": "f521845986937ba1bf6d7c1d466736fb94dc33685d85244ef69a873406f982fc"
+      "sha256": "7078beae95f04e9ebc8fcd2520e26b3d42b4f9914defbdde9e57c29b528033ab"
     },
     {
       "path": "관리.ps1",

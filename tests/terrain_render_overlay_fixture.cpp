@@ -26,6 +26,8 @@ namespace log_perf {alignas(8) static volatile LONG64 calls,total_us,max_us;}
 static void log_event(const char *,unsigned,unsigned,unsigned) {}
 // local471 moved the advisor overlay key block to Layout (layout_client::input_block / input_blocked): idle stubs here
 namespace layout_client {static int input_block(const char *,int){return 0;} static bool input_blocked(){return false;}}
+// 2026-12-18 advisor skins (9f3c3786): the overlay reads its skin pack through mod_ini_path; no skin pack here (as shared_overlay_fixture)
+static bool mod_ini_path(wchar_t *,const wchar_t *){return false;}
 #include "../src/native_unified_overlay.inl"
 #include "../src/native_ccz_preview.inl"
 // The overlay forward-declares the CCZ world-sprite pass (native_ccz_sprites.inl); this fixture exercises the overlay gate only.

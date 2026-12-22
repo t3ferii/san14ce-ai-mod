@@ -25,6 +25,44 @@ struct San14TerrainMarksV2 {
     void (__cdecl *marks)(const San14TerrainMark *marks,unsigned count);      // one flush: one world check, one renderer batch
     void (__cdecl *sync)(unsigned new_world);                                 // the world check without the real-estate development feature's hooks
 };
+// Appended 2026-12-21 (te1221 round 1): the same table with two more entries at its end. The broker hands out a table whose size is at
+// least sizeof(San14TerrainMarksV2), so a consumer keeps asking for San14TerrainMarksV2 and reads these only when size says they are there
+// (san14_terrain_marks_more); an older provider stays usable without them.
+struct San14TerrainMarksV2More {
+    uint32_t size;
+    void (__cdecl *mark)(unsigned hex,unsigned next,unsigned original);
+    void (__cdecl *marks)(const San14TerrainMark *marks,unsigned count);
+    void (__cdecl *sync)(unsigned new_world);
+    void (__cdecl *marks_ex)(const San14TerrainMark *marks,const uint8_t *flags,unsigned count);   // marks() with one San14MarkFlags byte a mark
+    float (__cdecl *ground)(unsigned hex);   // the drawn ground height at the cell's centre now (heightmap units); -1e30 = not known
+};
+inline const San14TerrainMarksV2More *san14_terrain_marks_more(const San14TerrainMarksV2 *t) {
+    return t && t->size>=sizeof(San14TerrainMarksV2More)?reinterpret_cast<const San14TerrainMarksV2More *>(t):nullptr;
+}
+// marks_ex flags: the edge softness of the cell (the renderer's kernel radius) and the place pads (terrain_render pad_on).
+// 16 / 32 (2026-12-21 te1221, user 「1헥스 내에서 울퉁불퉁한걸 평탄화 … 랜덤으로 준다거나 아예 flat하게」): inside the cell flat / bumpy.
+// 64 (te1221 round 2, 판정만 / 그림만): next is the drawn terrain and differs from the cell's rule value on purpose; the world check keeps it.
+enum San14MarkFlags : uint8_t {San14MarkEdgeNarrow=1,San14MarkEdgeWide=2,San14MarkEdgeMask=3,San14MarkPadForce=4,San14MarkPadOff=8,
+    San14MarkInnerFlat=16,San14MarkInnerRough=32,San14MarkInnerMask=48,San14MarkLook=64};
+// Appended 2026-12-21 (te1221 round 2, 원작 지형 가져오기·붙이기 / 지도 전체 다시 다듬기): the table once more with three entries at its end,
+// read only when size says they are there (san14_terrain_marks_copy). source[i] = the cell whose original relief and ground pattern mark i
+// takes (low 16 bits, 0xFFFF none) and the level it is raised by (high 16 bits, signed heightmap units). retouch() works every edited
+// cell out again (heights, shores, place pads). original_ground(hex) = the original 5x5 mean height at the cell's centre.
+struct San14TerrainMarksV2Copy {
+    uint32_t size;
+    void (__cdecl *mark)(unsigned hex,unsigned next,unsigned original);
+    void (__cdecl *marks)(const San14TerrainMark *marks,unsigned count);
+    void (__cdecl *sync)(unsigned new_world);
+    void (__cdecl *marks_ex)(const San14TerrainMark *marks,const uint8_t *flags,unsigned count);
+    float (__cdecl *ground)(unsigned hex);
+    void (__cdecl *marks_copy)(const San14TerrainMark *marks,const uint8_t *flags,const uint32_t *source,unsigned count);
+    void (__cdecl *retouch)();
+    float (__cdecl *original_ground)(unsigned hex);
+};
+constexpr uint32_t San14CopyNone=65535u;   // "no copy source" (decimal: check_addresses rule (b) reads 0xFFFF as an RVA)
+inline const San14TerrainMarksV2Copy *san14_terrain_marks_copy(const San14TerrainMarksV2 *t) {
+    return t && t->size>=sizeof(San14TerrainMarksV2Copy)?reinterpret_cast<const San14TerrainMarksV2Copy *>(t):nullptr;
+}
 
 // ---- editor.session v1: provider the scenario editor, consumers in SAN14_Convenience.dll (advisor overlay, auto commands). Any thread.
 #define SAN14_SVC_EDITOR_SESSION "editor.session"

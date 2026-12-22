@@ -113,6 +113,27 @@ static uint8_t base_terrain[HexCount],mark_terrain[HexCount],mark_original[HexCo
 static bool base_ready,mark_local[HexCount],heights_recompute,coast_dirty=true,coast_known;
 // local392: an edit that makes water into ground (see ground_at): its pixels fill up to the cell's level instead of taking an offset.
 static bool fill_on[HexCount];
+// 2026-12-21 terrain-edit v2 step 5 (user 「성중심 옮겨도 성이 뚫어져나오는」, then 「이것도 같이해줘」): a local mark that makes a land cell a
+// town, city, gate or port (15..18: the scenario editor's centre moves, kind changes and new places) is a pad. The cell keeps its ground
+// material, and it and the pad cells joined to it stand flat at the median of their centre heights (pad_refresh_locked); ground_at blends
+// toward that level by the pads' share of the soft weights (all of it within 200 of a pad centre, half at the edge to a plain cell, none
+// beyond 700). The game seats the place's model from the height cache, which the editor clears after the marks (models::refit).
+static bool pad_on[HexCount];
+static float pad_level[HexCount];
+// 2026-12-21 te1221 round 1 (user 「평지로 바꿨는데 높이가 자연스럽게 연결안돼」 with a picture of terraces): a local mark that turns
+// mountain ground (ground_kind 2, the impassable 22·23 included) into flat ground is reshaped: its pixels take the smooth surface through
+// the reshaped cells' target heights (local_change's estimate + the editor's height) plus a quarter of the original fine relief (the
+// original minus its 5x5 mean), instead of the original mountain + one offset per cell. mark_flags: the editor's per-cell flags
+// (terrain.marks marks_ex, service_contracts.h San14MarkFlags): edge softness (the kernel radius of the cell), pad forced / pads off.
+static bool reshape_on[HexCount];
+static uint8_t mark_flags[HexCount];
+static unsigned wide_marks;   // cells with a wide edge: ground_at searches the 5x5 block while any
+// te1221 round 2 (원작 지형 가져오기·붙이기, user 「진행해」): a land cell that takes the original relief and ground pattern of another cell
+// (copy_src), raised by copy_level (the pasted group's level at its new place). Its pixels read the original at the same place around the
+// source's centre (heights bilinear, ground pattern the nearest pixel); its edge blends like a shaped cell's. Water is never copied.
+static bool copy_on[HexCount];
+static uint16_t copy_src[HexCount];
+static float copy_level[HexCount];
 static short mark_offset[HexCount];
 static float coast_height;
 static constexpr int kHeightOffsetMax=3000;
@@ -147,6 +168,8 @@ static void clear_targets_locked() {
     memset(goals,0,sizeof(goals));memset(has_goal,0,sizeof(has_goal));memset(height_delta,0,sizeof(height_delta));
     memset(carve_delta,0,sizeof(carve_delta));memset(cliff,0,sizeof(cliff));memset(ice_flag,0,sizeof(ice_flag));ice_count=0;
     memset(mark_local,0,sizeof(mark_local));memset(mark_offset,0,sizeof(mark_offset));memset(fill_on,0,sizeof(fill_on));
+        memset(pad_on,0,sizeof(pad_on));memset(pad_level,0,sizeof(pad_level));
+        memset(reshape_on,0,sizeof(reshape_on));memset(mark_flags,0,sizeof(mark_flags));wide_marks=0;memset(copy_on,0,sizeof(copy_on));
     world_transition=false;clear_queue_locked();
 }
 static void enqueue_locked(unsigned hex) {
@@ -245,17 +268,24 @@ static void recompute_near_locked(unsigned hex);
 // local382: local = an edit (부동산 개발, the scenario editor): its height follows the ground around it (local_change) and its original
 // terrain is the cell's base terrain; floods and ice pass false (height_change as before). offset = the scenario editor's own height.
 static bool water_now(unsigned hex);
-static void mark(unsigned hex,unsigned terrain,unsigned original_terrain,bool local=true,int offset=0) {
+static void pad_refresh_locked(unsigned hex,bool all=false);
+static int ground_kind(unsigned t);
+static void mark(unsigned hex,unsigned terrain,unsigned original_terrain,bool local=true,int offset=0,unsigned flags=0,uint32_t copy=0) {
     if(hex>=HexCount || !active())return;
 #ifdef SAN14_TERRAIN_TREES_INCLUDED
     terrain_trees::mark(hex,terrain,original_terrain);
 #endif
-    int goal=terrain==original_terrain?RestoreOriginal:material(terrain);
+    if(!local)flags=0;
+    // step 5 (see pad_on): a place made on land keeps the cell's ground material. te1221 round 1: the editor can force a pad on an
+    // original place (San14MarkPadForce, 「성 터 다시 평평하게」) or turn the automatic pads off (San14MarkPadOff, 「성 터 평평하게」 off).
+    const bool place=terrain>=15 && terrain<=18 && !water_terrain(original_terrain);
+    const bool pad=local && place && !(flags&8u) && (terrain!=original_terrain || (flags&4u));
+    int goal=terrain==original_terrain || pad?RestoreOriginal:material(terrain);
     if(goal<-1)return;
     AcquireSRWLockExclusive(&ctrl_lock);
     // before_world_change precedes terrain_edit's CPU rollback. Those original
     // notifications must not erase the next-load targets requested by R2b.
-    if(!render_failed && !(world_transition && goal==RestoreOriginal)) {
+    if(!render_failed && !(world_transition && goal==RestoreOriginal && !pad)) {   // step 5: a pad is no rollback
         const bool was_water=water_now(hex);   // local397: the fill cells around re-read only when this changes
         goals[hex]=static_cast<signed char>(goal);has_goal[hex]=true;
         mark_terrain[hex]=static_cast<uint8_t>(terrain);mark_original[hex]=static_cast<uint8_t>(original_terrain);mark_local[hex]=local;
@@ -275,6 +305,18 @@ static void mark(unsigned hex,unsigned terrain,unsigned original_terrain,bool lo
 #ifndef NO_RUNTIME_LOG
         if(cliff[hex])log_cliff_locked(hex);
 #endif
+        const bool was_pad=pad_on[hex];pad_on[hex]=pad;
+        reshape_on[hex]=local && terrain!=original_terrain && !pad && ground_kind(terrain)==1 && ground_kind(original_terrain)==2;   // te1221
+        {   // te1221 round 2: copy = the editor's source word + 1 (0 none): low 16 bits the source cell, high 16 bits the signed level
+            const uint32_t word=copy?copy-1u:0u;const unsigned src=word&0xFFFFu;
+            copy_on[hex]=local && copy && !pad && src<HexCount && src!=hex && !water_terrain(terrain) && !water_terrain(original_terrain) &&
+                !(base_ready && water_terrain(base_terrain[src]));
+            copy_src[hex]=static_cast<uint16_t>(copy_on[hex]?src:0u);copy_level[hex]=copy_on[hex]?static_cast<float>(static_cast<int16_t>(word>>16)):0.0f;
+        }
+        if((mark_flags[hex]&3u)==2u)--wide_marks;
+        mark_flags[hex]=static_cast<uint8_t>(flags);
+        if((flags&3u)==2u)++wide_marks;
+        if(pad || was_pad)pad_refresh_locked(hex);   // step 5: this cell's group takes its level before the cell's pixels
         cpu_or_stamp_locked(hex);
         enqueue_around_locked(hex);   // 2026-12-05: neighbours' pixels may read this cell
         if(local && water_now(hex)!=was_water) {   // local396: the fill cells within two rings read this cell's water state (their shore distance)
@@ -346,6 +388,8 @@ static bool take_ui_work(bool &install_present) {
             goals[hex]=RestoreOriginal;has_goal[hex]=false;height_delta[hex]=0.0f;carve_delta[hex]=0.0f;cliff[hex]=false;if(ice_flag[hex]>0){ice_flag[hex]=0;--ice_count;}cpu_cell_locked(hex);enqueue_around_locked(hex);
         }
         memset(mark_local,0,sizeof(mark_local));memset(mark_offset,0,sizeof(mark_offset));memset(fill_on,0,sizeof(fill_on));
+        memset(pad_on,0,sizeof(pad_on));memset(pad_level,0,sizeof(pad_level));
+        memset(reshape_on,0,sizeof(reshape_on));memset(mark_flags,0,sizeof(mark_flags));wide_marks=0;memset(copy_on,0,sizeof(copy_on));
         if(!original_height.empty())heights_recompute=false;   // the caller marks every cell again next, with the heights
         publish_pending_locked();
     } else if(ctrl_texture && !render_failed && heights_recompute && !original_height.empty()) {
@@ -754,8 +798,14 @@ static unsigned write_cell(std::vector<unsigned> &pixels,const std::vector<unsig
         const unsigned o=ctrl_owner(x,z);const int g=o<HexCount?cell_goal(o):RestoreOriginal;edited=g!=RestoreOriginal;
         return edited?g:static_cast<int>((original[static_cast<size_t>(z)*CtrlSize+x]>>16)&0xFFu);
     };
+    int copy_dx=0,copy_dz=0;   // te1221 round 2: a copied cell takes the original ground pattern around its source's centre
+    if(copy_on[hex]) {const Center a=center(hex),b=center(copy_src[hex]);copy_dx=static_cast<int>(std::lround((b.x-a.x)/100.0));copy_dz=static_cast<int>(std::lround((b.z-a.z)/100.0));}
     for(unsigned z=box.top;z<box.bottom;++z)for(unsigned x=box.left;x<box.right;++x)if(ctrl_owns(hex,static_cast<int>(x),static_cast<int>(z))) {
         const size_t at=static_cast<size_t>(z)*CtrlSize+x;
+        if(copy_on[hex]) {
+            const int sx=std::clamp(static_cast<int>(x)+copy_dx,0,static_cast<int>(CtrlSize)-1),sz=std::clamp(static_cast<int>(z)+copy_dz,0,static_cast<int>(CtrlSize)-1);
+            pixels[at]=original[static_cast<size_t>(sz)*CtrlSize+static_cast<size_t>(sx)];++written;continue;
+        }
         unsigned v=goal==RestoreOriginal?original[at]:0xff00ff00u|(static_cast<unsigned>(goal)<<16);
         if(shore_work) {
             const int here=goal==RestoreOriginal?static_cast<int>((original[at]>>16)&0xFFu):goal;
@@ -808,7 +858,36 @@ static float field_at(const float *values,unsigned px,unsigned pz) {
     }
     return weight>0?static_cast<float>(sum/weight):0.0f;
 }
-static float delta_at(unsigned px,unsigned pz) {return field_at(height_delta,px,pz);}
+// 2026-12-21 terrain-edit v2 step 3 (user 「높이조절해도 가운데만 움푹페여서」, proposal TERRAIN_EDIT_V2_PROPOSAL.md 3.2, 「1~3단계와 무소속
+// 함께」): field_at's radius 600 against the 810.6 spacing of the centres kept every pixel of a cell at its own value and dropped about
+// 70 % of it within one pixel at the cell edge (a +300 cell: a hex-shaped plateau or pit, 202 a pixel at its rim). Height offsets now take
+// soft weights: a cell weighs 1 within 200 of its centre and fades to 0 at 700 (smoothstep), and the weighted sum is divided by
+// max(1, total weight). A centre keeps its own value exactly (the next centres are 810.6 away), a shared edge takes the average, and a lone
+// cell falls off over about five pixels into the cells around it (+300: 72 a pixel); seven cells of one value keep a flat top (offline
+// model of these formulas). The 3x3 block around the estimated cell holds every centre within 700 (200,000 random points, none missed).
+// Ice (field_at(ice_flag) > 0) and the carve keep field_at.
+static constexpr double kSoftInner=200.0,kSoftOuter=700.0;
+static double soft_weight(double d) {
+    if(d>=kSoftOuter)return 0.0;
+    if(d<=kSoftInner)return 1.0;
+    const double t=(d-kSoftInner)/(kSoftOuter-kSoftInner);
+    return 1.0-t*t*(3.0-2.0*t);
+}
+static float soft_field(const float *values,unsigned px,unsigned pz) {
+    double x=px*100.0,z=pz*100.0;
+    int col=static_cast<int>(std::floor((x-37594.0)/702.0+0.5));
+    int row=static_cast<int>(std::floor((z-13335.3-((col%2==0)?RowHeight/2:0))/RowHeight+0.5));
+    double weight=0,sum=0;
+    for(int r=row-1;r<=row+1;++r)for(int k=col-1;k<=col+1;++k) {
+        if(r<0 || r>=220 || k<0 || k>=220)continue;
+        unsigned hex=static_cast<unsigned>(r*220+k);Center c=center(hex);
+        const double w=soft_weight(std::sqrt((x-c.x)*(x-c.x)+(z-c.z)*(z-c.z)));
+        if(w<=0)continue;
+        weight+=w;sum+=w*values[hex];
+    }
+    return weight>0?static_cast<float>(sum/(std::max)(1.0,weight)):0.0f;
+}
+static float delta_at(unsigned px,unsigned pz) {return soft_field(height_delta,px,pz);}
 // User 2026-10-29 local48: only the owning hex receives a cliff profile. Match
 // owns_pixel's nearest-centre rule, including its lower-hex tie break.
 static unsigned pixel_owner(double px,double pz) {
@@ -837,6 +916,7 @@ static unsigned center_pixel(double value) {
 // median coast height (land next to water). Same-kind edits and water / cliff / ice targets keep height_change, floods and season cells
 // too (local=false). Only original heights and original terrains are read, so the order of the edits does not matter.
 static int ground_kind(unsigned t) {   // 0 none (water, cliff, ice, unknown), 1 flat ground, 2 mountain
+    if(t==22 || t==23)return 2;   // te1221 round 1: 통행불가 stands as mountain ground (the editor paints it now)
     const float h=terrain_height(t);
     if(h<0 || t==20 || t==25 || water_terrain(t))return 0;
     return h>=1100.0f?2:1;
@@ -944,6 +1024,45 @@ static void recompute_near_locked(unsigned hex) {   // the edits whose samples h
     }
     batching=outer;if(!outer)cpu_pixels_locked();
 }
+// step 5 (see pad_on): the pad cells within two rings of `hex` (every pad cell when `all`) and the pad cells joined to them by the six
+// neighbours take the median centre height (original + their own delta) of their group. Cells whose level moved are stamped again,
+// except `hex` itself when not `all` (mark() stamps it next).
+static void pad_refresh_locked(unsigned hex,bool all) {
+    if(original_height.empty())return;
+    static bool seen[HexCount];std::vector<unsigned> starts,visited,group,changed;
+    if(all) {for(unsigned n=0;n<HexCount;++n)if(has_goal[n] && pad_on[n])starts.push_back(n);}
+    else {
+        const int row=static_cast<int>(hex/220),col=static_cast<int>(hex%220);
+        for(int r=row-2;r<=row+2;++r)for(int k=col-2;k<=col+2;++k) {
+            if(r<0 || r>=220 || k<0 || k>=220)continue;
+            const unsigned n=static_cast<unsigned>(r*220+k);if(has_goal[n] && pad_on[n])starts.push_back(n);
+        }
+    }
+    for(unsigned start:starts) {
+        if(seen[start])continue;
+        group.clear();group.push_back(start);seen[start]=true;visited.push_back(start);
+        for(size_t i=0;i<group.size() && group.size()<64;++i) {
+            const int gr=static_cast<int>(group[i]/220),gc=static_cast<int>(group[i]%220),side=(gc%2==0)?1:-1;
+            const int offsets[6][2]={{-1,0},{1,0},{0,-1},{side,-1},{0,1},{side,1}};
+            for(const auto &o:offsets) {
+                const int r=gr+o[0],k=gc+o[1];if(r<0 || r>=220 || k<0 || k>=220)continue;
+                const unsigned n=static_cast<unsigned>(r*220+k);
+                if(has_goal[n] && pad_on[n] && !seen[n]) {seen[n]=true;visited.push_back(n);group.push_back(n);}
+            }
+        }
+        std::vector<float> heights;heights.reserve(group.size());
+        for(unsigned g:group)heights.push_back(centre_height(g)+height_delta[g]);
+        std::sort(heights.begin(),heights.end());
+        const float level=heights.size()%2?heights[heights.size()/2]:0.5f*(heights[heights.size()/2-1]+heights[heights.size()/2]);
+        for(unsigned g:group)if(pad_level[g]!=level) {pad_level[g]=level;changed.push_back(g);}
+    }
+    for(unsigned v:visited)seen[v]=false;
+    if(!all)changed.erase(std::remove(changed.begin(),changed.end(),hex),changed.end());
+    if(changed.empty())return;
+    const bool outer=batching;batching=true;   // local385: the shared pixels once
+    for(unsigned g:changed) {cpu_or_stamp_locked(g);enqueue_around_locked(g);}
+    batching=outer;if(!outer)cpu_pixels_locked();
+}
 struct CliffSection {float lo,hi;Center low,high;};
 static CliffSection cliff_section(unsigned hex) {
     Center c=center(hex);CliffSection section={0,0,c,c};bool found=false;
@@ -976,21 +1095,88 @@ static bool fill_near(int row,int col) {   // local396: a fill cell within two r
         if(r>=0 && r<220 && k>=0 && k<220 && has_goal[r*220+k] && fill_on[r*220+k])return true;
     return false;
 }
+// te1221 round 1 (user 「평지로 바꿨는데 높이가 자연스럽게 연결안돼」, 「평지가 모여있을때 봉우리져있어」): the cell values meet by a normalised
+// weighting w = 1 - smoothstep(d / R) over every cell around (unedited cells count with value 0), R = the cell's edge radius (the editor's
+// 경계 부드러움: 좁게 520, 보통 700, 넓게 1000). A centre keeps its own value (the next centres are 702 / 810 away), cells of one value
+// keep it everywhere between them, and neighbouring cells of other values meet on a slope with no flat disc around each centre (the 200
+// plateau of step 3 left terraces once neighbouring values differ, as the new 부드럽게 brush makes them). The nearest centre is within
+// 468, so the weight is never 0 (520 > 468).
+static constexpr double kEdgeNarrow=520.0,kEdgeNormal=700.0,kEdgeWide=1000.0,kShapeDetail=0.25;
+static double edge_radius(unsigned hex) {
+    if(!has_goal[hex])return kEdgeNormal;
+    const unsigned e=mark_flags[hex]&3u;
+    return e==1u?kEdgeNarrow:e==2u?kEdgeWide:kEdgeNormal;
+}
+static double edge_weight(double d,double radius) {
+    if(d>=radius)return 0.0;
+    const double t=d/radius;return 1.0-t*t*(3.0-2.0*t);
+}
+static constexpr double kBumps=70.0;   // te1221 칸 안 울퉁불퉁: the bumps' height (heightmap units)
+static double bumps(unsigned px,unsigned pz) {   // smooth value noise, lattice 3 pixels, -1..1, the same for the same pixel every time
+    auto lattice=[](int x,int z) {uint32_t h=static_cast<uint32_t>(x)*73856093u^static_cast<uint32_t>(z)*19349663u;h^=h>>13;h*=0x5bd1e995u;h^=h>>15;return (h&0xFFFFu)/32767.5-1.0;};
+    const double fx=px/3.0,fz=pz/3.0;const int x0=static_cast<int>(fx),z0=static_cast<int>(fz);
+    double tx=fx-x0,tz=fz-z0;tx=tx*tx*(3-2*tx);tz=tz*tz*(3-2*tz);
+    const double a=lattice(x0,z0)+(lattice(x0+1,z0)-lattice(x0,z0))*tx,b=lattice(x0,z0+1)+(lattice(x0+1,z0+1)-lattice(x0,z0+1))*tx;
+    return a+(b-a)*tz;
+}
+static float original_mean(unsigned px,unsigned pz) {   // te1221: the 5x5 mean of the original heights (reshape keeps a quarter of the rest)
+    double s=0;unsigned n=0;
+    for(int dz=-2;dz<=2;++dz)for(int dx=-2;dx<=2;++dx) {
+        const int x=static_cast<int>(px)+dx,z=static_cast<int>(pz)+dz;
+        if(x<0 || z<0 || x>=static_cast<int>(CtrlSize) || z>=static_cast<int>(CtrlSize))continue;
+        s+=original_height[static_cast<size_t>(z)*CtrlSize+static_cast<size_t>(x)];++n;
+    }
+    return n?static_cast<float>(s/n):0.0f;
+}
+static double original_sample(double fx,double fz) {   // te1221 round 2: the original height between pixels (bilinear, clamped to the map)
+    const double hi=static_cast<double>(CtrlSize-1);
+    fx=fx<0?0:fx>hi?hi:fx;fz=fz<0?0:fz>hi?hi:fz;
+    const unsigned x0=static_cast<unsigned>(fx),z0=static_cast<unsigned>(fz),x1=x0+1<CtrlSize?x0+1:x0,z1=z0+1<CtrlSize?z0+1:z0;
+    const double tx=fx-x0,tz=fz-z0;
+    auto h=[](unsigned x,unsigned z) {return static_cast<double>(original_height[static_cast<size_t>(z)*CtrlSize+x]);};
+    const double a=h(x0,z0)+(h(x1,z0)-h(x0,z0))*tx,b=h(x0,z1)+(h(x1,z1)-h(x0,z1))*tx;
+    return a+(b-a)*tz;
+}
 static float ground_at(unsigned px,unsigned pz,size_t at) {
     double x=px*100.0,z=pz*100.0;
     int col=static_cast<int>(std::floor((x-37594.0)/702.0+0.5));
     int row=static_cast<int>(std::floor((z-13335.3-((col%2==0)?RowHeight/2:0))/RowHeight+0.5));
-    double weight=0,sum=0,fill_weight=0,fill_sum=0;
-    for(int r=row-1;r<=row+1;++r)for(int k=col-1;k<=col+1;++k) {
+    double weight=0,sum=0,fill_weight=0,fill_sum=0,pad_weight=0,pad_sum=0,shape_weight=0,shape_sum=0,shape_detail=0,shape_noise=0;
+    const int reach=wide_marks?2:1;
+    for(int r=row-reach;r<=row+reach;++r)for(int k=col-reach;k<=col+reach;++k) {
         if(r<0 || r>=220 || k<0 || k>=220)continue;
         unsigned hex=static_cast<unsigned>(r*220+k);Center c=center(hex);
-        double d=std::sqrt((x-c.x)*(x-c.x)+(z-c.z)*(z-c.z))/600.0;
-        if(d>=1.0)continue;
-        double w=(1.0-d)*(1.0-d)*(1.0-d);weight+=w;
+        const double w=edge_weight(std::sqrt((x-c.x)*(x-c.x)+(z-c.z)*(z-c.z)),edge_radius(hex));
+        if(w<=0)continue;
+        weight+=w;
         if(has_goal[hex] && fill_on[hex]) {fill_weight+=w;fill_sum+=w*(centre_height(hex)+height_delta[hex]);}
         else sum+=w*height_delta[hex];
+        if(has_goal[hex] && pad_on[hex]) {pad_weight+=w;pad_sum+=w*pad_level[hex];}
+        else if(has_goal[hex] && copy_on[hex]) {   // te1221 round 2: the source's original relief at the same place around its centre + the level
+            const Center s=center(copy_src[hex]);
+            const double target=original_sample(px+(s.x-c.x)/100.0,pz+(s.z-c.z)/100.0)+copy_level[hex]+mark_offset[hex];
+            shape_weight+=w;shape_sum+=w*target;   // no detail of the cell's own original, no bumps
+        }
+        else if(has_goal[hex] && (reshape_on[hex] || (mark_flags[hex]&48u))) {   // te1221: reshaped, or a cell with an inner shape (flags 16 / 32)
+            const unsigned inner=mark_flags[hex]&48u;
+            // a flat or bumpy cell that keeps its terrain stands at its centre's 5x5 mean + its own height (not the one centre pixel)
+            const Center cc=center(hex);
+            const double target=reshape_on[hex]?centre_height(hex)+height_delta[hex]:original_mean(center_pixel(cc.x),center_pixel(cc.z))+height_delta[hex];
+            shape_weight+=w;shape_sum+=w*target;
+            shape_detail+=w*(inner==16u?0.0:inner==32u?1.0:kShapeDetail);shape_noise+=w*(inner==32u?1.0:0.0);
+        }
     }
-    const float base=original_height[at]+(weight>0?static_cast<float>(sum/weight):0.0f);
+    float base=original_height[at]+(weight>0?static_cast<float>(sum/weight):0.0f);
+    if(shape_weight>0) {   // te1221 (see reshape_on): the smooth surface through the targets, a quarter of the original fine relief
+        // te1221: the fine relief kept: 1/4 reshaped, none 칸 안 평평 (16), all of it plus bumps of about 3 pixels 칸 안 울퉁불퉁 (32)
+        const double m=shape_weight/weight,surface=shape_sum/shape_weight+(shape_detail/shape_weight)*(original_height[at]-original_mean(px,pz))+
+            (shape_noise/shape_weight)*kBumps*bumps(px,pz);
+        base=static_cast<float>(base+m*(surface-base));
+    }
+    if(pad_weight>0) {   // step 5 (see pad_on): toward the place's flat level by the pads' share
+        const double m=pad_weight/weight;
+        base=static_cast<float>(base+m*(pad_sum/pad_weight-base));
+    }
     (void)fill_sum;if(fill_weight<=0 && !fill_near(row,col))return base;
     // local396 (user 2026-12-05 「여전히 그대론데..?」 with screenshots: a wall into the river, a groove along the old shore): the kernel
     // share fell from 1 to 0 within about 2 pixels of the cell edge, so the new ground dropped from the bank level (about 700) to the
@@ -1002,23 +1188,39 @@ static float ground_at(unsigned px,unsigned pz,size_t at) {
     // The fill cells' pixels take T, land pixels within 6 pixels of a fill cell move toward T (fading with that distance), water pixels
     // stay. Never lower. Offline on the painted cells of 관도대전 편집 23: pixel pairs steeper than 100 within 12 pixels of them 1318
     // (shipped 1422, local392 5757).
-    double best_fill=1e18,best_water=1e18,level_weight=0,level_sum=0;
+    // 2026-12-21 terrain-edit v2 step 2 (user 「땅1헥스만 대하에 연결하면 시각적으로 평지가 아닌데 값만 평지」): the rise was measured from the
+    // nearest water disc (430) over 1000, so a lone fill cell rose by only 0.32 of the way even at its centre (bed 78, bank 786: 308,
+    // under the water level 450), and the outer ring of a 7-cell fill as well. The rise now follows s = the signed distance to the line
+    // half way between the nearest fill centre and the nearest current water centre (+ on the fill side), smoothstep over -500..+500:
+    // the 450 crossing lands on the shared cell edge (half land, half water, as the shipped shores), a lone fill cell's centre takes 0.97
+    // of the way (768) and the ramp is about 10 pixels long, like the shipped banks (8..12). Water pixels inside that band rise too (never
+    // lower, fading with the fill share), so no step is left at the cell edge; deeper water stays.
+    constexpr double kShoreRamp=500.0;
+    double best_fill=1e18,near_fill=1e18,near_water=1e18,level_weight=0,level_sum=0,land_weight=0,all_weight=0;
     for(int r=row-2;r<=row+2;++r)for(int k=col-2;k<=col+2;++k) {
         if(r<0 || r>=220 || k<0 || k>=220)continue;
         unsigned hex=static_cast<unsigned>(r*220+k);Center c=center(hex);
         const double centre=std::sqrt((x-c.x)*(x-c.x)+(z-c.z)*(z-c.z)),d=centre-430.0;
+        {const double w=edge_weight(centre,1000.0);all_weight+=w;if(!water_now(hex))land_weight+=w;}   // te1221: the land share (below)
         if(has_goal[hex] && fill_on[hex]) {
             if(d<best_fill)best_fill=d;
+            if(centre<near_fill)near_fill=centre;
             if(centre<1200.0) {const double w=(1.0-centre/1200.0)*(1.0-centre/1200.0)*(1.0-centre/1200.0);level_weight+=w;level_sum+=w*(centre_height(hex)+height_delta[hex]);}
-        } else if(water_now(hex) && d<best_water)best_water=d;
+        } else if(water_now(hex) && centre<near_water)near_water=centre;
     }
     if(best_fill>=600.0 || level_weight<=0)return base;
+    const double s=near_water>=1e17?1e9:(near_water-near_fill)*0.5;
     const unsigned owner=pixel_owner(px,pz);
-    if(owner!=HexCount && water_now(owner))return base;
+    if(owner!=HexCount && water_now(owner) && s<=-kShoreRamp)return base;
     auto smooth=[](double t) {t=t<0?0:t>1?1:t;return t*t*(3.0-2.0*t);};
     const double share=best_fill<=0?1.0:1.0-smooth(best_fill/600.0);
     const double level=level_sum/level_weight,rise=level>base?level-base:0.0;
-    const double target=base+rise*smooth((best_water<0?0:best_water)/1000.0);
+    // te1221 round 1 (user 「평지가 모여있을때 봉우리져있어」): along a filled group's outer cells the shore bends at every cell corner, and
+    // between two outer cells the bisector rule above sees the water 200 away, so each outer cell stood up as its own hill. The land share
+    // L (land weight / all weight, R 1000 around) is high at those corners (2 of 3 cells land: 0.67) and rounds the shore; a lone filled
+    // cell keeps the bisector rule (L 0.52 at its centre), so the larger of the two rises.
+    const double land=all_weight>0?land_weight/all_weight:0.0;
+    const double target=base+rise*(std::max)(smooth((s+kShoreRamp)/(2.0*kShoreRamp)),smooth((land-0.3)/0.4));
     return static_cast<float>(base+share*(target-base));
 }
 // local395 (user 2026-12-05 「원작의 평지-대하 경계는 헥스타일뿐만 아니라 뭔가 더 처리가 되어있는걸지도?」): the river depth is the
@@ -1099,6 +1301,25 @@ static float height_at(unsigned px,unsigned pz) {
     double r=std::sqrt(x*x+z*z)/468.0,w=(0.82-r)/0.12;
     w=w<0?0:w>1?1:w;
     return base+static_cast<float>(400.0*w);
+}
+// te1221 round 1: the drawn height at a cell's centre pixel (the editor's 평평하게 / 부드럽게 / 수위 맞추기 brushes, terrain.marks ground);
+// -1e30 while the heights are not known.
+[[maybe_unused]] static float cell_ground(unsigned hex) {
+    if(hex>=HexCount)return -1.0e30f;
+    AcquireSRWLockShared(&ctrl_lock);
+    float value=-1.0e30f;
+    if(!original_height.empty()) {const Center c=center(hex);value=height_at(center_pixel(c.x),center_pixel(c.z));}
+    ReleaseSRWLockShared(&ctrl_lock);
+    return value;
+}
+// te1221 round 2 (원작 지형 붙이기): the original 5x5 mean height at a cell's centre, the level a pasted group is measured from.
+[[maybe_unused]] static float cell_original_ground(unsigned hex) {
+    if(hex>=HexCount)return -1.0e30f;
+    AcquireSRWLockShared(&ctrl_lock);
+    float value=-1.0e30f;
+    if(!original_height.empty()) {const Center c=center(hex);value=original_mean(center_pixel(c.x),center_pixel(c.z));}
+    ReleaseSRWLockShared(&ctrl_lock);
+    return value;
 }
 static void refresh_cliffs_locked(unsigned hex) {
     // A neighbour's +/-11 box can miss the opposite edge of a cliff. Its six
@@ -1195,9 +1416,21 @@ static void cpu_pixels_locked() {
 static bool refresh_all_local_locked() {
     const bool outer=batching;batching=true;bool any=false;
     for(unsigned hex=0;hex<HexCount;++hex)if(has_goal[hex] && mark_local[hex]) {cell_refresh_locked(hex);any=true;}
+    if(any)pad_refresh_locked(0,true);   // step 5: the pads' levels from the new heights
     batching=outer;
     if(!outer) {cpu_pixels_locked();if(any)publish_pending_locked();}
     return any;
+}
+// te1221 round 2 (지도 전체 다시 다듬기, user 「진행해」): every edited cell's height, shore and place pad worked out again from the current
+// marks, and every edited cell's ground pattern written again (terrain.marks retouch, game UI thread).
+[[maybe_unused]] static void retouch() {
+    AcquireSRWLockExclusive(&ctrl_lock);
+    if(!render_failed && !original_height.empty()) {
+        coast_dirty=true;
+        for(unsigned hex=0;hex<HexCount;++hex)if(has_goal[hex] && mark_local[hex])enqueue_around_locked(hex);
+        refresh_all_local_locked();
+    }
+    ReleaseSRWLockExclusive(&ctrl_lock);
 }
 static unsigned batch_depth;   // local385: a batch inside a batch (a resync while the editor's marks run) ends with the outer one
 static void begin_batch() {AcquireSRWLockExclusive(&ctrl_lock);++batch_depth;batching=true;ReleaseSRWLockExclusive(&ctrl_lock);}

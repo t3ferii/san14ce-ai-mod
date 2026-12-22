@@ -1128,7 +1128,7 @@ static void check(const std::wstring &dir) {
     present_side::device=dev;present_side::context=ctx;
     static const int sizes[3][2]={{1920,1080},{2560,1600},{1280,720}};
     for(const auto &z:sizes)run(dir,z[0],z[1]);
-    if(InterlockedCompareExchange(&map_draw::failed,0,0))miss("the border shaders");
+    if(map_draw::retry.fails)miss("the border shaders");   // report1220-11 renamed map_draw::failed to retry (BuildRetry); 2026-12-21 te1221 harness follows
     new_ui=false;
 }
 }

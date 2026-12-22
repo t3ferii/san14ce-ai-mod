@@ -561,7 +561,7 @@ static unsigned cities_now(const sedit::World &w,const std::vector<sedit::Op> &o
 static void refresh_owners() {
     sedit::World w=game_world();
     base_ext_hooks::gates_follow(w);   // edit session / start of a new game only: a new gate belongs to its home city's owner
-    unsigned changed=sedit::recompute_owners(w);
+    unsigned changed=sedit::recompute_owners(w,&edit::current.ops);   // 2026-12-21: 무소속 areas (areaneutral) keep no owner
     Obj s=scene();
     if(s) {
         for(unsigned f=1;f<=sedit::MaxForce;++f)fn<void(__fastcall *)(Obj,Obj)>(GA_18D8C0)(s,pointer(w.root,sedit::off::ForceTable+f*8));
@@ -647,6 +647,7 @@ static unsigned base_pick(unsigned hex) {return sedit::cell_base(game_world(),he
 // 2026-12-12: the three calls come from the contract terrain.marks v2 on SAN14_Host.dll's service broker (service_contracts.h). The table is
 // looked up again whenever the broker changed, so a Convenience that registers after the editor's first flush is still found; the record
 // is the contract's San14TerrainMark. Without Host or without the provider only the cell data changes (host_links.h).
+namespace models {static void refit(const std::vector<unsigned> &cells);}   // 2026-12-21 step 1, below (needs place())
 namespace marks {
 static host_links::Terrain terrain;
 static void link_log(const char *event,unsigned a,unsigned b) {editor_log(event,a,b);}
@@ -660,11 +661,56 @@ static unsigned logged;
 static bool sent;
 static volatile LONG world_changed;
 static ULONGLONG last_sync;
+// 2026-12-21 terrain-edit v2 step 1 (user 「성중심 옮겨도 성이 뚫어져나오는」, proposal 3.5): the places' 3D objects stand at 189A40, whose
+// height is the per-cell cache of the map singleton (*1BB6D50 +0x40 float[48,400], 189B60: a value <= 0 is asked again from the ground,
+// BAAF50; San14Library functions.md). The renderer changes the ground and the CPU heightfields but nothing cleared that cache, so a place
+// kept the height its cell had when it was first asked. After marks went over (and once the brush has rested 300 ms) the cells they touch
+// and their neighbours are cleared and the places whose centre is among them are bound again (models::refit). A new world clears every
+// cell ever cleared, after the sync that draws the old world's cells back.
+static std::vector<unsigned> refit_cells;
+static std::vector<uint8_t> refit_ever;
+static ULONGLONG last_marks;
+static void note_refit(unsigned hex) {
+    if(hex>=sedit::HexCount)return;
+    if(refit_ever.empty())refit_ever.assign(sedit::HexCount,0);
+    refit_ever[hex]=1;refit_cells.push_back(hex);
+    for(unsigned h:sedit::hex_disc(hex,1))if(h<sedit::HexCount) {refit_ever[h]=1;refit_cells.push_back(h);}
+}
 static void reset_world() {memset(original,0xFF,sizeof(original));pending.clear();InterlockedExchange(&world_changed,1);}
 static void note(unsigned hex,unsigned old) {if(hex<sedit::HexCount && original[hex]==0xFF)original[hex]=static_cast<uint8_t>(old);}   // before the change
+// 2026-12-21 terrain-edit v2 step 5 (user 「이것도 같이해줘」 on 「비탈에 옮긴 새 성 터를 평평하게 깎는 일」): a cell made a town, city, gate or
+// port (15..18) is sent too; the renderer keeps its ground material and stands the place's cells flat (terrain_render pad_on).
+static bool sendable(unsigned hex,unsigned next) {
+    return sedit::paintable_terrain(next) || (next>=15 && next<=18) || (hex<sedit::HexCount && next==original[hex]);
+}
 static void queue(unsigned hex,unsigned next,int height=0) {
     if(hex<sedit::HexCount && original[hex]!=0xFF)pending.push_back({hex,static_cast<uint8_t>(next),original[hex],static_cast<int16_t>(height)});
 }
+// te1221 round 1: the drawing flags of a cell (terrain.marks marks_ex): its TerrainStyle op (edge softness, place pad forced) and the
+// map-wide 「성 터 평평하게」 off (TerrainOption). Read at the flush, so an undo that puts an op back sends the flags it had.
+static uint8_t flags_of(unsigned hex) {
+    unsigned f=0;
+    if(const sedit::Op *o=edit::current.find_keyed(sedit::OpKind::TerrainStyle,hex,0))f=o->c&0x3Fu;
+    if(const sedit::Op *o=edit::current.find_keyed(sedit::OpKind::TerrainOption,sedit::TerrainOptionPadsOff,0))if(o->c)f|=San14MarkPadOff;
+    if(edit::current.find_keyed(sedit::OpKind::TerrainLook,hex,0))f|=San14MarkLook;   // te1221 round 2: 판정만 / 그림만
+    return static_cast<uint8_t>(f);
+}
+// te1221 round 2: the terrain a cell is drawn as (its TerrainLook op, else its rule value) and its 원작 지형 붙이기 source word.
+static unsigned drawn_of(unsigned hex,unsigned rule) {const sedit::Op *o=edit::current.find_keyed(sedit::OpKind::TerrainLook,hex,0);return o?o->c:rule;}
+static uint32_t copy_of(unsigned hex) {const sedit::Op *o=edit::current.find_keyed(sedit::OpKind::TerrainCopy,hex,0);return o?o->c:San14CopyNone;}
+static bool has_marks_ex(const San14TerrainMarksV2 *t) {const San14TerrainMarksV2More *x=san14_terrain_marks_more(t);return x && x->marks_ex;}
+// te1221 round 1: the drawn ground height at a cell's centre (the renderer's terrain.marks ground); -1e30 when no renderer says it.
+static float ground(unsigned hex) {
+    const San14TerrainMarksV2More *x=san14_terrain_marks_more(terrain.resolve(&link_log));
+    return x && x->ground?x->ground(hex):-1.0e30f;
+}
+// te1221 round 2: the original ground level at a cell's centre (원작 지형 붙이기), -1e30 when no renderer says it; the renderer's retouch.
+static float original_ground(unsigned hex) {
+    const San14TerrainMarksV2Copy *x=san14_terrain_marks_copy(terrain.resolve(&link_log));
+    return x && x->original_ground?x->original_ground(hex):-1.0e30f;
+}
+static bool can_copy() {const San14TerrainMarksV2Copy *x=san14_terrain_marks_copy(terrain.resolve(&link_log));return x && x->marks_copy && x->original_ground;}
+static bool retouch_renderer() {const San14TerrainMarksV2Copy *x=san14_terrain_marks_copy(terrain.resolve(&link_log));if(!x || !x->retouch)return false;x->retouch();return true;}
 static void flush() {   // game UI thread only (every player-state frame, and after a brush step)
     const bool new_world=InterlockedExchange(&world_changed,0)!=0;
     const San14TerrainMarksV2 *t=terrain.resolve(&link_log);
@@ -672,11 +718,30 @@ static void flush() {   // game UI thread only (every player-state frame, and af
         const ULONGLONG now=GetTickCount64();
         if(new_world || now-last_sync>=500) {last_sync=now;t->sync(new_world?1u:0u);}
     }
-    if(pending.empty())return;
+    if(new_world && !refit_ever.empty()) {   // step 1: the old world's heights went back with the sync above
+        for(unsigned h=0;h<sedit::HexCount;++h)if(refit_ever[h])refit_cells.push_back(h);
+        last_marks=GetTickCount64();
+    }
+    if(pending.empty()) {
+        if(!refit_cells.empty() && GetTickCount64()-last_marks>=300) {std::vector<unsigned> cells;cells.swap(refit_cells);models::refit(cells);}
+        return;
+    }
     const bool f=t && (t->marks || t->mark);
-    if(f && t->marks)t->marks(pending.data(),static_cast<unsigned>(pending.size()));
+    for(Pending &p:pending)p.next=static_cast<uint8_t>(drawn_of(p.hex,p.next));   // te1221 round 2: 판정만 / 그림만 draw another terrain
+    const San14TerrainMarksV2Copy *copy=san14_terrain_marks_copy(t);
+    if(f && copy && copy->marks_copy) {   // te1221 round 2: with the 원작 지형 붙이기 sources
+        std::vector<uint8_t> flags(pending.size());std::vector<uint32_t> sources(pending.size());
+        for(size_t i=0;i<pending.size();++i) {flags[i]=flags_of(pending[i].hex);sources[i]=copy_of(pending[i].hex);}
+        copy->marks_copy(pending.data(),flags.data(),sources.data(),static_cast<unsigned>(pending.size()));
+    }
+    else if(f && has_marks_ex(t)) {   // te1221 round 1: with the drawing flags
+        std::vector<uint8_t> flags(pending.size());
+        for(size_t i=0;i<pending.size();++i)flags[i]=flags_of(pending[i].hex);
+        san14_terrain_marks_more(t)->marks_ex(pending.data(),flags.data(),static_cast<unsigned>(pending.size()));
+    }
+    else if(f && t->marks)t->marks(pending.data(),static_cast<unsigned>(pending.size()));
     else if(f)for(const Pending &p:pending)t->mark(p.hex,p.next,p.original);
-    if(f)sent=true;
+    if(f) {sent=true;for(const Pending &p:pending)note_refit(p.hex);last_marks=GetTickCount64();}
     if(logged<8) {++logged;editor_log("scenario_editor_terrain_marks",static_cast<unsigned>(pending.size()),(f?1u:0u)|(t && t->marks?2u:0u)|(t && t->sync?4u:0u));}
     pending.clear();
 }
@@ -697,12 +762,17 @@ static sedit::Counts apply_map_marked(const sedit::World &w,const sedit::EditSet
     std::vector<uint8_t> queued(sedit::HexCount,0);
     for(const sedit::Op &o:set.ops)if(o.kind==sedit::OpKind::Terrain)if(uint8_t *h=sedit::hex_at(w,o.a))
         if(sedit::field<uint8_t>(h,sedit::off::HexTerrain)==o.b) {queue(o.a,o.b,sedit::op_height(o));queued[o.a]=1;}
+    for(const sedit::Op &o:set.ops)if((o.kind==sedit::OpKind::TerrainStyle || o.kind==sedit::OpKind::TerrainLook || o.kind==sedit::OpKind::TerrainCopy) &&
+        o.a<sedit::HexCount && !queued[o.a])if(uint8_t *h=sedit::hex_at(w,o.a)) {
+        const unsigned t=sedit::field<uint8_t>(h,sedit::off::HexTerrain);   // te1221: a cell with drawing flags, a look or a copy only
+        note(o.a,t);queue(o.a,t,0);queued[o.a]=1;
+    }
     {
         std::vector<uint8_t> done(queued);
         for(unsigned h:moved)if(uint8_t *x=sedit::hex_at(w,h))if(!done[h]) {
             const unsigned t=sedit::field<uint8_t>(x,sedit::off::HexTerrain);
             done[h]=1;
-            if(t!=original[h] && sedit::paintable_terrain(t))queue(h,t,0);
+            if(t!=original[h] && sendable(h,t))queue(h,t,0);
         }
     }
     return c;
@@ -1789,6 +1859,8 @@ static void integrity_check() {}
 }
 // ---- live edits (edit session, game UI thread)
 // v10: keep_height = a terrain brush (the cell keeps its own height); the height brush passes false and sets op.c itself.
+static bool areas_joined;   // te1221 round 1: live_cell gave a cell painted passable its neighbours' area (the caller recolours)
+static int cell_height(unsigned hex);
 static bool live_cell(const sedit::Op &op,std::vector<edit::UndoCell> *stroke,unsigned &refused,bool keep_height=true) {
     sedit::World w=game_world();
     uint8_t *h=sedit::hex_at(w,op.a);if(!h)return false;
@@ -1810,6 +1882,39 @@ static bool live_cell(const sedit::Op &op,std::vector<edit::UndoCell> *stroke,un
     }
     if(stroke)stroke->push_back({op.kind,op.a,old,prev!=nullptr,prev?*prev:sedit::Op{op.kind,0,0,0}});
     edit::current.put(kept);
+    // te1221 round 1 (user 「이동불가 타일이 아직도 편집이 안되는 문제」): a 통행불가 / 험산 / 절벽 / 급류 cell has no area; painted passable it joins
+    // the area of its neighbours in the same stroke (one undo step), so no passable ground is left without an area.
+    if(op.kind==sedit::OpKind::Terrain && old!=kept.b && sedit::impassable_terrain(old) && !sedit::impassable_terrain(kept.b))
+        if(uint8_t *x=sedit::hex_at(w,op.a))if(!sedit::field<uint16_t>(x,sedit::off::HexArea))
+            if(const unsigned joined_area=sedit::nearest_area(w,op.a)) {unsigned skip=0;if(live_cell(sedit::Op{sedit::OpKind::HexArea,op.a,joined_area,0},stroke,skip))areas_joined=true;}
+    return true;
+}
+// te1221 round 1: a cell's drawing flags (TerrainStyle op, San14MarkFlags) in the open stroke; the mark goes again with the new flags.
+static bool live_style(unsigned cell,unsigned flags,std::vector<edit::UndoCell> *stroke) {
+    const sedit::World w=game_world();
+    uint8_t *h=sedit::hex_at(w,cell);if(!h)return false;
+    const sedit::Op *prev=edit::current.find_keyed(sedit::OpKind::TerrainStyle,cell,0);
+    const unsigned old=prev?prev->c:0u;
+    if(old==flags)return false;
+    if(stroke)stroke->push_back({sedit::OpKind::TerrainStyle,cell,old,prev!=nullptr,prev?*prev:sedit::Op{sedit::OpKind::TerrainStyle,0,0,0}});
+    if(flags)edit::current.put(sedit::Op{sedit::OpKind::TerrainStyle,cell,0,flags});
+    else edit::current.remove_keyed(sedit::OpKind::TerrainStyle,cell,0);
+    const unsigned t=sedit::field<uint8_t>(h,sedit::off::HexTerrain);
+    marks::note(cell,t);marks::queue(cell,t,cell_height(cell));
+    return true;
+}
+// te1221 round 2: a cell's look (판정만 / 그림만) or 원작 지형 붙이기 source op in the open stroke (on false: none); the mark goes again.
+static bool live_draw_op(sedit::OpKind kind,unsigned cell,bool on,unsigned value,std::vector<edit::UndoCell> *stroke) {
+    const sedit::World w=game_world();
+    uint8_t *h=sedit::hex_at(w,cell);if(!h)return false;
+    const sedit::Op *prev=edit::current.find_keyed(kind,cell,0);
+    if(on?(prev && prev->c==value):!prev)return false;
+    if(on && !sedit::op_valid(sedit::Op{kind,cell,0,value}))return false;
+    if(stroke)stroke->push_back({kind,cell,prev?prev->c:0u,prev!=nullptr,prev?*prev:sedit::Op{kind,0,0,0}});
+    if(on)edit::current.put(sedit::Op{kind,cell,0,value});
+    else edit::current.remove_keyed(kind,cell,0);
+    const unsigned t=sedit::field<uint8_t>(h,sedit::off::HexTerrain);
+    marks::note(cell,t);marks::queue(cell,t,cell_height(cell));
     return true;
 }
 static void begin_stroke() {
@@ -1822,14 +1927,56 @@ static void end_stroke() {
     edit::stroke_open=false;
     if(recolor_pending) {lines_moved=true;recolor_areas();}
 }
+static unsigned paint_edge;   // te1221 round 1: 경계 부드러움 of the terrain brush (0 보통, San14MarkEdgeNarrow, San14MarkEdgeWide)
+// te1221 (user 「1헥스 내에서 울퉁불퉁한걸 평탄화 … 랜덤으로 준다거나 아예 flat하게」): 칸 안 of the height brushes, 0 원래대로,
+// San14MarkInnerFlat, San14MarkInnerRough; every cell a height brush passes over takes it (its other flags stay).
+static unsigned paint_inner;
+static void inner_style(unsigned cell,std::vector<edit::UndoCell> *stroke) {
+    const sedit::Op *s=edit::current.find_keyed(sedit::OpKind::TerrainStyle,cell,0);
+    live_style(cell,((s?s->c:0u)&~static_cast<unsigned>(San14MarkInnerMask))|(paint_inner&San14MarkInnerMask),stroke);
+}
+// te1221 round 2 (user 「진행해」 on 판정만 / 그림만): how the terrain brush and 붙이기 paint, 0 both, 1 판정만 (the drawing stays as it is),
+// 2 그림만 (the cell's value stays, the drawing changes).
+static unsigned paint_look;
+// 그림만: the cell keeps its value and is drawn as `look` (no look op when that is its value). A place (15..18) keeps its own drawing.
+static bool paint_picture(unsigned cell,unsigned look,std::vector<edit::UndoCell> *stroke) {
+    const sedit::World w=game_world();uint8_t *h=sedit::hex_at(w,cell);if(!h)return false;
+    const unsigned rule=sedit::field<uint8_t>(h,sedit::off::HexTerrain);
+    if(rule>=15 && rule<=18)return false;
+    return live_draw_op(sedit::OpKind::TerrainLook,cell,look!=rule,look,stroke);
+}
 static bool paint(unsigned hex,bool terrain,unsigned value,unsigned radius) {
     begin_stroke();
-    bool any=false;unsigned refused=0;
+    bool any=false;unsigned refused=0;areas_joined=false;
     for(unsigned cell:sedit::hex_disc(hex,radius)) {
-        sedit::Op op=terrain?sedit::Op{sedit::OpKind::Terrain,cell,value,0}:sedit::Op{sedit::OpKind::HexArea,cell,value,0};
-        if(live_cell(op,&edit::undo.back().cells,refused))any=true;
+        if(terrain) {   // te1221 round 2: 그림만 changes the drawing alone; a plain or 판정만 paint drops the cell's 붙이기 source
+            std::vector<edit::UndoCell> *stroke=&edit::undo.back().cells;
+            if(paint_look==2) {
+                if(paint_picture(cell,value,stroke)) {any=true;live_draw_op(sedit::OpKind::TerrainCopy,cell,false,0,stroke);}
+                else ++refused;
+                continue;
+            }
+            const sedit::World w=game_world();uint8_t *h=sedit::hex_at(w,cell);
+            const unsigned drawn=h?marks::drawn_of(cell,sedit::field<uint8_t>(h,sedit::off::HexTerrain)):0u;
+            sedit::Op op{sedit::OpKind::Terrain,cell,value,0};
+            const bool done=live_cell(op,stroke,refused);
+            if(h && (done || sedit::field<uint8_t>(h,sedit::off::HexTerrain)==value)) {
+                const bool keep=paint_look==1 && drawn!=value;   // 판정만: drawn as before
+                if(live_draw_op(sedit::OpKind::TerrainLook,cell,keep,drawn,stroke))any=true;
+                if(live_draw_op(sedit::OpKind::TerrainCopy,cell,false,0,stroke))any=true;
+            }
+            if(!done)continue;
+            any=true;
+            {   // te1221: the painted cell takes the brush's edge softness (its other flags stay)
+                const sedit::Op *s=edit::current.find_keyed(sedit::OpKind::TerrainStyle,cell,0);
+                live_style(cell,((s?s->c:0u)&~static_cast<unsigned>(San14MarkEdgeMask))|(paint_edge&San14MarkEdgeMask),stroke);
+            }
+            continue;
+        }
+        if(live_cell(sedit::Op{sedit::OpKind::HexArea,cell,value,0},&edit::undo.back().cells,refused))any=true;
     }
     if(any) {++edit::dirty;if(terrain) {clear_cost_cache();marks::flush();} else {refresh_owners();refresh_links();}}
+    if(any && terrain && areas_joined) {refresh_owners();refresh_links();}
     if(refused && !any)session::say(terrain?L"이 칸은 바꿀 수 없습니다 (마을·도시·관문·항구, 시설·부대가 있는 칸).":L"이 칸은 바꿀 수 없습니다 (거점·시설·부대가 있는 칸, 영역의 중심 칸).");
     return any;
 }
@@ -1842,12 +1989,105 @@ static bool paint_height(unsigned hex,int height,unsigned radius) {
         uint8_t *h=sedit::hex_at(w,cell);if(!h)continue;
         const sedit::Op op{sedit::OpKind::Terrain,cell,sedit::field<uint8_t>(h,sedit::off::HexTerrain),sedit::as_word(height)};
         if(live_cell(op,&edit::undo.back().cells,refused,false))any=true;
+        if(sedit::paintable_terrain(sedit::field<uint8_t>(h,sedit::off::HexTerrain)) && !sedit::cell_occupied(w,cell)) {   // te1221: 칸 안
+            const size_t before=edit::undo.back().cells.size();inner_style(cell,&edit::undo.back().cells);any=any || edit::undo.back().cells.size()!=before;
+        }
     }
     if(any) {++edit::dirty;marks::flush();}
     if(refused && !any)session::say(L"이 칸은 높이를 바꿀 수 없습니다 (마을·도시·관문·항구, 시설·부대가 있는 칸).");
     return any;
 }
 static int cell_height(unsigned hex) {const sedit::Op *o=edit::current.find(sedit::OpKind::Terrain,hex);return o?sedit::op_height(*o):0;}
+// ---- te1221 round 1 높낮이 붓 (user 2026-12-21 「bake인가 그 버튼」, 「완만하게하는거」, the icons of the proposal): each works on whole cells
+// (the cell's own height, Terrain op c, the same op as 높이 붓) and leaves the terrain as it is. The drawn height of a cell comes from the
+// renderer (marks::ground); without it 평평하게 / 부드럽게 / 수위 맞추기 work from the cells' own heights only.
+//   올리기 / 내리기: + / - the strength step. 평평하게: the height of the first cell pressed in the stroke. 부드럽게: a share of the way to the
+//   mean of the cell and its six neighbours. 거칠게: a fixed pseudo-random amount for the cell and the stroke (울퉁불퉁). 수위 맞추기: water
+//   cells only, to the first water cell pressed.
+enum ShapeBrush:unsigned {ShapeRaise=0,ShapeLower,ShapeFlatten,ShapeSmooth,ShapeRough,ShapeWater};
+static const int shape_steps[5]={25,50,100,200,400};
+static const double smooth_shares[5]={0.2,0.35,0.5,0.75,1.0};
+static unsigned shape_serial;   // a new stroke: another 거칠게 pattern, a new 평평하게 / 수위 맞추기 target
+static float shape_target;static bool shape_target_set;
+static bool water_cell(unsigned t) {return t==12 || t==13 || t==14 || t==21 || t==24;}
+static float drawn_height(unsigned hex) {   // the renderer's height, else the cell's own height alone (relative)
+    const float g=marks::ground(hex);
+    return g>-1.0e29f?g:static_cast<float>(cell_height(hex));
+}
+static bool paint_shape(unsigned hex,unsigned brush,unsigned strength,unsigned radius) {
+    if(!edit::stroke_open) {++shape_serial;shape_target_set=false;}
+    begin_stroke();
+    const sedit::World w=game_world();
+    if(strength<1)strength=1;if(strength>5)strength=5;
+    if(!shape_target_set && (brush==ShapeFlatten || brush==ShapeWater)) {
+        uint8_t *h=sedit::hex_at(w,hex);if(!h)return false;
+        if(brush==ShapeWater && !water_cell(sedit::field<uint8_t>(h,sedit::off::HexTerrain))) {session::say(L"수위 맞추기는 물 칸에서 시작하세요.");return false;}
+        shape_target=drawn_height(hex);shape_target_set=true;
+    }
+    bool any=false;unsigned refused=0;
+    for(unsigned cell:sedit::hex_disc(hex,radius)) {
+        uint8_t *h=sedit::hex_at(w,cell);if(!h)continue;
+        const unsigned t=sedit::field<uint8_t>(h,sedit::off::HexTerrain);
+        if(brush==ShapeWater && !water_cell(t))continue;
+        const int now=cell_height(cell);
+        double change=0;
+        switch(brush) {
+        case ShapeRaise:change=shape_steps[strength-1];break;
+        case ShapeLower:change=-shape_steps[strength-1];break;
+        case ShapeFlatten:case ShapeWater:change=shape_target-drawn_height(cell);break;
+        case ShapeSmooth: {
+            double sum=drawn_height(cell);unsigned n=1;unsigned around[6];const unsigned c=sedit::hex_neighbors(cell,around);
+            for(unsigned k=0;k<c;++k) {sum+=drawn_height(around[k]);++n;}
+            change=smooth_shares[strength-1]*(sum/n-drawn_height(cell));break;
+        }
+        case ShapeRough: {
+            uint32_t x=cell*2654435761u^(shape_serial*0x9E3779B9u);x^=x>>15;x*=0x2C1B3C6Du;x^=x>>12;x*=0x297A2D39u;x^=x>>15;
+            change=((static_cast<double>(x&0xFFFFu)/65535.0)*2.0-1.0)*shape_steps[strength-1]*0.6;break;
+        }
+        default:break;
+        }
+        int next=now+static_cast<int>(change>=0?change+0.5:change-0.5);
+        if(next>sedit::HeightMax)next=sedit::HeightMax;if(next<-sedit::HeightMax)next=-sedit::HeightMax;
+        if(next!=now) {
+            const sedit::Op op{sedit::OpKind::Terrain,cell,t,sedit::as_word(next)};
+            if(live_cell(op,&edit::undo.back().cells,refused,false))any=true;
+        }
+        if(sedit::paintable_terrain(t) && !sedit::cell_occupied(w,cell)) {   // te1221: 칸 안
+            const size_t before=edit::undo.back().cells.size();inner_style(cell,&edit::undo.back().cells);any=any || edit::undo.back().cells.size()!=before;
+        }
+    }
+    if(any) {++edit::dirty;marks::flush();}
+    if(refused && !any)session::say(L"이 칸은 높이를 바꿀 수 없습니다 (마을·도시·관문·항구, 시설·부대가 있는 칸).");
+    return any;
+}
+// te1221 round 1 성 터 단추: 「성 터 다시 맞추기」 stands the place's cells (15..18 within one cell of its centre) flat now, even an original
+// place (TerrainStyle San14MarkPadForce, one undo step); 「성 터 평평하게」 켬/끔 is the map-wide option (TerrainOption, a keyed step).
+// te1221 (user 「성터 평평하게랑 성터 다시 맞추기는 눌러도 무슨 기능인지 모르겠어」): -1 no place here, 0 already levelled, 1 levelled now.
+// spread: the highest place cell minus the lowest one, as drawn before the change (-1 when the renderer cannot say).
+static int place_pad(unsigned area,int &spread) {
+    spread=-1;
+    const sedit::World w=game_world();
+    uint8_t *a=sedit::area_at(w,area);if(!a)return -1;
+    const unsigned centre=sedit::field<uint16_t>(a,sedit::off::AreaCenter);
+    std::vector<unsigned> cells;
+    for(unsigned cell:sedit::hex_disc(centre,1))if(uint8_t *h=sedit::hex_at(w,cell)) {
+        const unsigned t=sedit::field<uint8_t>(h,sedit::off::HexTerrain);if(t>=15 && t<=18)cells.push_back(cell);
+    }
+    if(cells.empty())return -1;
+    float lo=1.0e30f,hi=-1.0e30f;bool seen=true;
+    for(unsigned cell:cells) {const float g=marks::ground(cell);if(g<-1.0e29f)seen=false;lo=std::min(lo,g);hi=std::max(hi,g);}
+    if(seen)spread=static_cast<int>(hi-lo+0.5f);
+    end_stroke();begin_stroke();
+    bool any=false;
+    for(unsigned cell:cells) {
+        const sedit::Op *s=edit::current.find_keyed(sedit::OpKind::TerrainStyle,cell,0);
+        if(live_style(cell,(s?s->c:0u)|San14MarkPadForce,&edit::undo.back().cells))any=true;
+    }
+    end_stroke();
+    if(any) {++edit::dirty;marks::flush();}
+    return any?1:0;
+}
+static bool pads_off() {const sedit::Op *o=edit::current.find_keyed(sedit::OpKind::TerrainOption,sedit::TerrainOptionPadsOff,0);return o && o->c;}
 // v5: planned cell ops (거점 칸 붓 in the open stroke of a drag; 어울림 붓 and 개수로 넘기기 as one undo step). Returns the cells changed.
 static unsigned stroke_ops(const std::vector<sedit::Op> &ops,unsigned &refused) {
     begin_stroke();
@@ -1961,6 +2201,93 @@ static bool live_keyed(const std::vector<sedit::Op> &ops,const std::vector<Piece
     static unsigned logged;if(logged<40) {++logged;editor_log("scenario_editor_keyed",static_cast<unsigned>(ops[0].kind)|(static_cast<unsigned>(ops.size())<<8),ops[0].a|(ops[0].b<<16));}
     return true;
 }
+// ---- te1221 round 2 (user 「진행해」): 원작 지형 가져오기 (copy_source: a cell of the original map) and 붙이기, a clone brush: the first cell
+// pressed in a stroke takes the source, every cell the stroke reaches takes the cell at the same step from it (hex_translate). A cell takes
+// the source's original terrain (its value, or only its drawing under 그림만, or only its value under 판정만) and, when both are land, the
+// source's original relief and ground pattern raised to the ground the stroke started on (TerrainCopy). Places, occupied cells and place
+// sources are left as they are; water is never copied as relief (the shore is made as for painted water).
+static unsigned copy_source=sedit::HexCount,copy_anchor=sedit::HexCount;
+static int copy_level;
+static unsigned original_terrain_of(const sedit::World &w,unsigned hex) {
+    if(hex<sedit::HexCount && marks::original[hex]!=0xFF)return marks::original[hex];
+    uint8_t *h=sedit::hex_at(w,hex);return h?sedit::field<uint8_t>(h,sedit::off::HexTerrain):0u;
+}
+static bool paste_copy(unsigned hex,unsigned radius,unsigned &refused) {
+    refused=0;
+    if(copy_source>=sedit::HexCount)return false;
+    const bool start=!edit::stroke_open;
+    begin_stroke();
+    const sedit::World w=game_world();
+    if(start) {
+        copy_anchor=hex;
+        const float at=marks::ground(hex),from=marks::original_ground(copy_source);
+        const double level=at>-1.0e29f && from>-1.0e29f?static_cast<double>(at)-from:0.0;
+        copy_level=static_cast<int>(level<-32000?-32000:level>32000?32000:level);
+    }
+    std::vector<edit::UndoCell> *stroke=&edit::undo.back().cells;
+    bool any=false;areas_joined=false;
+    for(unsigned cell:sedit::hex_disc(hex,radius)) {
+        const unsigned src=sedit::hex_translate(copy_source,copy_anchor,cell);   // the source cell at the same step from the source
+        uint8_t *h=sedit::hex_at(w,cell);
+        if(src>=sedit::HexCount || !h) {++refused;continue;}
+        const unsigned from=original_terrain_of(w,src),rule=sedit::field<uint8_t>(h,sedit::off::HexTerrain);
+        if((from>=15 && from<=18) || !sedit::repaintable_terrain(from) || (rule>=15 && rule<=18) || sedit::cell_occupied(w,cell)) {++refused;continue;}
+        unsigned drawn=from;
+        if(paint_look==2) {if(paint_picture(cell,from,stroke))any=true;}
+        else {
+            const unsigned before=marks::drawn_of(cell,rule);
+            unsigned skip=0;const bool done=live_cell(sedit::Op{sedit::OpKind::Terrain,cell,from,0},stroke,skip);
+            if(!done && sedit::field<uint8_t>(h,sedit::off::HexTerrain)!=from) {++refused;continue;}
+            any=any || done;
+            const bool keep=paint_look==1 && before!=from;   // 판정만: drawn as before, no relief
+            if(live_draw_op(sedit::OpKind::TerrainLook,cell,keep,before,stroke))any=true;
+            if(keep)drawn=before;
+        }
+        const bool land=paint_look!=1 && !water_cell(drawn) && !water_cell(rule) && !water_cell(from) && marks::can_copy();
+        const uint32_t word=(src&0xFFFFu)|(static_cast<uint32_t>(static_cast<uint16_t>(static_cast<int16_t>(copy_level)))<<16);
+        if(live_draw_op(sedit::OpKind::TerrainCopy,cell,land,word,stroke))any=true;
+    }
+    if(any) {++edit::dirty;clear_cost_cache();marks::flush();if(areas_joined) {refresh_owners();refresh_links();}}
+    return any;
+}
+// te1221 round 2 지도 전체 다시 다듬기: every cell edited in this session is sent again, the renderer works them all out again (heights,
+// shores, place pads) and the places on them are seated again. Nothing in the edit list changes (no undo step). Returns the cells sent.
+static unsigned retouch_all() {
+    const sedit::World w=game_world();unsigned n=0;
+    for(unsigned cell=0;cell<sedit::HexCount;++cell)if(marks::original[cell]!=0xFF)if(uint8_t *h=sedit::hex_at(w,cell)) {
+        marks::queue(cell,sedit::field<uint8_t>(h,sedit::off::HexTerrain),cell_height(cell));++n;
+    }
+    marks::flush();
+    if(n)marks::retouch_renderer();
+    std::vector<unsigned> cells;for(unsigned cell=0;cell<sedit::HexCount;++cell)if(marks::original[cell]!=0xFF)cells.push_back(cell);
+    if(!cells.empty())models::refit(cells);
+    return n;
+}
+static void requeue_places() {   // te1221: the place cells sent before take the map-wide pad option again
+    const sedit::World w=game_world();
+    for(unsigned cell=0;cell<sedit::HexCount;++cell)if(marks::original[cell]!=0xFF)if(uint8_t *h=sedit::hex_at(w,cell)) {
+        const unsigned t=sedit::field<uint8_t>(h,sedit::off::HexTerrain);
+        if(t>=15 && t<=18)marks::queue(cell,t,cell_height(cell));
+    }
+    marks::flush();
+}
+// The places (areas) the map-wide option reaches: a town / castle / gate / port cell made or moved in this session.
+static unsigned moved_places() {
+    const sedit::World w=game_world();
+    std::vector<unsigned> areas;
+    for(unsigned cell=0;cell<sedit::HexCount;++cell)if(marks::original[cell]!=0xFF)if(uint8_t *h=sedit::hex_at(w,cell)) {
+        const unsigned t=sedit::field<uint8_t>(h,sedit::off::HexTerrain);
+        if(t<15 || t>18 || t==marks::original[cell])continue;
+        const unsigned a=sedit::field<uint16_t>(h,sedit::off::HexArea);
+        if(a && std::find(areas.begin(),areas.end(),a)==areas.end())areas.push_back(a);
+    }
+    return static_cast<unsigned>(areas.size());
+}
+static void pads_turn() {
+    const bool off=!pads_off();
+    if(!live_keyed({sedit::Op{sedit::OpKind::TerrainOption,sedit::TerrainOptionPadsOff,0,off?1u:0u}},{}))return;
+    requeue_places();
+}
 // The city / gate whose centre area this is (its map flag carries the base's name), 0 for a town / port / empty area.
 static unsigned area_place_base(const sedit::World &w,unsigned area) {
     uint8_t *a=sedit::area_at(w,area);if(!a)return 0;
@@ -1998,6 +2325,24 @@ static void place(const sedit::World &w,unsigned area) {
     positions();
     const bool has=pointer(o,at)!=nullptr;
     editor_log("scenario_editor_model_rebind",area|(b<<16),(had?1u:0u)|(has?2u:0u)|(sedit::field<uint16_t>(a,sedit::off::AreaCenter)<<8));
+}
+// 2026-12-21 terrain-edit v2 step 1 (marks::note_refit above): clear the height cache of the cells the ground changed under, then bind again
+// the towns, ports, cities and gates whose centre is one of them, so they stand on the new ground. Game UI thread (marks::flush).
+static void refit(const std::vector<unsigned> &cells) {
+    Obj s=scene();if(!s || cells.empty())return;
+    float *cache=reinterpret_cast<float *>(s+0x40);
+    std::vector<uint8_t> hit(sedit::HexCount,0);unsigned cleared=0;
+    for(unsigned h:cells)if(h<sedit::HexCount && !hit[h]) {hit[h]=1;cache[h]=0.0f;++cleared;}
+    unsigned bound=0;
+    if(ready()) {
+        const sedit::World w=game_world();
+        for(unsigned a=1;a<=sedit::MaxArea;++a) {
+            uint8_t *x=sedit::area_at(w,a);if(!x || !sedit::area_kind_now(w,a))continue;
+            const unsigned c=sedit::field<uint16_t>(x,sedit::off::AreaCenter);
+            if(c<sedit::HexCount && hit[c]) {place(w,a);++bound;}
+        }
+    }
+    static unsigned logged;if(logged<20) {++logged;editor_log("scenario_editor_height_refit",cleared,bound|(ready()?1u<<16:0u));}
 }
 // ---- baseid-24 (「사진 1 2 3 이름이 바로 안바뀌어」, 「그런데 기존 세이브에서는 이 변경이 적용안되나?」): the map labels. CMapLayoutManager
 // (static object 141B94DF0, vt 13A1D40, made by 1B0730) keeps one controller per label kind: +8 bases (cities and gates, CFootholdInfoLayout),
@@ -2106,7 +2451,7 @@ static bool live_area_move(unsigned area,unsigned cell) {
     edit::current.put(op);
     for(size_t i=0;i<cells.size();++i)if(uint8_t *x=sedit::hex_at(w,cells[i])) {
         const unsigned t=sedit::field<uint8_t>(x,sedit::off::HexTerrain);
-        if(t!=before[i] && (sedit::paintable_terrain(t) || t==marks::original[cells[i]]))marks::queue(cells[i],t,cell_height(cells[i]));
+        if(t!=before[i] && marks::sendable(cells[i],t))marks::queue(cells[i],t,cell_height(cells[i]));
     }
     edit::undo.push_back(std::move(u));++edit::dirty;
     if(edit::undo.size()>150)edit::undo.erase(edit::undo.begin());
@@ -2137,7 +2482,7 @@ static bool live_gate_change(unsigned area,const sedit::Op &op,const std::vector
     edit::current.put(op);
     for(size_t i=0;i<u.move_cells.size();++i) {
         const unsigned h=u.move_cells[i],t=sedit::field<uint8_t>(sedit::hex_at(w,h),sedit::off::HexTerrain);
-        if(t!=before[i] && (sedit::paintable_terrain(t) || t==marks::original[h]))marks::queue(h,t,cell_height(h));
+        if(t!=before[i] && marks::sendable(h,t))marks::queue(h,t,cell_height(h));
     }
     edit::undo.push_back(std::move(u));++edit::dirty;
     if(edit::undo.size()>150)edit::undo.erase(edit::undo.begin());
@@ -2209,7 +2554,7 @@ static void place_off(const sedit::World &w,unsigned area) {
 static void place_redraw(const sedit::World &w,unsigned area,const std::vector<unsigned> &cells) {
     for(unsigned h:cells)if(uint8_t *x=sedit::hex_at(w,h)) {
         const unsigned t=sedit::field<uint8_t>(x,sedit::off::HexTerrain);
-        if(sedit::paintable_terrain(t) || t==marks::original[h])marks::queue(h,t,cell_height(h));
+        if(marks::sendable(h,t))marks::queue(h,t,cell_height(h));
     }
     refresh_owners();refresh_links();clear_cost_cache();marks::flush();
     if(sedit::area_at(w,area)) {models::place(w,area);models::labels(w,area);}
@@ -2856,6 +3201,10 @@ static void undo_last() {
             if(it->kind==sedit::OpKind::CityProvince)refresh_links();
         }
         if(colors)refresh_colors();   // v9
+        bool neutral=false;for(const auto &k:u.keyed)neutral=neutral || k.kind==sedit::OpKind::AreaNeutral;
+        if(neutral)refresh_owners();   // 2026-12-21 무소속: the cell owners follow the ops again
+        bool pads=false;for(const auto &k:u.keyed)pads=pads || k.kind==sedit::OpKind::TerrainOption;
+        if(pads)requeue_places();   // te1221: 「성 터 평평하게」 켬/끔 taken back
         if(u.joined) {undo_last();return;}   // baseid-116: the name a new place got with it
         session::say(L"정의·관계 편집 하나를 되돌렸습니다.");
     } else if(!u.people.empty()) {   // baseid-79
@@ -2889,7 +3238,14 @@ static void undo_last() {
                 sedit::field<uint8_t>(h,sedit::off::HexTerrain)=static_cast<uint8_t>(it->old);
                 marks::queue(it->target,it->old,it->had?sedit::op_height(it->prev):0);terrain=true;
             }
+            else if(it->kind==sedit::OpKind::HexArea && h && !it->old) {   // te1221: a cell painted passable gives its new area back
+                if(uint8_t *from=sedit::area_at(w,sedit::field<uint16_t>(h,sedit::off::HexArea))) {uint16_t &n=sedit::field<uint16_t>(from,sedit::off::AreaTiles);if(n)--n;}
+                sedit::field<uint16_t>(h,sedit::off::HexArea)=0;area=true;
+            }
             else if(it->kind==sedit::OpKind::HexArea && h) {sedit::apply_map_op(w,sedit::Op{sedit::OpKind::HexArea,it->target,it->old,0},false);area=true;}
+            else if((it->kind==sedit::OpKind::TerrainStyle || it->kind==sedit::OpKind::TerrainLook || it->kind==sedit::OpKind::TerrainCopy) && h) {   // te1221: the flags, look and source go back with the op put back below (read at the flush)
+                const unsigned t=sedit::field<uint8_t>(h,sedit::off::HexTerrain);marks::note(it->target,t);marks::queue(it->target,t,cell_height(it->target));terrain=true;
+            }
             else if(it->kind==sedit::OpKind::AreaBase) {
                 if(uint8_t *a=sedit::area_at(w,it->target)) {sedit::field<uint8_t>(a,sedit::off::AreaHomeBase)=static_cast<uint8_t>(it->old);sedit::field<uint8_t>(a,sedit::off::AreaInitBase)=static_cast<uint8_t>(it->old>>8);}
                 area=true;
@@ -3521,6 +3877,18 @@ static void log_links() {
     note(5,palette::available()?1u:0u);note(6,base_ext_hooks::ready() && base_ext_hooks::wide_ready()?1u:0u);note(7,direct::hooked()?1u:0u);
 }
 #endif
+// te1221-9 (user 2026-12-21 「시나리오에디터 시작할때 이벤트 음악이 계속틀어져있네 … 음악도 스킵됐으면 좋겠어」): the editor opens on the
+// scenario's event music, which keeps playing. The game puts the map music back when an event ends (44DEE0 case 1:
+// 405A40(DAT_27D5718, 4048E0(DAT_27D5718), 1, x, x), x a float 0): the music manager 27D5718, the kind 4048E0 picks for the month,
+// fade 1. The editor does the same once at the start. 405A40's 4th argument is a float (xmm3) and the 5th a 4-byte value, so the call
+// goes through a varargs pointer: the double 0.0 lands in xmm3 and r9 at once (both 0), the int 0 on the stack.
+static void map_music() {
+    if(!image || !GA(GA_27D5718) || !GA(GA_4048E0) || !GA(GA_405A40))return;
+    Obj mgr=pointer(image,GA(GA_27D5718));if(!mgr)return;
+    const int kind=fn<int(__fastcall *)(Obj)>(GA_4048E0)(mgr);
+    fn<void(*)(Obj,...)>(GA_405A40)(mgr,kind,1,0.0,0);
+    editor_log("scenario_editor_music",static_cast<unsigned>(kind),0);
+}
 static void session_begin(Obj state) {
     session::state=state;refresh_stat_cap();
     session::scenario=edit::scenario;session::base=edit::entry_base;session::file=edit::entry_file;
@@ -3531,6 +3899,7 @@ static void session_begin(Obj state) {
     held_turns=held_commands=0;
     panel::reset();
     if(!session::blocked)panel::note_fit_shown();   // baseid-94
+    if(!session::blocked)map_music();   // te1221-9
 #ifndef NO_RUNTIME_LOG
     log_links();
 #endif

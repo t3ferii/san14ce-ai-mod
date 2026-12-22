@@ -37,6 +37,11 @@ overlay = overlay.replace(_bound, b'')
 _gate = b'    bool used[sizeof(services::overlay.rows)/sizeof(services::overlay.rows[0])]={};   // one per row (was 8 = the old capacity)\n'
 ok(overlay.count(_gate) == 1, 'overlay gate used[] sized from the overlay rows')
 overlay = overlay.replace(_gate, b'    bool used[8]={};\n')
+# 2026-12-18 hireadv1218 (f5d9c24f): 등용 조언 includes its companion right after the advisor overlay; drop that one line so the pin still
+# proves nothing else in the overlay changed.
+_companion = '#include "native_advisor_companion.inl"   // 등용 조언: the adviser beside a recruit window\n'.encode('utf-8')
+ok(overlay.count(_companion) == 1, 'overlay includes the hire-advice companion once')
+overlay = overlay.replace(_companion, b'')
 # W4-3 (2026-11-07): the terrain observer is a subscription of the overlay service (development/module_registry.json); the generic
 # draw loop replaced the hard-coded device/upload/dirty-gate lines, so the shared overlay is pinned again without any terrain name.
 terrain_subs = [s['expr'] for s in json.loads(read('development/module_registry.json'))['subscriptions'] if s['service'] == 'overlay' and s['owner'] == 'terrain_render']

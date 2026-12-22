@@ -149,7 +149,7 @@ static double screen_height() {
     case ModeTable:return 942;
     case ModeOfficers:return m.person<0 && m.people_all?960:m.person>=0?820:m.base_mode==0 && m.owner_target?700:740+BaseMore;
     case ModeArea:return 744;
-    case ModeGround:return m.natural_mode?480:m.ground_height?330:544;
+    case ModeGround:return m.natural_mode?480:m.ground_height?602:m.ground_copy?560:670;   // te1221 round 1: the 높낮이 brushes, the 경계 row
     default:return 780;
     }
 }
@@ -243,6 +243,44 @@ static bool siege_set(const std::vector<unsigned> &areas,bool out) {   // one �
 static void siege_turn(unsigned a) {
     const sedit::World w=game_world();const bool out=!siege_out(w,a);
     if(siege_set({a},out))session::say(L"「"+area_label(w,a)+(out?L"」 — 이제 포위점령이 일어나지 않습니다.":L"」 — 이제 둘러싸면 포위점령이 일어납니다."));
+}
+// 2026-12-21 무소속 (user 「거점이나 항구 영역을 재조정할 수 있는데 그때마다 세력 소속으로 색칠되는게 아쉽다 … 무소속세력으로 둘 수 있는 인터페이스」,
+// 「모든 UI는 초보자도 이해하기 쉽고 직관적이어야해」): one button on a town's, port's or plain area's page. One 되돌리기.
+static bool area_neutral_now(unsigned a) {const sedit::Op *o=edit::current.find_keyed(sedit::OpKind::AreaNeutral,a,0);return o && o->c;}
+static void area_neutral_turn(unsigned a) {
+    const sedit::World w=game_world();
+    if(!sedit::area_can_be_neutral(w,a)) {session::say(L"성·관문의 영역은 「주인 세력 바꾸기」에서 「빈 땅」으로 비웁니다.");return;}
+    const bool to=!area_neutral_now(a);
+    if(!live_keyed({sedit::Op{sedit::OpKind::AreaNeutral,a,0,to?1u:0u}},{}))return;
+    refresh_owners();
+    if(to)session::say(L"「"+area_label(w,a)+L"」을 무소속으로 두었습니다. 새 게임에서 주인 없이 시작하고, 부대로 점령한 세력의 땅이 됩니다.");
+    else session::say(L"「"+area_label(w,a)+L"」을 다시 「"+base_name(w,area_home_base(w,a))+L"」 소속으로 두었습니다.");
+}
+// 2026-12-21 무소속 (user 「한 성의 마을·항구를 한 번에 무소속으로 바꾸는 단추」 → 「이것도 같이해줘」): on a city's page, its towns and ports
+// (home city = this city) all to 무소속, or all back when every one already is. One live_keyed call, so one 되돌리기.
+static std::vector<unsigned> city_places(const sedit::World &w,unsigned city_area) {
+    std::vector<unsigned> out;const unsigned city=area_place_base(w,city_area);if(!sedit::city_number(city))return out;
+    for(unsigned a=1;a<=sedit::MaxArea;++a)if(a!=city_area && sedit::area_at(w,a) && area_home_base(w,a)==city) {
+        const unsigned kind=sedit::area_kind_now(w,a);
+        if((kind==sedit::TerrainTown || kind==sedit::TerrainPort) && sedit::area_can_be_neutral(w,a))out.push_back(a);
+    }
+    return out;
+}
+static bool city_places_neutral(const std::vector<unsigned> &places) {
+    for(unsigned a:places)if(!area_neutral_now(a))return false;
+    return !places.empty();
+}
+static void city_neutral_turn(unsigned city_area) {
+    const sedit::World w=game_world();const std::vector<unsigned> places=city_places(w,city_area);
+    if(places.empty()) {session::say(L"이 성에 딸린 마을·항구가 없습니다.");return;}
+    const bool to=!city_places_neutral(places);
+    std::vector<sedit::Op> ops;
+    for(unsigned a:places)if(area_neutral_now(a)!=to)ops.push_back(sedit::Op{sedit::OpKind::AreaNeutral,a,0,to?1u:0u});
+    if(!live_keyed(ops,{}))return;
+    refresh_owners();
+    const std::wstring name=base_name(w,area_place_base(w,city_area));
+    if(to)session::say(L"「"+name+L"」에 딸린 마을·항구 "+std::to_wstring(places.size())+L"곳을 무소속으로 두었습니다. 새 게임에서 주인 없이 시작합니다.");
+    else session::say(L"「"+name+L"」에 딸린 마을·항구 "+std::to_wstring(places.size())+L"곳을 다시 「"+name+L"」 소속 세력 땅으로 두었습니다.");
 }
 static void siege_reset() {
     const sedit::World w=game_world();if(!origin::ready) {session::say(L"원래 값을 읽지 못했습니다.");return;}
@@ -387,7 +425,9 @@ static void body_area_mode(const sedit::World &w) {
     button(332,72,124,36,L"다른 영역",HAct,ActAreaNone);
     std::wstring line=std::wstring(menu::kind_word(kind));
     if(home && home!=b)line+=L"  ·  소속 "+base_name(w,home);
-    if(home)line+=L"  ·  "+force_name(w,sedit::base_force(w,home));
+    const bool neutral=area_neutral_now(a) && sedit::area_can_be_neutral(w,a);   // 2026-12-21 무소속
+    if(neutral)line+=L"  ·  무소속(주인 없음)";
+    else if(home)line+=L"  ·  "+force_name(w,sedit::base_force(w,home));
     text(24,112,432,24,line+L"  ·  "+std::to_wstring(area_cell_count(a))+L"칸",FSmall,tone::AccentHi);
     button(24,142,212,40,L"넓히기",HAct,ActAreaGrow,true,!m.cut);
     button(244,142,212,40,L"떼어내기",HAct,ActAreaCut,true,m.cut);
@@ -417,7 +457,18 @@ static void body_area_mode(const sedit::World &w) {
         button(24,564,104,34,L"왼쪽 60°",HAct,ActGateLeft,true,false,SPlain,FSmall);
         button(134,564,104,34,L"오른쪽 60°",HAct,ActGateRight,true,false,SPlain,FSmall);
         num_stepper(248,567,L"각도",sedit::gate_angle(w,a),0,359,0x305,true,36);
-    } else if(sedit::land_base(b))button(24,564,212,34,L"주인 세력 바꾸기",HAct,ActMenuOwner);
+    } else if(sedit::land_base(b)) {
+        button(24,564,212,34,L"주인 세력 바꾸기",HAct,ActMenuOwner);
+        if(kind==sedit::TerrainCity) {   // 2026-12-21 무소속: this city's towns and ports at once
+            const std::vector<unsigned> places=city_places(w,a);const bool all=city_places_neutral(places);
+            const Why why(L"이 성에 딸린 마을·항구가 없습니다.");
+            button(244,564,212,34,all?L"마을·항구 모두 되돌리기":L"마을·항구 모두 무소속",HAct,ActCityNeutral,!places.empty(),all,SPlain,FSmall);
+        }
+    }
+    else if(sedit::area_can_be_neutral(w,a)) {   // 2026-12-21 무소속: a town, a port or plain land
+        button(24,564,212,34,neutral?L"성 소속으로 되돌리기":L"무소속으로 두기",HAct,ActAreaNeutral,true,neutral);
+        text(244,570,212,24,neutral?L"새 게임에서 주인 없이 시작":L"지금: 성을 따라 세력 땅",FSmall,tone::Muted,DT_RIGHT);
+    }
     button(24,610,432,36,siege_out(w,a)?L"포위점령 설정 (지금: 예외)":L"포위점령 설정 (지금: 일어남)",HAct,ActSiege);   // baseid-98
     button(24,660,212,36,L"새 거점 세우기",HAct,ActPlacePage);
     const bool tribe=sedit::tribe_city(b) && sedit::tribe_force_number(sedit::base_force(w,b)),sure=tribe && compose_now<m.tribe_armed && m.tribe_armed_for==a;
@@ -451,17 +502,85 @@ static bool terrain_picture(unsigned id,double x,double y,double w,uint32_t edge
     }
     return true;
 }
+// te1221 round 1 (user 「아이콘 … 그거 다 구현해주지」, 「모든 UI는 초보자도 이해하기 쉽고 직관적이어야해」): a button with one of the icons
+// (scenario_editor_icons.h), stacked = the icon above its word, else the icon left of it.
+static void icon_button(double x,double y,double w,double h,unsigned icon,const std::wstring &word,unsigned id,unsigned arg,bool enabled,bool selected,bool stacked) {
+    using namespace gfx;
+    button(x,y,w,h,L"",id,arg,enabled,selected);
+    const uint32_t ink=!enabled?tone::Off:selected?tone::Title:tone::Accent,ink_text=!enabled?tone::Off:selected?tone::Title:tone::Text;
+    if(stacked) {draw_icon(icon,x+(w-32)/2,y+5,32,ink);text(x,y+h-25,w,22,word,FSmall,ink_text,DT_CENTER);}
+    else {draw_icon(icon,x+8,y+(h-26)/2,26,ink);text(x+38,y,w-42,h,word,FSmall,ink_text);}
+}
+// te1221 round 2 (user 「진행해」): 판정만 바꾸기 / 그림만 바꾸기, for the terrain brush and 붙이기 alike (one on at a time, both off = both change)
+static void look_row(double y) {
+    icon_button(24,y,212,40,editor_icons::RulesOnly,L"판정만 바꾸기",HAct,ActLookRules,true,m.look==1,false);
+    icon_button(244,y,212,40,editor_icons::PaintOnly,L"그림만 바꾸기",HAct,ActLookPicture,true,m.look==2,false);
+}
+static std::wstring copy_hint() {   // what the 옮겨 오기 page does now, in one sentence
+    if(m.tool==ToolCopyPick)return L"지도에서 가져올 곳을 누르세요. 지금까지 편집한 것과 상관없이 처음 원작의 땅 모양을 가져옵니다.";
+    if(m.tool==ToolCopyPaste)return std::wstring(L"붙일 곳을 누르거나 끄세요. 처음 누른 칸에 가져온 칸이 오고, 둘레도 같은 모양으로 따라옵니다.")+
+        (m.look==1?L" 지금은 판정만 옮깁니다.":m.look==2?L" 지금은 그림만 옮깁니다.":L"");
+    return L"원작 지도의 땅 모양(높낮이와 바닥 무늬)과 지형을 다른 곳에 그대로 옮깁니다. 높이는 붙일 곳 땅에 맞추고 경계는 둘레와 이어집니다.";
+}
+static std::wstring shape_hint() {   // what the chosen 높낮이 brush does, in one sentence
+    if(m.tool==ToolHeight)return L"누른 채 끌면 칸 높이를 "+height_text(m.height)+L" 값으로 칠합니다. 0이면 원래 높이로 돌아갑니다.";
+    if(m.tool==ToolHeightPick)return L"높이를 가져올 칸을 누르세요.";
+    if(m.tool==ToolPadPick)return L"지도에서 마을·성·관문·항구를 누르면 그 거점이 선 자리를 평평하게 맞춥니다. 다 했으면 단추를 한 번 더 누르세요.";
+    if(m.tool!=ToolShape)return L"붓을 고르고 지도를 누른 채 끄세요. 칸 사이는 저절로 매끄럽게 이어집니다.";
+    static const wchar_t *const hints[6]={L"문지를 때마다 칸이 세기만큼 높아집니다.",L"문지를 때마다 칸이 세기만큼 낮아집니다.",
+        L"처음 누른 칸의 높이에 맞춰 평평하게 합니다.",L"둘레 칸과 높이를 고르게 해 계단진 곳을 완만하게 합니다.",
+        L"칸마다 조금씩 높낮이를 섞어 울퉁불퉁하게 합니다.",L"처음 누른 물 칸에 맞춰 물 바닥 깊이를 고르게 합니다."};
+    return hints[m.shape<6?m.shape:0];
+}
 static void body_ground() {
     using namespace gfx;
-    button(24,72,140,36,L"지형",HAct,ActGroundTile,true,!m.natural_mode && !m.ground_height);
-    button(170,72,140,36,L"어울림 땅",HAct,ActGroundNatural,true,m.natural_mode);
-    button(316,72,140,36,L"높이",HAct,ActGroundHeight,true,m.ground_height);
+    // te1221 round 2: four pages (옮겨 오기 = 원작 지형 가져오기·붙이기 and 지도 전체 다시 다듬기)
+    icon_button(24,72,104,36,editor_icons::ChangeGround,L"땅 바꾸기",HAct,ActGroundTile,true,!m.natural_mode && !m.ground_height && !m.ground_copy,false);
+    button(132,72,104,36,L"어울림 땅",HAct,ActGroundNatural,true,m.natural_mode);
+    icon_button(240,72,104,36,editor_icons::Raise,L"높낮이",HAct,ActGroundHeight,true,m.ground_height,false);
+    icon_button(348,72,108,36,editor_icons::CopyRegion,L"옮겨 오기",HAct,ActGroundCopy,true,m.ground_copy,false);
     if(m.natural_mode) {oy=-116;bottom=BodyBottom;body_natural();return;}
-    if(m.ground_height) {
-        num_stepper(24,124,L"높이",m.height,-sedit::HeightMax,sedit::HeightMax,0x304,true,52);
-        button(244,122,212,32,m.tool==ToolHeight?L"붓 내려놓기":L"이 높이로 칠하기",HTool,m.tool==ToolHeight?ToolNone:ToolHeight,true,m.tool==ToolHeight);
-        radius_row(166);
-        para(24,212,432,100,L"지도를 누른 채 끌면 칸의 높이가 바뀝니다. 0으로 칠하면 원래 높이로 돌아갑니다. Alt를 누른 채 칸을 누르면 그 칸의 높이를 가져옵니다.",FSmall,tone::Muted);
+    if(m.ground_copy) {   // te1221 round 2 (user 「진행해」): 원작 지형 가져오기 → 붙이기 (a clone brush), 판정만 / 그림만, 지도 전체 다시 다듬기
+        const bool have=copy_source<sedit::HexCount;
+        icon_button(24,120,212,64,editor_icons::CopyRegion,L"원작 지형 가져오기",HAct,ActCopyPickTool,true,m.tool==ToolCopyPick,true);
+        icon_button(244,120,212,64,editor_icons::PasteRegion,L"붙이기",HAct,ActCopyPasteTool,have,m.tool==ToolCopyPaste,true);
+        {
+            std::wstring where=L"아직 가져온 곳이 없습니다. 「원작 지형 가져오기」를 누르고 지도에서 가져올 곳을 누르세요.";
+            if(have) {
+                const sedit::World w=game_world();uint8_t *h=sedit::hex_at(w,copy_source);const unsigned a=h?sedit::field<uint16_t>(h,sedit::off::HexArea):0u;
+                where=a?L"가져온 곳: 「"+area_label(w,a)+L"」 땅의 원작 모양":std::wstring(L"가져온 곳: 지도에서 누른 칸의 원작 모양");
+            }
+            para(24,192,432,44,where,FSmall,have?tone::Text:tone::Muted);
+        }
+        radius_row(240);
+        look_row(286);
+        text(24,338,432,24,L"다듬기",FHead,tone::Title);
+        icon_button(24,368,432,40,editor_icons::RetouchAll,L"지도 전체 다시 다듬기",HAct,ActRetouch,true,false,false);
+        para(24,418,432,124,copy_hint()+L" 단추에 마우스를 올리면 자세한 설명이 아래에 나옵니다.",FSmall,tone::Muted);
+        return;
+    }
+    if(m.ground_height) {   // te1221 round 1: six brushes on whole cells, a value brush and the height pick; 세기; 성 터
+        static const struct {unsigned icon;const wchar_t *word;unsigned act;} brushes[8]={
+            {editor_icons::Raise,L"올리기",ActShapeRaise},{editor_icons::Lower,L"내리기",ActShapeLower},{editor_icons::Flatten,L"평평하게",ActShapeFlatten},
+            {editor_icons::Smooth,L"부드럽게",ActShapeSmooth},{editor_icons::Roughen,L"거칠게",ActShapeRough},{editor_icons::WaterLevel,L"수위 맞추기",ActShapeWater},
+            {editor_icons::HeightPick,L"높이 집기",ActHeightPickTool},{editor_icons::Flatten,L"값으로 칠하기",ActHeightValue}};
+        for(unsigned k=0;k<8;++k) {
+            const bool on=k<6?(m.tool==ToolShape && m.shape==k):k==6?m.tool==ToolHeightPick:m.tool==ToolHeight;
+            icon_button(24+(k%4)*108.0,120+(k/4)*70.0,104,64,brushes[k].icon,brushes[k].word,HAct,brushes[k].act,true,on,true);
+        }
+        if(m.tool==ToolHeight)num_stepper(24,262,L"높이 값",m.height,-sedit::HeightMax,sedit::HeightMax,0x304,true,70);
+        else num_stepper(24,262,L"세기",m.strength,1,5,0x307,m.tool==ToolShape && m.shape!=ShapeFlatten && m.shape!=ShapeWater,70);
+        {   // te1221 칸 안 (user 「1헥스 내에서 … 랜덤으로 준다거나 아예 flat하게」)
+            label(24,311,80,L"칸 안");
+            static const wchar_t *const names[3]={L"원래대로",L"평평",L"울퉁불퉁"};
+            static const unsigned acts[3]={ActInnerKeep,ActInnerFlat,ActInnerRough};
+            for(unsigned k=0;k<3;++k)button(108+k*118.0,304,112,34,names[k],HAct,acts[k],m.tool==ToolShape || m.tool==ToolHeight,m.inner==k);
+        }
+        radius_row(348);
+        text(24,394,432,24,L"거점 자리",FHead,tone::Title);
+        icon_button(24,424,432,40,editor_icons::CastlePad,pads_off()?L"옮긴 거점 자리 자동 평탄화: 끔":L"옮긴 거점 자리 자동 평탄화: 켬",HAct,ActPadsTurn,true,!pads_off(),false);
+        icon_button(24,470,432,40,editor_icons::CastleProtect,L"거점 골라 평평하게",HAct,ActPadPick,true,m.tool==ToolPadPick,false);
+        para(24,520,432,70,shape_hint()+L" 단추에 마우스를 올리면 자세한 설명이 아래에 나옵니다.",FSmall,tone::Muted);
         return;
     }
     unsigned count=0;const sedit::BrushGroup *groups=sedit::brush_groups(count);unsigned i=0;
@@ -474,8 +593,15 @@ static void body_ground() {
     }
     const double y=120+((i+5)/6)*86.0+8;
     radius_row(y);
-    {const Why why(L"들고 있는 붓이 없습니다. 위에서 지형을 고르면 붓을 듭니다.");button(24,y+44,432,34,L"붓 내려놓기",HTool,ToolNone,m.tool!=ToolNone);}
-    para(24,y+88,432,532-(y+88),L"지형을 고르고 지도를 누른 채 끌면 칠해집니다. Alt를 누른 채 칸을 누르면 그 칸의 지형을 가져옵니다. 성·관문·마을·항구 칸은 그대로 둡니다.",FSmall,tone::Muted);
+    {   // te1221 round 1 경계 부드러움: how far the painted ground blends into the cells around
+        draw_icon(editor_icons::EdgeSoft,24,y+44,30,tone::Accent);label(58,y+51,50,L"경계");
+        static const wchar_t *const names[3]={L"좁게",L"보통",L"넓게"};
+        static const unsigned acts[3]={ActEdgeNarrow,ActEdgeNormal,ActEdgeWide},edges[3]={San14MarkEdgeNarrow,0u,San14MarkEdgeWide};
+        for(unsigned k=0;k<3;++k)button(108+k*118.0,y+44,112,34,names[k],HAct,acts[k],true,m.edge==edges[k]);
+    }
+    look_row(y+88);   // te1221 round 2
+    {const Why why(L"들고 있는 붓이 없습니다. 위에서 지형을 고르면 붓을 듭니다.");button(24,y+134,432,34,L"붓 내려놓기",HTool,ToolNone,m.tool!=ToolNone);}
+    para(24,y+178,432,658-(y+178),L"지형을 고르고 지도를 누른 채 끌면 칠합니다. 산을 평지로 칠하면 둘레와 매끄럽게 이어지고, 통행불가 칸도 칠할 수 있습니다. Alt를 누른 채 칸을 누르면 그 칸의 지형을 가져옵니다.",FSmall,tone::Muted);
 }
 static void compose_screen(ULONGLONG now) {
     using namespace gfx;
@@ -530,8 +656,41 @@ static std::wstring cell_text(const sedit::World &w,unsigned hex) {
     if(b)s+=L"   ·   "+base_name(w,b)+L" ("+force_name(w,sedit::base_force(w,b))+L")";
     return s+L"   ·   칸 "+std::to_wstring(hex%sedit::MapSide)+L","+std::to_wstring(hex/sedit::MapSide);
 }
+// te1221 (user 「설명이 좀 더 자세해야해 마우스 오버할때 나오는 설명이 부실해」): what a button of the terrain page does, shown in the guide
+// line at the bottom while the mouse is over it.
+static const wchar_t *ground_help(unsigned act) {
+    switch(act) {
+    case ActGroundTile:return L"땅 바꾸기: 고른 지형으로 칸을 칠합니다. 높이는 둘레 같은 땅에 맞춰 매끄럽게 이어지고, 산을 평지로 칠하면 판판하게 고릅니다.";
+    case ActGroundNatural:return L"어울림 땅: 칸을 누르면 둘레 땅에 어울리는 지형을 알아서 놓습니다.";
+    case ActGroundHeight:return L"높낮이: 땅 종류는 그대로 두고 높이만 바꾸는 붓 모음입니다. 붓을 고르고 지도를 누른 채 끄세요.";
+    case ActShapeRaise:return L"올리기: 문지를 때마다 칸을 세기만큼 높입니다(세기 1 = 25, 3 = 100, 5 = 400). 칸 사이는 매끄럽게 이어집니다.";
+    case ActShapeLower:return L"내리기: 문지를 때마다 칸을 세기만큼 낮춥니다(세기 1 = 25, 3 = 100, 5 = 400).";
+    case ActShapeFlatten:return L"평평하게: 처음 누른 칸의 높이로 문지른 칸들을 맞춥니다. 「칸 안: 평평」과 함께 쓰면 칸 안의 굴곡까지 없어집니다.";
+    case ActShapeSmooth:return L"부드럽게: 칸 높이를 둘레 여섯 칸의 평균 쪽으로 끌어 계단진 곳을 완만하게 합니다. 여러 번 문지를수록, 세기가 클수록 더 완만해집니다.";
+    case ActShapeRough:return L"거칠게: 칸마다 높이를 조금씩 다르게 올리고 내려 울퉁불퉁하게 합니다. 세기가 클수록 차이가 큽니다.";
+    case ActShapeWater:return L"수위 맞추기: 물 칸을 누르고 끌면, 처음 누른 물 칸과 같은 바닥 높이로 물 칸들을 고릅니다. 땅 칸은 건드리지 않습니다.";
+    case ActHeightPickTool:return L"높이 집기: 누른 칸을 원래보다 얼마나 올리거나 내렸는지(숫자 하나)를 가져와 「값으로 칠하기」에 넣습니다. 칸 안의 울퉁불퉁한 모양은 가져오지 않습니다. 손대지 않은 칸은 0입니다.";
+    case ActHeightValue:return L"값으로 칠하기: 위의 「높이 값」을 원래 높이에 더한 높이로 칸을 칠합니다. 0이면 원래 높이로 돌아갑니다. 여러 칸을 한 높이로 맞추려면 「평평하게」를 쓰세요.";
+    case ActInnerKeep:return L"칸 안 원래대로: 칸 안의 작은 굴곡은 원작 그대로 두고 칸 전체의 높이만 바꿉니다.";
+    case ActInnerFlat:return L"칸 안 평평: 붓이 지나간 칸 안의 굴곡을 없애 판판하게 합니다.";
+    case ActInnerRough:return L"칸 안 울퉁불퉁: 붓이 지나간 칸 안에 원작 굴곡을 그대로 두고 작은 굴곡을 더합니다.";
+    case ActEdgeNarrow:return L"경계 좁게: 칠한 땅이 둘레 칸과 짧은 거리에서 이어져 경계가 또렷합니다.";
+    case ActEdgeNormal:return L"경계 보통: 칠한 땅이 둘레 칸과 반 칸쯤에 걸쳐 이어집니다.";
+    case ActEdgeWide:return L"경계 넓게: 칠한 땅이 둘레 칸까지 넓게 번져 아주 완만하게 이어집니다.";
+    case ActPadsTurn:return L"옮긴 거점 자리 자동 평탄화: 켜 두면 새로 세우거나 옮긴 성·관문·마을·항구 자리를 평평하게 깎아 건물이 비탈에 묻히거나 뜨지 않게 합니다. 원래 있던 거점은 건드리지 않습니다. 누르면 켬과 끔이 바뀌고, 몇 곳이 바뀌었는지 아래에 알려 줍니다.";
+    case ActPadPick:return L"거점 골라 평평하게: 이 단추를 누른 뒤 지도에서 거점을 누르면, 원래 있던 거점이라도 그 자리를 평평하게 맞춥니다. 높낮이 차이가 얼마였는지 아래에 알려 줍니다.";
+    case ActLookRules:return L"판정만 바꾸기: 켜 두면 칠하거나 붙인 칸은 이동·전투에 쓰이는 지형 판정만 바뀌고 지도 그림은 지금 모습 그대로 남습니다. 예: 그림은 숲인데 평지처럼 지나가게 할 때. 다시 누르면 꺼집니다.";
+    case ActLookPicture:return L"그림만 바꾸기: 켜 두면 칠하거나 붙인 칸은 지도 그림만 바뀌고 지형 판정은 그대로입니다. 예: 지나갈 수 있는 평지에 경치용 산이나 호수를 그릴 때. 다시 누르면 꺼집니다.";
+    case ActGroundCopy:return L"옮겨 오기: 원작 지도의 한 곳을 가져와 다른 곳에 그대로 붙이는 단추와, 지도 전체를 다시 다듬는 단추가 있습니다.";
+    case ActCopyPickTool:return L"원작 지형 가져오기: 누른 뒤 지도에서 가져올 곳을 누릅니다. 지금까지 편집한 것과 상관없이 처음 원작의 높낮이·바닥 무늬·지형을 가져옵니다. 가져오면 바로 「붙이기」가 켜집니다.";
+    case ActCopyPasteTool:return L"붙이기: 붙일 곳을 누르거나 끕니다. 처음 누른 칸에 가져온 칸이 오고, 둘레 칸도 원작과 같은 모양으로 따라옵니다. 붓 크기만큼 한 번에 붙고, 높이는 처음 누른 곳 땅에 맞춥니다. 마을·성·관문·항구와 물 칸의 물가 모양은 옮기지 않습니다. 되돌리기 한 번으로 돌아갑니다.";
+    case ActRetouch:return L"지도 전체 다시 다듬기: 이번에 고친 칸을 모두 다시 계산해 높이·물가·거점 자리를 새로 맞추고, 건물이 새 땅 위에 앉게 합니다. 그림이 어긋나 보이거나 계단이 남았을 때 한 번 누르세요. 편집 내용은 바뀌지 않습니다.";
+    default:return nullptr;
+    }
+}
 static std::wstring guide_text(const sedit::World &w) {   // what a click on the map does now
     if(session::blocked)return L"편집할 수 없는 시나리오입니다. 「끝내기」를 누르세요.";
+    if(ui_mode()==ModeGround && (hover_now>>32)==HAct)if(const wchar_t *help=ground_help(static_cast<unsigned>(hover_now&0xFFFFFFFFu)))return help;
     if(m.drag_on && !m.drag_shift)return L"지도의 성·관문에 놓으면 그 거점에 들어갑니다.";
     if(m.put_pick && ui_mode()==ModeOfficers)return L"무장을 끌어 지도의 성·관문에 하나씩 놓으세요. 목록은 닫히지 않습니다.";
     if(m.chip_edit)return L"숫자를 쓰고 Enter를 누르세요. Esc를 누르면 그만둡니다.";
@@ -546,6 +705,8 @@ static std::wstring guide_text(const sedit::World &w) {   // what a click on the
     switch(m.tool) {
     case ToolTerrain:return std::wstring(L"누른 채 끌면 「")+sedit::terrain_info(m.terrain).name+L"」 지형으로 칠합니다.";
     case ToolHeight:return L"누른 채 끌면 높이를 "+height_text(m.height)+L" 값으로 칠합니다.";
+    case ToolShape:case ToolPadPick:return shape_hint();   // te1221
+    case ToolCopyPick:case ToolCopyPaste:return copy_hint();   // te1221 round 2
     case ToolNatural:return L"칸을 누르면 그 둘레에 어울리는 땅을 놓습니다.";
     case ToolAreaMove:return area+L" 안에서 중심을 옮길 칸을 누르세요.";
     case ToolAreaHome:return area+L" 영역이 속할 성의 땅을 누르세요.";
@@ -963,7 +1124,7 @@ static void update_overlay(const sedit::World &w,unsigned hex) {
         if(m.tool==ToolPlaceAdd)for(unsigned h:sedit::hex_disc(hex,m.place_radius))map_draw::fill(s,heights,static_cast<int>(h),h==hex?Orange:Pale,h==hex?0.6f:0.3f);
         if(m.tool==ToolAreaMove)map_draw::fill(s,heights,static_cast<int>(hex),under==m.area?Orange:Red,0.6f);
     }
-    if(hex<sedit::HexCount && mode==ModeGround && (m.tool==ToolTerrain || m.tool==ToolHeight || m.tool==ToolNatural)) {
+    if(hex<sedit::HexCount && mode==ModeGround && (m.tool==ToolTerrain || m.tool==ToolHeight || m.tool==ToolShape || m.tool==ToolNatural || m.tool==ToolCopyPaste)) {
         unsigned kinds=0;const sedit::NaturalKind *nk=sedit::natural_kinds(kinds);
         const uint32_t colour=m.tool==ToolTerrain?sedit::terrain_info(m.terrain).rgb:m.tool==ToolNatural && m.natural<kinds?sedit::terrain_info(nk[m.natural].ids[0]).rgb:Pale;
         std::fill(in.begin(),in.end(),static_cast<uint8_t>(0));
@@ -1123,11 +1284,14 @@ static bool screen_press(const Event &e) {   // true = done here
         return true;
     }
     case ActSiegeReset:siege_reset();return true;
+    case ActAreaNeutral:if(const unsigned a=target(e.about,AbArea))area_neutral_turn(a);return true;
+    case ActCityNeutral:if(const unsigned a=target(e.about,AbArea))city_neutral_turn(a);return true;   // 2026-12-21 무소속
     case ActAreaGrow:m.cut=false;m.tool=ToolNone;return true;
     case ActAreaCut:m.cut=true;m.tool=ToolNone;return true;
-    case ActGroundTile:m.natural_mode=m.ground_height=false;m.tool=ToolNone;return true;
-    case ActGroundNatural:m.natural_mode=true;m.ground_height=false;m.tool=ToolNatural;return true;
-    case ActGroundHeight:m.natural_mode=false;m.ground_height=true;m.tool=ToolHeight;return true;
+    case ActGroundTile:m.natural_mode=m.ground_height=m.ground_copy=false;m.tool=ToolNone;return true;
+    case ActGroundNatural:m.natural_mode=true;m.ground_height=m.ground_copy=false;m.tool=ToolNatural;return true;
+    case ActGroundHeight:m.natural_mode=m.ground_copy=false;m.ground_height=true;m.tool=ToolShape;return true;
+    case ActGroundCopy:m.natural_mode=m.ground_height=false;m.ground_copy=true;m.tool=copy_source<sedit::HexCount?ToolCopyPaste:ToolCopyPick;return true;   // te1221 round 2   // te1221: the 높낮이 page opens on its brush (올리기 first)
     case ActIssues:m.issues_on=!m.issues_on;m.issues_save=false;return true;
     case ActIssuesClose:m.issues_on=false;return true;
     case ActIssuesSave:asked_key=ask_key();m.issues_on=false;save_scenario(m.issues_new);return true;

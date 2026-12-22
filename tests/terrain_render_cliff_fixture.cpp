@@ -205,7 +205,9 @@ int main() {
         mark(shore,1,14);require(std::fabs(height_delta[shore]-450.0f)<0.01f,"sea -> flat at the coast height, not bed + 708");
         {   // local392: water made ground fills its pixels up to its level (centre 100 + 450) and lifts no pixel above it
             const Center s=center(shore);
-            {const float mid=sample(s.x,s.z);require(mid>100.0f && mid<550.0f,"sea -> flat rises from the bed toward the coast level by the distance to the water (local396)");}
+            // te1221 round 1: a fill cell with land beside it (2 of 6 neighbours, land share 0.68) reaches the coast level at its centre
+            // (the user's 「물가에서도 정상적으로 올라와」 kept, the outer cells of a filled group no longer dip); never above it
+            {const float mid=sample(s.x,s.z);require(mid>300.0f && mid<=550.5f,"sea -> flat rises from the bed to the coast level, never above it (local396, te1221)");}
             require(sample(s.x+200.0,s.z)==800.0f,"a pixel above the level keeps its own height (no lip on the old bank)");
             require(std::fabs(sample(s.x+300.0,s.z)-800.0f)<0.01f && fill_on[shore],"the fill flag stays with the edit");
         }

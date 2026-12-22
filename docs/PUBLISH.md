@@ -76,7 +76,7 @@ git config user.name t3ferii; git config user.email 188655834+t3ferii@users.nore
 - 소스 스냅샷을 갱신하지 않는 판에서는 README의 상대 링크(`docs/…`)가 저장소에 있는지 확인한다. 없는 문서를 가리키는 링크는 저장소 README에서만 뺀다(v16.6: `MULTI_DUEL.md`(은퇴), 다음 소스 공개 때 다시 붙는다).
 - 저장소 `development/public_source_manifest.json`은 README·CHANGES_ALL·RELEASE_NOTES의 해시도 담는다. 문서만 올리는 판도 바뀐 문서의 해시를 스테이징 blob으로 고쳐 같은 커밋에 넣는다(v16.6).
 - `README.md`, `docs/CHANGES_ALL.md`, `docs/CREDITS.md`, `docs/RELEASE_NOTES.md`를 LF로 옮겨 `<버전>: 요약` 커밋 후 `git push origin main`. 소스 공개를 함께 하면 같은 커밋에 넣는다(v16.2~v16.3.1 방식).
-- 소스 스냅샷은 사용자 요청 시에만 갱신한다(마지막: v18.6 소스, 2026-12-17, 공개 main 77cdb24e).
+- 소스 스냅샷은 사용자 요청 시에만 갱신한다(마지막: v18.8.5 소스, 2026-12-21, 공개 main 87e9c477).
 
 ### 2-1. 소스 공개 갱신 (요청 시)
 ```

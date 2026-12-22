@@ -35,7 +35,9 @@ enum Tool:int {ToolNone=0,ToolTerrain,ToolTerrainPick,ToolArea,ToolAreaPick,Tool
     ToolHeight,ToolHeightPick,   // v10 높이 붓 / 높이 집기
     ToolAreaMove,    // baseid-17 중심 옮기기
     ToolPlaceAdd,    // baseid-29 거점 추가
-    ToolAreaHome,ToolAreaLink};   // baseid-32 소속 성 / baseid-33 인접선: press the city / the other area on the map
+    ToolAreaHome,ToolAreaLink,   // baseid-32 소속 성 / baseid-33 인접선: press the city / the other area on the map
+    ToolShape,ToolPadPick,   // te1221 round 1: 높낮이 붓 (m.shape) / 성 터 다시 맞추기 (press a place on the map)
+    ToolCopyPick,ToolCopyPaste};   // te1221 round 2: 원작 지형 가져오기 (press the source) / 붙이기 (a clone brush)
 // HName = every text field (arg = field << 8 | list): the window procedure keeps the text focus while a click lands on one.
 enum Hot:unsigned {HNone=0,HName,HDelete,HTab,HSwatch,HRadius,HTool,HList,HRow,HScroll,HBack,HMinus,HPlus,HSlot,HAct,HUndo,HSave,HExit,
     HClear,HMode,HPage,HStatus,HForceStep,HRel,HKind,HMask,HSelf,HFact,HFormBit,HPrinciple,HForm,HCycle,HBar,HKey,HSort,
@@ -72,7 +74,14 @@ enum Act:unsigned {ActMove=1,ActFree,ActKill,ActNewForce,ActPickClear,ActPickClo
     ActBulkTacticIn,ActBulkTacticOut,ActBulkTacticsClear,ActBulkBase,ActBulkPost,ActBulkFree,ActBulkKill,ActBulkPrinciple,ActBulkPolicy,ActFacesBack,ActFacesNext,
     ActAsMember,ActAsCaptive,ActAsFree,ActKindOfficers,ActKindTraits,ActKindItems,ActItemPick,ActFind,ActPresetSave,ActPresetHere,ActPresetOther,ActPresetBack,ActPresetDelete,ActChangeBack,ActChangeRedo,ActChangeGo,
     ActSiege,ActSiegeClose,ActSiegeOn,ActSiegeOff,ActSiegeCityOn,ActSiegeCityOff,ActSiegeText,ActSiegeList,ActSiegeReset,ActSiegeBase,ActReportClose,ActReportIn,ActReportOut,ActCapture,ActProvince,ActProvinceClose,ActBulkCapture,
-    ActHomes,ActNames,ActCheckClose,ActHomeKeep,ActHomesNear,ActHomesKeep,ActNamesNumber};   // baseid-98 포위점령 예외
+    ActHomes,ActNames,ActCheckClose,ActHomeKeep,ActHomesNear,ActHomesKeep,ActNamesNumber,
+    ActAreaNeutral,ActPlaceNeutral,ActCityNeutral,
+    // te1221 round 1 높낮이 page: the six shape brushes (ShapeBrush order), 값으로 칠하기, 높이 집기, 경계 좁게·보통·넓게, 성 터 켬/끔, 성 터 다시 맞추기
+    ActShapeRaise,ActShapeLower,ActShapeFlatten,ActShapeSmooth,ActShapeRough,ActShapeWater,ActHeightValue,ActHeightPickTool,
+    ActEdgeNormal,ActEdgeNarrow,ActEdgeWide,ActPadsTurn,ActPadPick,
+    ActInnerKeep,ActInnerFlat,ActInnerRough,
+    // te1221 round 2: 판정만 / 그림만 (paint_look), the 옮겨 오기 page and its 가져오기 / 붙이기 / 지도 전체 다시 다듬기
+    ActLookRules,ActLookPicture,ActGroundCopy,ActCopyPickTool,ActCopyPasteTool,ActRetouch};   // te1221 칸 안: 원래대로 / 평평 / 울퉁불퉁   // 2026-12-21 무소속 (areaneutral): one area, a new place, a city's towns and ports   // baseid-98 포위점령 예외
     // baseid-29 거점 추가·종류 바꾸기
 enum TextField:unsigned {TfNone=0,TfName,TfSearch,TfTrait,TfIntro,TfTreasure,TfColor,TfNum,TfPlace,TfPreset};   // baseid-18 TfPlace: the chosen area's name   // v12 TfNum: a number box (HName arg = TfNum << 24 | stepper)
 enum EventKind:unsigned {EvPress=1,EvRelease,EvWheel,EvKey,EvChar,EvMapPress,EvNameCommit,EvNameCancel,EvLeave,EvMapMenu};   // EvMapMenu (baseid-32): the right button was clicked on the map (id, arg = the place in back buffer pixels)
@@ -147,6 +156,9 @@ struct Model {
     bool hold=false;   // baseid-91 포로: the list of forces on the 신분 page is open
     bool p_report=false,p_report_out=false;   // baseid-94 적용 결과
     bool place_page=false;unsigned place_kind=15,place_radius=2,place_home=0;
+    bool place_neutral=false;   // 2026-12-21 무소속: a new town or port is made with no owner (areaneutral after the place)
+    unsigned shape=0,strength=3,edge=0,inner=0,look=0;   // te1221 round 2 look: 0 both, 1 판정만, 2 그림만
+    bool ground_copy=false;   // te1221 round 2: the 옮겨 오기 page   // te1221 round 1: the 높낮이 brush (ShapeBrush), its 세기 1..5, the terrain brush's 경계 (0 보통 1 좁게 2 넓게)
     // baseid-32 map menu: page 0 the place (or the ground), 1 종류, 2 수치; tool_once: 중심 옮기기 from the menu ends with the move;
     // owner_target: the next force pressed in the 거점 list becomes this base's owner
     bool menu_on=false,menu_ground=false,tool_once=false;unsigned menu_hex=0,menu_area=0,menu_page=0,owner_target=0;int menu_bx=0,menu_by=0;   // baseid-29: 거점 추가 page; home 0 = the city of the area the cells come from
@@ -1308,7 +1320,12 @@ static void body_place(const sedit::World &w) {
     {const Why why(L"거점이 없는 영역이거나, 이미 이 종류입니다.");button(134,464,102,34,L"관문으로",HAct,ActKindGate,can && now!=sedit::TerrainGate);}
     {const Why why(L"거점이 없는 영역이거나, 이미 이 종류입니다.");button(244,464,102,34,L"항구로",HAct,ActKindPort,can && now!=sedit::TerrainPort);}
     {const Why why(L"거점이 없는 영역이거나, 이미 이 종류입니다.");button(354,464,102,34,L"성으로",HAct,ActKindCity,can && now!=sedit::TerrainCity);}
-    text(24,508,432,24,L"새 거점의 소속 성: "+(m.place_home?L"「"+base_name(w,m.place_home)+L"」":std::wstring(L"누른 칸이 속한 성")),FSmall,tone::AccentHi);
+    // 2026-12-21 무소속 (user 「무소속을 새 거점을 세울 때 바로 고르는 단추」 → 「이것도 같이해줘」): a town or a port can be made with no owner;
+    // the 소속 성 below still holds it (its home city), only the force colour stays off. A city or a gate needs a force.
+    const bool neutral_ok=m.place_kind==sedit::TerrainTown || m.place_kind==sedit::TerrainPort,neutral=neutral_ok && m.place_neutral;
+    text(24,508,300,24,L"소속 성: "+(m.place_home?L"「"+base_name(w,m.place_home)+L"」":std::wstring(L"누른 칸이 속한 성"))+(neutral?L"  ·  주인 없음":L""),FSmall,tone::AccentHi);
+    {const Why why(L"성과 관문은 주인 세력이 있어야 합니다. 마을이나 항구를 고르면 쓸 수 있습니다.");
+     button(330,502,126,30,neutral?L"무소속으로 세움":L"무소속으로 세우기",HAct,ActPlaceNeutral,neutral_ok,neutral,SPlain,FSmall);}
     search_box(LAreaBases,24,534,432);
     std::vector<Row> rows;
     {Row r;r.text=L"누른 칸이 속한 성";r.number=0;r.value=0;r.order=0;r.selected=!m.place_home;rows.push_back(r);}
@@ -4101,6 +4118,7 @@ static void step(unsigned arg,int dir,bool shift,unsigned about) {
     else if(arg==0x302)m.natural_radius=clamp_step(m.natural_radius,dir,1,6);
     else if(arg==0xE00)m.t_amount=static_cast<int>(clamp_step(static_cast<unsigned>(m.t_amount),d,0,999));   // baseid-79
     else if(arg==0x306)m.place_radius=clamp_step(m.place_radius,dir,1,3);   // baseid-29
+    else if(arg==0x307)m.strength=clamp_step(m.strength,dir,1,5);   // te1221 높낮이 세기
     else if(arg==0x305) {   // baseid-23 모델 각도 (the walls stay)
         const unsigned a=target(about,AbArea);if(!a)return;
         const int v=pick(static_cast<int>(sedit::gate_angle(game_world(),a))+d);
@@ -4231,6 +4249,46 @@ static void act(unsigned code,ULONGLONG now,unsigned about) {
     case ActAreaBaseClose:m.area_base_pick=false;break;
     case ActPlacePage:m.place_page=true;m.tool=ToolNone;scroll[LAreaBases]=0;search[LAreaBases].clear();break;   // baseid-29
     case ActPlaceClose:m.place_page=false;m.tool=ToolNone;break;
+    case ActShapeRaise:case ActShapeLower:case ActShapeFlatten:case ActShapeSmooth:case ActShapeRough:case ActShapeWater:   // te1221
+        m.shape=code-ActShapeRaise;m.tool=ToolShape;
+        if(code==ActShapeFlatten || code==ActShapeWater)m.inner=1;   // 평평하게 means the inside too (the user can choose again)
+        break;
+    case ActInnerKeep:m.inner=0;break;
+    case ActInnerFlat:m.inner=1;break;
+    case ActInnerRough:m.inner=2;break;
+    case ActHeightValue:m.tool=m.tool==ToolHeight?ToolNone:ToolHeight;break;
+    case ActHeightPickTool:m.tool=ToolHeightPick;break;
+    case ActEdgeNormal:m.edge=0;break;
+    case ActEdgeNarrow:m.edge=San14MarkEdgeNarrow;break;
+    case ActEdgeWide:m.edge=San14MarkEdgeWide;break;
+    case ActPadsTurn: {   // te1221: say what changed on the map, not only the switch
+        pads_turn();const unsigned n=moved_places();const std::wstring count=std::to_wstring(n);
+        if(pads_off())session::say(n?L"옮긴 거점 자리 자동 평탄화를 껐습니다. 새로 세우거나 옮긴 거점 "+count+L"곳의 자리가 원래 땅 모양으로 돌아갑니다.":
+            std::wstring(L"옮긴 거점 자리 자동 평탄화를 껐습니다. 지금은 새로 세우거나 옮긴 거점이 없어서 지도에서 바뀐 곳은 없습니다."));
+        else session::say(n?L"옮긴 거점 자리 자동 평탄화를 켰습니다. 새로 세우거나 옮긴 거점 "+count+L"곳의 자리를 평평하게 깎았습니다.":
+            std::wstring(L"옮긴 거점 자리 자동 평탄화를 켰습니다. 지금은 새로 세우거나 옮긴 거점이 없어서 바뀐 곳은 없습니다. 거점을 세우거나 옮기면 그 자리를 바로 평평하게 깎습니다."));
+        break;
+    }
+    case ActPadPick:m.tool=m.tool==ToolPadPick?ToolNone:ToolPadPick;break;
+    case ActLookRules:m.look=m.look==1?0u:1u;
+        session::say(m.look==1?L"판정만 바꾸기를 켰습니다. 이제 칠하면 이동·지형 판정만 바뀌고 지도 그림은 그대로 남습니다.":L"판정만 바꾸기를 껐습니다. 이제 칠하면 판정과 그림이 함께 바뀝니다.");break;
+    case ActLookPicture:m.look=m.look==2?0u:2u;
+        session::say(m.look==2?L"그림만 바꾸기를 켰습니다. 이제 칠하면 지도 그림만 바뀌고 이동·지형 판정은 그대로 남습니다.":L"그림만 바꾸기를 껐습니다. 이제 칠하면 판정과 그림이 함께 바뀝니다.");break;
+    case ActCopyPickTool:m.tool=ToolCopyPick;break;
+    case ActCopyPasteTool:
+        if(copy_source>=sedit::HexCount) {m.tool=ToolCopyPick;session::say(L"먼저 「원작 지형 가져오기」로 가져올 곳을 누르세요.");}
+        else m.tool=ToolCopyPaste;
+        break;
+    case ActRetouch: {
+        const unsigned n=retouch_all();
+        session::say(n?L"고친 칸 "+std::to_wstring(n)+L"개의 높이·물가·거점 자리를 다시 맞췄습니다. 편집 내용은 그대로이고 되돌릴 것도 없습니다.":
+            std::wstring(L"아직 고친 칸이 없어서 다시 다듬을 것이 없습니다."));
+        break;
+    }
+    case ActPlaceNeutral:   // 2026-12-21 무소속
+        m.place_neutral=!m.place_neutral;
+        session::say(m.place_neutral?L"이제 새 마을·항구는 무소속(주인 없음)으로 섭니다. 소속 성은 그대로 고릅니다.":L"이제 새 마을·항구는 소속 성의 세력 땅으로 섭니다.");
+        break;
     case ActPlaceTown:case ActPlaceGate:case ActPlacePort:case ActPlaceCity:
         m.place_kind=code==ActPlaceGate?sedit::TerrainGate:code==ActPlacePort?sedit::TerrainPort:code==ActPlaceCity?sedit::TerrainCity:sedit::TerrainTown;m.tool=ToolPlaceAdd;break;
     case ActKindTown:case ActKindGate:case ActKindPort:case ActKindCity: {
@@ -4441,6 +4499,21 @@ static void click_tool(unsigned hex) {
         break;
     }
     case ToolHeightPick:m.height=cell_height(hex);m.tool=ToolHeight;session::say(L"높이 "+height_text(m.height)+L"을 집었습니다.");break;   // v10
+    case ToolCopyPick:   // te1221 round 2 원작 지형 가져오기: the source, then the 붙이기 brush
+        copy_source=hex;m.tool=ToolCopyPaste;
+        session::say(L"이 자리의 원작 지형을 가져왔습니다. 이제 붙일 곳을 누르거나 끄세요. 처음 누른 칸에 가져온 칸이 오고, 둘레도 같은 모양으로 따라옵니다.");
+        break;
+    case ToolPadPick: {   // te1221 성 터 다시 맞추기: the place of the pressed cell's area
+        const unsigned a=sedit::field<uint16_t>(h,sedit::off::HexArea);
+        int spread=-1;const int done=a?place_pad(a,spread):-1;
+        const std::wstring name=done>=0?L"「"+area_label(w,a)+L"」 ":std::wstring();
+        if(done<0)session::say(L"이 칸에는 거점이 없습니다. 마을·성·관문·항구가 선 곳을 누르세요.");
+        else if(!done)session::say(name+L"터는 이미 평평하게 맞춰져 있습니다.");
+        else if(spread>=0 && spread<20)session::say(name+L"터는 원래 거의 평평했습니다(높낮이 차이 "+std::to_wstring(spread)+L"). 그래서 눈에 띄게 달라지지 않습니다. 되돌리기 한 번으로 돌아갑니다.");
+        else if(spread>=0)session::say(name+L"터의 높낮이 차이 "+std::to_wstring(spread)+L"을(를) 없애고 평평하게 맞췄습니다. 되돌리기 한 번으로 돌아갑니다.");
+        else session::say(name+L"터를 평평하게 맞췄습니다. 되돌리기 한 번으로 돌아갑니다.");
+        break;
+    }
     case ToolAreaPick: {
         const unsigned a=sedit::field<uint16_t>(h,sedit::off::HexArea);
         if(a) {m.area=a;m.tool=ToolArea;session::say(L"영역 "+std::to_wstring(a)+L"을 집었습니다. 지도를 누른 채 끌면 칠합니다.");}
@@ -4449,7 +4522,12 @@ static void click_tool(unsigned hex) {
     case ToolPlaceAdd:   // baseid-29
         if(const unsigned made=live_place_add(hex,m.place_kind,m.place_radius,m.place_home)) {
             m.area=made;const unsigned home=area_home_base(w,made);
-            session::say(m.place_kind==sedit::TerrainCity?city_made_text(w,made):L"「"+area_label(w,made)+L"」 "+place_kind_name(m.place_kind)+L"을(를) 만들었습니다. 소속 성: "+base_name(w,home)+L".");
+            // 2026-12-21 무소속: the new town or port takes no owner (a second 되돌리기 step, undone first)
+            const bool neutral=m.place_neutral && (m.place_kind==sedit::TerrainTown || m.place_kind==sedit::TerrainPort) && sedit::area_can_be_neutral(w,made) &&
+                live_keyed({sedit::Op{sedit::OpKind::AreaNeutral,made,0,1u}},{});
+            if(neutral)refresh_owners();
+            session::say(m.place_kind==sedit::TerrainCity?city_made_text(w,made):L"「"+area_label(w,made)+L"」 "+place_kind_name(m.place_kind)+L"을(를) 만들었습니다. 소속 성: "+base_name(w,home)+
+                (neutral?L". 주인 없이(무소속) 시작합니다.":L"."));
             if(new_ui)made_place(w,made);   // baseid-71
         }
         break;
@@ -4510,8 +4588,13 @@ static void stroke_step(unsigned hex) {
     if(hex>=sedit::HexCount || hex==last_hex)return;
     if(m.grow_stroke) {grow_step(hex);last_hex=hex;++map_rev;return;}   // baseid-71
     if(m.tool==ToolBaseCells)base_cells_step(hex);
-    else if(m.tool==ToolHeight)paint_height(hex,m.height,m.radius);   // v10
-    else paint(hex,m.tool==ToolTerrain,m.tool==ToolTerrain?m.terrain:m.area,m.radius);
+    else if(m.tool==ToolHeight) {paint_inner=m.inner==1?San14MarkInnerFlat:m.inner==2?San14MarkInnerRough:0u;paint_height(hex,m.height,m.radius);}   // v10
+    else if(m.tool==ToolShape) {paint_inner=m.inner==1?San14MarkInnerFlat:m.inner==2?San14MarkInnerRough:0u;paint_shape(hex,m.shape,m.strength,m.radius);}   // te1221
+    else if(m.tool==ToolCopyPaste) {   // te1221 round 2 붙이기
+        paint_look=m.look;unsigned refused=0;
+        if(!paste_copy(hex,m.radius,refused) && refused)session::say(L"이 칸에는 붙일 수 없습니다 (마을·성·관문·항구, 시설·부대가 있는 칸, 지도 밖, 거점 자리를 가져온 칸).");
+    }
+    else {paint_edge=m.edge;paint_look=m.look;paint(hex,m.tool==ToolTerrain,m.tool==ToolTerrain?m.terrain:m.area,m.radius);}
     if(edit::stroke_open && !edit::undo.empty())m.stroke_cells=static_cast<unsigned>(edit::undo.back().cells.size());   // v6 badge count
     last_hex=hex;++map_rev;   // local406: a stroke cell redraws the panel only when the map work rests (raster)
 }
@@ -4556,7 +4639,11 @@ static void map_press(DWORD thread) {
     if(session::blocked)result=9;
     else if(hex>=sedit::HexCount)result=8;
     else if(new_ui && (result=screen_map_press(hex))!=0) {}   // baseid-71
-    else if(m.tool==ToolTerrain || m.tool==ToolHeight || (m.tool==ToolArea && m.area) || (m.tool==ToolBaseCells && m.area_base)) {map_down=true;last_hex=sedit::HexCount;m.stroke_cells=0;stroke_step(hex);result=1;}
+    else if(m.tool==ToolTerrain || m.tool==ToolHeight || m.tool==ToolShape || m.tool==ToolCopyPaste || (m.tool==ToolArea && m.area) || (m.tool==ToolBaseCells && m.area_base)) {
+        if(m.tool==ToolShape) {end_stroke();shape_target_set=false;}   // te1221: each press starts a new 평평하게 / 수위 맞추기 target
+        if(m.tool==ToolCopyPaste)end_stroke();   // te1221 round 2: each press is a new 붙이기 (its first cell takes the source)
+        map_down=true;last_hex=sedit::HexCount;m.stroke_cells=0;stroke_step(hex);result=1;
+    }
     else if((m.tool==ToolNone || m.tool==ToolPersonBase) && own_base_cell(hex)) {open_base_with_people(own_base_cell(hex));result=4;}   // local390: default click on a city / gate
     else if(m.tool!=ToolNone) {click_tool(hex);result=2;}
     else {result=3;session::say(L"지도 클릭은 편집기가 받습니다. 왼쪽 패널에서 붓이나 도구를 고르세요.");}

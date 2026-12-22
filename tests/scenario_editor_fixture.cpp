@@ -158,6 +158,48 @@ static void test_base_owner() {
     CHECK(changed==HexCount);   // area 1 cells -> 1, area 2 cells -> 2, the area 3 cell -> 2 (its city's)
     CHECK(field<uint8_t>(hex_at(w,0),off::HexOwner)==1);CHECK(field<uint8_t>(hex_at(w,200),off::HexOwner)==2);CHECK(field<uint8_t>(hex_at(w,5),off::HexOwner)==2);
     CHECK(recompute_owners(w)==0);
+    {   // 2026-12-21 무소속: area 3 (the one cell 5, plain) starts with no owner while its home city stays; a city's own area follows its base
+        field<uint16_t>(area_at(w,3),off::AreaCenter)=5;
+        const std::vector<Op> ops={{OpKind::AreaNeutral,3,0,1}};
+        CHECK(op_valid(ops[0]) && keyed(OpKind::AreaNeutral) && !load_level(ops[0]) && !structural_op(OpKind::AreaNeutral));
+        CHECK(!op_valid({OpKind::AreaNeutral,3,0,2}) && !op_valid({OpKind::AreaNeutral,3,1,1}) && !op_valid({OpKind::AreaNeutral,0,0,1}) && !op_valid({OpKind::AreaNeutral,MaxArea+1,0,1}));
+        CHECK(recompute_owners(w,&ops)==1 && field<uint8_t>(hex_at(w,5),off::HexOwner)==0 && field<uint8_t>(hex_at(w,0),off::HexOwner)==1 && field<uint8_t>(area_at(w,3),off::AreaHomeBase)==2);
+        CHECK(apply_structure_op(w,{OpKind::AreaNeutral,3,0,0}) && field<uint8_t>(hex_at(w,5),off::HexOwner)==2);
+        CHECK(apply_structure_op(w,ops[0]) && field<uint8_t>(hex_at(w,5),off::HexOwner)==0);
+        field<uint8_t>(hex_at(w,5),off::HexTerrain)=static_cast<uint8_t>(TerrainCity);
+        CHECK(!apply_structure_op(w,ops[0]) && recompute_owners(w,&ops)==1 && field<uint8_t>(hex_at(w,5),off::HexOwner)==2);
+        field<uint8_t>(hex_at(w,5),off::HexTerrain)=1;
+        EditSet n,back;unsigned skipped=9;CHECK(n.put(ops[0]) && n.put({OpKind::AreaNeutral,3,0,0}) && n.ops.size()==1 && n.ops[0].c==0);
+        CHECK(serialize(n).find("areaneutral 3 0 0")!=std::string::npos && parse(serialize(n),back,&skipped) && !skipped && back.ops.size()==1 && back.ops[0].kind==OpKind::AreaNeutral);
+    }
+    {   // te1221 round 1: drawing ops (style, option) are keyed and change nothing in the world; 통행불가 22 may be painted, the cell joins
+        // the area of its neighbours (area 1 around cell 0) through a HexArea op from no area
+        const Op style{OpKind::TerrainStyle,7,0,2u|4u},option{OpKind::TerrainOption,TerrainOptionPadsOff,0,1};
+        CHECK(op_valid(style) && op_valid(option) && keyed(OpKind::TerrainStyle) && keyed(OpKind::TerrainOption) && !load_level(style) && !map_level(OpKind::TerrainStyle));
+        CHECK(!op_valid({OpKind::TerrainStyle,7,0,0}) && !op_valid({OpKind::TerrainStyle,7,0,3}) && !op_valid({OpKind::TerrainStyle,7,0,48}) && !op_valid({OpKind::TerrainStyle,7,0,64}) && !op_valid({OpKind::TerrainStyle,HexCount,0,1}));
+        CHECK(op_valid({OpKind::TerrainStyle,7,0,16}) && op_valid({OpKind::TerrainStyle,7,0,32|2}));   // 칸 안 평평 / 울퉁불퉁
+        // te1221 round 2: 판정만 / 그림만 (TerrainLook) and 원작 지형 붙이기 (TerrainCopy), keyed, drawing only
+        CHECK(op_valid({OpKind::TerrainLook,7,0,8}) && op_valid({OpKind::TerrainLook,7,0,22}) && !op_valid({OpKind::TerrainLook,7,0,16}) && !op_valid({OpKind::TerrainLook,7,0,0}));
+        CHECK(op_valid({OpKind::TerrainCopy,7,0,9u|(0xFF38u<<16)}) && !op_valid({OpKind::TerrainCopy,7,0,7}) && !op_valid({OpKind::TerrainCopy,7,0,HexCount}));
+        CHECK(keyed(OpKind::TerrainLook) && keyed(OpKind::TerrainCopy) && !map_level(OpKind::TerrainCopy) && op_word(OpKind::TerrainLook)==std::string("terrainlook"));
+        CHECK(hex_translate(5*MapSide+10,5*MapSide+10,40*MapSide+33)==40*MapSide+33 && hex_translate(0,5,4)==HexCount);
+        {unsigned n[6];const unsigned around=hex_neighbors(5*MapSide+10,n);bool same=around==6;   // a translated group keeps its neighbours, odd step or even
+         for(unsigned k=0;k<around;++k)same=same && hex_distance(hex_translate(n[k],5*MapSide+10,9*MapSide+13),9*MapSide+13)==1;CHECK(same);}
+        CHECK(!op_valid({OpKind::TerrainOption,2,0,1}) && !op_valid({OpKind::TerrainOption,TerrainOptionPadsOff,0,2}));
+        CHECK(apply_structure_op(w,style) && apply_structure_op(w,option));
+        EditSet n,back;unsigned skipped=9;CHECK(n.put(style) && n.put({OpKind::TerrainStyle,7,0,1}) && n.put(option) && n.ops.size()==2 && n.ops[0].c==1);
+        CHECK(serialize(n).find("terrainstyle 7 0 1")!=std::string::npos && serialize(n).find("terrainoption 1 0 1")!=std::string::npos);
+        CHECK(parse(serialize(n),back,&skipped) && !skipped && back.ops.size()==2 && back.ops[1].kind==OpKind::TerrainOption);
+        uint8_t *cell=hex_at(w,1);const unsigned old_area=field<uint16_t>(cell,off::HexArea);
+        field<uint8_t>(cell,off::HexTerrain)=22;field<uint16_t>(cell,off::HexArea)=0;
+        CHECK(repaintable_terrain(22) && !paintable_terrain(22) && impassable_terrain(22) && impassable_terrain(19) && !impassable_terrain(1));
+        CHECK(!apply_map_op(w,{OpKind::HexArea,1,old_area,0},false));   // still 통행불가: no area
+        CHECK(apply_map_op(w,{OpKind::Terrain,1,1,0},false) && field<uint8_t>(cell,off::HexTerrain)==1);
+        const unsigned joined_area=nearest_area(w,1);CHECK(joined_area && area_at(w,joined_area));
+        CHECK(apply_map_op(w,{OpKind::HexArea,1,joined_area,0},false) && field<uint16_t>(cell,off::HexArea)==joined_area);
+        CHECK(!apply_map_op(w,{OpKind::Terrain,1,22,0},false));   // 22 is never painted
+        field<uint16_t>(cell,off::HexArea)=static_cast<uint16_t>(old_area);
+    }
     // click order is replay order: base 52 to force 2, then force 2 disbanded -> base 52 has no owner (a pass order would refuse the move)
     Fake g;build(g);World v=g.world();
     EditSet t;CHECK(t.put({OpKind::BaseOwner,52,2,0}));CHECK(t.put({OpKind::ForceDisband,2,0,0}));

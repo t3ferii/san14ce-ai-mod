@@ -26,7 +26,8 @@ if($New){
     if($LASTEXITCODE -ne 0){throw 'git worktree add failed'}
     foreach($d in $taskShared){
         $src=Join-Path $taskMain $d
-        if(Test-Path -LiteralPath $src){ New-Item -ItemType Junction -Path (Join-Path $taskPath $d) -Target (Target-Of $src) | Out-Null }
+        # 2026-12-21 te1221: legacy/ is tracked now (git checks it out), so a folder already there is kept, not linked
+        if((Test-Path -LiteralPath $src) -and -not (Test-Path -LiteralPath (Join-Path $taskPath $d))){ New-Item -ItemType Junction -Path (Join-Path $taskPath $d) -Target (Target-Of $src) | Out-Null }
     }
     foreach($f in $taskRootFiles){ $src=Join-Path $taskRuntime $f; if(Test-Path -LiteralPath $src){Copy-Item -LiteralPath $src -Destination $taskPath} }
     $build=Join-Path $taskPath 'build'; [void][IO.Directory]::CreateDirectory($build); [void][IO.Directory]::CreateDirectory((Join-Path $taskPath 'dist'))

@@ -1,5 +1,5 @@
 {
-  "basis": "v18.8.5 build source (2026-12-21)",
+  "basis": "v18.9 build source (2026-12-21)",
   "method": "lexical definition candidates; not preprocessed; not full semantic review",
   "files": [
     {
@@ -4916,7 +4916,7 @@
     },
     {
       "file": "src/game_addresses_data.inl",
-      "sha256": "a6692ac0c827b0cc177c6975a35b1533dc7dcfec293f359750765cf0c4c96c0e",
+      "sha256": "5f988bf94c447a5237e8beac859c06eac03fb2558d0e8bcda014570380547c1c",
       "scope": "현재 소스 또는 그 공통 정책/보조부; 연결은 매크로·등록표로 별도 판단",
       "topic": "정책·자료구조·저장 형식·공통 보조 함수",
       "definitions": []
@@ -24341,157 +24341,177 @@
     },
     {
       "file": "src/native_terrain_edit.inl",
-      "sha256": "68b67278dfe877bd1525a970ee986f7de5ead7ebc440dda9b309b8de49ee9c18",
+      "sha256": "036a0a2c8aa70ecce8d3200ae7397f31bc8f61ffa056852201982bf2bfae5e7e",
       "scope": "현재 소스 또는 그 공통 정책/보조부; 연결은 매크로·등록표로 별도 판단",
       "topic": "정책·자료구조·저장 형식·공통 보조 함수",
       "definitions": [
         {
           "name": "reset_highlight_context",
-          "line": 34
-        },
-        {
-          "name": "reset_ui_context",
-          "line": 35
-        },
-        {
-          "name": "active",
           "line": 36
         },
         {
+          "name": "reset_ui_context",
+          "line": 37
+        },
+        {
+          "name": "active",
+          "line": 38
+        },
+        {
           "name": "engine_on",
-          "line": 43
+          "line": 45
         },
         {
           "name": "occupied",
-          "line": 47
+          "line": 49
         },
         {
           "name": "clear_cost_cache",
-          "line": 66
+          "line": 68
         },
         {
           "name": "flood_mark",
-          "line": 79
+          "line": 81
         },
         {
           "name": "external_drop",
-          "line": 89
+          "line": 91
         },
         {
           "name": "external_reconcile",
-          "line": 93
+          "line": 95
         },
         {
           "name": "external_clear",
-          "line": 103
+          "line": 105
         },
         {
           "name": "push_base_terrain",
-          "line": 110
+          "line": 112
         },
         {
           "name": "sync_render",
-          "line": 121
+          "line": 123
         },
         {
           "name": "check_world",
-          "line": 154
+          "line": 156
         },
         {
           "name": "external_base",
-          "line": 193
+          "line": 195
         },
         {
           "name": "external_put",
-          "line": 198
+          "line": 200
         },
         {
           "name": "external_offset_clamp",
-          "line": 212
+          "line": 215
         },
         {
           "name": "external_mark",
-          "line": 213
+          "line": 216
         },
         {
           "name": "external_marks",
-          "line": 222
+          "line": 225
         },
         {
           "name": "editor_sync",
-          "line": 244
+          "line": 248
         },
         {
           "name": "apply",
-          "line": 261
+          "line": 265
         },
         {
           "name": "flood_release",
-          "line": 300
+          "line": 304
         },
         {
           "name": "ice_terrain",
-          "line": 314
+          "line": 318
         },
         {
           "name": "flood_sync",
-          "line": 341
+          "line": 345
         },
         {
           "name": "tile_hex",
-          "line": 416
-        },
-        {
-          "name": "apply_tile",
           "line": 420
         },
         {
+          "name": "apply_tile",
+          "line": 424
+        },
+        {
           "name": "before_world_change",
-          "line": 428
+          "line": 432
         },
         {
           "name": "screen_call_failed",
-          "line": 469
+          "line": 473
         },
         {
           "name": "screen_check_world",
-          "line": 474
+          "line": 478
         },
         {
           "name": "screen_apply_tile",
-          "line": 475
+          "line": 479
         },
         {
           "name": "screen_tile_hex",
-          "line": 476
+          "line": 480
         },
         {
           "name": "screen_occupied",
-          "line": 477
+          "line": 481
         },
         {
           "name": "failed",
-          "line": 490
+          "line": 494
         },
         {
           "name": "mark",
-          "line": 495
+          "line": 499
         },
         {
           "name": "marks",
-          "line": 498
+          "line": 502
         },
         {
           "name": "sync",
-          "line": 501
+          "line": 505
+        },
+        {
+          "name": "marks_ex",
+          "line": 508
+        },
+        {
+          "name": "ground",
+          "line": 511
+        },
+        {
+          "name": "marks_copy",
+          "line": 518
+        },
+        {
+          "name": "retouch",
+          "line": 521
+        },
+        {
+          "name": "original_ground",
+          "line": 526
         },
         {
           "name": "overlay_install",
-          "line": 507
+          "line": 536
         },
         {
           "name": "provide",
-          "line": 512
+          "line": 541
         }
       ]
     },
@@ -24725,7 +24745,7 @@
     },
     {
       "file": "src/native_terrain_render.inl",
-      "sha256": "b63ab564308569d35d63538bd8852299c799bd95a44958fd39c373997b582b2e",
+      "sha256": "0e69299e6432b2b1bba403f7ad75a2514b24047bcb51dc344331fcae741a1e1f",
       "scope": "현재 소스 또는 그 공통 정책/보조부; 연결은 매크로·등록표로 별도 판단",
       "topic": "정책·자료구조·저장 형식·공통 보조 함수",
       "definitions": [
@@ -24747,435 +24767,479 @@
         },
         {
           "name": "needs_present",
-          "line": 132
+          "line": 153
         },
         {
           "name": "publish_pending_locked",
-          "line": 133
+          "line": 154
         },
         {
           "name": "clear_queue_locked",
-          "line": 136
+          "line": 157
         },
         {
           "name": "cell_goal",
-          "line": 144
+          "line": 165
         },
         {
           "name": "clear_targets_locked",
-          "line": 145
+          "line": 166
         },
         {
           "name": "enqueue_locked",
-          "line": 152
-        },
-        {
-          "name": "discard_ctrl_locked",
-          "line": 159
-        },
-        {
-          "name": "discard_height_locked",
-          "line": 169
-        },
-        {
-          "name": "discard_mask_candidate_locked",
           "line": 175
         },
         {
-          "name": "discard_masks_locked",
-          "line": 180
+          "name": "discard_ctrl_locked",
+          "line": 182
         },
         {
-          "name": "terrain_height",
-          "line": 187
-        },
-        {
-          "name": "height_change",
+          "name": "discard_height_locked",
           "line": 192
         },
         {
+          "name": "discard_mask_candidate_locked",
+          "line": 198
+        },
+        {
+          "name": "discard_masks_locked",
+          "line": 203
+        },
+        {
+          "name": "terrain_height",
+          "line": 210
+        },
+        {
+          "name": "height_change",
+          "line": 215
+        },
+        {
           "name": "water_terrain",
-          "line": 202
+          "line": 225
         },
         {
           "name": "carve",
-          "line": 206
+          "line": 229
         },
         {
           "name": "material",
-          "line": 212
+          "line": 235
         },
         {
           "name": "cpu_or_stamp_locked",
-          "line": 233
+          "line": 256
         },
         {
           "name": "mark",
-          "line": 248
+          "line": 273
         },
         {
           "name": "season_sync",
-          "line": 301
+          "line": 343
         },
         {
           "name": "probe_cell",
-          "line": 327
+          "line": 369
         },
         {
           "name": "take_ui_work",
-          "line": 338
-        },
-        {
-          "name": "set_base_terrain",
-          "line": 364
-        },
-        {
-          "name": "base_known",
-          "line": 372
-        },
-        {
-          "name": "control_desc",
-          "line": 373
-        },
-        {
-          "name": "work_desc",
           "line": 380
         },
         {
+          "name": "set_base_terrain",
+          "line": 408
+        },
+        {
+          "name": "base_known",
+          "line": 416
+        },
+        {
+          "name": "control_desc",
+          "line": 417
+        },
+        {
+          "name": "work_desc",
+          "line": 424
+        },
+        {
           "name": "height_desc",
-          "line": 386
+          "line": 430
         },
         {
           "name": "height_work_desc",
-          "line": 392
+          "line": 436
         },
         {
           "name": "mask_desc",
-          "line": 398
+          "line": 442
         },
         {
           "name": "mask_work_desc",
-          "line": 405
+          "line": 449
         },
         {
           "name": "mask_median",
-          "line": 414
+          "line": 458
         },
         {
           "name": "sample_ground",
-          "line": 423
+          "line": 467
         },
         {
           "name": "mask_acceptable",
-          "line": 431
+          "line": 475
         },
         {
           "name": "use_mask_fit",
-          "line": 434
+          "line": 478
         },
         {
           "name": "fit_mask_locked",
-          "line": 437
+          "line": 481
         },
         {
           "name": "queue_mask_targets_locked",
-          "line": 485
+          "line": 529
         },
         {
           "name": "write_mask_raw",
-          "line": 491
-        },
-        {
-          "name": "dump_mask_locked",
-          "line": 500
-        },
-        {
-          "name": "dump_once",
           "line": 535
         },
         {
+          "name": "dump_mask_locked",
+          "line": 544
+        },
+        {
+          "name": "dump_once",
+          "line": 579
+        },
+        {
           "name": "dump_ctrl_once",
-          "line": 568
+          "line": 612
         },
         {
           "name": "dump_height_once",
-          "line": 575
+          "line": 619
         },
         {
           "name": "dump_mask_once",
-          "line": 583
+          "line": 627
         },
         {
           "name": "dump_mask_capture",
-          "line": 590
+          "line": 634
         },
         {
           "name": "confirm_mask",
-          "line": 598
+          "line": 642
         },
         {
           "name": "restore_mask_writes_locked",
-          "line": 613
-        },
-        {
-          "name": "confirm_release_masks_locked",
-          "line": 628
-        },
-        {
-          "name": "to_rgba",
-          "line": 652
-        },
-        {
-          "name": "center",
           "line": 657
         },
         {
+          "name": "confirm_release_masks_locked",
+          "line": 672
+        },
+        {
+          "name": "to_rgba",
+          "line": 696
+        },
+        {
+          "name": "center",
+          "line": 701
+        },
+        {
           "name": "pixel_box",
-          "line": 661
+          "line": 705
         },
         {
           "name": "hex_box",
-          "line": 665
+          "line": 709
         },
         {
           "name": "owns_point",
-          "line": 669
+          "line": 713
         },
         {
           "name": "owns_pixel",
-          "line": 681
+          "line": 725
         },
         {
           "name": "warp_noise",
-          "line": 697
+          "line": 741
         },
         {
           "name": "ctrl_owns",
-          "line": 708
+          "line": 752
         },
         {
           "name": "ctrl_box",
-          "line": 712
+          "line": 756
         },
         {
           "name": "ctrl_owner",
-          "line": 718
+          "line": 762
         },
         {
           "name": "enqueue_around_locked",
-          "line": 731
+          "line": 775
         },
         {
           "name": "write_cell",
-          "line": 736
-        },
-        {
-          "name": "mirror_cell_locked",
           "line": 780
         },
         {
+          "name": "mirror_cell_locked",
+          "line": 830
+        },
+        {
           "name": "field_at",
-          "line": 797
+          "line": 847
+        },
+        {
+          "name": "soft_weight",
+          "line": 870
+        },
+        {
+          "name": "soft_field",
+          "line": 876
         },
         {
           "name": "delta_at",
-          "line": 811
+          "line": 890
         },
         {
           "name": "pixel_owner",
-          "line": 814
+          "line": 893
         },
         {
           "name": "center_pixel",
-          "line": 827
+          "line": 906
         },
         {
           "name": "ground_kind",
-          "line": 839
+          "line": 918
         },
         {
           "name": "centre_height",
-          "line": 844
+          "line": 924
         },
         {
           "name": "coast_locked",
-          "line": 845
+          "line": 925
         },
         {
           "name": "local_change",
-          "line": 862
+          "line": 942
         },
         {
           "name": "cell_delta_locked",
-          "line": 927
+          "line": 1007
         },
         {
           "name": "cell_refresh_locked",
-          "line": 932
+          "line": 1012
         },
         {
           "name": "recompute_near_locked",
-          "line": 937
+          "line": 1017
+        },
+        {
+          "name": "pad_refresh_locked",
+          "line": 1030
         },
         {
           "name": "cliff_section",
-          "line": 948
+          "line": 1067
         },
         {
           "name": "fill_near",
-          "line": 974
+          "line": 1093
+        },
+        {
+          "name": "edge_radius",
+          "line": 1105
+        },
+        {
+          "name": "edge_weight",
+          "line": 1110
+        },
+        {
+          "name": "bumps",
+          "line": 1115
+        },
+        {
+          "name": "original_mean",
+          "line": 1122
+        },
+        {
+          "name": "original_sample",
+          "line": 1131
         },
         {
           "name": "ground_at",
-          "line": 979
+          "line": 1140
         },
         {
           "name": "water_now",
-          "line": 1032
+          "line": 1234
         },
         {
           "name": "shore_profile",
-          "line": 1037
+          "line": 1239
         },
         {
           "name": "carve_at",
-          "line": 1046
+          "line": 1248
         },
         {
           "name": "height_at",
-          "line": 1078
+          "line": 1280
+        },
+        {
+          "name": "cell_ground",
+          "line": 1307
+        },
+        {
+          "name": "cell_original_ground",
+          "line": 1316
         },
         {
           "name": "refresh_cliffs_locked",
-          "line": 1103
+          "line": 1324
         },
         {
           "name": "log_cliff_locked",
-          "line": 1116
+          "line": 1337
         },
         {
           "name": "heightfield_ok",
-          "line": 1130
+          "line": 1351
         },
         {
           "name": "cpu_cell_locked",
-          "line": 1137
+          "line": 1358
         },
         {
           "name": "cpu_stamp_locked",
-          "line": 1160
+          "line": 1381
         },
         {
           "name": "cpu_pixels_locked",
-          "line": 1172
+          "line": 1393
         },
         {
           "name": "refresh_all_local_locked",
-          "line": 1195
+          "line": 1416
+        },
+        {
+          "name": "retouch",
+          "line": 1426
         },
         {
           "name": "begin_batch",
-          "line": 1203
+          "line": 1436
         },
         {
           "name": "end_batch",
-          "line": 1204
+          "line": 1437
         },
         {
           "name": "heightfield_created",
-          "line": 1215
+          "line": 1448
         },
         {
           "name": "mask_cell_locked",
-          "line": 1237
+          "line": 1470
         },
         {
           "name": "height_cell_locked",
-          "line": 1269
+          "line": 1502
         },
         {
           "name": "stamp_upload_locked",
-          "line": 1304
+          "line": 1537
         },
         {
           "name": "mask_stamped_locked",
-          "line": 1323
+          "line": 1556
         },
         {
           "name": "flush_upload_locked",
-          "line": 1356
+          "line": 1589
         },
         {
           "name": "readback_locked",
-          "line": 1394
+          "line": 1627
         },
         {
           "name": "on_present",
-          "line": 1424
+          "line": 1657
         },
         {
           "name": "original_site",
-          "line": 1480
+          "line": 1713
         },
         {
           "name": "season_site",
-          "line": 1506
+          "line": 1739
         },
         {
           "name": "probe_on",
-          "line": 1507
+          "line": 1740
         },
         {
           "name": "probe_site",
-          "line": 1515
+          "line": 1748
         },
         {
           "name": "sample",
-          "line": 1531
+          "line": 1764
         },
         {
           "name": "create_texture_2d",
-          "line": 1581
+          "line": 1814
         },
         {
           "name": "guards_locked",
-          "line": 1847
+          "line": 2080
         },
         {
           "name": "guards_match",
-          "line": 1855
+          "line": 2088
         },
         {
           "name": "hooks_active",
-          "line": 1858
+          "line": 2091
         },
         {
           "name": "install_device",
-          "line": 1863
+          "line": 2096
         },
         {
           "name": "install_early",
-          "line": 1907
+          "line": 2140
         },
         {
           "name": "on_device",
-          "line": 1939
+          "line": 2172
         },
         {
           "name": "before_world_change",
-          "line": 1973
+          "line": 2206
         },
         {
           "name": "restore",
-          "line": 1983
+          "line": 2216
         },
         {
           "name": "fixture_mark_published",
-          "line": 2010
+          "line": 2243
         },
         {
           "name": "terrain_render_guards_match",
-          "line": 2015
+          "line": 2248
         }
       ]
     },
@@ -28504,7 +28568,7 @@
     },
     {
       "file": "src/scenario_editor_dll.cpp",
-      "sha256": "763bd0d2de89b445ff53903b669fd313223b10e59b504b98d72e281af99661e9",
+      "sha256": "fbfbeecce04199388003fcf9363ea9f96920fe5459891aa23fa924e954e5eefa",
       "scope": "현재 소스 또는 그 공통 정책/보조부; 연결은 매크로·등록표로 별도 판단",
       "topic": "정책·자료구조·저장 형식·공통 보조 함수",
       "definitions": [
@@ -28738,1099 +28802,1207 @@
         },
         {
           "name": "link_log",
-          "line": 652
+          "line": 653
+        },
+        {
+          "name": "note_refit",
+          "line": 673
         },
         {
           "name": "reset_world",
-          "line": 663
+          "line": 679
         },
         {
           "name": "note",
-          "line": 664
+          "line": 680
+        },
+        {
+          "name": "sendable",
+          "line": 683
         },
         {
           "name": "queue",
-          "line": 665
+          "line": 686
+        },
+        {
+          "name": "flags_of",
+          "line": 691
+        },
+        {
+          "name": "drawn_of",
+          "line": 699
+        },
+        {
+          "name": "copy_of",
+          "line": 700
+        },
+        {
+          "name": "has_marks_ex",
+          "line": 701
+        },
+        {
+          "name": "ground",
+          "line": 703
+        },
+        {
+          "name": "original_ground",
+          "line": 708
+        },
+        {
+          "name": "can_copy",
+          "line": 712
+        },
+        {
+          "name": "retouch_renderer",
+          "line": 713
         },
         {
           "name": "flush",
-          "line": 668
+          "line": 714
         },
         {
           "name": "apply_map_marked",
-          "line": 685
+          "line": 750
         },
         {
           "name": "getter",
-          "line": 721
+          "line": 791
         },
         {
           "name": "write",
-          "line": 723
+          "line": 793
         },
         {
           "name": "getter",
-          "line": 760
-        },
-        {
-          "name": "read",
-          "line": 761
-        },
-        {
-          "name": "reset",
-          "line": 772
-        },
-        {
-          "name": "write",
-          "line": 780
-        },
-        {
-          "name": "install",
-          "line": 817
-        },
-        {
-          "name": "raised",
           "line": 830
         },
         {
-          "name": "limit",
-          "line": 839
-        },
-        {
           "name": "read",
-          "line": 855
-        },
-        {
-          "name": "plain_offset",
-          "line": 864
+          "line": 831
         },
         {
           "name": "reset",
-          "line": 865
-        },
-        {
-          "name": "snapshot_all",
-          "line": 878
-        },
-        {
-          "name": "write_field",
-          "line": 880
-        },
-        {
-          "name": "refresh_desc",
-          "line": 891
+          "line": 842
         },
         {
           "name": "write",
-          "line": 899
+          "line": 850
+        },
+        {
+          "name": "install",
+          "line": 887
+        },
+        {
+          "name": "raised",
+          "line": 900
+        },
+        {
+          "name": "limit",
+          "line": 909
         },
         {
           "name": "read",
           "line": 925
         },
         {
-          "name": "write",
-          "line": 936
-        },
-        {
-          "name": "available",
-          "line": 981
+          "name": "plain_offset",
+          "line": 934
         },
         {
           "name": "reset",
-          "line": 999
+          "line": 935
         },
         {
-          "name": "snapshot",
-          "line": 1000
+          "name": "snapshot_all",
+          "line": 948
         },
         {
-          "name": "read",
-          "line": 1005
+          "name": "write_field",
+          "line": 950
         },
         {
-          "name": "original",
-          "line": 1006
+          "name": "refresh_desc",
+          "line": 961
         },
         {
           "name": "write",
-          "line": 1008
+          "line": 969
         },
         {
-          "name": "swap_rb",
-          "line": 1024
+          "name": "read",
+          "line": 995
         },
         {
-          "name": "check",
-          "line": 1037
+          "name": "write",
+          "line": 1006
         },
         {
           "name": "available",
           "line": 1051
         },
         {
-          "name": "rgb_of",
-          "line": 1052
-        },
-        {
-          "name": "pack",
-          "line": 1053
-        },
-        {
-          "name": "read",
-          "line": 1054
-        },
-        {
           "name": "reset",
-          "line": 1057
+          "line": 1069
         },
         {
           "name": "snapshot",
-          "line": 1058
+          "line": 1070
+        },
+        {
+          "name": "read",
+          "line": 1075
         },
         {
           "name": "original",
-          "line": 1063
+          "line": 1076
         },
         {
           "name": "write",
-          "line": 1065
+          "line": 1078
         },
         {
-          "name": "constants",
-          "line": 1099
+          "name": "swap_rb",
+          "line": 1094
         },
         {
-          "name": "hooked",
-          "line": 1101
+          "name": "check",
+          "line": 1107
         },
         {
-          "name": "cell_ok",
-          "line": 1110
+          "name": "available",
+          "line": 1121
         },
         {
-          "name": "reset",
-          "line": 1113
+          "name": "rgb_of",
+          "line": 1122
         },
         {
-          "name": "clear",
-          "line": 1114
+          "name": "pack",
+          "line": 1123
         },
         {
           "name": "read",
-          "line": 1115
+          "line": 1124
         },
         {
-          "name": "write",
-          "line": 1118
+          "name": "reset",
+          "line": 1127
         },
         {
-          "name": "adjust",
+          "name": "snapshot",
           "line": 1128
         },
         {
-          "name": "hook",
-          "line": 1155
-        },
-        {
-          "name": "refused",
-          "line": 1159
-        },
-        {
-          "name": "install",
-          "line": 1160
-        },
-        {
-          "name": "hooked",
-          "line": 1208
-        },
-        {
-          "name": "reset",
-          "line": 1217
-        },
-        {
-          "name": "clear",
-          "line": 1218
-        },
-        {
-          "name": "read",
-          "line": 1219
-        },
-        {
-          "name": "read_item",
-          "line": 1220
-        },
-        {
-          "name": "list_items",
-          "line": 1221
-        },
-        {
-          "name": "clear_item",
-          "line": 1225
+          "name": "original",
+          "line": 1133
         },
         {
           "name": "write",
-          "line": 1227
+          "line": 1135
         },
         {
-          "name": "slot_limit",
-          "line": 1241
-        },
-        {
-          "name": "trait_of",
-          "line": 1249
-        },
-        {
-          "name": "extras",
-          "line": 1255
-        },
-        {
-          "name": "hook_at",
-          "line": 1276
-        },
-        {
-          "name": "hook_has",
-          "line": 1284
-        },
-        {
-          "name": "absolute_jump",
-          "line": 1292
-        },
-        {
-          "name": "allocate_near",
-          "line": 1295
-        },
-        {
-          "name": "install",
-          "line": 1303
-        },
-        {
-          "name": "any_post",
-          "line": 1335
-        },
-        {
-          "name": "post_number",
-          "line": 1343
-        },
-        {
-          "name": "trait_text",
-          "line": 1351
-        },
-        {
-          "name": "trait_key",
-          "line": 1366
-        },
-        {
-          "name": "build",
-          "line": 1367
-        },
-        {
-          "name": "init",
-          "line": 1384
-        },
-        {
-          "name": "install",
-          "line": 1392
-        },
-        {
-          "name": "install",
-          "line": 1400
-        },
-        {
-          "name": "gate_caps_check",
-          "line": 1406
-        },
-        {
-          "name": "note",
-          "line": 1428
-        },
-        {
-          "name": "note_op",
-          "line": 1432
-        },
-        {
-          "name": "write_op",
-          "line": 1464
-        },
-        {
-          "name": "still_owned",
-          "line": 1480
-        },
-        {
-          "name": "restore",
-          "line": 1488
-        },
-        {
-          "name": "apply_links",
-          "line": 1501
-        },
-        {
-          "name": "fit_geo",
-          "line": 1513
-        },
-        {
-          "name": "geo_news",
-          "line": 1523
-        },
-        {
-          "name": "apply_base_links",
-          "line": 1534
-        },
-        {
-          "name": "restore_links",
-          "line": 1557
-        },
-        {
-          "name": "write_desc",
-          "line": 1566
-        },
-        {
-          "name": "apply_descs",
-          "line": 1574
-        },
-        {
-          "name": "apply",
-          "line": 1579
-        },
-        {
-          "name": "refresh_links",
-          "line": 1597
-        },
-        {
-          "name": "create",
-          "line": 1608
-        },
-        {
-          "name": "reset",
-          "line": 1621
-        },
-        {
-          "name": "note_moves",
-          "line": 1623
-        },
-        {
-          "name": "log_state",
-          "line": 1634
-        },
-        {
-          "name": "dll_reader",
-          "line": 1668
-        },
-        {
-          "name": "sidecar",
-          "line": 1681
-        },
-        {
-          "name": "write_expect",
-          "line": 1682
-        },
-        {
-          "name": "drop_expect",
-          "line": 1690
-        },
-        {
-          "name": "begin_game",
-          "line": 1691
-        },
-        {
-          "name": "expect_start",
-          "line": 1706
-        },
-        {
-          "name": "expect_load",
-          "line": 1707
-        },
-        {
-          "name": "expect_restore",
-          "line": 1708
-        },
-        {
-          "name": "key_of",
-          "line": 1709
-        },
-        {
-          "name": "compare",
-          "line": 1710
-        },
-        {
-          "name": "run_pending",
-          "line": 1727
-        },
-        {
-          "name": "integrity_check",
-          "line": 1741
-        },
-        {
-          "name": "write_expect",
-          "line": 1780
-        },
-        {
-          "name": "drop_expect",
-          "line": 1781
-        },
-        {
-          "name": "begin_game",
-          "line": 1782
-        },
-        {
-          "name": "expect_start",
-          "line": 1783
-        },
-        {
-          "name": "expect_load",
-          "line": 1784
-        },
-        {
-          "name": "expect_restore",
-          "line": 1785
-        },
-        {
-          "name": "run_pending",
-          "line": 1786
-        },
-        {
-          "name": "integrity_check",
-          "line": 1787
-        },
-        {
-          "name": "live_cell",
-          "line": 1792
-        },
-        {
-          "name": "begin_stroke",
-          "line": 1815
-        },
-        {
-          "name": "end_stroke",
-          "line": 1820
-        },
-        {
-          "name": "paint",
-          "line": 1825
-        },
-        {
-          "name": "paint_height",
-          "line": 1837
-        },
-        {
-          "name": "cell_height",
-          "line": 1850
-        },
-        {
-          "name": "stroke_ops",
-          "line": 1852
-        },
-        {
-          "name": "paint_ops",
-          "line": 1859
-        },
-        {
-          "name": "gate_held",
-          "line": 1866
-        },
-        {
-          "name": "live_area_base",
-          "line": 1870
-        },
-        {
-          "name": "live_area_homes",
-          "line": 1891
-        },
-        {
-          "name": "live_structure_ops",
-          "line": 1911
-        },
-        {
-          "name": "live_structure",
-          "line": 1935
-        },
-        {
-          "name": "live_keyed",
-          "line": 1938
-        },
-        {
-          "name": "area_place_base",
-          "line": 1965
-        },
-        {
-          "name": "ready",
-          "line": 1981
-        },
-        {
-          "name": "positions",
-          "line": 1982
-        },
-        {
-          "name": "place",
-          "line": 1988
-        },
-        {
-          "name": "label_ctrl",
-          "line": 2009
-        },
-        {
-          "name": "label_call",
-          "line": 2016
-        },
-        {
-          "name": "label_base",
-          "line": 2024
-        },
-        {
-          "name": "labels",
-          "line": 2030
-        },
-        {
-          "name": "labels_all",
-          "line": 2039
-        },
-        {
-          "name": "label_found",
-          "line": 2044
-        },
-        {
-          "name": "has_names",
-          "line": 2045
-        },
-        {
-          "name": "log_moved",
-          "line": 2050
-        },
-        {
-          "name": "live_area_move",
-          "line": 2086
-        },
-        {
-          "name": "live_gate_change",
-          "line": 2121
-        },
-        {
-          "name": "live_gate_turn",
-          "line": 2148
-        },
-        {
-          "name": "live_gate_angle",
-          "line": 2159
-        },
-        {
-          "name": "place_shown_name",
-          "line": 2171
-        },
-        {
-          "name": "place_name_limit",
-          "line": 2175
-        },
-        {
-          "name": "area_call",
-          "line": 2180
-        },
-        {
-          "name": "area_values",
-          "line": 2190
-        },
-        {
-          "name": "place_off",
-          "line": 2198
-        },
-        {
-          "name": "place_redraw",
-          "line": 2209
-        },
-        {
-          "name": "gates_again",
-          "line": 2246
-        },
-        {
-          "name": "gate_ops",
-          "line": 2250
-        },
-        {
-          "name": "live_place_ops",
-          "line": 2253
-        },
-        {
-          "name": "base_lists",
-          "line": 2296
-        },
-        {
-          "name": "undo_place",
-          "line": 2310
-        },
-        {
-          "name": "live_base_change",
-          "line": 2328
-        },
-        {
-          "name": "live_area_void",
-          "line": 2389
-        },
-        {
-          "name": "live_tribes_void",
-          "line": 2398
-        },
-        {
-          "name": "place_add",
-          "line": 2417
-        },
-        {
-          "name": "live_place_remove",
-          "line": 2439
-        },
-        {
-          "name": "link_lines",
-          "line": 2473
-        },
-        {
-          "name": "live_area_link",
-          "line": 2479
-        },
-        {
-          "name": "live_city_province",
-          "line": 2499
-        },
-        {
-          "name": "place_kind",
-          "line": 2513
-        },
-        {
-          "name": "rename_place",
-          "line": 2523
-        },
-        {
-          "name": "rename_places",
-          "line": 2538
-        },
-        {
-          "name": "number_new_place",
-          "line": 2555
-        },
-        {
-          "name": "live_place_add",
-          "line": 2559
-        },
-        {
-          "name": "keep_place_name",
-          "line": 2564
-        },
-        {
-          "name": "live_place_kind",
-          "line": 2570
-        },
-        {
-          "name": "live_person_field",
-          "line": 2577
-        },
-        {
-          "name": "live_people_fields",
-          "line": 2602
-        },
-        {
-          "name": "same_tail_target",
-          "line": 2622
-        },
-        {
-          "name": "tail_pieces",
-          "line": 2626
-        },
-        {
-          "name": "live_tail",
-          "line": 2640
-        },
-        {
-          "name": "call_new_force",
-          "line": 2663
-        },
-        {
-          "name": "live_new_force",
-          "line": 2683
-        },
-        {
-          "name": "bundle_pieces",
-          "line": 2706
-        },
-        {
-          "name": "OpKind::TreasureName:if",
-          "line": 2710
-        },
-        {
-          "name": "OpKind::TacticDef:if",
-          "line": 2712
-        },
-        {
-          "name": "OpKind::FormationDef:if",
-          "line": 2713
-        },
-        {
-          "name": "OpKind::GeoDef:if",
-          "line": 2714
-        },
-        {
-          "name": "OpKind::PostSet:if",
-          "line": 2717
-        },
-        {
-          "name": "OpKind::AreaFieldSet:if",
-          "line": 2718
-        },
-        {
-          "name": "bundle_kind",
-          "line": 2723
-        },
-        {
-          "name": "has_province",
-          "line": 2724
-        },
-        {
-          "name": "live_bundle",
-          "line": 2725
-        },
-        {
-          "name": "copy",
-          "line": 2778
-        },
-        {
-          "name": "take",
-          "line": 2779
-        },
-        {
-          "name": "base_value",
-          "line": 2794
-        },
-        {
-          "name": "area_value",
-          "line": 2800
-        },
-        {
-          "name": "undo_last",
-          "line": 2805
-        },
-        {
-          "name": "free_file",
-          "line": 2908
-        },
-        {
-          "name": "rename_in_markers",
-          "line": 2914
-        },
-        {
-          "name": "save_scenario",
-          "line": 2931
-        },
-        {
-          "name": "delete_scenario",
-          "line": 2996
-        },
-        {
-          "name": "game_state",
-          "line": 3011
-        },
-        {
-          "name": "request_exit",
-          "line": 3017
-        },
-        {
-          "name": "hold_turn",
-          "line": 3029
-        },
-        {
-          "name": "reset",
-          "line": 3048
-        },
-        {
-          "name": "ready",
-          "line": 3049
-        },
-        {
-          "name": "done",
-          "line": 3056
-        },
-        {
-          "name": "first_force",
-          "line": 3060
-        },
-        {
-          "name": "redirect",
-          "line": 3097
-        },
-        {
-          "name": "hook_path_list",
-          "line": 3115
-        },
-        {
-          "name": "hook_path_load",
-          "line": 3119
-        },
-        {
-          "name": "force_number",
-          "line": 3143
-        },
-        {
-          "name": "ai_manager",
-          "line": 3147
-        },
-        {
-          "name": "has_ai",
-          "line": 3148
-        },
-        {
-          "name": "new_force_note",
-          "line": 3151
-        },
-        {
-          "name": "run_ai_net",
-          "line": 3162
-        },
-        {
-          "name": "replay",
-          "line": 3183
-        },
-        {
-          "name": "replay_guarded",
-          "line": 3221
-        },
-        {
-          "name": "turn_note",
-          "line": 3231
-        },
-        {
-          "name": "hook_hire",
-          "line": 3251
-        },
-        {
-          "name": "index_world",
-          "line": 3259
-        },
-        {
-          "name": "fixdefs_note",
-          "line": 3268
-        },
-        {
-          "name": "hook_new_game",
-          "line": 3273
-        },
-        {
-          "name": "context_path",
-          "line": 3337
-        },
-        {
-          "name": "marker_path",
-          "line": 3344
-        },
-        {
-          "name": "scenario_of",
-          "line": 3357
-        },
-        {
-          "name": "follow_scenario",
-          "line": 3376
-        },
-        {
-          "name": "hook_load",
-          "line": 3387
-        },
-        {
-          "name": "hook_save",
-          "line": 3428
-        },
-        {
-          "name": "drop_request",
-          "line": 3443
-        },
-        {
-          "name": "hook_list_enter",
-          "line": 3449
-        },
-        {
-          "name": "hook_np_update",
-          "line": 3461
-        },
-        {
-          "name": "hook_ni_update",
-          "line": 3466
-        },
-        {
-          "name": "hook_ps_update",
-          "line": 3472
-        },
-        {
-          "name": "hook_su_update",
-          "line": 3485
-        },
-        {
-          "name": "hook_cf_update",
-          "line": 3491
-        },
-        {
-          "name": "load_scenario_info",
-          "line": 3499
-        },
-        {
-          "name": "log_links",
-          "line": 3518
-        },
-        {
-          "name": "session_begin",
-          "line": 3524
-        },
-        {
-          "name": "ps_redraw",
-          "line": 3554
-        },
-        {
-          "name": "ps_lines",
-          "line": 3562
-        },
-        {
-          "name": "ps_prepare",
-          "line": 3566
-        },
-        {
-          "name": "hook_ps_enter",
-          "line": 3579
-        },
-        {
-          "name": "hook_np_enter",
-          "line": 3590
-        },
-        {
-          "name": "hook_st_enter",
-          "line": 3606
-        },
-        {
-          "name": "reset",
-          "line": 3626
-        },
-        {
-          "name": "count",
-          "line": 3627
-        },
-        {
-          "name": "reset",
-          "line": 3640
-        },
-        {
-          "name": "each_day",
-          "line": 3641
-        },
-        {
-          "name": "troops_reset",
-          "line": 3650
-        },
-        {
-          "name": "hook_mode",
-          "line": 3660
-        },
-        {
-          "name": "install",
-          "line": 3668
-        },
-        {
-          "name": "note",
-          "line": 3681
-        },
-        {
-          "name": "hook_us_enter",
-          "line": 3685
-        },
-        {
-          "name": "hook_us_update",
-          "line": 3705
-        },
-        {
-          "name": "hook_us_leave",
-          "line": 3719
+          "name": "constants",
+          "line": 1169
         },
         {
           "name": "hooked",
-          "line": 3749
+          "line": 1171
         },
         {
-          "name": "wanted",
-          "line": 3753
+          "name": "cell_ok",
+          "line": 1180
         },
         {
-          "name": "start",
-          "line": 3756
+          "name": "reset",
+          "line": 1183
         },
         {
-          "name": "go",
-          "line": 3767
+          "name": "clear",
+          "line": 1184
         },
         {
-          "name": "hook_result",
-          "line": 3791
+          "name": "read",
+          "line": 1185
         },
         {
-          "name": "hook_ask",
-          "line": 3797
+          "name": "write",
+          "line": 1188
         },
         {
-          "name": "hook_push",
-          "line": 3800
+          "name": "adjust",
+          "line": 1198
+        },
+        {
+          "name": "hook",
+          "line": 1225
+        },
+        {
+          "name": "refused",
+          "line": 1229
         },
         {
           "name": "install",
-          "line": 3804
+          "line": 1230
         },
         {
-          "name": "enabled_in_ini",
-          "line": 3838
+          "name": "hooked",
+          "line": 1278
         },
         {
-          "name": "find_layout",
-          "line": 3842
+          "name": "reset",
+          "line": 1287
         },
         {
-          "name": "SAN14EditorReady",
-          "line": 3854
+          "name": "clear",
+          "line": 1288
         },
         {
-          "name": "SAN14EditorTitleRequest",
+          "name": "read",
+          "line": 1289
+        },
+        {
+          "name": "read_item",
+          "line": 1290
+        },
+        {
+          "name": "list_items",
+          "line": 1291
+        },
+        {
+          "name": "clear_item",
+          "line": 1295
+        },
+        {
+          "name": "write",
+          "line": 1297
+        },
+        {
+          "name": "slot_limit",
+          "line": 1311
+        },
+        {
+          "name": "trait_of",
+          "line": 1319
+        },
+        {
+          "name": "extras",
+          "line": 1325
+        },
+        {
+          "name": "hook_at",
+          "line": 1346
+        },
+        {
+          "name": "hook_has",
+          "line": 1354
+        },
+        {
+          "name": "absolute_jump",
+          "line": 1362
+        },
+        {
+          "name": "allocate_near",
+          "line": 1365
+        },
+        {
+          "name": "install",
+          "line": 1373
+        },
+        {
+          "name": "any_post",
+          "line": 1405
+        },
+        {
+          "name": "post_number",
+          "line": 1413
+        },
+        {
+          "name": "trait_text",
+          "line": 1421
+        },
+        {
+          "name": "trait_key",
+          "line": 1436
+        },
+        {
+          "name": "build",
+          "line": 1437
+        },
+        {
+          "name": "init",
+          "line": 1454
+        },
+        {
+          "name": "install",
+          "line": 1462
+        },
+        {
+          "name": "install",
+          "line": 1470
+        },
+        {
+          "name": "gate_caps_check",
+          "line": 1476
+        },
+        {
+          "name": "note",
+          "line": 1498
+        },
+        {
+          "name": "note_op",
+          "line": 1502
+        },
+        {
+          "name": "write_op",
+          "line": 1534
+        },
+        {
+          "name": "still_owned",
+          "line": 1550
+        },
+        {
+          "name": "restore",
+          "line": 1558
+        },
+        {
+          "name": "apply_links",
+          "line": 1571
+        },
+        {
+          "name": "fit_geo",
+          "line": 1583
+        },
+        {
+          "name": "geo_news",
+          "line": 1593
+        },
+        {
+          "name": "apply_base_links",
+          "line": 1604
+        },
+        {
+          "name": "restore_links",
+          "line": 1627
+        },
+        {
+          "name": "write_desc",
+          "line": 1636
+        },
+        {
+          "name": "apply_descs",
+          "line": 1644
+        },
+        {
+          "name": "apply",
+          "line": 1649
+        },
+        {
+          "name": "refresh_links",
+          "line": 1667
+        },
+        {
+          "name": "create",
+          "line": 1678
+        },
+        {
+          "name": "reset",
+          "line": 1691
+        },
+        {
+          "name": "note_moves",
+          "line": 1693
+        },
+        {
+          "name": "log_state",
+          "line": 1704
+        },
+        {
+          "name": "dll_reader",
+          "line": 1738
+        },
+        {
+          "name": "sidecar",
+          "line": 1751
+        },
+        {
+          "name": "write_expect",
+          "line": 1752
+        },
+        {
+          "name": "drop_expect",
+          "line": 1760
+        },
+        {
+          "name": "begin_game",
+          "line": 1761
+        },
+        {
+          "name": "expect_start",
+          "line": 1776
+        },
+        {
+          "name": "expect_load",
+          "line": 1777
+        },
+        {
+          "name": "expect_restore",
+          "line": 1778
+        },
+        {
+          "name": "key_of",
+          "line": 1779
+        },
+        {
+          "name": "compare",
+          "line": 1780
+        },
+        {
+          "name": "run_pending",
+          "line": 1797
+        },
+        {
+          "name": "integrity_check",
+          "line": 1811
+        },
+        {
+          "name": "write_expect",
+          "line": 1850
+        },
+        {
+          "name": "drop_expect",
+          "line": 1851
+        },
+        {
+          "name": "begin_game",
+          "line": 1852
+        },
+        {
+          "name": "expect_start",
+          "line": 1853
+        },
+        {
+          "name": "expect_load",
+          "line": 1854
+        },
+        {
+          "name": "expect_restore",
+          "line": 1855
+        },
+        {
+          "name": "run_pending",
+          "line": 1856
+        },
+        {
+          "name": "integrity_check",
+          "line": 1857
+        },
+        {
+          "name": "live_cell",
+          "line": 1864
+        },
+        {
+          "name": "live_style",
+          "line": 1893
+        },
+        {
+          "name": "live_draw_op",
+          "line": 1907
+        },
+        {
+          "name": "begin_stroke",
+          "line": 1920
+        },
+        {
+          "name": "end_stroke",
+          "line": 1925
+        },
+        {
+          "name": "inner_style",
+          "line": 1934
+        },
+        {
+          "name": "paint_picture",
+          "line": 1942
+        },
+        {
+          "name": "paint",
+          "line": 1948
+        },
+        {
+          "name": "paint_height",
+          "line": 1984
+        },
+        {
+          "name": "cell_height",
+          "line": 2000
+        },
+        {
+          "name": "water_cell",
+          "line": 2012
+        },
+        {
+          "name": "drawn_height",
+          "line": 2013
+        },
+        {
+          "name": "paint_shape",
+          "line": 2017
+        },
+        {
+          "name": "place_pad",
+          "line": 2067
+        },
+        {
+          "name": "pads_off",
+          "line": 2090
+        },
+        {
+          "name": "stroke_ops",
+          "line": 2092
+        },
+        {
+          "name": "paint_ops",
+          "line": 2099
+        },
+        {
+          "name": "gate_held",
+          "line": 2106
+        },
+        {
+          "name": "live_area_base",
+          "line": 2110
+        },
+        {
+          "name": "live_area_homes",
+          "line": 2131
+        },
+        {
+          "name": "live_structure_ops",
+          "line": 2151
+        },
+        {
+          "name": "live_structure",
+          "line": 2175
+        },
+        {
+          "name": "live_keyed",
+          "line": 2178
+        },
+        {
+          "name": "original_terrain_of",
+          "line": 2211
+        },
+        {
+          "name": "paste_copy",
+          "line": 2215
+        },
+        {
+          "name": "retouch_all",
+          "line": 2255
+        },
+        {
+          "name": "requeue_places",
+          "line": 2266
+        },
+        {
+          "name": "moved_places",
+          "line": 2275
+        },
+        {
+          "name": "pads_turn",
+          "line": 2286
+        },
+        {
+          "name": "area_place_base",
+          "line": 2292
+        },
+        {
+          "name": "ready",
+          "line": 2308
+        },
+        {
+          "name": "positions",
+          "line": 2309
+        },
+        {
+          "name": "place",
+          "line": 2315
+        },
+        {
+          "name": "refit",
+          "line": 2331
+        },
+        {
+          "name": "label_ctrl",
+          "line": 2354
+        },
+        {
+          "name": "label_call",
+          "line": 2361
+        },
+        {
+          "name": "label_base",
+          "line": 2369
+        },
+        {
+          "name": "labels",
+          "line": 2375
+        },
+        {
+          "name": "labels_all",
+          "line": 2384
+        },
+        {
+          "name": "label_found",
+          "line": 2389
+        },
+        {
+          "name": "has_names",
+          "line": 2390
+        },
+        {
+          "name": "log_moved",
+          "line": 2395
+        },
+        {
+          "name": "live_area_move",
+          "line": 2431
+        },
+        {
+          "name": "live_gate_change",
+          "line": 2466
+        },
+        {
+          "name": "live_gate_turn",
+          "line": 2493
+        },
+        {
+          "name": "live_gate_angle",
+          "line": 2504
+        },
+        {
+          "name": "place_shown_name",
+          "line": 2516
+        },
+        {
+          "name": "place_name_limit",
+          "line": 2520
+        },
+        {
+          "name": "area_call",
+          "line": 2525
+        },
+        {
+          "name": "area_values",
+          "line": 2535
+        },
+        {
+          "name": "place_off",
+          "line": 2543
+        },
+        {
+          "name": "place_redraw",
+          "line": 2554
+        },
+        {
+          "name": "gates_again",
+          "line": 2591
+        },
+        {
+          "name": "gate_ops",
+          "line": 2595
+        },
+        {
+          "name": "live_place_ops",
+          "line": 2598
+        },
+        {
+          "name": "base_lists",
+          "line": 2641
+        },
+        {
+          "name": "undo_place",
+          "line": 2655
+        },
+        {
+          "name": "live_base_change",
+          "line": 2673
+        },
+        {
+          "name": "live_area_void",
+          "line": 2734
+        },
+        {
+          "name": "live_tribes_void",
+          "line": 2743
+        },
+        {
+          "name": "place_add",
+          "line": 2762
+        },
+        {
+          "name": "live_place_remove",
+          "line": 2784
+        },
+        {
+          "name": "link_lines",
+          "line": 2818
+        },
+        {
+          "name": "live_area_link",
+          "line": 2824
+        },
+        {
+          "name": "live_city_province",
+          "line": 2844
+        },
+        {
+          "name": "place_kind",
+          "line": 2858
+        },
+        {
+          "name": "rename_place",
+          "line": 2868
+        },
+        {
+          "name": "rename_places",
+          "line": 2883
+        },
+        {
+          "name": "number_new_place",
+          "line": 2900
+        },
+        {
+          "name": "live_place_add",
+          "line": 2904
+        },
+        {
+          "name": "keep_place_name",
+          "line": 2909
+        },
+        {
+          "name": "live_place_kind",
+          "line": 2915
+        },
+        {
+          "name": "live_person_field",
+          "line": 2922
+        },
+        {
+          "name": "live_people_fields",
+          "line": 2947
+        },
+        {
+          "name": "same_tail_target",
+          "line": 2967
+        },
+        {
+          "name": "tail_pieces",
+          "line": 2971
+        },
+        {
+          "name": "live_tail",
+          "line": 2985
+        },
+        {
+          "name": "call_new_force",
+          "line": 3008
+        },
+        {
+          "name": "live_new_force",
+          "line": 3028
+        },
+        {
+          "name": "bundle_pieces",
+          "line": 3051
+        },
+        {
+          "name": "OpKind::TreasureName:if",
+          "line": 3055
+        },
+        {
+          "name": "OpKind::TacticDef:if",
+          "line": 3057
+        },
+        {
+          "name": "OpKind::FormationDef:if",
+          "line": 3058
+        },
+        {
+          "name": "OpKind::GeoDef:if",
+          "line": 3059
+        },
+        {
+          "name": "OpKind::PostSet:if",
+          "line": 3062
+        },
+        {
+          "name": "OpKind::AreaFieldSet:if",
+          "line": 3063
+        },
+        {
+          "name": "bundle_kind",
+          "line": 3068
+        },
+        {
+          "name": "has_province",
+          "line": 3069
+        },
+        {
+          "name": "live_bundle",
+          "line": 3070
+        },
+        {
+          "name": "copy",
+          "line": 3123
+        },
+        {
+          "name": "take",
+          "line": 3124
+        },
+        {
+          "name": "base_value",
+          "line": 3139
+        },
+        {
+          "name": "area_value",
+          "line": 3145
+        },
+        {
+          "name": "undo_last",
+          "line": 3150
+        },
+        {
+          "name": "free_file",
+          "line": 3264
+        },
+        {
+          "name": "rename_in_markers",
+          "line": 3270
+        },
+        {
+          "name": "save_scenario",
+          "line": 3287
+        },
+        {
+          "name": "delete_scenario",
+          "line": 3352
+        },
+        {
+          "name": "game_state",
+          "line": 3367
+        },
+        {
+          "name": "request_exit",
+          "line": 3373
+        },
+        {
+          "name": "hold_turn",
+          "line": 3385
+        },
+        {
+          "name": "reset",
+          "line": 3404
+        },
+        {
+          "name": "ready",
+          "line": 3405
+        },
+        {
+          "name": "done",
+          "line": 3412
+        },
+        {
+          "name": "first_force",
+          "line": 3416
+        },
+        {
+          "name": "redirect",
+          "line": 3453
+        },
+        {
+          "name": "hook_path_list",
+          "line": 3471
+        },
+        {
+          "name": "hook_path_load",
+          "line": 3475
+        },
+        {
+          "name": "force_number",
+          "line": 3499
+        },
+        {
+          "name": "ai_manager",
+          "line": 3503
+        },
+        {
+          "name": "has_ai",
+          "line": 3504
+        },
+        {
+          "name": "new_force_note",
+          "line": 3507
+        },
+        {
+          "name": "run_ai_net",
+          "line": 3518
+        },
+        {
+          "name": "replay",
+          "line": 3539
+        },
+        {
+          "name": "replay_guarded",
+          "line": 3577
+        },
+        {
+          "name": "turn_note",
+          "line": 3587
+        },
+        {
+          "name": "hook_hire",
+          "line": 3607
+        },
+        {
+          "name": "index_world",
+          "line": 3615
+        },
+        {
+          "name": "fixdefs_note",
+          "line": 3624
+        },
+        {
+          "name": "hook_new_game",
+          "line": 3629
+        },
+        {
+          "name": "context_path",
+          "line": 3693
+        },
+        {
+          "name": "marker_path",
+          "line": 3700
+        },
+        {
+          "name": "scenario_of",
+          "line": 3713
+        },
+        {
+          "name": "follow_scenario",
+          "line": 3732
+        },
+        {
+          "name": "hook_load",
+          "line": 3743
+        },
+        {
+          "name": "hook_save",
+          "line": 3784
+        },
+        {
+          "name": "drop_request",
+          "line": 3799
+        },
+        {
+          "name": "hook_list_enter",
+          "line": 3805
+        },
+        {
+          "name": "hook_np_update",
+          "line": 3817
+        },
+        {
+          "name": "hook_ni_update",
+          "line": 3822
+        },
+        {
+          "name": "hook_ps_update",
+          "line": 3828
+        },
+        {
+          "name": "hook_su_update",
+          "line": 3841
+        },
+        {
+          "name": "hook_cf_update",
+          "line": 3847
+        },
+        {
+          "name": "load_scenario_info",
+          "line": 3855
+        },
+        {
+          "name": "log_links",
           "line": 3874
         },
         {
+          "name": "map_music",
+          "line": 3885
+        },
+        {
+          "name": "session_begin",
+          "line": 3892
+        },
+        {
+          "name": "ps_redraw",
+          "line": 3923
+        },
+        {
+          "name": "ps_lines",
+          "line": 3931
+        },
+        {
+          "name": "ps_prepare",
+          "line": 3935
+        },
+        {
+          "name": "hook_ps_enter",
+          "line": 3948
+        },
+        {
+          "name": "hook_np_enter",
+          "line": 3959
+        },
+        {
+          "name": "hook_st_enter",
+          "line": 3975
+        },
+        {
+          "name": "reset",
+          "line": 3995
+        },
+        {
+          "name": "count",
+          "line": 3996
+        },
+        {
+          "name": "reset",
+          "line": 4009
+        },
+        {
+          "name": "each_day",
+          "line": 4010
+        },
+        {
+          "name": "troops_reset",
+          "line": 4019
+        },
+        {
+          "name": "hook_mode",
+          "line": 4029
+        },
+        {
+          "name": "install",
+          "line": 4037
+        },
+        {
+          "name": "note",
+          "line": 4050
+        },
+        {
+          "name": "hook_us_enter",
+          "line": 4054
+        },
+        {
+          "name": "hook_us_update",
+          "line": 4074
+        },
+        {
+          "name": "hook_us_leave",
+          "line": 4088
+        },
+        {
+          "name": "hooked",
+          "line": 4118
+        },
+        {
+          "name": "wanted",
+          "line": 4122
+        },
+        {
+          "name": "start",
+          "line": 4125
+        },
+        {
+          "name": "go",
+          "line": 4136
+        },
+        {
+          "name": "hook_result",
+          "line": 4160
+        },
+        {
+          "name": "hook_ask",
+          "line": 4166
+        },
+        {
+          "name": "hook_push",
+          "line": 4169
+        },
+        {
+          "name": "install",
+          "line": 4173
+        },
+        {
+          "name": "enabled_in_ini",
+          "line": 4207
+        },
+        {
+          "name": "find_layout",
+          "line": 4211
+        },
+        {
+          "name": "SAN14EditorReady",
+          "line": 4223
+        },
+        {
+          "name": "SAN14EditorTitleRequest",
+          "line": 4243
+        },
+        {
           "name": "SAN14EditorTitleIdle",
-          "line": 3886
+          "line": 4255
         },
         {
           "name": "SAN14EditorSessionActive",
-          "line": 3893
+          "line": 4262
         },
         {
           "name": "SAN14EditorExtraTrait",
-          "line": 3896
+          "line": 4265
         },
         {
           "name": "title_ready",
-          "line": 3903
+          "line": 4272
         },
         {
           "name": "title_request",
-          "line": 3904
+          "line": 4273
         },
         {
           "name": "title_idle",
-          "line": 3905
+          "line": 4274
         },
         {
           "name": "session_active",
-          "line": 3906
+          "line": 4275
         },
         {
           "name": "extra_trait",
-          "line": 3907
+          "line": 4276
         },
         {
           "name": "offer_services",
-          "line": 3912
+          "line": 4281
         },
         {
           "name": "SAN14EditorInitialize",
-          "line": 3922
+          "line": 4291
         },
         {
           "name": "DllMain",
-          "line": 3954
+          "line": 4323
         }
       ]
     },
@@ -29908,7 +30080,7 @@
     },
     {
       "file": "src/scenario_editor_icons.h",
-      "sha256": "842ee2270f05dd503933f4a53e2b31c83d0c81c335273cf55fc2d522a5f9e357",
+      "sha256": "f3be36b659dd12a1a98b9f3eb9dc34b4bf043e51c532c901f43a2325fd99743f",
       "scope": "현재 소스 또는 그 공통 정책/보조부; 연결은 매크로·등록표로 별도 판단",
       "topic": "정책·자료구조·저장 형식·공통 보조 함수",
       "definitions": []
@@ -29927,7 +30099,7 @@
     },
     {
       "file": "src/scenario_editor_model.h",
-      "sha256": "db6e2d1856da9611ecbea071551301681410e93b8e787bf8709d5134afe95e46",
+      "sha256": "2a7672acd9a0a8e28281edef343a31a50df92fc62d48b726fd87fa72a9f9e89a",
       "scope": "현재 소스 또는 그 공통 정책/보조부; 연결은 매크로·등록표로 별도 판단",
       "topic": "정책·자료구조·저장 형식·공통 보조 함수",
       "definitions": [
@@ -29960,1028 +30132,1052 @@
           "line": 91
         },
         {
+          "name": "repaintable_terrain",
+          "line": 95
+        },
+        {
+          "name": "impassable_terrain",
+          "line": 96
+        },
+        {
           "name": "hex_neighbors",
-          "line": 99
+          "line": 105
         },
         {
           "name": "hex_disc",
-          "line": 111
+          "line": 117
         },
         {
           "name": "hex_distance",
-          "line": 125
+          "line": 131
+        },
+        {
+          "name": "hex_translate",
+          "line": 139
         },
         {
           "name": "post_field_max",
-          "line": 154
+          "line": 170
         },
         {
           "name": "person_field_max",
-          "line": 189
+          "line": 205
         },
         {
           "name": "extra_first_slot",
-          "line": 245
+          "line": 271
         },
         {
           "name": "extra_trait_at",
-          "line": 246
-        },
-        {
-          "name": "creates_area",
-          "line": 260
-        },
-        {
-          "name": "map_level",
-          "line": 261
-        },
-        {
-          "name": "frozen_op",
-          "line": 264
-        },
-        {
-          "name": "keyed",
-          "line": 266
-        },
-        {
-          "name": "tail_joined",
           "line": 272
         },
         {
-          "name": "treasure_op",
-          "line": 276
+          "name": "creates_area",
+          "line": 286
         },
         {
-          "name": "base_field_on",
+          "name": "map_level",
+          "line": 287
+        },
+        {
+          "name": "frozen_op",
+          "line": 290
+        },
+        {
+          "name": "keyed",
           "line": 292
         },
         {
-          "name": "treasure_field_offset",
-          "line": 298
+          "name": "tail_joined",
+          "line": 299
         },
         {
-          "name": "treasure_field_max",
-          "line": 300
+          "name": "treasure_op",
+          "line": 303
         },
         {
-          "name": "geo_value_ok",
+          "name": "base_field_on",
           "line": 319
         },
         {
+          "name": "treasure_field_offset",
+          "line": 325
+        },
+        {
+          "name": "treasure_field_max",
+          "line": 327
+        },
+        {
+          "name": "geo_value_ok",
+          "line": 346
+        },
+        {
           "name": "area_field_info",
-          "line": 342
+          "line": 369
         },
         {
           "name": "area_field_max",
-          "line": 354
+          "line": 381
         },
         {
           "name": "diplo_b",
-          "line": 363
+          "line": 390
         },
         {
           "name": "diplo_max",
-          "line": 364
+          "line": 391
         },
         {
           "name": "cap_cell_on",
-          "line": 370
+          "line": 397
         },
         {
           "name": "cap_original",
-          "line": 371
+          "line": 398
         },
         {
           "name": "cap_min",
-          "line": 378
+          "line": 405
         },
         {
           "name": "cap_max",
-          "line": 379
+          "line": 406
         },
         {
           "name": "load_level",
-          "line": 407
+          "line": 434
         },
         {
           "name": "op_family",
-          "line": 438
+          "line": 466
         },
         {
           "name": "person_number_ok",
-          "line": 445
+          "line": 473
         },
         {
           "name": "as_signed",
-          "line": 446
+          "line": 474
         },
         {
           "name": "as_word",
-          "line": 447
+          "line": 475
         },
         {
           "name": "op_height",
-          "line": 451
+          "line": 479
         },
         {
           "name": "trait_value_ok",
-          "line": 453
+          "line": 481
         },
         {
           "name": "tactic_value_ok",
-          "line": 463
+          "line": 491
         },
         {
           "name": "op_valid",
-          "line": 477
+          "line": 505
         },
         {
           "name": "frozen_map",
-          "line": 554
+          "line": 587
         },
         {
           "name": "put",
-          "line": 555
-        },
-        {
-          "name": "joins_tail",
-          "line": 564
-        },
-        {
-          "name": "remove_keyed",
-          "line": 570
-        },
-        {
-          "name": "find_at",
-          "line": 575
-        },
-        {
-          "name": "remove",
-          "line": 580
-        },
-        {
-          "name": "count",
           "line": 588
         },
         {
-          "name": "utf8",
-          "line": 591
+          "name": "joins_tail",
+          "line": 597
         },
         {
-          "name": "widen",
+          "name": "remove_keyed",
           "line": 603
         },
         {
+          "name": "find_at",
+          "line": 608
+        },
+        {
+          "name": "remove",
+          "line": 613
+        },
+        {
+          "name": "count",
+          "line": 621
+        },
+        {
+          "name": "utf8",
+          "line": 624
+        },
+        {
+          "name": "widen",
+          "line": 636
+        },
+        {
           "name": "parse_op_line",
-          "line": 619
+          "line": 652
         },
         {
           "name": "serialize",
-          "line": 629
+          "line": 662
         },
         {
           "name": "parse",
-          "line": 638
+          "line": 671
         },
         {
           "name": "person_number",
-          "line": 683
+          "line": 716
         },
         {
           "name": "each_person",
-          "line": 690
+          "line": 723
         },
         {
           "name": "build_number_index",
-          "line": 694
+          "line": 727
         },
         {
           "name": "number_of_slot",
-          "line": 700
+          "line": 733
         },
         {
           "name": "corps_force",
-          "line": 720
-        },
-        {
-          "name": "main_corps",
-          "line": 722
-        },
-        {
-          "name": "force_alive",
-          "line": 730
-        },
-        {
-          "name": "person_force_of",
-          "line": 731
-        },
-        {
-          "name": "person_force",
-          "line": 737
-        },
-        {
-          "name": "area_city",
-          "line": 743
-        },
-        {
-          "name": "gate_wall_cell",
-          "line": 750
-        },
-        {
-          "name": "cell_occupied",
           "line": 753
         },
         {
+          "name": "main_corps",
+          "line": 755
+        },
+        {
+          "name": "force_alive",
+          "line": 763
+        },
+        {
+          "name": "person_force_of",
+          "line": 764
+        },
+        {
+          "name": "person_force",
+          "line": 770
+        },
+        {
+          "name": "area_city",
+          "line": 776
+        },
+        {
+          "name": "gate_wall_cell",
+          "line": 783
+        },
+        {
+          "name": "cell_occupied",
+          "line": 786
+        },
+        {
           "name": "area_center_cell",
-          "line": 760
+          "line": 793
         },
         {
           "name": "apply_map_op",
-          "line": 766
+          "line": 799
         },
         {
           "name": "clear_force_record",
-          "line": 809
+          "line": 844
         },
         {
           "name": "clear_governor_of",
-          "line": 825
+          "line": 860
         },
         {
           "name": "empty_base_values",
-          "line": 829
+          "line": 864
         },
         {
           "name": "remove_force",
-          "line": 833
+          "line": 868
         },
         {
           "name": "merge_corps",
-          "line": 869
+          "line": 904
         },
         {
           "name": "corps_of_order",
-          "line": 892
+          "line": 927
         },
         {
           "name": "corps_count",
-          "line": 897
+          "line": 932
         },
         {
           "name": "next_corps_order",
-          "line": 900
+          "line": 935
         },
         {
           "name": "free_corps_slot",
-          "line": 911
+          "line": 946
         },
         {
           "name": "clear_corps_record",
-          "line": 921
+          "line": 956
         },
         {
           "name": "base_holds_leader",
-          "line": 926
+          "line": 961
         },
         {
           "name": "move_base_corps",
-          "line": 934
-        },
-        {
-          "name": "governs_a_base",
-          "line": 942
-        },
-        {
-          "name": "leader_governs",
-          "line": 948
-        },
-        {
-          "name": "corps_base_ok",
-          "line": 960
-        },
-        {
-          "name": "corps_new_check",
-          "line": 964
-        },
-        {
-          "name": "repick_governor",
           "line": 969
         },
         {
+          "name": "governs_a_base",
+          "line": 977
+        },
+        {
+          "name": "leader_governs",
+          "line": 983
+        },
+        {
+          "name": "corps_base_ok",
+          "line": 995
+        },
+        {
+          "name": "corps_new_check",
+          "line": 999
+        },
+        {
+          "name": "repick_governor",
+          "line": 1004
+        },
+        {
           "name": "apply_corps_new",
-          "line": 981
+          "line": 1016
         },
         {
           "name": "apply_corps_leader",
-          "line": 996
+          "line": 1031
         },
         {
           "name": "apply_corps_base",
-          "line": 1007
+          "line": 1042
         },
         {
           "name": "governor_set_check",
-          "line": 1018
+          "line": 1053
         },
         {
           "name": "apply_governor_set",
-          "line": 1023
+          "line": 1058
         },
         {
           "name": "post_offered",
-          "line": 1038
+          "line": 1073
         },
         {
           "name": "person_editable",
-          "line": 1045
-        },
-        {
-          "name": "person_movable",
-          "line": 1050
-        },
-        {
-          "name": "forget_dead",
-          "line": 1055
-        },
-        {
-          "name": "bury",
-          "line": 1075
-        },
-        {
-          "name": "apply_person",
           "line": 1080
         },
         {
+          "name": "person_movable",
+          "line": 1085
+        },
+        {
+          "name": "forget_dead",
+          "line": 1090
+        },
+        {
+          "name": "bury",
+          "line": 1110
+        },
+        {
+          "name": "apply_person",
+          "line": 1115
+        },
+        {
           "name": "apply_capture",
-          "line": 1127
+          "line": 1162
         },
         {
           "name": "base_force",
-          "line": 1142
+          "line": 1177
         },
         {
           "name": "cell_base",
-          "line": 1146
+          "line": 1181
         },
         {
           "name": "city_gates",
-          "line": 1157
+          "line": 1192
         },
         {
           "name": "apply_base_owner_one",
-          "line": 1167
+          "line": 1202
         },
         {
           "name": "apply_base_owner",
-          "line": 1209
+          "line": 1244
         },
         {
           "name": "rehome_after_new_force",
-          "line": 1227
+          "line": 1262
         },
         {
-          "name": "recompute_owners",
-          "line": 1252
-        },
-        {
-          "name": "person_field_bias",
-          "line": 1266
-        },
-        {
-          "name": "read_person_field",
-          "line": 1267
-        },
-        {
-          "name": "person_field_allowed",
-          "line": 1272
-        },
-        {
-          "name": "formation_officer",
+          "name": "area_can_be_neutral",
           "line": 1291
         },
         {
+          "name": "neutral_areas",
+          "line": 1297
+        },
+        {
+          "name": "recompute_owners",
+          "line": 1304
+        },
+        {
+          "name": "person_field_bias",
+          "line": 1319
+        },
+        {
+          "name": "read_person_field",
+          "line": 1320
+        },
+        {
+          "name": "person_field_allowed",
+          "line": 1325
+        },
+        {
+          "name": "formation_officer",
+          "line": 1344
+        },
+        {
           "name": "formation_mask_fit",
-          "line": 1293
+          "line": 1346
         },
         {
           "name": "fit_all_formations",
-          "line": 1306
+          "line": 1359
         },
         {
           "name": "apply_person_field",
-          "line": 1314
+          "line": 1367
         },
         {
           "name": "new_force_allowed",
-          "line": 1340
+          "line": 1393
         },
         {
           "name": "relation_offset",
-          "line": 1358
+          "line": 1411
         },
         {
           "name": "apply_relation",
-          "line": 1362
-        },
-        {
-          "name": "revivable",
-          "line": 1376
-        },
-        {
-          "name": "apply_revive",
-          "line": 1377
-        },
-        {
-          "name": "apply_ruler_move",
-          "line": 1386
-        },
-        {
-          "name": "tribe_force_number",
-          "line": 1402
-        },
-        {
-          "name": "tribe_of_officer",
-          "line": 1403
-        },
-        {
-          "name": "apply_force_extinct",
-          "line": 1404
-        },
-        {
-          "name": "read_trait_field",
           "line": 1415
         },
         {
+          "name": "revivable",
+          "line": 1429
+        },
+        {
+          "name": "apply_revive",
+          "line": 1430
+        },
+        {
+          "name": "apply_ruler_move",
+          "line": 1439
+        },
+        {
+          "name": "tribe_force_number",
+          "line": 1455
+        },
+        {
+          "name": "tribe_of_officer",
+          "line": 1456
+        },
+        {
+          "name": "apply_force_extinct",
+          "line": 1457
+        },
+        {
+          "name": "read_trait_field",
+          "line": 1468
+        },
+        {
           "name": "apply_trait_def",
-          "line": 1425
+          "line": 1478
         },
         {
           "name": "trait_name",
-          "line": 1438
+          "line": 1491
         },
         {
           "name": "trait_name_ops",
-          "line": 1444
+          "line": 1497
         },
         {
           "name": "apply_trait_name",
-          "line": 1452
+          "line": 1505
         },
         {
           "name": "tactic_field_offset",
-          "line": 1462
+          "line": 1515
         },
         {
           "name": "read_tactic_field",
-          "line": 1463
+          "line": 1516
         },
         {
           "name": "apply_tactic_plain",
-          "line": 1464
+          "line": 1517
         },
         {
           "name": "tactic_code_entry",
-          "line": 1471
+          "line": 1524
         },
         {
           "name": "tactic_code_key",
-          "line": 1472
+          "line": 1525
         },
         {
           "name": "read_base_field",
-          "line": 1474
+          "line": 1527
         },
         {
           "name": "base_field_limit",
-          "line": 1480
+          "line": 1533
         },
         {
           "name": "apply_base_field",
-          "line": 1484
+          "line": 1537
         },
         {
           "name": "read_base_values",
-          "line": 1504
+          "line": 1557
         },
         {
           "name": "put_base_changes",
-          "line": 1508
-        },
-        {
-          "name": "area_field_of",
-          "line": 1514
-        },
-        {
-          "name": "read_area_field",
-          "line": 1518
-        },
-        {
-          "name": "apply_area_field",
-          "line": 1522
-        },
-        {
-          "name": "areas_of",
-          "line": 1532
-        },
-        {
-          "name": "area_sum",
-          "line": 1536
-        },
-        {
-          "name": "share_total",
-          "line": 1538
-        },
-        {
-          "name": "area_sum_ops",
           "line": 1561
         },
         {
+          "name": "area_field_of",
+          "line": 1567
+        },
+        {
+          "name": "read_area_field",
+          "line": 1571
+        },
+        {
+          "name": "apply_area_field",
+          "line": 1575
+        },
+        {
+          "name": "areas_of",
+          "line": 1585
+        },
+        {
+          "name": "area_sum",
+          "line": 1589
+        },
+        {
+          "name": "share_total",
+          "line": 1591
+        },
+        {
+          "name": "area_sum_ops",
+          "line": 1614
+        },
+        {
           "name": "month_income",
-          "line": 1568
+          "line": 1621
         },
         {
           "name": "read_force_field",
-          "line": 1578
+          "line": 1631
         },
         {
           "name": "apply_force_field",
-          "line": 1582
+          "line": 1635
         },
         {
           "name": "read_diplo",
-          "line": 1588
+          "line": 1641
         },
         {
           "name": "apply_diplo",
-          "line": 1592
+          "line": 1645
         },
         {
           "name": "parse_rgb",
-          "line": 1607
-        },
-        {
-          "name": "pick_color_slot",
-          "line": 1632
-        },
-        {
-          "name": "home_editable",
-          "line": 1651
-        },
-        {
-          "name": "apply_person_home",
-          "line": 1652
-        },
-        {
-          "name": "treasure_kind",
           "line": 1660
         },
         {
+          "name": "pick_color_slot",
+          "line": 1685
+        },
+        {
+          "name": "home_editable",
+          "line": 1704
+        },
+        {
+          "name": "apply_person_home",
+          "line": 1705
+        },
+        {
+          "name": "treasure_kind",
+          "line": 1713
+        },
+        {
           "name": "treasure_fixed",
-          "line": 1661
+          "line": 1714
         },
         {
           "name": "treasure_name",
-          "line": 1662
+          "line": 1715
         },
         {
           "name": "treasure_movable",
-          "line": 1668
-        },
-        {
-          "name": "read_treasure_field",
-          "line": 1673
-        },
-        {
-          "name": "apply_treasure_set",
-          "line": 1674
-        },
-        {
-          "name": "apply_treasure_owner",
-          "line": 1686
-        },
-        {
-          "name": "treasure_give_op",
-          "line": 1700
-        },
-        {
-          "name": "treasure_hide_op",
-          "line": 1701
-        },
-        {
-          "name": "treasure_name_ops",
-          "line": 1703
-        },
-        {
-          "name": "apply_treasure_name",
-          "line": 1711
-        },
-        {
-          "name": "treasure_hide_area",
           "line": 1721
         },
         {
+          "name": "read_treasure_field",
+          "line": 1726
+        },
+        {
+          "name": "apply_treasure_set",
+          "line": 1727
+        },
+        {
+          "name": "apply_treasure_owner",
+          "line": 1739
+        },
+        {
+          "name": "treasure_give_op",
+          "line": 1753
+        },
+        {
+          "name": "treasure_hide_op",
+          "line": 1754
+        },
+        {
+          "name": "treasure_name_ops",
+          "line": 1756
+        },
+        {
+          "name": "apply_treasure_name",
+          "line": 1764
+        },
+        {
+          "name": "treasure_hide_area",
+          "line": 1774
+        },
+        {
           "name": "pass_treasures",
-          "line": 1729
+          "line": 1782
         },
         {
           "name": "free_treasure_slot",
-          "line": 1742
+          "line": 1795
         },
         {
           "name": "geo_name",
-          "line": 1751
+          "line": 1804
         },
         {
           "name": "state_name",
-          "line": 1757
+          "line": 1810
         },
         {
           "name": "state_of",
-          "line": 1762
+          "line": 1815
         },
         {
           "name": "state_geo",
-          "line": 1763
+          "line": 1816
         },
         {
           "name": "state_with",
-          "line": 1765
+          "line": 1818
         },
         {
           "name": "state_cities",
-          "line": 1766
+          "line": 1819
         },
         {
           "name": "geo_city_count",
-          "line": 1768
+          "line": 1821
         },
         {
           "name": "apply_formation_plain",
-          "line": 1776
+          "line": 1829
         },
         {
           "name": "geo_fit_need",
-          "line": 1786
+          "line": 1839
         },
         {
           "name": "geo_fit",
-          "line": 1790
-        },
-        {
-          "name": "geo_need_chosen",
-          "line": 1803
-        },
-        {
-          "name": "served_force",
-          "line": 1809
-        },
-        {
-          "name": "settle_captives",
-          "line": 1811
-        },
-        {
-          "name": "settle_duties",
-          "line": 1830
-        },
-        {
-          "name": "gate_area",
           "line": 1843
         },
         {
+          "name": "geo_need_chosen",
+          "line": 1856
+        },
+        {
+          "name": "served_force",
+          "line": 1862
+        },
+        {
+          "name": "settle_captives",
+          "line": 1864
+        },
+        {
+          "name": "settle_duties",
+          "line": 1883
+        },
+        {
+          "name": "gate_area",
+          "line": 1896
+        },
+        {
           "name": "settle_gates",
-          "line": 1847
+          "line": 1900
         },
         {
           "name": "settle_seats",
-          "line": 1865
+          "line": 1918
         },
         {
           "name": "settle_corps",
-          "line": 1892
-        },
-        {
-          "name": "settle_world",
-          "line": 1926
-        },
-        {
-          "name": "ruled_base",
-          "line": 1930
-        },
-        {
-          "name": "apply_structure_op",
-          "line": 1940
-        },
-        {
-          "name": "apply_structure_one",
           "line": 1945
         },
         {
+          "name": "settle_world",
+          "line": 1979
+        },
+        {
+          "name": "ruled_base",
+          "line": 1983
+        },
+        {
+          "name": "apply_structure_op",
+          "line": 1993
+        },
+        {
+          "name": "apply_structure_one",
+          "line": 1998
+        },
+        {
           "name": "first_deferred",
-          "line": 1980
-        },
-        {
-          "name": "ends_force",
-          "line": 1985
-        },
-        {
-          "name": "player_force",
-          "line": 1986
-        },
-        {
-          "name": "spares_player",
-          "line": 1992
-        },
-        {
-          "name": "new_gate_number",
-          "line": 1995
-        },
-        {
-          "name": "gate_home_city",
-          "line": 1996
-        },
-        {
-          "name": "people_to_gates",
-          "line": 2002
-        },
-        {
-          "name": "settle_gate_people",
-          "line": 2023
-        },
-        {
-          "name": "gate_people",
           "line": 2040
         },
         {
-          "name": "apply_structure",
+          "name": "ends_force",
           "line": 2045
         },
         {
+          "name": "player_force",
+          "line": 2046
+        },
+        {
+          "name": "spares_player",
+          "line": 2052
+        },
+        {
+          "name": "new_gate_number",
+          "line": 2055
+        },
+        {
+          "name": "gate_home_city",
+          "line": 2056
+        },
+        {
+          "name": "people_to_gates",
+          "line": 2062
+        },
+        {
+          "name": "settle_gate_people",
+          "line": 2083
+        },
+        {
+          "name": "gate_people",
+          "line": 2100
+        },
+        {
+          "name": "apply_structure",
+          "line": 2105
+        },
+        {
           "name": "apply_map",
-          "line": 2061
+          "line": 2121
         },
         {
           "name": "convert_legacy",
-          "line": 2070
+          "line": 2130
         },
         {
           "name": "person_field_follows",
-          "line": 2087
+          "line": 2147
         },
         {
           "name": "follows_save",
-          "line": 2092
+          "line": 2152
         },
         {
           "name": "followed_value",
-          "line": 2098
+          "line": 2158
         },
         {
           "name": "follow_scenario",
-          "line": 2107
+          "line": 2167
         },
         {
           "name": "marker_renamed",
-          "line": 2143
+          "line": 2203
         },
         {
           "name": "empty_base_check",
-          "line": 2150
+          "line": 2210
         },
         {
           "name": "new_force_base_ok",
-          "line": 2168
-        },
-        {
-          "name": "trait_holders",
-          "line": 2175
-        },
-        {
-          "name": "bonds_of",
-          "line": 2187
-        },
-        {
-          "name": "base_of_hex",
-          "line": 2216
-        },
-        {
-          "name": "count_base_hexes",
-          "line": 2221
-        },
-        {
-          "name": "hex_movable",
           "line": 2228
         },
         {
+          "name": "trait_holders",
+          "line": 2235
+        },
+        {
+          "name": "bonds_of",
+          "line": 2247
+        },
+        {
+          "name": "base_of_hex",
+          "line": 2276
+        },
+        {
+          "name": "count_base_hexes",
+          "line": 2281
+        },
+        {
+          "name": "hex_movable",
+          "line": 2288
+        },
+        {
+          "name": "nearest_area",
+          "line": 2294
+        },
+        {
           "name": "area_for_base",
-          "line": 2234
+          "line": 2311
         },
         {
           "name": "plan_transfer",
-          "line": 2252
+          "line": 2329
         },
         {
           "name": "area_name",
-          "line": 2293
+          "line": 2370
         },
         {
           "name": "count_area_cells",
-          "line": 2298
+          "line": 2375
         },
         {
           "name": "plan_area_transfer",
-          "line": 2304
+          "line": 2381
         },
         {
           "name": "compute_adjacency",
-          "line": 2344
+          "line": 2421
         },
         {
           "name": "write_adjacency",
-          "line": 2403
+          "line": 2480
         },
         {
           "name": "has_links",
-          "line": 2409
+          "line": 2486
         },
         {
           "name": "compute_links",
-          "line": 2410
+          "line": 2487
         },
         {
           "name": "moves_cells",
-          "line": 2423
+          "line": 2500
         },
         {
           "name": "learn_pairs",
-          "line": 2429
+          "line": 2506
         },
         {
           "name": "pair_freq",
-          "line": 2437
+          "line": 2514
         },
         {
           "name": "brush_random",
-          "line": 2444
+          "line": 2521
         },
         {
           "name": "plan_natural",
-          "line": 2455
+          "line": 2532
         },
         {
           "name": "escape_line",
-          "line": 2570
+          "line": 2647
         },
         {
           "name": "unescape_line",
-          "line": 2577
+          "line": 2654
         },
         {
           "name": "serialize_scenario",
-          "line": 2585
-        },
-        {
-          "name": "parse_scenario",
-          "line": 2599
-        },
-        {
-          "name": "builds_places",
-          "line": 2635
-        },
-        {
-          "name": "preset_kind",
-          "line": 2639
-        },
-        {
-          "name": "preset_ops",
-          "line": 2652
-        },
-        {
-          "name": "force_rulers",
-          "line": 2653
-        },
-        {
-          "name": "makes_base",
           "line": 2662
         },
         {
+          "name": "parse_scenario",
+          "line": 2676
+        },
+        {
+          "name": "builds_places",
+          "line": 2712
+        },
+        {
+          "name": "preset_kind",
+          "line": 2716
+        },
+        {
+          "name": "preset_ops",
+          "line": 2729
+        },
+        {
+          "name": "force_rulers",
+          "line": 2730
+        },
+        {
+          "name": "makes_base",
+          "line": 2739
+        },
+        {
           "name": "makes_area",
-          "line": 2666
+          "line": 2743
         },
         {
           "name": "other_map",
-          "line": 2668
+          "line": 2745
         },
         {
           "name": "fit_ops",
-          "line": 2679
+          "line": 2756
         },
         {
           "name": "file_check",
-          "line": 2748
+          "line": 2825
         },
         {
           "name": "scenario_header_ok",
-          "line": 2761
+          "line": 2838
         },
         {
           "name": "header_text",
-          "line": 2764
+          "line": 2841
         },
         {
           "name": "header_name",
-          "line": 2773
+          "line": 2850
         },
         {
           "name": "header_intro",
-          "line": 2774
+          "line": 2851
         },
         {
           "name": "header_number",
-          "line": 2775
+          "line": 2852
         },
         {
           "name": "put_header_text",
-          "line": 2776
+          "line": 2853
         },
         {
           "name": "header_year",
-          "line": 2783
+          "line": 2860
         },
         {
           "name": "header_fact",
-          "line": 2784
+          "line": 2861
         },
         {
           "name": "header_face",
-          "line": 2785
+          "line": 2862
         },
         {
           "name": "patch_scenario_header",
-          "line": 2789
+          "line": 2866
         },
         {
           "name": "patch_world_data",
-          "line": 2804
+          "line": 2881
         },
         {
           "name": "assign_numbers",
-          "line": 2820
+          "line": 2897
         },
         {
           "name": "file_fits_name",
-          "line": 2833
+          "line": 2910
         },
         {
           "name": "rename_number",
-          "line": 2844
+          "line": 2921
         },
         {
           "name": "serialize_numbers",
-          "line": 2849
+          "line": 2926
         },
         {
           "name": "parse_numbers",
-          "line": 2854
+          "line": 2931
         },
         {
           "name": "structural_op",
-          "line": 2882
+          "line": 2959
         },
         {
           "name": "probes_of",
-          "line": 2890
+          "line": 2967
         },
         {
           "name": "probe_value",
-          "line": 2937
+          "line": 3014
         },
         {
           "name": "op_fixed_value",
-          "line": 2969
+          "line": 3046
         },
         {
           "name": "fixed_expect",
-          "line": 2991
+          "line": 3068
         },
         {
           "name": "serialize_expect",
-          "line": 2999
+          "line": 3076
         },
         {
           "name": "parse_expect",
-          "line": 3004
+          "line": 3081
         },
         {
           "name": "integrity",
-          "line": 3027
+          "line": 3104
         },
         {
           "name": "auto_name",
-          "line": 3105
+          "line": 3182
         },
         {
           "name": "fork_name",
-          "line": 3117
+          "line": 3194
         }
       ]
     },
@@ -31399,7 +31595,7 @@
     },
     {
       "file": "src/scenario_editor_screen.inl",
-      "sha256": "f592a60a968de9fe96874a1d34fd1daa8ed09bc0eb97eccf9bbb01df11f41f47",
+      "sha256": "cc701dff9fd776738138522cc634314b5302a66fec73924c23ba826221450bf4",
       "scope": "현재 소스 또는 그 공통 정책/보조부; 연결은 매크로·등록표로 별도 판단",
       "topic": "정책·자료구조·저장 형식·공통 보조 함수",
       "definitions": [
@@ -31520,208 +31716,244 @@
           "line": 243
         },
         {
-          "name": "siege_reset",
-          "line": 247
+          "name": "area_neutral_now",
+          "line": 249
         },
         {
-          "name": "steps_word",
-          "line": 259
+          "name": "area_neutral_turn",
+          "line": 250
         },
         {
-          "name": "check_choose",
-          "line": 260
-        },
-        {
-          "name": "open_check",
+          "name": "city_places",
           "line": 261
         },
         {
-          "name": "body_homes",
-          "line": 267
+          "name": "city_places_neutral",
+          "line": 269
         },
         {
-          "name": "body_names",
+          "name": "city_neutral_turn",
+          "line": 273
+        },
+        {
+          "name": "siege_reset",
+          "line": 285
+        },
+        {
+          "name": "steps_word",
+          "line": 297
+        },
+        {
+          "name": "check_choose",
+          "line": 298
+        },
+        {
+          "name": "open_check",
+          "line": 299
+        },
+        {
+          "name": "body_homes",
           "line": 305
         },
         {
+          "name": "body_names",
+          "line": 343
+        },
+        {
           "name": "home_next",
-          "line": 329
+          "line": 367
         },
         {
           "name": "home_pick",
-          "line": 336
+          "line": 374
         },
         {
           "name": "homes_all",
-          "line": 345
+          "line": 383
         },
         {
           "name": "names_all",
-          "line": 355
+          "line": 393
         },
         {
           "name": "open_siege",
-          "line": 359
+          "line": 397
         },
         {
           "name": "body_area_mode",
-          "line": 360
+          "line": 398
         },
         {
           "name": "terrain_picture",
-          "line": 428
+          "line": 479
+        },
+        {
+          "name": "icon_button",
+          "line": 507
+        },
+        {
+          "name": "look_row",
+          "line": 515
+        },
+        {
+          "name": "copy_hint",
+          "line": 519
+        },
+        {
+          "name": "shape_hint",
+          "line": 525
         },
         {
           "name": "body_ground",
-          "line": 454
+          "line": 535
         },
         {
           "name": "compose_screen",
-          "line": 480
+          "line": 606
         },
         {
           "name": "cell_text",
-          "line": 524
+          "line": 650
         },
         {
           "name": "guide_text",
-          "line": 533
+          "line": 691
         },
         {
           "name": "screen_faces",
-          "line": 572
+          "line": 733
         },
         {
           "name": "screen_surfaces",
-          "line": 609
+          "line": 770
         },
         {
           "name": "chip_fields",
-          "line": 714
+          "line": 875
         },
         {
           "name": "chip_on",
-          "line": 720
+          "line": 881
         },
         {
           "name": "chip_value",
-          "line": 721
+          "line": 882
         },
         {
           "name": "chip_limit",
-          "line": 722
+          "line": 883
         },
         {
           "name": "chip_about",
-          "line": 725
+          "line": 886
         },
         {
           "name": "chip_chosen",
-          "line": 727
-        },
-        {
-          "name": "draw_chip",
-          "line": 729
-        },
-        {
-          "name": "label_box",
-          "line": 747
-        },
-        {
-          "name": "measure_label",
-          "line": 753
-        },
-        {
-          "name": "chip_pad",
-          "line": 776
-        },
-        {
-          "name": "update_chips",
-          "line": 789
-        },
-        {
-          "name": "choose_chip",
-          "line": 854
-        },
-        {
-          "name": "chip_apply",
-          "line": 856
-        },
-        {
-          "name": "chip_press",
-          "line": 869
-        },
-        {
-          "name": "chip_wheel",
-          "line": 880
-        },
-        {
-          "name": "data_land",
           "line": 888
         },
         {
-          "name": "update_overlay",
-          "line": 904
+          "name": "draw_chip",
+          "line": 890
         },
         {
-          "name": "grow_step",
-          "line": 984
+          "name": "label_box",
+          "line": 908
         },
         {
-          "name": "area_near",
-          "line": 994
+          "name": "measure_label",
+          "line": 914
         },
         {
-          "name": "area_press",
-          "line": 998
+          "name": "chip_pad",
+          "line": 937
         },
         {
-          "name": "area_drop",
+          "name": "update_chips",
+          "line": 950
+        },
+        {
+          "name": "choose_chip",
+          "line": 1015
+        },
+        {
+          "name": "chip_apply",
           "line": 1017
         },
         {
+          "name": "chip_press",
+          "line": 1030
+        },
+        {
+          "name": "chip_wheel",
+          "line": 1041
+        },
+        {
+          "name": "data_land",
+          "line": 1049
+        },
+        {
+          "name": "update_overlay",
+          "line": 1065
+        },
+        {
+          "name": "grow_step",
+          "line": 1145
+        },
+        {
+          "name": "area_near",
+          "line": 1155
+        },
+        {
+          "name": "area_press",
+          "line": 1159
+        },
+        {
+          "name": "area_drop",
+          "line": 1178
+        },
+        {
           "name": "screen_map_press",
-          "line": 1027
+          "line": 1188
         },
         {
           "name": "screen_row",
-          "line": 1047
+          "line": 1208
         },
         {
           "name": "toggle_link",
-          "line": 1055
+          "line": 1216
         },
         {
           "name": "save_held",
-          "line": 1060
+          "line": 1221
         },
         {
           "name": "screen_press",
-          "line": 1066
+          "line": 1227
         },
         {
           "name": "HMore:if",
-          "line": 1071
+          "line": 1232
         },
         {
           "name": "HSave:if",
-          "line": 1079
+          "line": 1240
         },
         {
           "name": "ActOwnerPick:if",
-          "line": 1111
+          "line": 1272
         },
         {
           "name": "escape_screen",
-          "line": 1157
+          "line": 1321
         },
         {
           "name": "hide_screen",
-          "line": 1186
+          "line": 1350
         },
         {
           "name": "screen_frame",
-          "line": 1190
+          "line": 1354
         }
       ]
     },
@@ -32114,1229 +32346,1229 @@
     },
     {
       "file": "src/scenario_editor_ui.inl",
-      "sha256": "9d867eedd9ff30cfef8c7014c7a9485157cc82871be654240fb6537c2b5bce27",
+      "sha256": "3e3cd3287df9a645244847d49dca7cae72390772216be9c23412184b4f9ac6e2",
       "scope": "현재 소스 또는 그 공통 정책/보조부; 연결은 매크로·등록표로 별도 판단",
       "topic": "정책·자료구조·저장 형식·공통 보조 함수",
       "definitions": [
         {
           "name": "about_of",
-          "line": 85
-        },
-        {
-          "name": "target",
           "line": 94
         },
         {
+          "name": "target",
+          "line": 103
+        },
+        {
           "name": "live",
-          "line": 130
+          "line": 139
         },
         {
           "name": "sync_key_block",
-          "line": 227
+          "line": 239
         },
         {
           "name": "drop_focus",
-          "line": 232
+          "line": 244
         },
         {
           "name": "reset",
-          "line": 234
+          "line": 246
         },
         {
           "name": "release",
-          "line": 249
+          "line": 261
         },
         {
           "name": "wide_name",
-          "line": 257
+          "line": 269
         },
         {
           "name": "person_name_of",
-          "line": 262
+          "line": 274
         },
         {
           "name": "person_name",
-          "line": 266
+          "line": 278
         },
         {
           "name": "tribe_sure",
-          "line": 268
+          "line": 280
         },
         {
           "name": "tribe_force",
-          "line": 276
+          "line": 288
         },
         {
           "name": "base_name",
-          "line": 277
-        },
-        {
-          "name": "force_name",
-          "line": 281
-        },
-        {
-          "name": "table_name",
           "line": 289
         },
         {
+          "name": "force_name",
+          "line": 293
+        },
+        {
+          "name": "table_name",
+          "line": 301
+        },
+        {
           "name": "slot_name",
-          "line": 296
+          "line": 308
         },
         {
           "name": "shown_name",
-          "line": 305
+          "line": 317
         },
         {
           "name": "height_text",
-          "line": 309
+          "line": 321
         },
         {
           "name": "hover_text",
-          "line": 310
+          "line": 322
         },
         {
           "name": "load",
-          "line": 328
+          "line": 340
         },
         {
           "name": "attach",
-          "line": 341
+          "line": 353
         },
         {
           "name": "detach",
-          "line": 346
+          "line": 358
         },
         {
           "name": "read",
-          "line": 350
+          "line": 362
         },
         {
           "name": "hit_test",
-          "line": 364
+          "line": 376
         },
         {
           "name": "push",
-          "line": 402
+          "line": 414
         },
         {
           "name": "set_comp",
-          "line": 407
+          "line": 419
         },
         {
           "name": "focus_on",
-          "line": 408
+          "line": 420
         },
         {
           "name": "focus_off",
-          "line": 409
+          "line": 421
         },
         {
           "name": "translate_key",
-          "line": 410
+          "line": 422
         },
         {
           "name": "window_inner",
-          "line": 416
+          "line": 428
         },
         {
           "name": "window_seh",
-          "line": 503
+          "line": 515
         },
         {
           "name": "window_proc",
-          "line": 507
+          "line": 519
         },
         {
           "name": "upload_texture",
-          "line": 535
+          "line": 547
         },
         {
           "name": "blit",
-          "line": 548
+          "line": 560
         },
         {
           "name": "present_draw",
-          "line": 559
+          "line": 571
         },
         {
           "name": "present_inner",
-          "line": 604
+          "line": 616
         },
         {
           "name": "present",
-          "line": 644
+          "line": 656
         },
         {
           "name": "font_dirs",
-          "line": 651
+          "line": 663
         },
         {
           "name": "X",
-          "line": 666
+          "line": 678
         },
         {
           "name": "XP",
-          "line": 667
+          "line": 679
         },
         {
           "name": "Y",
-          "line": 668
+          "line": 680
         },
         {
           "name": "load_fonts",
-          "line": 675
+          "line": 687
         },
         {
           "name": "seen",
-          "line": 702
+          "line": 714
         },
         {
           "name": "seen",
-          "line": 704
-        },
-        {
-          "name": "miss",
-          "line": 706
-        },
-        {
-          "name": "check_bottom",
           "line": 716
         },
         {
-          "name": "line",
-          "line": 717
-        },
-        {
-          "name": "cr",
+          "name": "miss",
           "line": 718
         },
         {
-          "name": "mix",
-          "line": 719
+          "name": "check_bottom",
+          "line": 728
         },
         {
-          "name": "drop_faces",
-          "line": 724
-        },
-        {
-          "name": "ensure",
+          "name": "line",
           "line": 729
         },
         {
-          "name": "create_faces",
-          "line": 747
+          "name": "cr",
+          "line": 730
         },
         {
-          "name": "make_faces",
-          "line": 751
+          "name": "mix",
+          "line": 731
         },
         {
-          "name": "letters",
-          "line": 769
-        },
-        {
-          "name": "draw",
-          "line": 776
-        },
-        {
-          "name": "run",
-          "line": 793
-        },
-        {
-          "name": "start",
-          "line": 798
-        },
-        {
-          "name": "px_of",
-          "line": 806
-        },
-        {
-          "name": "fill_dev",
-          "line": 807
-        },
-        {
-          "name": "fill",
-          "line": 811
-        },
-        {
-          "name": "frame",
-          "line": 812
-        },
-        {
-          "name": "background",
-          "line": 816
-        },
-        {
-          "name": "diamond",
-          "line": 822
-        },
-        {
-          "name": "text_width",
-          "line": 826
-        },
-        {
-          "name": "text",
-          "line": 831
-        },
-        {
-          "name": "para",
-          "line": 846
-        },
-        {
-          "name": "para_height",
-          "line": 858
-        },
-        {
-          "name": "hot",
-          "line": 869
-        },
-        {
-          "name": "locked",
-          "line": 874
-        },
-        {
-          "name": "hovering",
-          "line": 880
-        },
-        {
-          "name": "chosen_spot",
-          "line": 886
-        },
-        {
-          "name": "chosen_spot",
-          "line": 888
-        },
-        {
-          "name": "button",
-          "line": 890
-        },
-        {
-          "name": "label",
-          "line": 910
-        },
-        {
-          "name": "stat_tone",
-          "line": 915
-        },
-        {
-          "name": "list_box",
-          "line": 916
-        },
-        {
-          "name": "owned_text",
-          "line": 969
-        },
-        {
-          "name": "editing_field",
-          "line": 970
-        },
-        {
-          "name": "query_of",
-          "line": 971
-        },
-        {
-          "name": "text_box",
-          "line": 972
-        },
-        {
-          "name": "search_box",
-          "line": 999
-        },
-        {
-          "name": "filter_rows",
-          "line": 1005
-        },
-        {
-          "name": "sort_or_filter",
-          "line": 1016
-        },
-        {
-          "name": "status_pass",
-          "line": 1023
-        },
-        {
-          "name": "cycle_allowed",
-          "line": 1034
-        },
-        {
-          "name": "shown_force",
-          "line": 1039
-        },
-        {
-          "name": "officer_row",
-          "line": 1043
-        },
-        {
-          "name": "force_filter_name",
-          "line": 1050
-        },
-        {
-          "name": "step_force_filter",
-          "line": 1051
-        },
-        {
-          "name": "bases_of",
-          "line": 1058
-        },
-        {
-          "name": "force_row",
-          "line": 1059
-        },
-        {
-          "name": "refresh_counts",
-          "line": 1067
-        },
-        {
-          "name": "num_key",
-          "line": 1077
-        },
-        {
-          "name": "pick",
-          "line": 1081
-        },
-        {
-          "name": "num_box",
-          "line": 1082
-        },
-        {
-          "name": "num_stepper",
-          "line": 1096
-        },
-        {
-          "name": "name_stepper",
-          "line": 1106
-        },
-        {
-          "name": "value_stepper",
-          "line": 1118
-        },
-        {
-          "name": "sub_modes",
-          "line": 1125
-        },
-        {
-          "name": "refresh_area_counts",
-          "line": 1131
-        },
-        {
-          "name": "area_cell_count",
-          "line": 1136
-        },
-        {
-          "name": "area_label",
-          "line": 1137
-        },
-        {
-          "name": "area_home_base",
-          "line": 1141
-        },
-        {
-          "name": "treasure_label",
-          "line": 1142
-        },
-        {
-          "name": "treasure_where",
-          "line": 1146
-        },
-        {
-          "name": "treasure_kind_name",
-          "line": 1154
-        },
-        {
-          "name": "formation_label",
-          "line": 1159
-        },
-        {
-          "name": "policy_named",
-          "line": 1163
-        },
-        {
-          "name": "terrain_box",
-          "line": 1168
-        },
-        {
-          "name": "same_kind",
-          "line": 1180
-        },
-        {
-          "name": "free_trait_id",
-          "line": 1198
-        },
-        {
-          "name": "radius_row",
-          "line": 1203
-        },
-        {
-          "name": "body_natural",
-          "line": 1208
-        },
-        {
-          "name": "body_terrain",
-          "line": 1228
-        },
-        {
-          "name": "base_rows",
-          "line": 1260
-        },
-        {
-          "name": "homes_news",
-          "line": 1270
-        },
-        {
-          "name": "city_made_text",
-          "line": 1274
-        },
-        {
-          "name": "body_place",
-          "line": 1281
-        },
-        {
-          "name": "body_area_units",
-          "line": 1323
-        },
-        {
-          "name": "body_area_bases",
-          "line": 1387
-        },
-        {
-          "name": "body_area",
-          "line": 1408
-        },
-        {
-          "name": "put_refused",
-          "line": 1417
-        },
-        {
-          "name": "put_chosen",
-          "line": 1422
-        },
-        {
-          "name": "base_more",
-          "line": 1424
-        },
-        {
-          "name": "put_as_now",
-          "line": 1425
-        },
-        {
-          "name": "put_as_height",
-          "line": 1430
-        },
-        {
-          "name": "put_as_row",
-          "line": 1431
-        },
-        {
-          "name": "jail_of",
-          "line": 1440
-        },
-        {
-          "name": "from_rows",
-          "line": 1451
-        },
-        {
-          "name": "held_base",
-          "line": 1457
-        },
-        {
-          "name": "body_put_pick",
-          "line": 1463
-        },
-        {
-          "name": "body_base_detail",
-          "line": 1497
-        },
-        {
-          "name": "grouped",
-          "line": 1609
-        },
-        {
-          "name": "body_caps",
-          "line": 1614
-        },
-        {
-          "name": "body_base",
-          "line": 1648
-        },
-        {
-          "name": "stepper",
-          "line": 1679
-        },
-        {
-          "name": "slot",
-          "line": 1702
-        },
-        {
-          "name": "column_heads",
-          "line": 1712
-        },
-        {
-          "name": "sort_people",
-          "line": 1722
-        },
-        {
-          "name": "people_heads",
-          "line": 1730
-        },
-        {
-          "name": "filter_pass",
-          "line": 1749
-        },
-        {
-          "name": "people_filters",
-          "line": 1758
-        },
-        {
-          "name": "body_person_list",
-          "line": 1785
-        },
-        {
-          "name": "rel_box",
-          "line": 1866
-        },
-        {
-          "name": "detail_slots",
-          "line": 1878
-        },
-        {
-          "name": "detail_relations",
-          "line": 1911
-        },
-        {
-          "name": "rank_title",
-          "line": 1946
-        },
-        {
-          "name": "rank_name",
-          "line": 1950
-        },
-        {
-          "name": "detail_status",
-          "line": 1951
-        },
-        {
-          "name": "detail_policy",
-          "line": 2036
-        },
-        {
-          "name": "close_person",
-          "line": 2067
-        },
-        {
-          "name": "body_person_detail",
-          "line": 2068
-        },
-        {
-          "name": "body_create",
-          "line": 2138
-        },
-        {
-          "name": "rgb_text",
-          "line": 2198
-        },
-        {
-          "name": "body_color",
-          "line": 2199
-        },
-        {
-          "name": "corps_title",
-          "line": 2244
-        },
-        {
-          "name": "corps_bases",
-          "line": 2249
-        },
-        {
-          "name": "body_corps",
-          "line": 2254
-        },
-        {
-          "name": "body_force",
-          "line": 2322
-        },
-        {
-          "name": "post_trait_label",
-          "line": 2360
-        },
-        {
-          "name": "body_post_fx",
-          "line": 2366
-        },
-        {
-          "name": "post_fx_pick",
-          "line": 2412
-        },
-        {
-          "name": "step_post_value",
-          "line": 2422
-        },
-        {
-          "name": "body_traits",
-          "line": 2433
-        },
-        {
-          "name": "body_tactics",
-          "line": 2567
-        },
-        {
-          "name": "treasure_trait_label",
-          "line": 2642
-        },
-        {
-          "name": "treasure_trait_pick",
-          "line": 2649
-        },
-        {
-          "name": "body_treasure",
-          "line": 2659
-        },
-        {
-          "name": "body_formation",
-          "line": 2750
-        },
-        {
-          "name": "body_trade",
-          "line": 2777
-        },
-        {
-          "name": "shown_intro",
-          "line": 2802
-        },
-        {
-          "name": "intro_box",
-          "line": 2803
-        },
-        {
-          "name": "face_label",
-          "line": 2818
-        },
-        {
-          "name": "face_now",
-          "line": 2825
-        },
-        {
-          "name": "body_face_pick",
-          "line": 2826
-        },
-        {
-          "name": "body_info",
-          "line": 2843
-        },
-        {
-          "name": "wide_at",
-          "line": 2878
-        },
-        {
-          "name": "geo_need_first",
-          "line": 2882
-        },
-        {
-          "name": "geo_edited",
-          "line": 2886
-        },
-        {
-          "name": "geo_value_face",
-          "line": 2892
-        },
-        {
-          "name": "geo_need_cap",
-          "line": 2899
-        },
-        {
-          "name": "province_line",
-          "line": 2906
-        },
-        {
-          "name": "city_words",
-          "line": 2910
-        },
-        {
-          "name": "body_provinces",
-          "line": 2911
-        },
-        {
-          "name": "body_geo",
-          "line": 2990
-        },
-        {
-          "name": "number_pad",
-          "line": 3065
-        },
-        {
-          "name": "cell_strip",
-          "line": 3080
-        },
-        {
-          "name": "compose",
-          "line": 3087
-        },
-        {
-          "name": "raster_strip",
-          "line": 3191
-        },
-        {
-          "name": "raster",
-          "line": 3208
+          "name": "drop_faces",
+          "line": 736
         },
         {
           "name": "ensure",
-          "line": 3285
+          "line": 741
         },
         {
-          "name": "box",
-          "line": 3298
+          "name": "create_faces",
+          "line": 759
         },
         {
-          "name": "badge_label",
-          "line": 3303
+          "name": "make_faces",
+          "line": 763
         },
         {
-          "name": "raster_badge",
-          "line": 3328
-        },
-        {
-          "name": "set_tab",
-          "line": 3360
-        },
-        {
-          "name": "open_base_detail",
-          "line": 3371
-        },
-        {
-          "name": "open_base_with_people",
-          "line": 3376
-        },
-        {
-          "name": "open_person",
-          "line": 3382
-        },
-        {
-          "name": "exit_or_arm",
-          "line": 3387
-        },
-        {
-          "name": "apply_base_owner",
-          "line": 3397
-        },
-        {
-          "name": "to_prison",
-          "line": 3417
-        },
-        {
-          "name": "move_person",
-          "line": 3423
-        },
-        {
-          "name": "year_fixes",
-          "line": 3433
-        },
-        {
-          "name": "revive_to",
-          "line": 3439
-        },
-        {
-          "name": "put_ops",
-          "line": 3454
-        },
-        {
-          "name": "put_where",
-          "line": 3473
-        },
-        {
-          "name": "put_chosen_officers",
-          "line": 3478
-        },
-        {
-          "name": "set_home",
-          "line": 3510
-        },
-        {
-          "name": "step_base_field",
-          "line": 3516
-        },
-        {
-          "name": "first_of_kind",
-          "line": 3524
-        },
-        {
-          "name": "treasure_pieces",
-          "line": 3528
-        },
-        {
-          "name": "set_treasure_field",
-          "line": 3529
-        },
-        {
-          "name": "step_treasure",
-          "line": 3537
-        },
-        {
-          "name": "rename_treasure",
-          "line": 3548
-        },
-        {
-          "name": "give_treasure",
-          "line": 3555
-        },
-        {
-          "name": "take_treasure",
-          "line": 3561
-        },
-        {
-          "name": "step_formation",
-          "line": 3569
-        },
-        {
-          "name": "step_perk",
-          "line": 3579
-        },
-        {
-          "name": "set_area_field",
-          "line": 3587
-        },
-        {
-          "name": "step_area_field",
-          "line": 3592
-        },
-        {
-          "name": "clamp_add",
-          "line": 3601
-        },
-        {
-          "name": "palette_pieces",
-          "line": 3602
-        },
-        {
-          "name": "set_palette",
-          "line": 3607
-        },
-        {
-          "name": "step_rank",
-          "line": 3612
-        },
-        {
-          "name": "step_color_slot",
-          "line": 3619
-        },
-        {
-          "name": "apply_color",
-          "line": 3626
-        },
-        {
-          "name": "reset_color",
-          "line": 3642
-        },
-        {
-          "name": "step_diplo",
-          "line": 3651
-        },
-        {
-          "name": "step_cap",
-          "line": 3658
-        },
-        {
-          "name": "geo_pieces",
-          "line": 3667
-        },
-        {
-          "name": "geo_look",
-          "line": 3672
-        },
-        {
-          "name": "step_geo",
-          "line": 3682
-        },
-        {
-          "name": "step_policy",
-          "line": 3705
-        },
-        {
-          "name": "area_transfer_from",
-          "line": 3715
-        },
-        {
-          "name": "set_family",
-          "line": 3730
-        },
-        {
-          "name": "set_relation",
-          "line": 3762
-        },
-        {
-          "name": "set_trait_field",
-          "line": 3788
-        },
-        {
-          "name": "step_trait",
-          "line": 3797
-        },
-        {
-          "name": "rename_trait",
-          "line": 3809
-        },
-        {
-          "name": "set_tactic_field",
-          "line": 3815
-        },
-        {
-          "name": "step_tactic",
-          "line": 3823
-        },
-        {
-          "name": "create_force",
-          "line": 3831
-        },
-        {
-          "name": "natural_stamp",
-          "line": 3862
-        },
-        {
-          "name": "reroll",
-          "line": 3873
-        },
-        {
-          "name": "base_cells_step",
-          "line": 3878
-        },
-        {
-          "name": "transfer_from",
-          "line": 3888
-        },
-        {
-          "name": "corps_pick_done",
-          "line": 3899
-        },
-        {
-          "name": "mark_put",
-          "line": 3923
-        },
-        {
-          "name": "row_pressed",
-          "line": 3929
-        },
-        {
-          "name": "LProvincePick:if",
-          "line": 3984
-        },
-        {
-          "name": "LFacePick:if",
-          "line": 4056
-        },
-        {
-          "name": "step_field",
-          "line": 4080
-        },
-        {
-          "name": "clamp_step",
-          "line": 4092
-        },
-        {
-          "name": "step",
-          "line": 4094
-        },
-        {
-          "name": "act",
-          "line": 4136
-        },
-        {
-          "name": "ActAbsorb:if",
-          "line": 4202
-        },
-        {
-          "name": "ActCorps:if",
-          "line": 4203
-        },
-        {
-          "name": "ActDefBack:if",
-          "line": 4225
-        },
-        {
-          "name": "ActAreaBasePick:if",
-          "line": 4230
-        },
-        {
-          "name": "ActPut:if",
-          "line": 4301
-        },
-        {
-          "name": "ActPolicyPick:if",
-          "line": 4305
-        },
-        {
-          "name": "ActTreasureGive:if",
-          "line": 4343
-        },
-        {
-          "name": "ActTreasureTrait:if",
-          "line": 4347
-        },
-        {
-          "name": "ActForceColor:if",
-          "line": 4395
-        },
-        {
-          "name": "ActProvince:if",
-          "line": 4409
-        },
-        {
-          "name": "ActGeoPick:if",
-          "line": 4411
-        },
-        {
-          "name": "ActHome:if",
-          "line": 4429
-        },
-        {
-          "name": "shown_officer",
-          "line": 4433
-        },
-        {
-          "name": "click_tool",
-          "line": 4434
-        },
-        {
-          "name": "ToolBaseDetail:if",
-          "line": 4483
-        },
-        {
-          "name": "stroke_step",
-          "line": 4509
-        },
-        {
-          "name": "own_base_cell",
-          "line": 4518
-        },
-        {
-          "name": "drag_release",
-          "line": 4526
-        },
-        {
-          "name": "map_press",
-          "line": 4554
-        },
-        {
-          "name": "text_limit",
-          "line": 4570
-        },
-        {
-          "name": "trimmed",
-          "line": 4576
-        },
-        {
-          "name": "end_text",
-          "line": 4582
-        },
-        {
-          "name": "start_text",
-          "line": 4641
-        },
-        {
-          "name": "swap_canvas",
-          "line": 4666
+          "name": "letters",
+          "line": 781
         },
         {
           "name": "draw",
-          "line": 4671
+          "line": 788
         },
         {
-          "name": "hide_menu",
-          "line": 4724
+          "name": "run",
+          "line": 805
         },
         {
-          "name": "raster_menu",
-          "line": 4725
+          "name": "start",
+          "line": 810
         },
         {
-          "name": "menu_show_left",
-          "line": 4762
+          "name": "px_of",
+          "line": 818
         },
         {
-          "name": "open_map_menu",
-          "line": 4773
+          "name": "fill_dev",
+          "line": 819
         },
         {
-          "name": "text_changed",
-          "line": 4790
-        },
-        {
-          "name": "text_key",
-          "line": 4791
-        },
-        {
-          "name": "text_char",
-          "line": 4803
-        },
-        {
-          "name": "escape",
-          "line": 4810
-        },
-        {
-          "name": "bar_follow",
-          "line": 4840
-        },
-        {
-          "name": "cycle_status",
-          "line": 4854
-        },
-        {
-          "name": "press",
-          "line": 4875
-        },
-        {
-          "name": "HSwatch:if",
-          "line": 4893
-        },
-        {
-          "name": "HBar:if",
-          "line": 4982
-        },
-        {
-          "name": "HSort:if",
-          "line": 4984
-        },
-        {
-          "name": "drain",
-          "line": 5006
-        },
-        {
-          "name": "EvMapPress:if",
-          "line": 5036
-        },
-        {
-          "name": "EvLeave:if",
-          "line": 5044
-        },
-        {
-          "name": "hide_originals",
-          "line": 5051
-        },
-        {
-          "name": "log_hover",
-          "line": 5074
-        },
-        {
-          "name": "overlay_first",
-          "line": 5087
-        },
-        {
-          "name": "services",
-          "line": 5088
+          "name": "fill",
+          "line": 823
         },
         {
           "name": "frame",
-          "line": 5097
+          "line": 824
+        },
+        {
+          "name": "background",
+          "line": 828
+        },
+        {
+          "name": "diamond",
+          "line": 834
+        },
+        {
+          "name": "text_width",
+          "line": 838
+        },
+        {
+          "name": "text",
+          "line": 843
+        },
+        {
+          "name": "para",
+          "line": 858
+        },
+        {
+          "name": "para_height",
+          "line": 870
+        },
+        {
+          "name": "hot",
+          "line": 881
+        },
+        {
+          "name": "locked",
+          "line": 886
+        },
+        {
+          "name": "hovering",
+          "line": 892
+        },
+        {
+          "name": "chosen_spot",
+          "line": 898
+        },
+        {
+          "name": "chosen_spot",
+          "line": 900
+        },
+        {
+          "name": "button",
+          "line": 902
+        },
+        {
+          "name": "label",
+          "line": 922
+        },
+        {
+          "name": "stat_tone",
+          "line": 927
+        },
+        {
+          "name": "list_box",
+          "line": 928
+        },
+        {
+          "name": "owned_text",
+          "line": 981
+        },
+        {
+          "name": "editing_field",
+          "line": 982
+        },
+        {
+          "name": "query_of",
+          "line": 983
+        },
+        {
+          "name": "text_box",
+          "line": 984
+        },
+        {
+          "name": "search_box",
+          "line": 1011
+        },
+        {
+          "name": "filter_rows",
+          "line": 1017
+        },
+        {
+          "name": "sort_or_filter",
+          "line": 1028
+        },
+        {
+          "name": "status_pass",
+          "line": 1035
+        },
+        {
+          "name": "cycle_allowed",
+          "line": 1046
+        },
+        {
+          "name": "shown_force",
+          "line": 1051
+        },
+        {
+          "name": "officer_row",
+          "line": 1055
+        },
+        {
+          "name": "force_filter_name",
+          "line": 1062
+        },
+        {
+          "name": "step_force_filter",
+          "line": 1063
+        },
+        {
+          "name": "bases_of",
+          "line": 1070
+        },
+        {
+          "name": "force_row",
+          "line": 1071
+        },
+        {
+          "name": "refresh_counts",
+          "line": 1079
+        },
+        {
+          "name": "num_key",
+          "line": 1089
+        },
+        {
+          "name": "pick",
+          "line": 1093
+        },
+        {
+          "name": "num_box",
+          "line": 1094
+        },
+        {
+          "name": "num_stepper",
+          "line": 1108
+        },
+        {
+          "name": "name_stepper",
+          "line": 1118
+        },
+        {
+          "name": "value_stepper",
+          "line": 1130
+        },
+        {
+          "name": "sub_modes",
+          "line": 1137
+        },
+        {
+          "name": "refresh_area_counts",
+          "line": 1143
+        },
+        {
+          "name": "area_cell_count",
+          "line": 1148
+        },
+        {
+          "name": "area_label",
+          "line": 1149
+        },
+        {
+          "name": "area_home_base",
+          "line": 1153
+        },
+        {
+          "name": "treasure_label",
+          "line": 1154
+        },
+        {
+          "name": "treasure_where",
+          "line": 1158
+        },
+        {
+          "name": "treasure_kind_name",
+          "line": 1166
+        },
+        {
+          "name": "formation_label",
+          "line": 1171
+        },
+        {
+          "name": "policy_named",
+          "line": 1175
+        },
+        {
+          "name": "terrain_box",
+          "line": 1180
+        },
+        {
+          "name": "same_kind",
+          "line": 1192
+        },
+        {
+          "name": "free_trait_id",
+          "line": 1210
+        },
+        {
+          "name": "radius_row",
+          "line": 1215
+        },
+        {
+          "name": "body_natural",
+          "line": 1220
+        },
+        {
+          "name": "body_terrain",
+          "line": 1240
+        },
+        {
+          "name": "base_rows",
+          "line": 1272
+        },
+        {
+          "name": "homes_news",
+          "line": 1282
+        },
+        {
+          "name": "city_made_text",
+          "line": 1286
+        },
+        {
+          "name": "body_place",
+          "line": 1293
+        },
+        {
+          "name": "body_area_units",
+          "line": 1340
+        },
+        {
+          "name": "body_area_bases",
+          "line": 1404
+        },
+        {
+          "name": "body_area",
+          "line": 1425
+        },
+        {
+          "name": "put_refused",
+          "line": 1434
+        },
+        {
+          "name": "put_chosen",
+          "line": 1439
+        },
+        {
+          "name": "base_more",
+          "line": 1441
+        },
+        {
+          "name": "put_as_now",
+          "line": 1442
+        },
+        {
+          "name": "put_as_height",
+          "line": 1447
+        },
+        {
+          "name": "put_as_row",
+          "line": 1448
+        },
+        {
+          "name": "jail_of",
+          "line": 1457
+        },
+        {
+          "name": "from_rows",
+          "line": 1468
+        },
+        {
+          "name": "held_base",
+          "line": 1474
+        },
+        {
+          "name": "body_put_pick",
+          "line": 1480
+        },
+        {
+          "name": "body_base_detail",
+          "line": 1514
+        },
+        {
+          "name": "grouped",
+          "line": 1626
+        },
+        {
+          "name": "body_caps",
+          "line": 1631
+        },
+        {
+          "name": "body_base",
+          "line": 1665
+        },
+        {
+          "name": "stepper",
+          "line": 1696
+        },
+        {
+          "name": "slot",
+          "line": 1719
+        },
+        {
+          "name": "column_heads",
+          "line": 1729
+        },
+        {
+          "name": "sort_people",
+          "line": 1739
+        },
+        {
+          "name": "people_heads",
+          "line": 1747
+        },
+        {
+          "name": "filter_pass",
+          "line": 1766
+        },
+        {
+          "name": "people_filters",
+          "line": 1775
+        },
+        {
+          "name": "body_person_list",
+          "line": 1802
+        },
+        {
+          "name": "rel_box",
+          "line": 1883
+        },
+        {
+          "name": "detail_slots",
+          "line": 1895
+        },
+        {
+          "name": "detail_relations",
+          "line": 1928
+        },
+        {
+          "name": "rank_title",
+          "line": 1963
+        },
+        {
+          "name": "rank_name",
+          "line": 1967
+        },
+        {
+          "name": "detail_status",
+          "line": 1968
+        },
+        {
+          "name": "detail_policy",
+          "line": 2053
+        },
+        {
+          "name": "close_person",
+          "line": 2084
+        },
+        {
+          "name": "body_person_detail",
+          "line": 2085
+        },
+        {
+          "name": "body_create",
+          "line": 2155
+        },
+        {
+          "name": "rgb_text",
+          "line": 2215
+        },
+        {
+          "name": "body_color",
+          "line": 2216
+        },
+        {
+          "name": "corps_title",
+          "line": 2261
+        },
+        {
+          "name": "corps_bases",
+          "line": 2266
+        },
+        {
+          "name": "body_corps",
+          "line": 2271
+        },
+        {
+          "name": "body_force",
+          "line": 2339
+        },
+        {
+          "name": "post_trait_label",
+          "line": 2377
+        },
+        {
+          "name": "body_post_fx",
+          "line": 2383
+        },
+        {
+          "name": "post_fx_pick",
+          "line": 2429
+        },
+        {
+          "name": "step_post_value",
+          "line": 2439
+        },
+        {
+          "name": "body_traits",
+          "line": 2450
+        },
+        {
+          "name": "body_tactics",
+          "line": 2584
+        },
+        {
+          "name": "treasure_trait_label",
+          "line": 2659
+        },
+        {
+          "name": "treasure_trait_pick",
+          "line": 2666
+        },
+        {
+          "name": "body_treasure",
+          "line": 2676
+        },
+        {
+          "name": "body_formation",
+          "line": 2767
+        },
+        {
+          "name": "body_trade",
+          "line": 2794
+        },
+        {
+          "name": "shown_intro",
+          "line": 2819
+        },
+        {
+          "name": "intro_box",
+          "line": 2820
+        },
+        {
+          "name": "face_label",
+          "line": 2835
+        },
+        {
+          "name": "face_now",
+          "line": 2842
+        },
+        {
+          "name": "body_face_pick",
+          "line": 2843
+        },
+        {
+          "name": "body_info",
+          "line": 2860
+        },
+        {
+          "name": "wide_at",
+          "line": 2895
+        },
+        {
+          "name": "geo_need_first",
+          "line": 2899
+        },
+        {
+          "name": "geo_edited",
+          "line": 2903
+        },
+        {
+          "name": "geo_value_face",
+          "line": 2909
+        },
+        {
+          "name": "geo_need_cap",
+          "line": 2916
+        },
+        {
+          "name": "province_line",
+          "line": 2923
+        },
+        {
+          "name": "city_words",
+          "line": 2927
+        },
+        {
+          "name": "body_provinces",
+          "line": 2928
+        },
+        {
+          "name": "body_geo",
+          "line": 3007
+        },
+        {
+          "name": "number_pad",
+          "line": 3082
+        },
+        {
+          "name": "cell_strip",
+          "line": 3097
+        },
+        {
+          "name": "compose",
+          "line": 3104
+        },
+        {
+          "name": "raster_strip",
+          "line": 3208
+        },
+        {
+          "name": "raster",
+          "line": 3225
+        },
+        {
+          "name": "ensure",
+          "line": 3302
+        },
+        {
+          "name": "box",
+          "line": 3315
+        },
+        {
+          "name": "badge_label",
+          "line": 3320
+        },
+        {
+          "name": "raster_badge",
+          "line": 3345
+        },
+        {
+          "name": "set_tab",
+          "line": 3377
+        },
+        {
+          "name": "open_base_detail",
+          "line": 3388
+        },
+        {
+          "name": "open_base_with_people",
+          "line": 3393
+        },
+        {
+          "name": "open_person",
+          "line": 3399
+        },
+        {
+          "name": "exit_or_arm",
+          "line": 3404
+        },
+        {
+          "name": "apply_base_owner",
+          "line": 3414
+        },
+        {
+          "name": "to_prison",
+          "line": 3434
+        },
+        {
+          "name": "move_person",
+          "line": 3440
+        },
+        {
+          "name": "year_fixes",
+          "line": 3450
+        },
+        {
+          "name": "revive_to",
+          "line": 3456
+        },
+        {
+          "name": "put_ops",
+          "line": 3471
+        },
+        {
+          "name": "put_where",
+          "line": 3490
+        },
+        {
+          "name": "put_chosen_officers",
+          "line": 3495
+        },
+        {
+          "name": "set_home",
+          "line": 3527
+        },
+        {
+          "name": "step_base_field",
+          "line": 3533
+        },
+        {
+          "name": "first_of_kind",
+          "line": 3541
+        },
+        {
+          "name": "treasure_pieces",
+          "line": 3545
+        },
+        {
+          "name": "set_treasure_field",
+          "line": 3546
+        },
+        {
+          "name": "step_treasure",
+          "line": 3554
+        },
+        {
+          "name": "rename_treasure",
+          "line": 3565
+        },
+        {
+          "name": "give_treasure",
+          "line": 3572
+        },
+        {
+          "name": "take_treasure",
+          "line": 3578
+        },
+        {
+          "name": "step_formation",
+          "line": 3586
+        },
+        {
+          "name": "step_perk",
+          "line": 3596
+        },
+        {
+          "name": "set_area_field",
+          "line": 3604
+        },
+        {
+          "name": "step_area_field",
+          "line": 3609
+        },
+        {
+          "name": "clamp_add",
+          "line": 3618
+        },
+        {
+          "name": "palette_pieces",
+          "line": 3619
+        },
+        {
+          "name": "set_palette",
+          "line": 3624
+        },
+        {
+          "name": "step_rank",
+          "line": 3629
+        },
+        {
+          "name": "step_color_slot",
+          "line": 3636
+        },
+        {
+          "name": "apply_color",
+          "line": 3643
+        },
+        {
+          "name": "reset_color",
+          "line": 3659
+        },
+        {
+          "name": "step_diplo",
+          "line": 3668
+        },
+        {
+          "name": "step_cap",
+          "line": 3675
+        },
+        {
+          "name": "geo_pieces",
+          "line": 3684
+        },
+        {
+          "name": "geo_look",
+          "line": 3689
+        },
+        {
+          "name": "step_geo",
+          "line": 3699
+        },
+        {
+          "name": "step_policy",
+          "line": 3722
+        },
+        {
+          "name": "area_transfer_from",
+          "line": 3732
+        },
+        {
+          "name": "set_family",
+          "line": 3747
+        },
+        {
+          "name": "set_relation",
+          "line": 3779
+        },
+        {
+          "name": "set_trait_field",
+          "line": 3805
+        },
+        {
+          "name": "step_trait",
+          "line": 3814
+        },
+        {
+          "name": "rename_trait",
+          "line": 3826
+        },
+        {
+          "name": "set_tactic_field",
+          "line": 3832
+        },
+        {
+          "name": "step_tactic",
+          "line": 3840
+        },
+        {
+          "name": "create_force",
+          "line": 3848
+        },
+        {
+          "name": "natural_stamp",
+          "line": 3879
+        },
+        {
+          "name": "reroll",
+          "line": 3890
+        },
+        {
+          "name": "base_cells_step",
+          "line": 3895
+        },
+        {
+          "name": "transfer_from",
+          "line": 3905
+        },
+        {
+          "name": "corps_pick_done",
+          "line": 3916
+        },
+        {
+          "name": "mark_put",
+          "line": 3940
+        },
+        {
+          "name": "row_pressed",
+          "line": 3946
+        },
+        {
+          "name": "LProvincePick:if",
+          "line": 4001
+        },
+        {
+          "name": "LFacePick:if",
+          "line": 4073
+        },
+        {
+          "name": "step_field",
+          "line": 4097
+        },
+        {
+          "name": "clamp_step",
+          "line": 4109
+        },
+        {
+          "name": "step",
+          "line": 4111
+        },
+        {
+          "name": "act",
+          "line": 4154
+        },
+        {
+          "name": "ActAbsorb:if",
+          "line": 4220
+        },
+        {
+          "name": "ActCorps:if",
+          "line": 4221
+        },
+        {
+          "name": "ActDefBack:if",
+          "line": 4243
+        },
+        {
+          "name": "ActAreaBasePick:if",
+          "line": 4248
+        },
+        {
+          "name": "ActPut:if",
+          "line": 4359
+        },
+        {
+          "name": "ActPolicyPick:if",
+          "line": 4363
+        },
+        {
+          "name": "ActTreasureGive:if",
+          "line": 4401
+        },
+        {
+          "name": "ActTreasureTrait:if",
+          "line": 4405
+        },
+        {
+          "name": "ActForceColor:if",
+          "line": 4453
+        },
+        {
+          "name": "ActProvince:if",
+          "line": 4467
+        },
+        {
+          "name": "ActGeoPick:if",
+          "line": 4469
+        },
+        {
+          "name": "ActHome:if",
+          "line": 4487
+        },
+        {
+          "name": "shown_officer",
+          "line": 4491
+        },
+        {
+          "name": "click_tool",
+          "line": 4492
+        },
+        {
+          "name": "ToolBaseDetail:if",
+          "line": 4561
+        },
+        {
+          "name": "stroke_step",
+          "line": 4587
+        },
+        {
+          "name": "own_base_cell",
+          "line": 4601
+        },
+        {
+          "name": "drag_release",
+          "line": 4609
+        },
+        {
+          "name": "map_press",
+          "line": 4637
+        },
+        {
+          "name": "text_limit",
+          "line": 4657
+        },
+        {
+          "name": "trimmed",
+          "line": 4663
+        },
+        {
+          "name": "end_text",
+          "line": 4669
+        },
+        {
+          "name": "start_text",
+          "line": 4728
+        },
+        {
+          "name": "swap_canvas",
+          "line": 4753
+        },
+        {
+          "name": "draw",
+          "line": 4758
+        },
+        {
+          "name": "hide_menu",
+          "line": 4811
+        },
+        {
+          "name": "raster_menu",
+          "line": 4812
+        },
+        {
+          "name": "menu_show_left",
+          "line": 4849
+        },
+        {
+          "name": "open_map_menu",
+          "line": 4860
+        },
+        {
+          "name": "text_changed",
+          "line": 4877
+        },
+        {
+          "name": "text_key",
+          "line": 4878
+        },
+        {
+          "name": "text_char",
+          "line": 4890
+        },
+        {
+          "name": "escape",
+          "line": 4897
+        },
+        {
+          "name": "bar_follow",
+          "line": 4927
+        },
+        {
+          "name": "cycle_status",
+          "line": 4941
+        },
+        {
+          "name": "press",
+          "line": 4962
+        },
+        {
+          "name": "HSwatch:if",
+          "line": 4980
+        },
+        {
+          "name": "HBar:if",
+          "line": 5069
+        },
+        {
+          "name": "HSort:if",
+          "line": 5071
+        },
+        {
+          "name": "drain",
+          "line": 5093
+        },
+        {
+          "name": "EvMapPress:if",
+          "line": 5123
+        },
+        {
+          "name": "EvLeave:if",
+          "line": 5131
+        },
+        {
+          "name": "hide_originals",
+          "line": 5138
+        },
+        {
+          "name": "log_hover",
+          "line": 5161
+        },
+        {
+          "name": "overlay_first",
+          "line": 5174
+        },
+        {
+          "name": "services",
+          "line": 5175
+        },
+        {
+          "name": "frame",
+          "line": 5184
         },
         {
           "name": "frame_seh",
-          "line": 5153
+          "line": 5240
         },
         {
           "name": "restore_seh",
-          "line": 5159
+          "line": 5246
         },
         {
           "name": "frame_guarded",
-          "line": 5171
+          "line": 5258
         }
       ]
     },
@@ -34933,7 +35165,7 @@
     },
     {
       "file": "src/service_contracts.h",
-      "sha256": "c9d4666486fa79e36befb9048067a6c8893bf4c2361c66c1c94214e6fbccf530",
+      "sha256": "6ff05900410421407d9c988c5ea3f5e703b9f8ef0631e2325881916666b310e0",
       "scope": "현재 소스 또는 그 공통 정책/보조부; 연결은 매크로·등록표로 별도 판단",
       "topic": "정책·자료구조·저장 형식·공통 보조 함수",
       "definitions": []

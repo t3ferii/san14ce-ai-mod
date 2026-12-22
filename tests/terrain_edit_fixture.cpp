@@ -55,7 +55,7 @@ struct Mark {unsigned hex,terrain,original;bool local;int offset;};
 static std::vector<Mark> marks;
 static bool resync,install_needed;
 static unsigned boundaries;
-static void mark(unsigned h,unsigned t,unsigned o,bool local=true,int offset=0){marks.push_back({h,t,o,local,offset});}
+static void mark(unsigned h,unsigned t,unsigned o,bool local=true,int offset=0,unsigned flags=0,uint32_t copy=0){(void)flags;(void)copy;marks.push_back({h,t,o,local,offset});}   // te1221: flags (marks_ex), copy (marks_copy)
 // local382: the base-terrain snapshot the renderer's local heights read.
 static bool active(){return true;}
 static unsigned base_pushes;static uint8_t pushed[48400];static bool known;
@@ -68,6 +68,9 @@ static unsigned batches,batch_ends;
 static void begin_batch(){++batches;}
 static void end_batch(){++batch_ends;}
 static unsigned probe_cell(unsigned,int *height){if(height)*height=0;return 0;}
+static float cell_ground(unsigned hex){return static_cast<float>(hex);}   // te1221 round 1: terrain.marks ground
+static float cell_original_ground(unsigned hex){return static_cast<float>(hex)+0.5f;}   // te1221 round 2
+static unsigned retouches;static void retouch(){++retouches;}
 }
 // 2026-11-16: the flood sync (local132) breaks a building through fn(GA(296AA0)); fixtures never stand a building under flood water.
 template<class T> static T fn(unsigned){return nullptr;}

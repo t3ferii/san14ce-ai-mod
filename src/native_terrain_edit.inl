@@ -29,6 +29,8 @@ static uint8_t external_from[HexCount],external_to[HexCount];
 // local382 (user 2026-12-04 「높이를 따로 지정할 수 있게」): the editor's own height for the cell (terrain.marks marks()); an
 // entry with a height stays even when the cell holds its original terrain.
 static int16_t external_offset[HexCount];
+static uint8_t external_flags[HexCount];   // te1221 round 1: the editor's flags (terrain.marks marks_ex, San14MarkFlags); kept like the height
+static uint32_t external_copy[HexCount];   // te1221 round 2: the editor's 원작 지형 붙이기 source (marks_copy; 0 = none, else the source word + 1)
 static std::vector<uint32_t> external_hexes;
 // The editing screen's records (native_terrain_edit_ui.inl); no screen = nothing to forget.
 static void reset_highlight_context() {if(const auto *s=terrain_edit_bridge::screen)s->reset_highlight();}
@@ -76,25 +78,25 @@ static void clear_cost_cache() { COST_SCOPE("terrain_edit:clear_cost_cache");
 #endif
 }
 // local382: local = an edit (the renderer's local height and base terrain); floods and ice keep the median heights (false).
-static void flood_mark(unsigned hex,unsigned terrain,unsigned original,bool local=false,int offset=0) {
+static void flood_mark(unsigned hex,unsigned terrain,unsigned original,bool local=false,int offset=0,unsigned flags=0,uint32_t copy=0) {
 #ifdef SAN14_TERRAIN_RENDER_INCLUDED
-    terrain_render::mark(hex,terrain,original,local,offset);
+    terrain_render::mark(hex,terrain,original,local,offset,flags,copy);
 #ifdef SAN14_TERRAIN_FOAM_INCLUDED
     terrain_foam::mark(hex,terrain,original);
 #endif
 #else
-    (void)hex;(void)terrain;(void)original;(void)local;(void)offset;
+    (void)hex;(void)terrain;(void)original;(void)local;(void)offset;(void)flags;(void)copy;
 #endif
 }
 static void external_drop(size_t i) {
-    const uint32_t hex=external_hexes[i];external_from[hex]=external_to[hex]=0;external_offset[hex]=0;
+    const uint32_t hex=external_hexes[i];external_from[hex]=external_to[hex]=0;external_offset[hex]=0;external_flags[hex]=0;external_copy[hex]=0;
     external_hexes[i]=external_hexes.back();external_hexes.pop_back();
 }
 static unsigned external_reconcile() {   // a tile that no longer holds the editor's value: draw what it holds, forget the entry
     unsigned dropped=0;
     for(size_t i=external_hexes.size();i-->0;) {
         const uint32_t hex=external_hexes[i];uint8_t *value=tile_value(hex);
-        if(value && *value==external_to[hex])continue;
+        if(value && (*value==external_to[hex] || (external_flags[hex]&San14MarkLook)))continue;   // te1221 round 2: 판정만 / 그림만 draw another terrain on purpose
         if(value)flood_mark(hex,*value,external_from[hex],true);
         external_drop(i);++dropped;
     }
@@ -102,7 +104,7 @@ static unsigned external_reconcile() {   // a tile that no longer holds the edit
 }
 static void external_clear(bool draw_original) {
     if(draw_original)for(uint32_t hex:external_hexes)flood_mark(hex,external_from[hex],external_from[hex],true);
-    for(uint32_t hex:external_hexes) {external_from[hex]=external_to[hex]=0;external_offset[hex]=0;}
+    for(uint32_t hex:external_hexes) {external_from[hex]=external_to[hex]=0;external_offset[hex]=0;external_flags[hex]=0;external_copy[hex]=0;}
     external_hexes.clear();
 }
 // local382: every cell's original terrain for the renderer's local heights - the tile value; under flood water the terrain before it;
@@ -134,7 +136,7 @@ static void sync_render() {
         terrain_foam::mark(c.hex,c.next,c.original);
 #endif
     }
-    if(resync)for(uint32_t hex:external_hexes)flood_mark(hex,external_to[hex],external_from[hex],true,external_offset[hex]);   // v4 scenario editor cells
+    if(resync)for(uint32_t hex:external_hexes)flood_mark(hex,external_to[hex],external_from[hex],true,external_offset[hex],external_flags[hex],external_copy[hex]);   // v4 scenario editor cells
     // Flooded cells are re-marked for the renderer and the foam alike (the foam was missing here before 2026-11-16).
     if(resync && flood_count)for(unsigned hex=0;hex<HexCount;++hex)if(flood_from[hex]) {
         terrain_render::mark(hex,flood_to[hex],flood_from[hex],false);
@@ -195,15 +197,16 @@ static unsigned external_base(unsigned hex,unsigned original) {   // the drawn o
     if(!external_to[hex])for(unsigned i=0;i<changes.size();++i)if(changes[i].hex==hex) {base=changes[i].original;break;}
     return base;
 }
-static void external_put(unsigned hex,unsigned next,unsigned base,int offset) {   // after check_world
+static void external_put(unsigned hex,unsigned next,unsigned base,int offset,unsigned flags=0,uint32_t copy=0) {   // after check_world
     if(flood_from[hex])return;   // under flood water: the flood draws the cell
-    if(next==base && !offset) {
+    if(next==base && !offset && !flags && !copy) {
         for(size_t i=0;i<external_hexes.size();++i)if(external_hexes[i]==hex) {external_drop(i);break;}
     } else {
         if(!external_to[hex])external_hexes.push_back(hex);
         external_from[hex]=static_cast<uint8_t>(base);external_to[hex]=static_cast<uint8_t>(next);external_offset[hex]=static_cast<int16_t>(offset);
+        external_flags[hex]=static_cast<uint8_t>(flags);external_copy[hex]=copy;
     }
-    flood_mark(hex,next,base,true,offset);
+    flood_mark(hex,next,base,true,offset,flags,copy);
 #ifndef NO_RUNTIME_LOG
     static unsigned logged;
     if(logged<12) {++logged;log_event("terrain_edit_external",hex,next|(base<<8),static_cast<unsigned>(external_hexes.size()));}
@@ -219,7 +222,7 @@ static int external_offset_clamp(int offset) {return offset<-3000?-3000:offset>3
 // local385: the editor's marks of one flush (a whole scenario at a load, or a brush step): the originals first, one world check, then one
 // renderer batch - the local heights and the CPU pixels are worked out once at its end (terrain_render end_batch).
 using ExternalMark=San14TerrainMark;   // 2026-12-12: the record lives in service_contracts.h (was written twice, unversioned)
-[[maybe_unused]] static void external_marks(const ExternalMark *marks,unsigned count) {   // used by the SPLIT_BASE exports only
+[[maybe_unused]] static void external_marks(const ExternalMark *marks,unsigned count,const uint8_t *flags=nullptr,const uint32_t *source=nullptr) {   // used by the SPLIT_BASE exports only
     if(!marks || !count || !engine_on())return;
     std::vector<unsigned> bases(count,0);
     for(unsigned i=0;i<count;++i) {
@@ -230,7 +233,8 @@ using ExternalMark=San14TerrainMark;   // 2026-12-12: the record lives in servic
 #ifdef SAN14_TERRAIN_RENDER_INCLUDED
     terrain_render::begin_batch();
 #endif
-    for(unsigned i=0;i<count;++i)if(bases[i])external_put(marks[i].hex,marks[i].next,bases[i],external_offset_clamp(marks[i].height));
+    for(unsigned i=0;i<count;++i)if(bases[i])external_put(marks[i].hex,marks[i].next,bases[i],external_offset_clamp(marks[i].height),flags?flags[i]:0u,
+        source && (source[i]&0xFFFFu)<HexCount?source[i]+1u:0u);   // te1221 round 2: stored + 1 (0 none); the low 16 bits never reach 0xFFFF here
 #ifdef SAN14_TERRAIN_RENDER_INCLUDED
     terrain_render::end_batch();
 #endif
@@ -485,7 +489,7 @@ static const terrain_edit_bridge::Engine screen_engine={sizeof(terrain_edit_brid
 // with the editor's own height for the cell (heightmap units, -3000..3000; 0 = the height the edit gets by itself). sync (2026-12-04
 // standalone editor): the world check without the real-estate feature's hooks; new_world != 0 after the editor's new game / load hook.
 // No C++ exception may cross into another DLL (each has its own CRT): every contract entry catches here (external_marks allocates,
-// std::vector) and logs which call failed (terrain_edit_marks_failed: a = count, b = 0 marks / 1 mark / 2 sync).
+// std::vector) and logs which call failed (terrain_edit_marks_failed: a = count, b = 0 marks / 1 mark / 2 sync / 3 marks_ex).
 namespace terrain_edit_service {
 static void failed([[maybe_unused]] unsigned count,[[maybe_unused]] unsigned which) {
 #ifndef NO_RUNTIME_LOG
@@ -501,7 +505,32 @@ static void __cdecl marks(const San14TerrainMark *m,unsigned count) {
 static void __cdecl sync(unsigned new_world) {
     try {terrain_edit::editor_sync(new_world!=0);} catch(...) {failed(0,2);}
 }
-static const San14TerrainMarksV2 table={sizeof(San14TerrainMarksV2),&mark,&marks,&sync};
+static void __cdecl marks_ex(const San14TerrainMark *m,const uint8_t *flags,unsigned count) {   // te1221 round 1 (failed which 3)
+    try {terrain_edit::external_marks(m,count,flags);} catch(...) {failed(count,3);}
+}
+static float __cdecl ground(unsigned hex) {   // te1221 round 1: the editor's height brushes (평평하게, 부드럽게, 수위 맞추기)
+#ifdef SAN14_TERRAIN_RENDER_INCLUDED
+    try {return terrain_render::cell_ground(hex);} catch(...) {return -1.0e30f;}
+#else
+    (void)hex;return -1.0e30f;
+#endif
+}
+static void __cdecl marks_copy(const San14TerrainMark *m,const uint8_t *flags,const uint32_t *source,unsigned count) {   // te1221 round 2 (failed which 4)
+    try {terrain_edit::external_marks(m,count,flags,source);} catch(...) {failed(count,4);}
+}
+static void __cdecl retouch() {   // te1221 round 2 지도 전체 다시 다듬기 (failed which 5)
+#ifdef SAN14_TERRAIN_RENDER_INCLUDED
+    try {terrain_render::retouch();} catch(...) {failed(0,5);}
+#endif
+}
+static float __cdecl original_ground(unsigned hex) {   // te1221 round 2 원작 지형 붙이기: the level of the source
+#ifdef SAN14_TERRAIN_RENDER_INCLUDED
+    try {return terrain_render::cell_original_ground(hex);} catch(...) {return -1.0e30f;}
+#else
+    (void)hex;return -1.0e30f;
+#endif
+}
+static const San14TerrainMarksV2Copy table={sizeof(San14TerrainMarksV2Copy),&mark,&marks,&sync,&marks_ex,&ground,&marks_copy,&retouch,&original_ground};   // te1221: the longer table
 // overlay.first v1 (refactor stage 4.7): subscribe the unified overlay (terrain renderer, sprites, advisor) to Layout before the editor
 // subscribes its panel, so the panel draws last (Layout keeps subscription order). install() runs once; later calls do nothing.
 static void __cdecl overlay_install() {
