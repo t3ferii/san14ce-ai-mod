@@ -10,7 +10,7 @@
 
 ## 설치
 
-1. [최신판](https://github.com/t3ferii/san14ce-ai-mod/releases/latest)의 Assets에서 **`SAN14_AI_v19.3_integrated.zip`** 하나만 받으세요. Source code는 개발자용이라 받지 않으셔도 됩니다.
+1. [최신판](https://github.com/t3ferii/san14ce-ai-mod/releases/latest)의 Assets에서 **`SAN14_AI_v20_integrated.zip`** 하나만 받으세요. Source code는 개발자용이라 받지 않으셔도 됩니다.
 2. 게임을 끄고 ZIP 압축을 모두 푸세요.
 3. `AI모드_설치관리자.exe`를 열고 기능을 고른 뒤 **설치 / 적용**을 누르세요.
 
@@ -40,7 +40,7 @@
 
 **내가 만든 삼국지를, 친구와 함께.**
 
-게임 지도 위에서 땅, 성, 무장, 세력을 바로 고칩니다. 거북선도 띄웁니다.
+게임 지도 위에서 땅, 성, 무장, 세력을 바로 고칩니다. 진형을 직접 설계하고, 거북선과 개마무사도 내보냅니다.
 
 ![성을 눌러 병사와 무장을 고치는 편집 화면](https://raw.githubusercontent.com/t3ferii/san14ce-ai-mod/main/readme_screenshot/%ED%8E%B8%EC%A7%91%EA%B8%B0_%EC%84%B1%EA%B3%BC%EB%AC%B4%EC%9E%A5.jpg)
 
