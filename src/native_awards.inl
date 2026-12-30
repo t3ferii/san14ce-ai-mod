@@ -30,6 +30,7 @@ using PostSelect=int(__fastcall *)(Obj,Obj,Obj);
 using PostPicker=Obj(__fastcall *)(Obj);
 static PostPicker original_post_picker;
 static PostPeople original_post_people;
+using PostPlan=void(__fastcall *)(Obj,Obj,Obj);
 static PostSelect original_post_select;
 static AwardIterator original_award_iterator;
 static AwardIterator original_award_view;
@@ -88,6 +89,11 @@ static bool award_active(Obj p) { COST_SCOPE("awards:award_active");
     return award_deployed(p) || fn<int(__fastcall *)(Obj,int)>(GA(GA_234AB0))(p,0)!=0 ||
         fn<int(__fastcall *)(Obj)>(GA(GA_233BE0))(p)!=0 || (word(p,0x15E)&0x4000)!=0;
 }
+// Officers the original keeps out of posts and treasures for who they are, not for where they are: hired officers (고용 무장,
+// +0x15E bit 14) and the special ids (234AB0). 1EEEF0 (posts), 72F6C0 (the player's post window) and 6D9DB0 (treasures) all skip
+// them; the lists we widen for officers in the field must not bring them back (report1224-1, 2026-12-24).
+static bool award_hired(Obj p) {return (word(p,0x15E)&0x4000)!=0;}
+static bool award_never_listed(Obj p) {return award_hired(p) || fn<int(__fastcall *)(Obj,int)>(GA(GA_234AB0))(p,0)!=0;}
 #ifndef NO_RUNTIME_LOG
 // Diagnostic: which term made an officer active (1 army, 2 special id, 4 away, 8 bit 14) and the two duty
 // markers that no longer count (16 = +0x15E bit 0, 32 = region duty +0x1E8).
@@ -377,6 +383,7 @@ static unsigned __fastcall award_recipients(Obj district,GameList *out) { COST_S
     AwardMembers members(*out);   // local315 (O07)
     for(unsigned id=1;id<=6000;++id) {
         Obj p=table(0x158,id,6000);if(!award_serving(p,district[0x10]) || p[0x161]>=2)continue;
+        if(award_never_listed(p))continue;
         if(award_selected_item && !award_ui_allowed(p,award_selected_item))continue;
         if(!members.contains(*out,p))members.add(*out,p);
     }
@@ -1115,7 +1122,7 @@ static void __fastcall award_post_people(Obj force,GameList *out) { COST_SCOPE("
     if(!forceid)return;
     AwardMembers members(*out);   // local315 (O07)
     for(unsigned id=1;id<=6000;++id) {
-        Obj p=table(0x158,id,6000);if(!award_serving(p,forceid) || p[0xE6]==1 || p[0xE6]==6 || p[0x1BC]==1)continue;
+        Obj p=table(0x158,id,6000);if(!award_serving(p,forceid) || p[0xE6]==1 || p[0xE6]==6 || p[0x1BC]==1 || award_never_listed(p))continue;
         if(!members.contains(*out,p))members.add(*out,p);
     }
 }
@@ -1208,8 +1215,27 @@ static void award_guard_posts(Obj map) { COST_SCOPE("awards:award_guard_posts");
 #endif
     }
 }
+// Posts that hired officers of a computer force got before report1224-1: the original never lists them (1EEEF0) and never gives a held
+// post away (1EFAE0), so such a post would stay with them. They are planned to post 73 (none) the way 1EE5A0 plans it, 1F5720(map,
+// officer, post 73), and 1F2B10 writes it; the free post goes to a regular officer at the next batch. One in the field keeps his until he is back.
+// After award_guard_posts: that guard counts a hired officer as busy.
+static void award_release_hired_posts(Obj map) { COST_SCOPE("awards:award_release_hired_posts");
+    Obj head=pointer(map,8);if(!head)return;
+    unsigned count=0;std::vector<Obj> nodes;award_collect_post_tree(pointer(head,8),head,count,nodes);
+    if(nodes.empty())return;
+    const unsigned force=award_force_id(pointer(nodes[0],0x20));Obj f=table(0xDF30,force,51),none=table(0x784F8,73,255);
+    if(!force || force>51 || !valid(f) || injury_player_force(f) || !valid(none))return;
+    static const unsigned char plan_bytes[]={0x48,0x89,0x74,0x24,0x18};
+    if(ga::mcmp(image,GA_1F5720,0,plan_bytes,sizeof(plan_bytes)))return;
+    for(unsigned id=1;id<=6000;++id) {
+        Obj p=table(0x158,id,6000);
+        if(!award_serving(p,force) || !award_hired(p) || p[0xE7]==73 || award_deployed(p))continue;
+        log_event("hired_post_released",word(p,0x10),p[0xE7],force);
+        fn<PostPlan>(GA(GA_1F5720))(map,p,none);
+    }
+}
 static void __fastcall award_post_batch(Obj map) { COST_SCOPE("award_post_batch");
-    if(enabled && map)award_guard_posts(map);
+    if(enabled && map) {award_guard_posts(map);award_release_hired_posts(map);}
     original_post_batch(map);
 }
 static uint64_t __fastcall award_native_ai_command(Obj node,Obj context,Obj subject) { COST_SCOPE("award_native_ai_command");
@@ -1340,7 +1366,7 @@ static void award_ai_city(Obj city) {
         if(award_stored(item) && (item[0x4F]&1) && award_force_id(table(0x158,word(item,0x4A),6000))==force) {any_stored=true;break;}
     if(!any_stored) {award_ai_days[force]=day;return;}
     std::vector<Obj> serving;
-    for(unsigned id=1;id<=6000;++id) {Obj p=table(0x158,id,6000);if(award_serving(p,force))serving.push_back(p);}
+    for(unsigned id=1;id<=6000;++id) {Obj p=table(0x158,id,6000);if(award_serving(p,force) && !award_never_listed(p))serving.push_back(p);}
     for(unsigned slot=0;slot<6;++slot) {
         unsigned ability=slot<4?slot:0;
         struct Ranked {int score;unsigned id;Obj p;};

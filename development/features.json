@@ -28,7 +28,7 @@
         {"ps1": "tools/cpu_trace.ps1", "args": ["-ValidateOnly"]},
         {"ps1": "tests/cpu_trace_fixture.ps1", "args": []},
         {"py": "tools/cpu_scope_report.py", "args": ["--help"]},
-        {"py": "tests/test_cpu_scope_report.py", "args": []},
+        {"py": "tests/test_cpu_scope_report.py", "args": []}, {"py": "tests/game_check_test.py", "args": []},
         {"py": "tools/log_summary.py", "args": ["--selftest"]}
       ],
       "parallel_safe": false
@@ -37,19 +37,21 @@
       "est_s": 15,
       "cache": true,
       "steps": [
-        {"ps1": "tests/terrain_call_profile_build.ps1", "args": []}
+        {"ps1": "tests/terrain_call_profile_build.ps1", "args": [], "retry_alone": true}
       ],
-      "parallel_safe": false
+      "parallel_safe": true
     },
     "scenario-editor": {
       "est_s": 30,
       "cache": true,
       "steps": [
-        {"ps1": "tests/scenario_editor_build.ps1", "args": []},
-        {"ps1": "tests/scenario_editor_panel_harness.ps1", "args": []},
-        {"ps1": "tests/scenario_editor_panel_harness.ps1", "args": ["-Public"]},
-        {"ps1": "tools/build_base_ext_fixture.ps1", "args": []},
-        {"py": "tools/area_ext_scenario.py", "args": ["--selftest"]}
+        {"ps1": "tests/scenario_editor_build.ps1", "args": [], "slots": 2, "needs": [], "est_s": 210},
+        {"id": "panel-build", "ps1": "tests/scenario_editor_panel_harness.ps1", "args": ["-BuildOnly"], "needs": [], "lock": "panel-build", "prio": 1, "est_s": 70},
+        {"id": "panel", "ps1": "tests/scenario_editor_panel_harness.ps1", "args": ["-Part", "{name}"], "each": "tests/scenario_editor_panel_parts.json", "needs": ["panel-build"], "est_s": 60},
+        {"id": "public-build", "ps1": "tests/scenario_editor_panel_harness.ps1", "args": ["-Public", "-BuildOnly"], "needs": [], "prio": 1, "est_s": 70},
+        {"id": "public", "ps1": "tests/scenario_editor_panel_harness.ps1", "args": ["-Public", "-Part", "{name}"], "each": "tests/scenario_editor_panel_parts.json", "needs": ["public-build"], "est_s": 60},
+        {"ps1": "tools/build_base_ext_fixture.ps1", "args": [], "needs": []},
+        {"py": "tools/area_ext_scenario.py", "args": ["--selftest"], "needs": []}
       ],
       "parallel_safe": true
     },
@@ -57,49 +59,58 @@
       "est_s": 30,
       "cache": true,
       "steps": [
-        {"ps1": "tests/build_terrain_edit_fixture.ps1", "args": []}
+        {"ps1": "tests/build_terrain_edit_fixture.ps1", "args": [], "retry_alone": true}
       ],
-      "parallel_safe": false
+      "parallel_safe": true
     },
     "terrain-edit-ui": {
       "est_s": 20,
       "cache": true,
       "steps": [
-        {"ps1": "tests/terrain_edit_build.ps1", "args": []}
+        {"ps1": "tests/terrain_edit_build.ps1", "args": [], "retry_alone": true}
       ],
-      "parallel_safe": false
+      "parallel_safe": true
     },
     "terrain-render": {
       "est_s": 40,
       "cache": true,
       "steps": [
-        {"ps1": "tests/terrain_render_build.ps1", "args": []}
+        {"ps1": "tests/terrain_shape_build.ps1", "args": [], "retry_alone": true},
+        {"ps1": "tests/terrain_render_build.ps1", "args": [], "retry_alone": true}
       ],
-      "parallel_safe": false
+      "parallel_safe": true
     },
     "terrain-trees": {
       "est_s": 15,
       "cache": true,
       "steps": [
-        {"ps1": "tests/terrain_trees_build.ps1", "args": []}
+        {"ps1": "tests/terrain_trees_build.ps1", "args": [], "retry_alone": true}
       ],
-      "parallel_safe": false
+      "parallel_safe": true
     },
     "water-diag": {
       "est_s": 15,
       "cache": true,
       "steps": [
-        {"ps1": "tests/water_diag_build.ps1", "args": []}
+        {"ps1": "tests/water_diag_build.ps1", "args": [], "retry_alone": true}
       ],
-      "parallel_safe": false
+      "parallel_safe": true
     },
     "terrain-foam": {
       "est_s": 15,
       "cache": true,
       "steps": [
-        {"ps1": "tests/terrain_foam_build.ps1", "args": []}
+        {"ps1": "tests/terrain_foam_build.ps1", "args": [], "retry_alone": true}
       ],
-      "parallel_safe": false
+      "parallel_safe": true
+    },
+    "terrain-rocks": {
+      "est_s": 10,
+      "cache": true,
+      "steps": [
+        {"ps1": "tests/terrain_rocks_build.ps1", "args": [], "retry_alone": true}
+      ],
+      "parallel_safe": true
     },
     "native-panels": {
       "est_s": 5,
@@ -108,41 +119,41 @@
         {
           "py": "tools/build_native_panels.py",
           "args": []
-        }
+        , "retry_alone": true}
       ],
-      "parallel_safe": false
+      "parallel_safe": true
     },
     "terrain-diag": {
       "est_s": 5,
       "cache": true,
       "steps": [
-        {"py": "tests/verify_terrain_diag.py", "args": []}
+        {"py": "tests/verify_terrain_diag.py", "args": [], "retry_alone": true}
       ],
-      "parallel_safe": false
+      "parallel_safe": true
     },
     "advisor-briefing": {
       "est_s": 25,
       "cache": true,
       "steps": [
-        {"ps1": "tools/build_advisor_briefing_fixture.ps1", "args": []}
+        {"ps1": "tools/build_advisor_briefing_fixture.ps1", "args": [], "retry_alone": true}
       ],
-      "parallel_safe": false
+      "parallel_safe": true
     },
     "shared-overlay": {
       "est_s": 20,
       "cache": true,
       "steps": [
-        {"ps1": "tools/build_shared_overlay_fixture.ps1", "args": []}
+        {"ps1": "tools/build_shared_overlay_fixture.ps1", "args": [], "retry_alone": true}
       ],
-      "parallel_safe": false
+      "parallel_safe": true
     },
     "diplomacy-intel": {
       "est_s": 15,
       "cache": true,
       "steps": [
-        {"ps1": "tools/build_diplomacy_intel_fixture.ps1", "args": []}
+        {"ps1": "tools/build_diplomacy_intel_fixture.ps1", "args": [], "retry_alone": true}
       ],
-      "parallel_safe": false
+      "parallel_safe": true
     },
     "auto-commands": {
       "est_s": 10,
@@ -156,33 +167,33 @@
       "est_s": 15,
       "cache": true,
       "steps": [
-        {"ps1": "tools/build_path_fast_fixture.ps1", "args": []}
+        {"ps1": "tools/build_path_fast_fixture.ps1", "args": [], "retry_alone": true}
       ],
-      "parallel_safe": false
+      "parallel_safe": true
     },
     "path-count": {
       "est_s": 15,
       "cache": true,
       "steps": [
-        {"ps1": "tools/build_path_count_fixture.ps1", "args": []}
+        {"ps1": "tools/build_path_count_fixture.ps1", "args": [], "retry_alone": true}
       ],
-      "parallel_safe": false
+      "parallel_safe": true
     },
     "area-index": {
       "est_s": 15,
       "cache": true,
       "steps": [
-        {"ps1": "tools/build_area_index_fixture.ps1", "args": []}
+        {"ps1": "tools/build_area_index_fixture.ps1", "args": [], "retry_alone": true}
       ],
-      "parallel_safe": false
+      "parallel_safe": true
     },
     "damage-preview": {
       "est_s": 20,
       "cache": true,
       "steps": [
-        {"ps1": "tools/build_damage_preview_fixture.ps1", "args": []}
+        {"ps1": "tools/build_damage_preview_fixture.ps1", "args": [], "retry_alone": true}
       ],
-      "parallel_safe": false
+      "parallel_safe": true
     },
     "native": {
       "est_s": 60,
@@ -198,9 +209,17 @@
       "cache": true,
       "subsumes": ["layout-registry"],
       "steps": [
-        {"id": "c_base", "needs": [], "cwd": "build/development/loader_split", "cl": {"flags": "split", "defs": ["/DSPLIT_MODULE_FIXTURE", "/DSPLIT_BASE", "/DSAN14_MULTI_TU"], "inc": ["."], "src": ["src/native_adapter.cpp", "src/tu_convenience_terrain.cpp", "src/tu_convenience_ui.cpp"], "out": "SplitBaseFixture.dll", "dll": true, "link": ["kernel32.lib", "user32.lib", "gdi32.lib", "bcrypt.lib", "dxguid.lib"]}, "prio": 10},
+        {"id": "c_base", "needs": [], "cwd": "build/development/loader_split", "cl": {"flags": "split", "defs": ["/MP3", "/DSPLIT_MODULE_FIXTURE", "/DSPLIT_BASE", "/DSAN14_MULTI_TU"], "inc": ["."], "src": ["src/native_adapter.cpp", "src/tu_convenience_terrain.cpp", "src/tu_convenience_ui.cpp"], "out": "SplitBaseFixture.dll", "dll": true, "link": ["kernel32.lib", "user32.lib", "gdi32.lib", "bcrypt.lib", "dxguid.lib"]}, "prio": 10},
         {"id": "c_combat", "needs": [], "cwd": "build/development/loader_split", "cl": {"flags": "split", "defs": ["/DSPLIT_MODULE_FIXTURE", "/DSPLIT_COMBAT", "/DSAN14_MULTI_TU"], "src": ["src/native_adapter.cpp"], "out": "SplitCombatFixture.dll", "dll": true, "link": ["kernel32.lib", "user32.lib"]}, "prio": 10},
         {"id": "c_fixture", "needs": [], "cwd": "build/development/loader_split", "cl": {"flags": "split", "defs": ["/DSPLIT_MODULE_FIXTURE"], "src": ["tests/split_module_fixture.cpp"], "out": "split_module_fixture.exe", "link": ["kernel32.lib", "user32.lib"]}, "prio": 10},
+        {"id": "c_layout_rollback", "needs": [], "cwd": "build/development/loader_split", "cl": {"flags": ["/nologo", "/W4", "/WX", "/utf-8", "/O2", "/MT", "/std:c++17", "/EHsc"], "src": ["tests/layout_rollback_fixture.cpp"], "out": "layout_rollback_fixture.exe", "link": ["kernel32.lib"]}, "prio": 0},
+        {"id": "r_layout_rollback", "needs": ["c_layout_rollback"], "cwd": "build/development/loader_split", "exe": "build/development/loader_split/layout_rollback_fixture.exe", "args": [], "prio": 0},
+        {"id": "c_route_display_rules", "needs": [], "cwd": "build/development/loader_split", "cl": {"flags": ["/nologo", "/W4", "/WX", "/utf-8", "/O2", "/MT", "/std:c++17", "/EHsc"], "src": ["tests/route_display_rules_fixture.cpp"], "out": "route_display_rules_fixture.exe", "link": ["kernel32.lib"]}, "prio": 0},
+        {"id": "r_route_display_rules", "needs": ["c_route_display_rules"], "cwd": "build/development/loader_split", "exe": "build/development/loader_split/route_display_rules_fixture.exe", "args": [], "prio": 0},
+        {"id": "c_ambush_link", "needs": [], "cwd": "build/development/loader_split", "cl": {"flags": ["/nologo", "/W4", "/WX", "/utf-8", "/O2", "/MT", "/std:c++17", "/EHsc"], "src": ["tests/ambush_link_fixture.cpp"], "out": "ambush_link_fixture.exe", "link": ["kernel32.lib"]}, "prio": 0},
+        {"id": "r_ambush_link", "needs": ["c_ambush_link"], "cwd": "build/development/loader_split", "exe": "build/development/loader_split/ambush_link_fixture.exe", "args": [], "prio": 0},
+        {"id": "c_terrain_split", "needs": [], "cwd": "build/development/terrain_edit_split", "cl": {"flags": "split", "defs": ["/DSPLIT_MODULE_FIXTURE"], "src": ["tests/terrain_edit_split_fixture.cpp"], "out": "terrain_edit_split_fixture.exe", "link": ["kernel32.lib", "user32.lib", "gdi32.lib", "bcrypt.lib", "dxguid.lib"]}, "prio": 10},
+        {"id": "r_terrain_split", "needs": ["c_terrain_split"], "cwd": "build/development/terrain_edit_split", "exe": "build/development/terrain_edit_split/terrain_edit_split_fixture.exe", "args": [], "prio": 5},
         {"id": "c_layout_fixture", "needs": [], "cwd": "build/development/loader_split", "cl": {"flags": ["/nologo", "/W4", "/WX", "/wd4505", "/utf-8", "/O2", "/MT", "/std:c++17", "/EHsc"], "src": ["tests/layout_fixture.cpp"], "out": "layout_fixture.exe", "link": ["kernel32.lib", "user32.lib"]}, "prio": 0},
         {"id": "c_layout_p3_fixture", "needs": [], "cwd": "build/development/loader_split", "cl": {"flags": ["/nologo", "/W4", "/WX", "/wd4505", "/utf-8", "/O2", "/MT", "/std:c++17", "/EHsc"], "src": ["tests/layout_p3_fixture.cpp"], "out": "layout_p3_fixture.exe", "link": ["kernel32.lib", "user32.lib"]}, "prio": 0},
         {"id": "c_layout_p4_fixture", "needs": [], "cwd": "build/development/loader_split", "cl": {"flags": ["/nologo", "/W4", "/WX", "/wd4505", "/utf-8", "/O2", "/MT", "/std:c++17", "/EHsc"], "src": ["tests/layout_p4_fixture.cpp"], "out": "layout_p4_fixture.exe", "link": ["kernel32.lib", "user32.lib"]}, "prio": 0},
@@ -249,6 +268,49 @@
         {"id": "r_combat-alone", "needs": ["c_base", "c_combat", "c_fixture"], "cwd": "build/development/loader_split", "exe": "build/development/loader_split/split_module_fixture.exe", "args": ["@split_image", "--combat-alone"], "prio": 5},
         {"id": "r_base-alone", "needs": ["c_base", "c_combat", "c_fixture"], "cwd": "build/development/loader_split", "exe": "build/development/loader_split/split_module_fixture.exe", "args": ["@split_image", "--base-alone"], "prio": 5},
         {"id": "r_opt-expert", "needs": ["c_base", "c_combat", "c_fixture"], "cwd": "build/development/loader_split", "exe": "build/development/loader_split/split_module_fixture.exe", "args": ["@split_image", "--opt-expert"], "prio": 5},
+        {"id": "r_core-0", "needs": ["c_base", "c_combat", "c_fixture"], "cwd": "build/development/loader_split", "exe": "build/development/loader_split/split_module_fixture.exe", "args": ["@split_image", "--core-0"], "prio": 5},
+        {"id": "r_core-1", "needs": ["c_base", "c_combat", "c_fixture"], "cwd": "build/development/loader_split", "exe": "build/development/loader_split/split_module_fixture.exe", "args": ["@split_image", "--core-1"], "prio": 5},
+        {"id": "r_core-2", "needs": ["c_base", "c_combat", "c_fixture"], "cwd": "build/development/loader_split", "exe": "build/development/loader_split/split_module_fixture.exe", "args": ["@split_image", "--core-2"], "prio": 5},
+        {"id": "r_core-3", "needs": ["c_base", "c_combat", "c_fixture"], "cwd": "build/development/loader_split", "exe": "build/development/loader_split/split_module_fixture.exe", "args": ["@split_image", "--core-3"], "prio": 5},
+        {"id": "r_core-4", "needs": ["c_base", "c_combat", "c_fixture"], "cwd": "build/development/loader_split", "exe": "build/development/loader_split/split_module_fixture.exe", "args": ["@split_image", "--core-4"], "prio": 5},
+        {"id": "r_core-5", "needs": ["c_base", "c_combat", "c_fixture"], "cwd": "build/development/loader_split", "exe": "build/development/loader_split/split_module_fixture.exe", "args": ["@split_image", "--core-5"], "prio": 5},
+        {"id": "r_node-person", "needs": ["c_base", "c_combat", "c_fixture"], "cwd": "build/development/loader_split", "exe": "build/development/loader_split/split_module_fixture.exe", "args": ["@split_image", "--node-person"], "prio": 5},
+        {"id": "r_node-person-g", "needs": ["c_base", "c_combat", "c_fixture"], "cwd": "build/development/loader_split", "exe": "build/development/loader_split/split_module_fixture.exe", "args": ["@split_image", "--node-person-g"], "prio": 5},
+        {"id": "r_node-foothold", "needs": ["c_base", "c_combat", "c_fixture"], "cwd": "build/development/loader_split", "exe": "build/development/loader_split/split_module_fixture.exe", "args": ["@split_image", "--node-foothold"], "prio": 5},
+        {"id": "r_node-foothold-g", "needs": ["c_base", "c_combat", "c_fixture"], "cwd": "build/development/loader_split", "exe": "build/development/loader_split/split_module_fixture.exe", "args": ["@split_image", "--node-foothold-g"], "prio": 5},
+        {"id": "r_node-minus", "needs": ["c_base", "c_combat", "c_fixture"], "cwd": "build/development/loader_split", "exe": "build/development/loader_split/split_module_fixture.exe", "args": ["@split_image", "--node-minus"], "prio": 5},
+        {"id": "r_node-minus-g", "needs": ["c_base", "c_combat", "c_fixture"], "cwd": "build/development/loader_split", "exe": "build/development/loader_split/split_module_fixture.exe", "args": ["@split_image", "--node-minus-g"], "prio": 5},
+        {"id": "r_node-threshold", "needs": ["c_base", "c_combat", "c_fixture"], "cwd": "build/development/loader_split", "exe": "build/development/loader_split/split_module_fixture.exe", "args": ["@split_image", "--node-threshold"], "prio": 5},
+        {"id": "r_node-threshold-g", "needs": ["c_base", "c_combat", "c_fixture"], "cwd": "build/development/loader_split", "exe": "build/development/loader_split/split_module_fixture.exe", "args": ["@split_image", "--node-threshold-g"], "prio": 5},
+        {"id": "r_node-hire", "needs": ["c_base", "c_combat", "c_fixture"], "cwd": "build/development/loader_split", "exe": "build/development/loader_split/split_module_fixture.exe", "args": ["@split_image", "--node-hire"], "prio": 5},
+        {"id": "r_node-hire-g", "needs": ["c_base", "c_combat", "c_fixture"], "cwd": "build/development/loader_split", "exe": "build/development/loader_split/split_module_fixture.exe", "args": ["@split_image", "--node-hire-g"], "prio": 5},
+        {"id": "r_node-trade", "needs": ["c_base", "c_combat", "c_fixture"], "cwd": "build/development/loader_split", "exe": "build/development/loader_split/split_module_fixture.exe", "args": ["@split_image", "--node-trade"], "prio": 5},
+        {"id": "r_node-trade-g", "needs": ["c_base", "c_combat", "c_fixture"], "cwd": "build/development/loader_split", "exe": "build/development/loader_split/split_module_fixture.exe", "args": ["@split_image", "--node-trade-g"], "prio": 5},
+        {"id": "r_node-build-1", "needs": ["c_base", "c_combat", "c_fixture"], "cwd": "build/development/loader_split", "exe": "build/development/loader_split/split_module_fixture.exe", "args": ["@split_image", "--node-build-1"], "prio": 5},
+        {"id": "r_node-build-1-g", "needs": ["c_base", "c_combat", "c_fixture"], "cwd": "build/development/loader_split", "exe": "build/development/loader_split/split_module_fixture.exe", "args": ["@split_image", "--node-build-1-g"], "prio": 5},
+        {"id": "r_node-build-2", "needs": ["c_base", "c_combat", "c_fixture"], "cwd": "build/development/loader_split", "exe": "build/development/loader_split/split_module_fixture.exe", "args": ["@split_image", "--node-build-2"], "prio": 5},
+        {"id": "r_node-build-2-g", "needs": ["c_base", "c_combat", "c_fixture"], "cwd": "build/development/loader_split", "exe": "build/development/loader_split/split_module_fixture.exe", "args": ["@split_image", "--node-build-2-g"], "prio": 5},
+        {"id": "r_node-build-3", "needs": ["c_base", "c_combat", "c_fixture"], "cwd": "build/development/loader_split", "exe": "build/development/loader_split/split_module_fixture.exe", "args": ["@split_image", "--node-build-3"], "prio": 5},
+        {"id": "r_node-build-3-g", "needs": ["c_base", "c_combat", "c_fixture"], "cwd": "build/development/loader_split", "exe": "build/development/loader_split/split_module_fixture.exe", "args": ["@split_image", "--node-build-3-g"], "prio": 5},
+        {"id": "r_node-damage", "needs": ["c_base", "c_combat", "c_fixture"], "cwd": "build/development/loader_split", "exe": "build/development/loader_split/split_module_fixture.exe", "args": ["@split_image", "--node-damage"], "prio": 5},
+        {"id": "r_node-damage-g", "needs": ["c_base", "c_combat", "c_fixture"], "cwd": "build/development/loader_split", "exe": "build/development/loader_split/split_module_fixture.exe", "args": ["@split_image", "--node-damage-g"], "prio": 5},
+        {"id": "r_owner-none", "needs": ["c_base", "c_combat", "c_fixture"], "cwd": "build/development/loader_split", "exe": "build/development/loader_split/split_module_fixture.exe", "args": ["@split_image", "--owner-none"], "prio": 5},
+        {"id": "r_owner-refused", "needs": ["c_base", "c_combat", "c_fixture"], "cwd": "build/development/loader_split", "exe": "build/development/loader_split/split_module_fixture.exe", "args": ["@split_image", "--owner-refused"], "prio": 5},
+        {"id": "r_owner-in", "needs": ["c_base", "c_combat", "c_fixture"], "cwd": "build/development/loader_split", "exe": "build/development/loader_split/split_module_fixture.exe", "args": ["@split_image", "--owner-in"], "prio": 5},
+        {"id": "r_owner-late-in", "needs": ["c_base", "c_combat", "c_fixture"], "cwd": "build/development/loader_split", "exe": "build/development/loader_split/split_module_fixture.exe", "args": ["@split_image", "--owner-late-in"], "prio": 5},
+        {"id": "r_owner-late-refused", "needs": ["c_base", "c_combat", "c_fixture"], "cwd": "build/development/loader_split", "exe": "build/development/loader_split/split_module_fixture.exe", "args": ["@split_image", "--owner-late-refused"], "prio": 5},
+        {"id": "r_core-p0", "needs": ["c_base", "c_combat", "c_fixture"], "cwd": "build/development/loader_split", "exe": "build/development/loader_split/split_module_fixture.exe", "args": ["@split_image", "--core-p0"], "prio": 5},
+        {"id": "r_core-p1", "needs": ["c_base", "c_combat", "c_fixture"], "cwd": "build/development/loader_split", "exe": "build/development/loader_split/split_module_fixture.exe", "args": ["@split_image", "--core-p1"], "prio": 5},
+        {"id": "r_core-p2", "needs": ["c_base", "c_combat", "c_fixture"], "cwd": "build/development/loader_split", "exe": "build/development/loader_split/split_module_fixture.exe", "args": ["@split_image", "--core-p2"], "prio": 5},
+        {"id": "r_core-p3", "needs": ["c_base", "c_combat", "c_fixture"], "cwd": "build/development/loader_split", "exe": "build/development/loader_split/split_module_fixture.exe", "args": ["@split_image", "--core-p3"], "prio": 5},
+        {"id": "r_core-p4", "needs": ["c_base", "c_combat", "c_fixture"], "cwd": "build/development/loader_split", "exe": "build/development/loader_split/split_module_fixture.exe", "args": ["@split_image", "--core-p4"], "prio": 5},
+        {"id": "r_core-p5", "needs": ["c_base", "c_combat", "c_fixture"], "cwd": "build/development/loader_split", "exe": "build/development/loader_split/split_module_fixture.exe", "args": ["@split_image", "--core-p5"], "prio": 5},
+        {"id": "r_slot-domestic-1", "needs": ["c_base", "c_combat", "c_fixture"], "cwd": "build/development/loader_split", "exe": "build/development/loader_split/split_module_fixture.exe", "args": ["@split_image", "--slot-domestic-1"], "prio": 5},
+        {"id": "r_slot-domestic-2", "needs": ["c_base", "c_combat", "c_fixture"], "cwd": "build/development/loader_split", "exe": "build/development/loader_split/split_module_fixture.exe", "args": ["@split_image", "--slot-domestic-2"], "prio": 5},
+        {"id": "r_slot-hud-1", "needs": ["c_base", "c_combat", "c_fixture"], "cwd": "build/development/loader_split", "exe": "build/development/loader_split/split_module_fixture.exe", "args": ["@split_image", "--slot-hud-1"], "prio": 5},
+        {"id": "r_slot-hud-2", "needs": ["c_base", "c_combat", "c_fixture"], "cwd": "build/development/loader_split", "exe": "build/development/loader_split/split_module_fixture.exe", "args": ["@split_image", "--slot-hud-2"], "prio": 5},
+        {"id": "r_slot-dialog-1", "needs": ["c_base", "c_combat", "c_fixture"], "cwd": "build/development/loader_split", "exe": "build/development/loader_split/split_module_fixture.exe", "args": ["@split_image", "--slot-dialog-1"], "prio": 5},
+        {"id": "r_slot-dialog-3", "needs": ["c_base", "c_combat", "c_fixture"], "cwd": "build/development/loader_split", "exe": "build/development/loader_split/split_module_fixture.exe", "args": ["@split_image", "--slot-dialog-3"], "prio": 5},
         {"id": "v_callsite", "needs": [], "py": "tests/verify_callsite_compat.py", "prio": 9}
       ],
       "parallel_safe": true
@@ -257,18 +319,18 @@
       "est_s": 20,
       "cache": false,
       "steps": [
-        {"py": "tests/verify_installer_gui.py", "args": []},
-        {"py": "tests/verify_feature_switches.py", "args": []}
+        {"py": "tests/verify_installer_gui.py", "args": [], "retry_alone": true},
+        {"py": "tests/verify_feature_switches.py", "args": [], "retry_alone": true}
       ],
-      "parallel_safe": false
+      "parallel_safe": true
     },
     "district-intercept": {
       "est_s": 10,
       "cache": true,
       "steps": [
-        {"py": "tests/verify_district_intercept.py", "args": []}
+        {"py": "tests/verify_district_intercept.py", "args": [], "retry_alone": true}
       ],
-      "parallel_safe": false
+      "parallel_safe": true
     },
     "sortie": {
       "est_s": 30,
@@ -283,26 +345,27 @@
       "est_s": 15,
       "cache": true,
       "steps": [
-        {"ps1": "tools/build_region_officer_fixture.ps1", "args": []}
+        {"ps1": "tools/build_region_officer_fixture.ps1", "args": [], "retry_alone": true}
       ],
-      "parallel_safe": false
+      "parallel_safe": true
     },
     "ai-trace": {
       "est_s": 15,
       "cache": true,
       "steps": [
-        {"ps1": "tools/build_ai_trace.ps1", "args": []}
+        {"ps1": "tools/build_ai_trace.ps1", "args": [], "retry_alone": true}
       ],
-      "parallel_safe": false
+      "parallel_safe": true
     },
     "installer-atomic": {
       "est_s": 15,
       "cache": false,
       "steps": [
-        {"ps1": "tests/installer_atomic_fixture.ps1", "args": []},
-        {"py": "tests/verify_local_install_rollback.py", "args": []}
+        {"ps1": "tests/installer_atomic_fixture.ps1", "args": [], "retry_alone": true},
+        {"ps1": "tests/verify_retired_packages.ps1", "args": [], "retry_alone": true},
+        {"py": "tests/verify_local_install_rollback.py", "args": [], "retry_alone": true}
       ],
-      "parallel_safe": false
+      "parallel_safe": true
     },
     "speed-buttons": {
       "est_s": 3,
@@ -316,9 +379,9 @@
       "est_s": 10,
       "cache": false,
       "steps": [
-        {"ps1": "tests/verify_installer_layout.ps1", "args": []}
+        {"ps1": "tests/verify_installer_layout.ps1", "args": [], "retry_alone": true}
       ],
-      "parallel_safe": false
+      "parallel_safe": true
     },
     "layout-restore": {
       "est_s": 10,
@@ -332,9 +395,9 @@
       "est_s": 30,
       "cache": true,
       "steps": [
-        {"ps1": "tools/build_combat_rebuild.ps1", "args": []}
+        {"ps1": "tools/build_combat_rebuild.ps1", "args": [], "retry_alone": true}
       ],
-      "parallel_safe": false
+      "parallel_safe": true
     },
     "log": {
       "est_s": 20,
@@ -404,15 +467,25 @@
       "est_s": 5,
       "cache": false,
       "steps": [
-        {"py": "tests/verify_progress_samples.py", "args": []}
+        {"py": "tests/verify_progress_samples.py", "args": [], "retry_alone": true}
       ],
-      "parallel_safe": false
+      "parallel_safe": true
+    },
+    "editor-press": {
+      "est_s": 215,
+      "cache": true,
+      "steps": [
+        {"id": "build", "ps1": "tests/scenario_editor_panel_harness.ps1", "args": ["-BuildOnly"], "lock": "panel-build", "prio": 1, "est_s": 70},
+        {"id": "press", "ps1": "tests/scenario_editor_panel_harness.ps1", "args": ["-Press", "-Lane", "{name}"], "each": [0, 1, 2, 3, 4, 5], "needs": ["build"], "est_s": 150},
+        {"id": "all", "ps1": "tests/scenario_editor_panel_harness.ps1", "args": ["-Press", "-Gather"], "needs": ["press"], "est_s": 5}
+      ],
+      "parallel_safe": true
     },
     "address-table": {
       "est_s": 65,
       "cache": true,
       "steps": [
-        {"py": "tools/check_addresses.py", "args": []}
+        {"py": "tools/check_addresses.py", "args": [], "retry_alone": true}
       ],
       "subsumes": ["address-static"],
       "parallel_safe": true
@@ -430,17 +503,17 @@
       "est_s": 30,
       "cache": true,
       "steps": [
-        {"ps1": "tools/build_trait_hover_fixture.ps1", "args": ["-WithLayout"]}
+        {"ps1": "tools/build_trait_hover_fixture.ps1", "args": ["-WithLayout"], "retry_alone": true}
       ],
-      "parallel_safe": false
+      "parallel_safe": true
     },
     "battle-deaths": {
       "est_s": 20,
       "cache": true,
       "steps": [
-        {"ps1": "tools/build_battle_deaths_fixture.ps1", "args": []}
+        {"ps1": "tools/build_battle_deaths_fixture.ps1", "args": [], "retry_alone": true}
       ],
-      "parallel_safe": false
+      "parallel_safe": true
     },
     "duel-manual": {
       "est_s": 15,
@@ -463,67 +536,116 @@
       "est_s": 5,
       "cache": true,
       "steps": [
-        {"py": "tests/verify_traits9_save.py", "args": []}
+        {"py": "tests/verify_traits9_save.py", "args": [], "retry_alone": true}
       ],
-      "parallel_safe": false
+      "parallel_safe": true
     },
     "name-lookup": {
       "est_s": 15,
       "cache": true,
       "steps": [
-        {"ps1": "tools/build_name_lookup_fixture.ps1", "args": []}
+        {"ps1": "tools/build_name_lookup_fixture.ps1", "args": [], "retry_alone": true}
       ],
-      "parallel_safe": false
+      "parallel_safe": true
     },
     "building-destruction": {
       "est_s": 20,
       "cache": true,
       "steps": [
-        {"ps1": "tools/build_building_destruction_fixture.ps1", "args": []}
+        {"ps1": "tools/build_building_destruction_fixture.ps1", "args": [], "retry_alone": true}
       ],
-      "parallel_safe": false
+      "parallel_safe": true
     },
     "appear-batch": {
       "est_s": 15,
       "cache": true,
       "steps": [
-        {"ps1": "tools/build_appear_batch_fixture.ps1", "args": []}
+        {"ps1": "tools/build_appear_batch_fixture.ps1", "args": [], "retry_alone": true}
       ],
-      "parallel_safe": false
+      "parallel_safe": true
     },
     "hire-model": {
       "est_s": 15,
       "cache": true,
       "steps": [
-        {"ps1": "tools/build_hire_model_fixture.ps1", "args": []}
+        {"ps1": "tools/build_hire_model_fixture.ps1", "args": [], "retry_alone": true}
       ],
-      "parallel_safe": false
+      "parallel_safe": true
+    },
+    "group-board": {
+      "est_s": 15,
+      "cache": true,
+      "steps": [
+        {"ps1": "tools/build_group_board_fixture.ps1", "args": [], "retry_alone": true}
+      ],
+      "parallel_safe": true
     },
     "encircle": {
       "est_s": 15,
       "cache": true,
       "steps": [
-        {"ps1": "tools/build_encircle_core_fixture.ps1", "args": []},
-        {"ps1": "tools/build_encircle_outline_fixture.ps1", "args": []},
-        {"ps1": "tools/build_encircle_panel_fixture.ps1", "args": []}
+        {"ps1": "tools/build_encircle_core_fixture.ps1", "args": [], "retry_alone": true},
+        {"ps1": "tools/build_encircle_outline_fixture.ps1", "args": [], "retry_alone": true},
+        {"ps1": "tools/build_encircle_ground_fixture.ps1", "args": [], "retry_alone": true},
+        {"ps1": "tools/build_encircle_panel_fixture.ps1", "args": [], "retry_alone": true}
       ],
-      "parallel_safe": false
+      "parallel_safe": true
+    },
+    "extra-traits": {
+      "est_s": 10,
+      "cache": true,
+      "steps": [
+        {"ps1": "tools/build_extra_traits_fixture.ps1", "args": [], "retry_alone": true}
+      ],
+      "parallel_safe": true
+    },
+    "facing": {
+      "est_s": 8,
+      "cache": true,
+      "steps": [
+        {"ps1": "tools/build_facing_fixture.ps1", "args": [], "retry_alone": true}
+      ],
+      "parallel_safe": true
+    },
+    "adjacency-ramp": {
+      "est_s": 15,
+      "cache": true,
+      "steps": [
+        {"ps1": "tools/build_adjacency_ramp_fixture.ps1", "args": [], "retry_alone": true}
+      ],
+      "parallel_safe": true
+    },
+    "river-castles": {
+      "est_s": 15,
+      "cache": true,
+      "steps": [
+        {"ps1": "tools/build_river_castles_fixture.ps1", "args": [], "retry_alone": true}
+      ],
+      "parallel_safe": true
+    },
+    "save-limits": {
+      "est_s": 15,
+      "cache": true,
+      "steps": [
+        {"ps1": "tools/build_save_limits_fixture.ps1", "args": [], "retry_alone": true}
+      ],
+      "parallel_safe": true
     },
     "rank-fast": {
       "est_s": 15,
       "cache": true,
       "steps": [
-        {"ps1": "tools/build_rank_fast_fixture.ps1", "args": []}
+        {"ps1": "tools/build_rank_fast_fixture.ps1", "args": [], "retry_alone": true}
       ],
-      "parallel_safe": false
+      "parallel_safe": true
     },
     "face-keep": {
       "est_s": 15,
       "cache": true,
       "steps": [
-        {"ps1": "tools/build_face_keep_fixture.ps1", "args": []}
+        {"ps1": "tools/build_face_keep_fixture.ps1", "args": [], "retry_alone": true}
       ],
-      "parallel_safe": false
+      "parallel_safe": true
     },
     "game-view": {
       "est_s": 15,
@@ -537,7 +659,8 @@
       "est_s": 12,
       "cache": true,
       "steps": [
-        {"py": "tests/verify_layout_registry.py", "args": []}
+        {"py": "tests/verify_layout_registry.py", "args": []},
+        {"py": "tools/ui_record.py", "args": ["--selftest"]}
       ],
       "parallel_safe": true
     },
@@ -545,23 +668,23 @@
       "est_s": 10,
       "cache": true,
       "steps": [
-        {"ps1": "tests/settings_live_build.ps1", "args": []}
+        {"ps1": "tests/settings_live_build.ps1", "args": [], "retry_alone": true}
       ],
-      "parallel_safe": false
+      "parallel_safe": true
     },
     "ccz-sprites": {
       "est_s": 45,
       "cache": true,
       "steps": [
-        {"ps1": "tests/ccz_battle_build.ps1", "args": []},
-        {"ps1": "tests/ccz_settings_build.ps1", "args": []},
-        {"ps1": "tests/mod_window_build.ps1", "args": []},
-        {"ps1": "tests/ccz_native_editor_build.ps1", "args": []},
-        {"py": "tests/verify_ccz_sprites.py", "args": []},
-        {"py": "tests/verify_ccz_settings.py", "args": []},
-        {"py": "tests/verify_band_portraits.py", "args": []}
+        {"ps1": "tests/ccz_battle_build.ps1", "args": [], "retry_alone": true},
+        {"ps1": "tests/ccz_settings_build.ps1", "args": [], "retry_alone": true},
+        {"ps1": "tests/mod_window_build.ps1", "args": [], "retry_alone": true},
+        {"ps1": "tests/ccz_native_editor_build.ps1", "args": [], "retry_alone": true},
+        {"py": "tests/verify_ccz_sprites.py", "args": [], "retry_alone": true},
+        {"py": "tests/verify_ccz_settings.py", "args": [], "retry_alone": true},
+        {"py": "tests/verify_band_portraits.py", "args": [], "retry_alone": true}
       ],
-      "parallel_safe": false
+      "parallel_safe": true
     },
     "manifest": {
       "est_s": 1,
@@ -593,7 +716,33 @@
       "steps": [
         {"py": "tools/hook_map.py", "args": []},
         {"py": "tools/check_package_boundary.py", "args": []},
+        {"py": "tools/check_switch_rules.py", "args": []},
+        {"py": "tools/check_switch_rules.py", "args": ["--selftest"]},
+        {"py": "tools/check_hook_returns.py", "args": []},
+        {"py": "tools/check_hook_returns.py", "args": ["--selftest"]},
+        {"py": "tools/check_dll_slots.py", "args": []},
+        {"py": "tools/check_dll_slots.py", "args": ["--selftest"]},
+        {"py": "tools/check_saved_state.py", "args": []},
+        {"py": "tools/check_saved_state.py", "args": ["--selftest"]},
         {"py": "tools/check_log_side_effects.py", "args": []}
+      ],
+      "parallel_safe": true
+    },
+    "original-bench": {
+      "est_s": 25,
+      "cache": false,
+      "steps": [
+        {"py": "tools/original_bench.py", "args": [], "lock": "image-host", "slots": 4, "est_s": 100, "retry_alone": true}
+      ],
+      "parallel_safe": true
+    },
+    "hook-shapes": {
+      "est_s": 80,
+      "cache": false,
+      "steps": [
+        {"py": "tools/check_hook_shapes.py", "args": ["--selftest"], "retry_alone": true},
+        {"py": "tools/original_virtual.py", "args": ["--selftest"], "retry_alone": true},
+        {"py": "tools/check_hook_shapes.py", "args": [], "lock": "image-host", "retry_alone": true}
       ],
       "parallel_safe": true
     },
@@ -617,9 +766,9 @@
       "est_s": 30,
       "cache": true,
       "steps": [
-        {"py": "tools/patch_next.py", "args": ["selftest"]}
+        {"py": "tools/patch_next.py", "args": ["selftest"], "retry_alone": true}
       ],
-      "parallel_safe": false
+      "parallel_safe": true
     },
     "checks-selftest": {
       "est_s": 25,
@@ -630,6 +779,7 @@
         {"py": "tests/verify_run_checks.py", "args": [], "needs": [], "id": "t2"},
         {"py": "tests/verify_feature_deps.py", "args": [], "needs": [], "id": "t3"},
         {"py": "tests/verify_hook_map.py", "args": [], "needs": [], "id": "t4"},
+        {"py": "tools/hook_log_check.py", "args": ["--selftest"], "needs": [], "id": "t4b"},
         {"py": "tools/feature_fingerprint.py", "args": ["selftest"], "needs": [], "id": "t5"},
         {"py": "tools/feature_fingerprint.py", "args": ["selftest-strings"], "needs": [], "id": "t5b"},
         {"py": "tools/package_equivalence.py", "args": ["selftest"], "needs": [], "id": "t5c"},
@@ -650,7 +800,7 @@
     },
     "module-registry": {"est_s": 15, "cache": true, "steps": [{"py": "tools/gen_module_table.py", "args": ["--check"]}, {"ps1": "tools/build_module_registry_fixture.ps1", "args": []}], "parallel_safe": true},
     "core-services": {"est_s": 15, "cache": true, "steps": [{"ps1": "tools/build_core_services_fixture.ps1", "args": []}], "parallel_safe": true},
-    "save-host": {"est_s": 15, "cache": true, "steps": [{"ps1": "tools/build_save_host_fixture.ps1", "args": []}], "parallel_safe": false}
+    "save-host": {"est_s": 15, "cache": true, "steps": [{"ps1": "tools/build_save_host_fixture.ps1", "args": [], "retry_alone": true}], "parallel_safe": true}
   },
   "unrouted_checks": [
     {
@@ -747,7 +897,16 @@
         "src/native_terrain_edit.inl",
         "src/native_terrain_edit_save.inl",
         "src/native_terrain_foam.inl",
+        "src/native_terrain_rocks.inl",
+        "src/terrain_rock_sites.h",
         "src/native_terrain_render.inl",
+        "src/native_terrain_shade.inl",
+        "src/native_small_map.inl",
+        "src/native_start_backdrop.inl",
+        "src/start_picture.h",
+        "src/native_terrain_shape.inl",
+        "src/native_terrain_known.inl",
+        "src/terrain_shape.h",
         "src/native_terrain_trees.inl",
         "src/native_season_bake.inl",
         "src/native_season_probe.inl",
@@ -778,16 +937,25 @@
         "tests/terrain_foam_extract.py",
         "tests/terrain_foam_fixture.cpp",
         "tests/terrain_foam_verify.py",
+        "tests/terrain_rocks_build.ps1",
+        "tests/terrain_rocks_fixture.cpp",
+        "tools/gen_rock_sites.py",
         "tests/terrain_render_build.ps1",
+        "tests/terrain_render_bulk_fixture.cpp",
         "tests/terrain_render_cliff_fixture.cpp",
         "tests/terrain_render_early_fixture.cpp",
         "tests/terrain_render_fixture.cpp",
         "tests/terrain_render_overlay_fixture.cpp",
         "tests/terrain_render_r2_fixture.cpp",
         "tests/terrain_render_r2b_fixture.cpp",
+        "tests/terrain_render_shade_fixture.cpp",
+        "tests/terrain_render_small_map_fixture.cpp",
+        "tests/terrain_render_backdrop_fixture.cpp",
         "tests/terrain_render_site_fixture.cpp",
         "tests/terrain_render_verify.py",
         "tests/terrain_render_water_mask_fixture.cpp",
+        "tests/terrain_shape_build.ps1",
+        "tests/terrain_shape_fixture.cpp",
         "tests/terrain_trees_build.ps1",
         "tests/terrain_trees_fixture.cpp",
         "tests/terrain_trees_verify.py",
@@ -806,6 +974,15 @@
         "src/terrain_edit_bridge.h",
         "src/native_terrain_edit.inl",
         "src/native_terrain_render.inl",
+        "src/native_terrain_shade.inl",
+        "src/native_small_map.inl",
+        "src/native_start_backdrop.inl",
+        "src/start_picture.h",
+        "src/native_terrain_shape.inl",
+        "src/native_terrain_known.inl",
+        "src/terrain_shape.h",
+        "tests/terrain_shape_fixture.cpp",
+        "tests/terrain_shape_build.ps1",
         "src/native_season_bake.inl",
         "src/native_season_probe.inl",
         "src/season_dxbc.h",
@@ -830,6 +1007,9 @@
         "tests/terrain_render_fixture.cpp",
         "tests/terrain_render_r2_fixture.cpp",
         "tests/terrain_render_overlay_fixture.cpp",
+        "tests/terrain_render_shade_fixture.cpp",
+        "tests/terrain_render_small_map_fixture.cpp",
+        "tests/terrain_render_backdrop_fixture.cpp",
         "tests/terrain_render_site_fixture.cpp",
         "tests/terrain_render_early_fixture.cpp",
         "tests/terrain_render_verify.py",
@@ -871,6 +1051,7 @@
         "terrain-trees",
         "water-diag",
         "terrain-foam",
+        "terrain-rocks",
         "terrain-diag"
       ]
     },
@@ -965,6 +1146,7 @@
         "src/advisor_terrain_bridge.h",
         "src/advisor_ambush_bridge.h",
         "src/advisor_face_files.h",
+        "src/own_face.inl",
         "src/native_advisor_briefing.inl",
         "src/native_briefing_sources.inl",
         "src/advisor_companion.h",
@@ -1051,6 +1233,7 @@
       ],
       "sources": [
         "src/native_path_fast.inl",
+        "src/form_stat_sites.h",
         "src/path_fast.h",
         "src/path_core.h",
         "src/base_ext_site.h",
@@ -1059,7 +1242,6 @@
         "src/patch_journal.h",
         "src/native_cost_profile.h",
         "src/service_contracts.h",
-        "src/move_days_core.inl",
         "src/native_adapter.cpp",
         "src/native_core.inl",
         "src/native_patch_core.inl",
@@ -1171,6 +1353,7 @@
         "src/native_damage_preview.inl",
         "src/damage_preview.h",
         "src/damage_preview_profile.h",
+        "src/form_stat_sites.h",
         "src/package_info.cpp",
         "src/package_core.h",
         "src/native_layout_client.inl",
@@ -1248,6 +1431,8 @@
         "src/native_region_officers.inl",
         "src/native_region_officer_traits.inl",
         "src/region_officer_profile.h",
+        "src/extra_trait_seen.h",
+        "src/extra_trait_branches.inl",
         "tests/region_officer_fixture.cpp",
         "tests/verify_region_officers.py",
         "src/scenario_editor_link.h",
@@ -1323,6 +1508,13 @@
         "installer/art/desk.jpg",
         "installer/art/title.png",
         "installer/art/title_report.png",
+        "installer/Library.cs",
+        "installer/LibraryPage.cs",
+        "tests/installer_library_check.ps1",
+        "development/library.json",
+        "tools/library_build.py",
+        "tools/library_pack.py",
+        "tools/library_release.yml",
         "tests/installer_report_check.ps1",
         "tools/check_secrets.py",
         "tools/installer_art/make_art.py",
@@ -1371,6 +1563,7 @@
         "tests/verify_installer_layout.ps1",
         "tests/verify_installer_speed.py",
         "tests/verify_layout_restore.ps1",
+        "tests/verify_retired_packages.ps1",
         "tests/verify_share.py",
         "tests/verify_split_install_failure.py",
         "tools/build_share.py",
@@ -1382,6 +1575,7 @@
         "distribution/SplitManage.ps1",
         "tests/verify_installer_layout.ps1",
         "tests/verify_layout_restore.ps1",
+        "tests/verify_retired_packages.ps1",
         "distribution/Manage.ps1",
         "tests/installer_atomic_fixture.ps1"
       ],
@@ -1405,10 +1599,12 @@
         "src/native_adjacency.inl",
         "src/native_expert_links.inl",
         "src/native_expert_settings.inl",
+        "src/attack_reach.h",
         "tests/expert_settings_fixture.inl"
       ],
       "sources": [
         "src/expert_combat_settings.h",
+        "src/attack_reach.h",
         "src/native_expert_settings.inl",
         "src/native_expert_links.inl",
         "research/expert_settings/build_preset_layout.py",
@@ -1797,7 +1993,15 @@
         "kPointerShared"
       ],
       "owns": [
+        "src/native_river_castles.inl",
+        "src/river_castles.h",
+        "src/river_castles_table.inl",
+        "tests/river_castles_fixture.cpp",
+        "tools/build_river_castles_fixture.ps1",
+        "tools/map_mock/helm_castles.cpp",
+        "tools/map_mock/helm_castles.py",
         "src/campaign_policy.h",
+        "src/march_relay.h",
         "src/native_army_journal.inl",
         "src/native_officer_rotation.inl",
         "src/native_ai_build.inl",
@@ -1836,6 +2040,9 @@
         "tests/obstacle_fixture.inl"
       ],
       "sources": [
+        "src/native_river_castles.inl",
+        "src/river_castles.h",
+        "src/river_castles_table.inl",
         "src/native_army_journal.inl",
         "src/native_tactic_rate.inl",
         "src/native_officer_rotation.inl",
@@ -1851,11 +2058,14 @@
         "src/native_campaign_logistics.inl",
         "src/native_campaign_reinforcements.inl",
         "src/campaign_policy.h",
+        "src/march_relay.h",
         "src/native_campaign_operations.inl",
         "src/wall_age_shared.h",
-        "src/base_roster.h"
+        "src/base_roster.h",
+        "src/host_links.h"
       ],
       "tests": [
+        "river-castles",
         "native"
       ]
     },
@@ -1955,6 +2165,7 @@
         "src/log_append.h",
         "src/native_adapter.cpp",
         "src/native_core.inl",
+        "src/movement_sites.inl",
         "src/native_patch_core.inl",
         "src/native_cost_profile.h",
         "tools/cost_ledger_report.py",
@@ -1972,8 +2183,10 @@
         "src/compat_ijok.h",
         "src/hire_model.h",
         "src/hire_settings.h",
+        "src/adjacency_ramp_bridge.h",
         "src/hire_title_bridge.h",
         "src/ambush_shared.h",
+        "src/editor_save_mark.h",
         "src/wall_age_shared.h",
         "src/army_journal_shared.h",
         "src/stat_growth.h",
@@ -2076,6 +2289,7 @@
       "owns": [],
       "sources": [
         "src/native_sortie.inl",
+        "src/host_links.h",
         "src/native_sortie_links.inl",
         "src/sortie_policy.h",
         "src/tribe_sortie_policy.h",
@@ -2124,6 +2338,7 @@
       "owns": [],
       "sources": [
         "src/campaign_policy.h",
+        "src/march_relay.h",
         "src/native_campaign_operations.inl",
         "src/sortie_policy.h",
         "src/base_roster.h"
@@ -2185,10 +2400,30 @@
       "owns": [
         "development/modules/*/module.json",
         "development/module_catalog.json",
+        "development/t3ferii.ai-mod.san14mod.json",
+        "development/index_entries.json",
         "development/installer_map.json",
         "tools/gen_module_manifests.py",
         "tools/gen_installer_catalog.py",
         "tools/add_setting.py",
+        "tools/check_switch_rules.py",
+        "tools/check_hook_returns.py",
+        "tools/check_dll_slots.py",
+        "tools/check_saved_state.py",
+        "development/saved_state.json",
+        "tools/switch_image_test.py",
+        "tests/switch_image_host.cpp",
+        "tests/original_bench_part.h",
+        "tests/bench/*.py",
+        "tools/build_release_lab.ps1",
+        "tools/original_bench.py",
+        "tools/check_hook_shapes.py",
+        "development/hook_shapes.json",
+        "tools/orig.py",
+        "tools/original_virtual.py",
+        "development/evidence_seen.json",
+        "development/switch_test/expect.json",
+        "development/switch_rules.json",
         "tools/installer_preflight.py",
         "tools/mod_compat.py",
         "tools/compat/gallery_sites.py",
@@ -2253,6 +2488,7 @@
         "src/save_host.h",
         "src/split_module_api.h",
         "src/base_ext_site.h",
+        "src/form_stat_sites.h",
         "src/ic_gate.h",
         "src/compat_gallery.h",
         "tests/callsite_compat_fixture.inl",
@@ -2306,6 +2542,7 @@
         "tests/verify_split_exports.py",
         "src/layout_api.h",
         "src/fail_note.h",
+        "src/start_state.h",
         "src/layout_main.cpp",
         "src/native_layout_core.inl",
         "src/native_layout_present.inl",
@@ -2325,6 +2562,7 @@
         "tools/build_addr_fixtures.ps1",
         "tests/addr_resolver_fixture.cpp",
         "tests/address_guard_fixture.cpp",
+        "tests/map_exe.h",
         "tests/ga_expand.py",
         "tools/pe_image.py",
         "src/base_roster.h"
@@ -2362,6 +2600,7 @@
         "src/game_addresses_gates.inl",
         "tests/addr_resolver_fixture.cpp",
         "tests/address_guard_fixture.cpp",
+        "tests/map_exe.h",
         "tests/ga_equiv_dump.cpp",
         "tests/ga_expand.py",
         "tests/native_search_callgraph.py",
@@ -2385,6 +2624,7 @@
         "tools/build_addr_fixtures.ps1",
         "tests/addr_resolver_fixture.cpp",
         "tests/address_guard_fixture.cpp",
+        "tests/map_exe.h",
         "tests/ga_expand.py",
         "docs/PATCH_RESILIENCE.md"
       ],
@@ -2499,8 +2739,7 @@
       ],
       "hook_owners": [
         "collab",
-        "scenery",
-        "stats200"
+        "scenery"
       ],
       "owns": [
         "src/modpack_bridge.h",
@@ -2515,7 +2754,7 @@
       "sources": [
         "src/native_modpack.inl",
         "src/modpack_tables.h",
-        "src/stat_growth.h",
+        "src/native_stats200.inl",
         "src/package_modpack.cpp",
         "src/modpack_stage.h",
         "src/modpack_parts.h",
@@ -2538,9 +2777,43 @@
         "native"
       ]
     },
+    "stats200": {
+      "status": "active",
+      "dll": "editor",
+      "build": "split",
+      "depends": [
+        "layout"
+      ],
+      "hook_owners": [
+        "stats200"
+      ],
+      "owns": [
+        "src/native_stats200.inl",
+        "src/stats200_tables.h"
+      ],
+      "sources": [
+        "src/game_addresses.h",
+        "src/native_stats200.inl",
+        "src/stats200_tables.h",
+        "src/stat_growth.h",
+        "src/scenario_editor_rows.cpp",
+        "src/modpack_stage.h",
+        "src/modpack_parts.h",
+        "src/package_core.h",
+        "src/package_rows.h",
+        "src/native_layout_client.inl",
+        "src/service_contracts.h",
+        "src/native_split_install.inl",
+        "tests/verify_modpack_static.py"
+      ],
+      "tests": [
+        "split-module",
+        "native"
+      ]
+    },
     "traits9-captive": {
       "status": "active",
-      "dll": "convenience",
+      "dll": "editor",
       "build": "split",
       "depends": [
         "layout"
@@ -2558,12 +2831,13 @@
         "tools/traits9_layout.py"
       ],
       "sources": [
+        "src/host_links.h",
         "src/native_traits9.inl",
         "src/traits9_sites.h",
         "src/native_traits9_screens.inl",
         "src/traits9_screens.h",
         "src/person_list_tables.h",
-        "src/package_modpack.cpp",
+        "src/scenario_editor_rows.cpp",
         "src/modpack_stage.h",
         "src/modpack_bridge.h",
         "src/package_core.h",
@@ -2689,15 +2963,72 @@
         "split-module"
       ]
     },
-    "encircle-helper": {
+    "group-board": {
       "status": "active",
       "dll": "convenience",
       "build": "split",
       "depends": [],
       "hook_owners": [],
       "owns": [
+        "src/group_board_panel.h",
+        "src/group_board_art.h",
+        "src/group_board_route.h",
+        "src/native_group_board.inl",
+        "src/face_reader.inl",
+        "src/own_face.inl",
+        "tests/group_board_fixture.cpp",
+        "tests/group_board_hooks_fixture.cpp",
+        "tools/build_group_board_fixture.ps1",
+        "tools/gen_group_board_art.py",
+        "tools/group_board_art/frame.webp",
+        "tools/group_board_art/parts.webp",
+        "tools/group_board_art/parts2.webp",
+        "tools/group_board_art/parts3.webp"
+      ],
+      "sources": [
+        "src/group_board_panel.h",
+        "src/ship_marks_data.inl",
+        "src/group_board_art.h",
+        "src/group_board_route.h",
+        "src/native_group_board.inl",
+        "src/host_links.h",
+        "src/face_reader.inl",
+        "src/own_face.inl",
+        "src/advisor_face_files.h",
+        "src/encircle_outline.h",
+        "src/encircle_ps.h",
+        "src/route_display_vs.h",
+        "src/native_route_display.inl",
+        "src/move_days_core.inl",
+        "src/build_retry.h",
+        "src/fail_note.h",
+        "src/start_state.h",
+        "src/package_ui_links.h",
+        "src/package_info.cpp",
+        "src/package_core.h",
+        "src/native_core.inl",
+        "src/native_patch_core.inl",
+        "src/service_contracts.h",
+        "src/base_roster.h"
+      ],
+      "tests": [
+        "group-board",
+        "split-module"
+      ]
+    },
+    "encircle-helper": {
+      "status": "active",
+      "dll": "convenience",
+      "build": "split",
+      "depends": [],
+      "hook_owners": [
+        "encircle_button",
+        "encircle_ground"
+      ],
+      "owns": [
         "src/encircle_core.h",
         "src/encircle_outline.h",
+        "src/encircle_ground.h",
         "src/encircle_panel.h",
         "src/encircle_art.h",
         "src/encircle.hlsl",
@@ -2706,26 +3037,32 @@
         "src/package_encircle.cpp",
         "tests/encircle_core_fixture.cpp",
         "tests/encircle_outline_fixture.cpp",
+        "tests/encircle_ground_fixture.cpp",
         "tests/encircle_panel_fixture.cpp",
         "tools/build_encircle_core_fixture.ps1",
         "tools/build_encircle_outline_fixture.ps1",
+        "tools/build_encircle_ground_fixture.ps1",
+        "tools/encircle_ground_emu.py",
         "tools/build_encircle_panel_fixture.ps1",
         "tools/gen_encircle_art.py",
-        "tools/encircle_art/card.webp",
-        "tools/encircle_art/icon.webp"
+        "tools/encircle_art/card.webp"
       ],
       "sources": [
         "src/encircle_core.h",
         "src/encircle_outline.h",
+        "src/encircle_ground.h",
         "src/encircle_panel.h",
         "src/encircle_art.h",
         "src/native_encircle.inl",
         "src/build_retry.h",
         "src/fail_note.h",
+        "src/start_state.h",
         "src/package_encircle.cpp",
         "src/route_display_vs.h",
         "src/encircle_ps.h",
         "src/package_core.h",
+        "src/native_layout_client.inl",
+        "src/layout_api.h",
         "src/package_ui_links.h",
         "src/service_contracts.h",
         "src/native_core.inl",
@@ -2835,6 +3172,8 @@
         "src/trait_hover_stage.h",
         "src/native_trait_hover.inl",
         "src/trait_hover_profile.h",
+        "src/extra_trait_seen.h",
+        "src/extra_trait_branches.inl",
         "src/layout_registry.h",
         "src/native_layout_core.inl",
         "src/native_layout_client.inl",
@@ -3147,8 +3486,10 @@
         "layout_present*"
       ],
       "owns": [
+        "tests/layout_rollback_fixture.cpp",
         "src/layout_api.h",
         "src/fail_note.h",
+        "src/start_state.h",
         "src/layout_main.cpp",
         "src/native_layout_client.inl",
         "src/native_layout_core.inl",
@@ -3164,6 +3505,7 @@
       "sources": [
         "src/layout_api.h",
         "src/fail_note.h",
+        "src/start_state.h",
         "src/layout_registry.h",
         "src/native_layout_client.inl",
         "src/layout_main.cpp",
@@ -3297,6 +3639,7 @@
         "layout"
       ],
       "hook_owners": [
+        "area_direct",
         "domestic_shortcut"
       ],
       "owns": [
@@ -3365,7 +3708,50 @@
       ],
       "owns": [
         "src/native_layout_wait.inl",
-        "src/layout_keep_policy.h"
+        "src/layout_keep_policy.h",
+        "tools/ui_record.py",
+        "tools/ui_explorer/border_view.py",
+        "tools/ui_explorer/build.py",
+        "tools/ui_explorer/check.py",
+        "tools/ui_explorer/cli.py",
+        "tools/ui_explorer/draw.py",
+        "tools/ui_explorer/emu.py",
+        "tools/ui_explorer/examples/preview_example.json",
+        "tools/ui_explorer/extra.py",
+        "tools/ui_explorer/info.py",
+        "tools/ui_explorer/faces.py",
+        "tools/ui_explorer/ground.py",
+        "tools/ui_explorer/library.py",
+        "tools/ui_explorer/links.py",
+        "tools/ui_explorer/lists.py",
+        "tools/ui_explorer/mod.py",
+        "tools/ui_explorer/notes.py",
+        "tools/ui_explorer/own.py",
+        "tools/ui_explorer/page.py",
+        "tools/ui_explorer/photo.py",
+        "tools/ui_explorer/preview.py",
+        "tools/ui_explorer/radio.py",
+        "tools/ui_explorer/res.py",
+        "tools/ui_explorer/save.py",
+        "tools/ui_explorer/scene.py",
+        "tools/ui_explorer/settings.py",
+        "tools/ui_explorer/watch.py",
+        "tools/ui_explorer/world.py",
+        "tools/ui_explorer/events.json",
+        "tools/ui_explorer/events.py",
+        "tools/ui_explorer/kinds.json",
+        "tools/ui_explorer/kinds.py",
+        "tools/ui_explorer/newgame.py",
+        "tools/ui_explorer/share.py",
+        "tools/ui_explorer/share/README.md",
+        "tools/ui_explorer/share/current_image.py",
+        "tools/ui_explorer/share/make.py",
+        "tools/ui_explorer/share/place.py",
+        "tools/ui_explorer/share/san14_paths.py",
+        "tools/ui_explorer/share/test_ui_explorer.py",
+        "tools/ui_explorer/share/ui_record.py",
+        "tools/ui_explorer/walk.py",
+        "tools/ui_explorer/seen.json"
       ],
       "sources": [
         "src/native_layout_wait.inl",
@@ -3442,6 +3828,33 @@
         "split-module"
       ]
     },
+    "save-limits": {
+      "status": "active",
+      "dll": "convenience",
+      "build": "split",
+      "depends": [
+        "layout"
+      ],
+      "hook_owners": [
+        "save_limits"
+      ],
+      "owns": [
+        "src/native_save_limits.inl",
+        "tests/save_limits_fixture.cpp",
+        "tools/build_save_limits_fixture.ps1"
+      ],
+      "sources": [
+        "src/native_save_limits.inl",
+        "src/editor_save_mark.h",
+        "tests/save_limits_fixture.cpp",
+        "tools/build_save_limits_fixture.ps1"
+      ],
+      "tests": [
+        "save-limits",
+        "layout-registry",
+        "split-module"
+      ]
+    },
     "mediation-plus": {
       "status": "active",
       "dll": "convenience",
@@ -3456,11 +3869,13 @@
       "owns": [
         "src/native_mediation_plus.inl",
         "src/sworn_union.h",
+        "tests/sworn_death_emulate.py",
         "tests/sworn_union_fixture.cpp"
       ],
       "sources": [
         "src/native_mediation_plus.inl",
         "src/sworn_union.h",
+        "tests/sworn_death_emulate.py",
         "tests/sworn_union_fixture.cpp"
       ],
       "tests": [
@@ -3598,6 +4013,128 @@
         "split-module"
       ]
     },
+    "extra-traits": {
+      "status": "active",
+      "dll": "editor",
+      "build": "split",
+      "depends": [
+        "scenario-editor"
+      ],
+      "hook_owners": [
+        "extra_traits",
+        "extra_tactics"
+      ],
+      "owns": [
+        "src/extra_traits.h",
+        "src/extra_trait_places.h",
+        "src/extra_trait_seen.h",
+        "src/extra_trait_branches.inl",
+        "src/extra_trait_numbers.inl",
+        "src/extra_trait_limits.inl",
+        "src/native_extra_traits.inl",
+        "src/extra_tactics.h",
+        "src/extra_tactic_places.h",
+        "src/extra_tactic_branches.inl",
+        "src/extra_tactic_numbers.inl",
+        "src/extra_tactic_limits.inl",
+        "src/extra_tactic_calls.inl",
+        "src/extra_tactic_loops.inl",
+        "src/native_extra_tactics.inl",
+        "src/scenario_editor_rows.cpp",
+        "src/scenario_editor_rows.h",
+        "tests/extra_traits_fixture.cpp",
+        "tests/extra_tactics_fixture.cpp",
+        "tests/relay_harness.h",
+        "tools/extra_tactic_sites.py",
+        "tools/extra_tactic_bench.py",
+        "tools/build_extra_traits_fixture.ps1",
+        "tools/extra_trait_sites.py",
+        "tools/extra_trait_bench.py"
+      ],
+      "sources": [
+        "src/extra_traits.h",
+        "src/extra_trait_places.h",
+        "src/extra_trait_seen.h",
+        "src/extra_trait_branches.inl",
+        "src/extra_trait_numbers.inl",
+        "src/extra_trait_limits.inl",
+        "src/native_extra_traits.inl",
+        "src/extra_tactics.h",
+        "src/extra_tactic_places.h",
+        "src/extra_tactic_branches.inl",
+        "src/extra_tactic_numbers.inl",
+        "src/extra_tactic_limits.inl",
+        "src/extra_tactic_calls.inl",
+        "src/extra_tactic_loops.inl",
+        "src/native_extra_tactics.inl",
+        "src/game_addresses.h",
+        "src/modpack_bridge.h",
+        "src/modpack_parts.h",
+        "src/module_pointers.inl",
+        "src/native_ccz_title.inl",
+        "src/native_ui_callable.inl",
+        "src/native_stats200.inl",
+        "src/native_traits9.inl",
+        "src/native_traits9_screens.inl",
+        "src/native_form_window.inl",
+        "src/scenario_editor_rows.cpp",
+        "src/scenario_editor_rows.h",
+        "tests/extra_traits_fixture.cpp",
+        "tests/extra_tactics_fixture.cpp",
+        "tests/relay_harness.h",
+        "tools/extra_tactic_sites.py",
+        "tools/extra_tactic_bench.py",
+        "tools/build_extra_traits_fixture.ps1",
+        "tools/extra_trait_sites.py",
+        "tools/extra_trait_bench.py",
+        "src/host_services.h",
+        "src/service_contracts.h",
+        "src/package_core.h",
+        "src/native_layout_client.inl",
+        "src/native_core.inl",
+        "src/native_patch_core.inl",
+        "src/patch_journal.h"
+      ],
+      "tests": [
+        "extra-traits",
+        "split-module"
+      ]
+    },
+    "adjacency-ramp": {
+      "status": "active",
+      "dll": "convenience",
+      "build": "split",
+      "depends": [],
+      "hook_owners": [],
+      "owns": [
+        "src/adjacency_ramp.h",
+        "src/native_adjacency_ramp.inl",
+        "src/package_adjacency.cpp",
+        "tests/adjacency_ramp_fixture.cpp",
+        "tools/build_adjacency_ramp_fixture.ps1"
+      ],
+      "sources": [
+        "src/adjacency_ramp.h",
+        "src/adjacency_ramp_bridge.h",
+        "src/native_adjacency_ramp.inl",
+        "src/package_adjacency.cpp",
+        "tests/adjacency_ramp_fixture.cpp",
+        "tools/build_adjacency_ramp_fixture.ps1",
+        "src/package_core.h",
+        "src/package_save.h",
+        "src/save_host.h",
+        "src/sidecar_cache.h",
+        "src/native_core.inl",
+        "src/native_patch_core.inl",
+        "src/patch_journal.h",
+        "src/native_adjacency.inl",
+        "src/expert_combat_settings.h"
+      ],
+      "tests": [
+        "adjacency-ramp",
+        "split-module"
+      ]
+    },
     "caravan-stay": {
       "status": "active",
       "dll": "convenience",
@@ -3709,36 +4246,452 @@
         "layout",
         "shared-overlay"
       ],
-      "hook_owners": [],
+      "hook_owners": [
+        "scenario_editor",
+        "scenario_editor_play",
+        "scenario_editor_hire",
+        "scenario_editor_base_create",
+        "scenario_editor_base_ext",
+        "scenario_editor_base_model",
+        "scenario_editor_base_wide",
+        "scenario_editor_base_world",
+        "scenario_editor_corps_places",
+        "scenario_editor_duel_ground",
+        "scenario_editor_flags",
+        "scenario_editor_caps",
+        "scenario_editor_city_growth",
+        "scenario_editor_direct",
+        "scenario_editor_effect_list",
+        "scenario_editor_far_label",
+        "scenario_editor_kept_blocks",
+        "scenario_editor_limits",
+        "scenario_editor_march",
+        "scenario_editor_new_officers",
+        "scenario_editor_officer_room",
+        "scenario_editor_councils",
+        "scenario_editor_shared_faces",
+        "scenario_editor_ships",
+        "scenario_editor_new_force",
+        "scenario_editor_ship_looks",
+        "scenario_editor_facing",
+        "scenario_editor_facing_view",
+        "scenario_editor_breathing",
+        "scenario_editor_facing_walk",
+        "scenario_editor_facing_wall",
+        "scenario_editor_ship_models",
+        "scenario_editor_tactic_art",
+        "scenario_editor_tactic_face",
+        "scenario_editor_new_traits",
+        "scenario_editor_post_list",
+        "scenario_editor_posts",
+        "scenario_editor_policies",
+        "scenario_editor_quick_start",
+        "scenario_editor_page_number",
+        "scenario_editor_small_map",
+        "scenario_editor_sortie",
+        "scenario_editor_texts",
+        "scenario_editor_tribes",
+        "scenario_editor_watch",
+        "scenario_editor_years"
+      ],
       "owns": [
+        "src/facing_rules.h",
+        "src/scenario_editor_facing.inl",
+        "tests/facing_fixture.cpp",
+        "tools/build_facing_fixture.ps1",
         "src/scenario_editor_dll.cpp",
         "src/scenario_editor_ui.inl",
         "src/scenario_editor_model.h",
         "src/scenario_editor_audit.h",
         "src/area_ext_model.h",
         "src/area_shape_model.h",
+        "tools/gen_editor_pins.py",
+        "tools/map_mock/algo.js",
+        "tools/map_mock/encircle_audit.cpp",
+        "tools/map_mock/backdrop_star.py",
+        "tools/map_mock/backdrop_star_tight.py",
+        "tools/map_mock/backdrop_star_unblend.py",
+        "tools/map_mock/backdrop_unstar.py",
+        "tools/map_mock/game_facts.js",
+        "tools/map_mock/encircle_build.ps1",
+        "tools/map_mock/encircle_check.js",
+        "tools/map_mock/encircle_view.py",
+        "tools/map_mock/plan_npy.py",
+        "tools/map_mock/preset_same.js",
+        "tools/map_mock/battle_build.sh",
+        "tools/map_mock/battle_cast.js",
+        "tools/map_mock/battle_provinces.js",
+        "tools/map_mock/battle_wealth.js",
+        "tools/map_mock/battle_fields.js",
+        "tools/map_mock/battle_terrain.js",
+        "tools/map_mock/field_view.py",
+        "tools/map_mock/land_check.js",
+        "tools/map_mock/history_check.js",
+        "tools/map_mock/spread_check.js",
+        "tools/map_mock/name_spot.py",
+        "tools/map_mock/famous_check.js",
+        "tools/map_mock/late_fit.js",
+        "tools/map_mock/province_fit.js",
+        "tools/map_mock/battle_corps.js",
+        "tools/map_mock/battle_doctor.js",
+        "tools/map_mock/real_land.py",
+        "tools/map_mock/real_mood.py",
+        "tools/map_mock/real_tables.py",
+        "tools/map_mock/real_places.json",
+        "tools/map_mock/real_put.js",
+        "tools/map_mock/place_names.txt",
+        "tools/map_mock/battle_block.js",
+        "tools/map_mock/battle_roads.js",
+        "tools/map_mock/roads_check.js",
+        "tools/map_mock/battle_faith.js",
+        "tools/map_mock/direction_check.js",
+        "tools/map_mock/town_check.js",
+        "tools/map_mock/europe_where.txt",
+        "tools/map_mock/where_europe.py",
+        "tools/map_mock/cast_imjin.js",
+        "tools/map_mock/cast_numbers.js",
+        "tools/map_mock/number_check.py",
+        "tools/map_mock/cast_liao.js",
+        "tools/map_mock/cast_samguk.js",
+        "tools/map_mock/cast_goguryeo.js",
+        "tools/map_mock/cast_chuhan.js",
+        "tools/map_mock/cast_hannibal.js",
+        "tools/map_mock/gate_check.js",
+        "tools/map_mock/shape_check.js",
+        "tools/map_mock/battle_tidy.js",
+        "tools/map_mock/ground_check.py",
+        "tools/map_mock/goguryeo_land.py",
+        "tools/map_mock/build_imjin2.py",
+        "tools/map_mock/cast_imjin2.js",
+        "tools/map_mock/imjin2_check.py",
+        "tools/map_mock/build_samguk.py",
+        "tools/map_mock/samguk_land.py",
+        "tools/map_mock/imjin2_land.py",
+        "tools/map_mock/imjin2_view.py",
+        "tools/map_mock/march_page.cpp",
+        "tools/map_mock/march_view.html",
+        "tools/map_mock/march_view.js",
+        "tools/map_mock/march_ways.js",
+        "tools/map_mock/supply_route.js",
+        "tools/map_mock/battle_gear.js",
+        "tools/map_mock/battle_scenic.js",
+        "tools/map_mock/battle_roll.js",
+        "tools/map_mock/cast_han.js",
+        "tools/map_mock/served.py",
+        "tools/map_mock/start_values.py",
+        "tools/map_mock/battle_check.js",
+        "tools/map_mock/battle_ground.cpp",
+        "tools/map_mock/battle_ops.js",
+        "tools/map_mock/base_scenario.py",
+        "tools/map_mock/battle_people.js",
+        "tools/map_mock/battle_around.js",
+        "tools/map_mock/backdrop_picture.py",
+        "tools/map_mock/preset_view.py",
+        "tools/map_mock/preset_plan.js",
+        "tools/map_mock/preset.py",
+        "tools/map_mock/backdrop_sheet.py",
+        "tools/map_mock/battle_sheet.js",
+        "tools/map_mock/map_sheet.h",
+        "tools/map_mock/battles.txt",
+        "tools/map_mock/build_europe.py",
+        "tools/map_mock/build_world.py",
+        "tools/map_mock/check.js",
+        "tools/map_mock/check_all.sh",
+        "tools/map_mock/check_battles.py",
+        "tools/map_mock/europe.txt",
+        "tools/map_mock/gazetteer.txt",
+        "tools/map_mock/make_page.py",
+        "tools/map_mock/page.html",
+        "tools/map_mock/places.txt",
+        "tools/mapsheet_scenario.py",
+        "tools/editor_art/march_pins.webp",
         "src/scenario_editor_icons.h",
+        "src/scenario_editor_pins.h",
         "src/scenario_editor_overlay.inl",
         "src/scenario_editor_screen.inl",
+        "src/scenario_editor_plates.inl",
+        "src/scenario_editor_cards.inl",
+        "src/scenario_editor_person_card.inl",
+        "src/scenario_editor_guest_page.inl",
+        "src/scenario_editor_recent.inl",
+        "src/scenario_editor_drag.inl",
+        "src/scenario_editor_places_table.inl",
+        "src/scenario_editor_face_screens.h",
+        "src/scenario_editor_face_screens.inl",
+        "src/scenario_editor_face_view.inl",
+        "src/scenario_editor_breath.h",
+        "src/scenario_editor_breath_view.inl",
+        "src/scenario_editor_breathing.inl",
         "src/scenario_editor_table.inl",
         "src/scenario_editor_presets.inl",
         "src/scenario_editor_faces.inl",
         "src/scenario_editor_terrain.h",
+        "src/scenario_editor_ground.h",
+        "src/scenario_editor_shape.inl",
+        "src/scenario_editor_small_map.inl",
+        "src/scenario_editor_shapes.h",
+        "src/scenario_editor_ground_page.inl",
         "src/base_create_model.h",
         "src/place_edit_model.h",
         "src/base_void_model.h",
+        "src/preset_places.h",
+        "src/scenario_tribe_model.h",
+        "src/scenic_model.h",
+        "src/tribe_settle_model.h",
+        "src/scenario_body.h",
+        "src/scenario_share.h",
+        "src/scenario_editor_share.inl",
+        "src/scenario_editor_art.h",
+        "src/scenario_editor_face_art.h",
+        "tools/picture_maker.cpp",
+        "tools/picture_maker.py",
+        "src/scenario_tactic_pictures.h",
+        "src/scenario_editor_tactic_art.inl",
+        "src/scenario_editor_paste.inl",
+        "src/scenario_editor_picture_page.inl",
+        "src/scenario_editor_picture_many.inl",
+        "src/scenario_import.h",
+        "src/scenario_editor_import.inl",
+        "src/scenario_editor_packs.inl",
+        "src/scenario_seat.h",
+        "src/scenario_guests.h",
+        "src/scenario_editor_seat_page.inl",
+        "src/native_officer_room.inl",
+        "src/officer_room_sites.inl",
+        "src/officer_room_asks.inl",
+        "tests/scenario_share_checks.inl",
+        "tests/scenario_share_round.inl",
+        "tests/scenario_share_round.ps1",
+        "tests/scenario_fuzz_fixture.cpp",
+        "tests/scenario_fuzz_build.ps1",
+        "tests/scenario_import_checks.inl",
+        "tests/scenario_seat_checks.inl",
+        "tests/scenario_body_emulate.py",
+        "tests/scenario_picture_chain.py",
+        "tests/scenario_picture_emulate.py",
+        "tests/scenario_picture_name_emulate.py",
+        "tests/officer_room_emulate.py",
+        "tools/officer_room_sites.py",
+        "tools/scenario_packs.py",
+        "tools/scenario_pack_convert.cpp",
+        "src/scenario_force_rules.h",
+        "src/scenario_ship_rules.h",
+        "src/scenario_troop_rules.h",
+        "src/scenario_ship_model.h",
+        "src/scenario_common_forms.h",
+        "src/scenario_editor_common_forms.inl",
+        "src/form_window_layout.h",
+        "src/form_window_model.h",
+        "src/form_window_picture.h",
+        "src/native_form_window.inl",
+        "tools/form_window_layout.py",
+        "tests/scenario_common_forms_fixture.cpp",
+        "tests/form_window_fixture.cpp",
+        "tests/scenario_editor_common_checks.inl",
+        "src/scenario_form_rules.h",
+        "src/scenario_extra_tactics.h",
+        "src/scenario_extra_traits.h",
+        "src/scenario_editor_ship_hooks.inl",
+        "src/scenario_editor_ship_marks.inl",
+        "src/scenario_editor_form_hooks.inl",
+        "src/scenario_editor_ship_models.inl",
+        "src/scenario_editor_troop_hooks.inl",
+        "src/scenario_editor_troop_page.inl",
+        "src/troop_pictures_data.inl",
+        "src/scenario_editor_ship_page.inl",
+        "src/scenario_editor_form_screen.inl",
+        "src/scenario_editor_form_give.inl",
+        "src/ship_marks_data.inl",
+        "src/scenario_form_art.h",
+        "src/form_marks_data.inl",
+        "tests/scenario_editor_ship_checks.inl",
+        "tests/scenario_editor_extreme_checks.inl",
+        "tests/scenario_editor_extra_checks.inl",
+        "tests/scenario_editor_extra_round.inl",
+        "tests/scenario_editor_tactic_checks.inl",
+        "tests/scenario_editor_tactic_round.inl",
+        "tests/ship_marks_fixture.cpp",
+        "tests/troop_look_fixture.cpp",
+        "tests/ship_original_emulate.py",
+        "tools/troops/acts.sh",
+        "tools/troops/beast.py",
+        "tools/troops/build1.sh",
+        "tools/troops/build_all.py",
+        "tools/troops/carve.py",
+        "tools/troops/check.py",
+        "tools/troops/check_bind.py",
+        "tools/troops/check_g1m.py",
+        "tools/troops/cut13.py",
+        "tools/troops/data/baegi.npz",
+        "tools/troops/data/baegi.png",
+        "tools/troops/data/baek.npz",
+        "tools/troops/data/baek.png",
+        "tools/troops/data/baekma.npz",
+        "tools/troops/data/baekma.png",
+        "tools/troops/data/byeokryeok.npz",
+        "tools/troops/data/byeokryeok.png",
+        "tools/troops/data/daegeuk.npz",
+        "tools/troops/data/daegeuk.png",
+        "tools/troops/data/deunggap.npz",
+        "tools/troops/data/deunggap.png",
+        "tools/troops/data/gangjok.npz",
+        "tools/troops/data/gangjok.png",
+        "tools/troops/data/geomcha.npz",
+        "tools/troops/data/geomcha.png",
+        "tools/troops/data/gogu.npz",
+        "tools/troops/data/gogu.png",
+        "tools/troops/data/haebeon.npz",
+        "tools/troops/data/haebeon.png",
+        "tools/troops/data/hamjin.npz",
+        "tools/troops/data/hamjin.png",
+        "tools/troops/data/hopyo.npz",
+        "tools/troops/data/hopyo.png",
+        "tools/troops/data/horo.npz",
+        "tools/troops/data/horo.png",
+        "tools/troops/data/hwacha.npz",
+        "tools/troops/data/hwacha.png",
+        "tools/troops/data/hwanggeon.npz",
+        "tools/troops/data/hwanggeon.png",
+        "tools/troops/data/jeolgang.npz",
+        "tools/troops/data/jeolgang.png",
+        "tools/troops/data/jochong.npz",
+        "tools/troops/data/jochong.png",
+        "tools/troops/data/maengsu.npz",
+        "tools/troops/data/maengsu.png",
+        "tools/troops/data/mogu.npz",
+        "tools/troops/data/mogu.png",
+        "tools/troops/data/mongol.npz",
+        "tools/troops/data/mongol.png",
+        "tools/troops/data/mudang.npz",
+        "tools/troops/data/mudang.png",
+        "tools/troops/data/nan.npz",
+        "tools/troops/data/nan.png",
+        "tools/troops/data/ohwan.npz",
+        "tools/troops/data/ohwan.png",
+        "tools/troops/cut_joseon.py",
+        "tools/troops/data/gungsu.npz",
+        "tools/troops/data/gungsu.png",
+        "tools/troops/data/hongui.npz",
+        "tools/troops/data/hongui.png",
+        "tools/troops/data/janggun.npz",
+        "tools/troops/data/janggun.png",
+        "tools/troops/unit_gungsu.py",
+        "tools/troops/unit_hongui.py",
+        "tools/troops/unit_janggun.py",
+        "tools/troops/data/paengbae.npz",
+        "tools/troops/data/paengbae.png",
+        "tools/troops/data/seungbyeong.npz",
+        "tools/troops/data/seungbyeong.png",
+        "tools/troops/data/silla.npz",
+        "tools/troops/data/silla.png",
+        "tools/troops/data/thumbs.png",
+        "tools/troops/data/uibyeong.npz",
+        "tools/troops/data/uibyeong.png",
+        "tools/troops/data/wangu.npz",
+        "tools/troops/data/wangu.png",
+        "tools/troops/data/wonyung.npz",
+        "tools/troops/data/wonyung.png",
+        "tools/troops/engine.py",
+        "tools/troops/foot.py",
+        "tools/troops/g1m_troop.py",
+        "tools/troops/gallery.py",
+        "tools/troops/gif.py",
+        "tools/troops/horse.py",
+        "tools/troops/lay.py",
+        "tools/troops/man.py",
+        "tools/troops/model/textures.py",
+        "tools/troops/model/troop_lib.py",
+        "tools/troops/model/troops.py",
+        "tools/troops/motion.py",
+        "tools/troops/play.py",
+        "tools/troops/prompts.py",
+        "tools/troops/sheet.py",
+        "tools/troops/show.py",
+        "tools/troops/squad.py",
+        "tools/troops/thumbs.py",
+        "tools/troops/troopbind.py",
+        "tools/troops/unit_baegi.py",
+        "tools/troops/unit_baek.py",
+        "tools/troops/unit_baekma.py",
+        "tools/troops/unit_byeokryeok.py",
+        "tools/troops/unit_daegeuk.py",
+        "tools/troops/unit_deunggap.py",
+        "tools/troops/unit_gangjok.py",
+        "tools/troops/unit_geomcha.py",
+        "tools/troops/unit_gogu.py",
+        "tools/troops/unit_haebeon.py",
+        "tools/troops/unit_hamjin.py",
+        "tools/troops/unit_hopyo.py",
+        "tools/troops/unit_horo.py",
+        "tools/troops/unit_hwacha.py",
+        "tools/troops/unit_hwanggeon.py",
+        "tools/troops/unit_jeolgang.py",
+        "tools/troops/unit_jochong.py",
+        "tools/troops/unit_maengsu.py",
+        "tools/troops/unit_mogu.py",
+        "tools/troops/unit_mongol.py",
+        "tools/troops/unit_mudang.py",
+        "tools/troops/unit_nan.py",
+        "tools/troops/unit_ohwan.py",
+        "tools/troops/unit_paengbae.py",
+        "tools/troops/unit_seungbyeong.py",
+        "tools/troops/unit_silla.py",
+        "tools/troops/unit_uibyeong.py",
+        "tools/troops/unit_wangu.py",
+        "tools/troops/unit_wonyung.py",
+        "tools/ships/bake.py",
+        "tools/ships/check_ship.py",
+        "tools/ships/g1m_ship.py",
+        "tools/ships/marks.py",
+        "tools/ships/form_marks.py",
+        "tools/ships/shipbind.py",
+        "tools/ships/model/atakebune.py",
+        "tools/ships/model/make_textures.py",
+        "tools/ships/model/panokseon.py",
+        "tools/ships/model/ship_lib.py",
+        "tools/ships/data/atake.npz",
+        "tools/ships/data/form_marks.png",
+        "tools/ships/data/atake_c.png",
+        "tools/ships/data/atake_n.png",
+        "tools/ships/data/panok.npz",
+        "tools/ships/data/panok_c.png",
+        "tools/ships/data/panok_n.png",
+        "tools/ships/data/seki.npz",
+        "tools/ships/data/seki_c.png",
+        "tools/ships/data/seki_n.png",
+        "tools/ships/data/ship_marks.png",
+        "tools/ships/data/turtle.npz",
+        "tools/ships/data/turtle_c.png",
+        "tools/ships/data/turtle_n.png",
+        "src/scenario_force_model.h",
+        "src/scenario_editor_force_hooks.inl",
+        "src/scenario_editor_force_page.inl",
+        "src/scenario_editor_scenery.inl",
+        "src/scenario_editor_rules_hooks.inl",
+        "src/scenario_editor_preset_places.inl",
         "src/void_late_model.h",
+        "src/scenario_editor_march.h",
         "src/scenario_start_model.h",
         "src/scenario_editor_names.h",
+        "src/scenario_editor_people.h",
+        "src/scenario_editor_people_hooks.inl",
+        "src/scenario_editor_make.inl",
+        "src/scenario_editor_shelf.inl",
+        "src/scenario_editor_people_pages.inl",
+        "src/scenario_editor_text.h",
         "src/native_base_ext.inl",
         "src/native_base_create.inl",
         "src/native_base_wide.inl",
+        "src/native_base_side.inl",
+        "src/native_duel_stage.inl",
+        "src/scenario_duel_stage.h",
         "src/native_base_checks.inl",
         "src/base_ext_checks.inl",
         "src/base_ext_sites.inl",
         "src/base_ext_model.h",
         "tests/base_ext_model_fixture.cpp",
         "tests/base_ext_hooks_fixture.cpp",
+        "tests/duel_ground_fixture.cpp",
         "tests/base_create_hooks_part.h",
         "tools/area_ext_scenario.py",
         "tools/base_ext_sites.py",
@@ -3746,26 +4699,69 @@
         "tests/scenario_editor_fixture.cpp",
         "tests/scenario_editor_build.ps1",
         "tests/scenario_editor_panel_harness.cpp",
+        "tests/scenario_editor_names_checks.inl",
+        "tests/scenario_editor_form_checks.inl",
+        "tests/scenario_editor_form_expect.inl",
+        "tests/scenario_editor_form_flow.inl",
         "tests/scenario_editor_press_checks.inl",
+        "tests/scenario_editor_picture_checks.inl",
+        "tests/scenario_editor_force_checks.inl",
+        "tests/scenario_editor_people_checks.inl",
+        "tests/scenario_editor_make_press.inl",
+        "tests/scenario_editor_shelf_checks.inl",
+        "tests/scenario_editor_reborn_checks.inl",
+        "tests/scenario_editor_people_press.inl",
+        "tests/scenario_editor_search_checks.inl",
+        "tests/scenario_editor_card_checks.inl",
+        "tests/scenario_editor_layout_checks.inl",
+        "tests/scenario_editor_officer_checks.inl",
+        "tests/scenario_guest_checks.inl",
+        "tests/scenario_editor_guest_page_checks.inl",
+        "tests/scenario_editor_recent_checks.inl",
+        "tests/scenario_editor_drag_checks.inl",
+        "tests/scenario_editor_places_checks.inl",
+        "tests/scenario_editor_face_view_checks.inl",
+        "tests/scenario_editor_breath_view_checks.inl",
+        "tests/scenario_breath_checks.inl",
+        "tests/face_screens_test.cpp",
+        "tests/scenario_editor_scenic_checks.inl",
+        "tests/scenario_editor_scenic_rounds.inl",
+        "tests/scenario_editor_trait_text_checks.inl",
+        "tests/scenario_editor_walk_checks.inl",
+        "tests/scenario_editor_stress_checks.inl",
+        "tests/scenario_editor_storage_checks.inl",
+        "tests/scenario_editor_file_faults.inl",
+        "tests/scenario_editor_ground_checks.inl",
         "tests/scenario_editor_panel_harness.ps1",
+        "tests/scenario_editor_panel_parts.json",
         "distribution/fonts/NotoSansKR-Regular.ttf",
         "distribution/fonts/NotoSansKR-Bold.ttf",
         "distribution/fonts/OFL.txt",
         "docs/SCENARIO_EDITOR_WIRING.md",
         "tools/editor_press_table.py",
+        "tools/editor_parity.py",
+        "tools/editor_faces/record.py",
+        "tools/editor_faces/compare.py",
+        "tests/scenario_editor_before.json",
+        "docs/EDITOR_BASES.md",
+        "docs/LIBRARY.md",
         "docs/SCENARIO_EDITOR.md"
       ],
       "sources": [
+        "src/scenario_editor_rows.h",
         "src/scenario_editor_dll.cpp",
+        "src/editor_save_mark.h",
         "src/scenario_editor_ui.inl",
         "src/scenario_editor_model.h",
         "src/scenario_editor_audit.h",
         "src/area_ext_model.h",
         "src/area_shape_model.h",
         "src/scenario_editor_icons.h",
+        "src/scenario_editor_pins.h",
         "src/scenario_editor_overlay.inl",
         "src/build_retry.h",
         "src/fail_note.h",
+        "src/start_state.h",
         "src/game_addresses_data.inl",
         "src/game_addresses.h",
         "src/layout_api.h",
@@ -3774,20 +4770,122 @@
         "src/route_display_vs.h",
         "src/encircle_ps.h",
         "src/scenario_editor_screen.inl",
+        "src/scenario_editor_plates.inl",
+        "src/scenario_editor_cards.inl",
+        "src/scenario_editor_person_card.inl",
+        "src/scenario_editor_guest_page.inl",
+        "src/scenario_editor_recent.inl",
+        "src/scenario_editor_drag.inl",
+        "src/scenario_editor_places_table.inl",
+        "src/scenario_editor_face_screens.h",
+        "src/scenario_editor_face_screens.inl",
+        "src/scenario_editor_face_view.inl",
+        "src/scenario_editor_breath.h",
+        "src/scenario_editor_breath_view.inl",
+        "src/scenario_editor_breathing.inl",
         "src/scenario_editor_table.inl",
         "src/scenario_editor_presets.inl",
+        "src/face_reader.inl",
+        "src/own_face.inl",
         "src/scenario_editor_faces.inl",
         "src/scenario_editor_terrain.h",
+        "src/scenario_editor_ground.h",
+        "src/scenario_editor_shape.inl",
+        "src/scenario_editor_small_map.inl",
+        "src/scenario_editor_shapes.h",
+        "src/scenario_editor_ground_page.inl",
+        "src/terrain_shape.h",
         "src/advisor_face_files.h",
         "src/base_create_model.h",
         "src/place_edit_model.h",
+        "src/scenario_tribe_model.h",
+        "src/scenic_model.h",
+        "src/tribe_settle_model.h",
+        "src/scenario_body.h",
+        "src/scenario_share.h",
+        "src/scenario_editor_share.inl",
+        "src/scenario_editor_art.h",
+        "src/scenario_editor_face_art.h",
+        "src/scenario_tactic_pictures.h",
+        "src/scenario_editor_tactic_art.inl",
+        "src/scenario_editor_paste.inl",
+        "src/scenario_editor_picture_page.inl",
+        "src/scenario_editor_picture_many.inl",
+        "src/scenario_import.h",
+        "src/scenario_editor_import.inl",
+        "src/scenario_editor_packs.inl",
+        "src/scenario_seat.h",
+        "src/scenario_guests.h",
+        "src/scenario_editor_seat_page.inl",
+        "src/native_officer_room.inl",
+        "src/officer_room_sites.inl",
+        "src/officer_room_asks.inl",
+        "tests/scenario_share_checks.inl",
+        "tests/scenario_share_round.inl",
+        "tests/scenario_share_round.ps1",
+        "tests/scenario_fuzz_fixture.cpp",
+        "tests/scenario_fuzz_build.ps1",
+        "tests/scenario_import_checks.inl",
+        "tests/scenario_seat_checks.inl",
+        "src/scenario_force_rules.h",
+        "src/scenario_ship_rules.h",
+        "src/scenario_troop_rules.h",
+        "src/scenario_ship_model.h",
+        "src/scenario_common_forms.h",
+        "src/scenario_editor_common_forms.inl",
+        "src/form_window_layout.h",
+        "src/form_window_model.h",
+        "src/form_window_picture.h",
+        "src/native_form_window.inl",
+        "tests/scenario_common_forms_fixture.cpp",
+        "tests/form_window_fixture.cpp",
+        "tests/scenario_editor_common_checks.inl",
+        "src/scenario_form_rules.h",
+        "src/facing_rules.h",
+        "src/scenario_editor_facing.inl",
+        "src/encircle_ground.h",
+        "tests/facing_fixture.cpp",
+        "tools/build_facing_fixture.ps1",
+        "src/scenario_extra_tactics.h",
+        "src/scenario_extra_traits.h",
+        "src/scenario_editor_ship_hooks.inl",
+        "src/scenario_editor_ship_marks.inl",
+        "src/scenario_editor_form_hooks.inl",
+        "src/scenario_editor_ship_models.inl",
+        "src/scenario_editor_troop_hooks.inl",
+        "src/scenario_editor_troop_page.inl",
+        "src/troop_pictures_data.inl",
+        "src/scenario_editor_ship_page.inl",
+        "src/scenario_editor_form_screen.inl",
+        "src/scenario_editor_form_give.inl",
+        "src/ship_marks_data.inl",
+        "src/scenario_form_art.h",
+        "src/form_marks_data.inl",
+        "src/scenario_force_model.h",
+        "src/scenario_editor_force_hooks.inl",
+        "src/scenario_editor_force_page.inl",
+        "src/scenario_editor_scenery.inl",
+        "src/scenario_editor_rules_hooks.inl",
         "src/base_void_model.h",
+        "src/preset_places.h",
+        "src/scenario_editor_preset_places.inl",
         "src/void_late_model.h",
+        "src/march_relay.h",
+        "src/scenario_editor_march.h",
         "src/scenario_start_model.h",
         "src/scenario_editor_names.h",
+        "src/scenario_editor_people.h",
+        "src/scenario_editor_people_hooks.inl",
+        "src/scenario_editor_make.inl",
+        "src/scenario_editor_shelf.inl",
+        "src/scenario_editor_people_pages.inl",
+        "src/scenario_editor_text.h",
         "src/native_base_ext.inl",
         "src/native_base_create.inl",
         "src/native_base_wide.inl",
+        "src/native_base_side.inl",
+        "src/native_duel_stage.inl",
+        "src/scenario_duel_stage.h",
         "src/native_base_checks.inl",
         "src/base_ext_checks.inl",
         "src/base_ext_sites.inl",
@@ -3795,10 +4893,43 @@
         "src/base_ext_site.h",
         "tests/base_ext_model_fixture.cpp",
         "tests/base_ext_hooks_fixture.cpp",
+        "tests/duel_ground_fixture.cpp",
         "tests/base_create_hooks_part.h",
         "tests/scenario_editor_fixture.cpp",
         "tests/scenario_editor_panel_harness.cpp",
+        "tests/scenario_editor_names_checks.inl",
+        "tests/scenario_editor_form_checks.inl",
+        "tests/scenario_editor_form_expect.inl",
+        "tests/scenario_editor_form_flow.inl",
         "tests/scenario_editor_press_checks.inl",
+        "tests/scenario_editor_picture_checks.inl",
+        "tests/scenario_editor_force_checks.inl",
+        "tests/scenario_editor_people_checks.inl",
+        "tests/scenario_editor_make_press.inl",
+        "tests/scenario_editor_shelf_checks.inl",
+        "tests/scenario_editor_reborn_checks.inl",
+        "tests/scenario_editor_people_press.inl",
+        "tests/scenario_editor_search_checks.inl",
+        "tests/scenario_editor_card_checks.inl",
+        "tests/scenario_editor_layout_checks.inl",
+        "tests/scenario_editor_officer_checks.inl",
+        "tests/scenario_guest_checks.inl",
+        "tests/scenario_editor_guest_page_checks.inl",
+        "tests/scenario_editor_recent_checks.inl",
+        "tests/scenario_editor_drag_checks.inl",
+        "tests/scenario_editor_places_checks.inl",
+        "tests/scenario_editor_face_view_checks.inl",
+        "tests/scenario_editor_breath_view_checks.inl",
+        "tests/scenario_breath_checks.inl",
+        "tests/face_screens_test.cpp",
+        "tests/scenario_editor_scenic_checks.inl",
+        "tests/scenario_editor_scenic_rounds.inl",
+        "tests/scenario_editor_trait_text_checks.inl",
+        "tests/scenario_editor_walk_checks.inl",
+        "tests/scenario_editor_stress_checks.inl",
+        "tests/scenario_editor_storage_checks.inl",
+        "tests/scenario_editor_file_faults.inl",
+        "tests/scenario_editor_ground_checks.inl",
         "distribution/fonts/NotoSansKR-Regular.ttf",
         "distribution/fonts/NotoSansKR-Bold.ttf",
         "src/host_api.h",
@@ -3808,7 +4939,8 @@
         "src/base_roster.h"
       ],
       "tests": [
-        "scenario-editor"
+        "scenario-editor",
+        "facing"
       ]
     },
     "ambush": {
@@ -3822,6 +4954,7 @@
       ],
       "hook_owners": [],
       "owns": [
+        "tests/ambush_link_fixture.cpp",
         "src/native_ambush.inl"
       ],
       "sources": [
@@ -3839,8 +4972,13 @@
       "depends": [],
       "hook_owners": [],
       "owns": [
+        "src/route_display_rules.h",
+        "tests/route_display_rules_fixture.cpp",
+        "tests/outline_count.py",
         "src/native_route_display.inl",
         "src/build_retry.h",
+        "src/native_sortie_days.inl",
+        "src/native_move_outline.inl",
         "src/move_days_core.inl",
         "src/route_display.hlsl",
         "src/route_display_vs.h",
@@ -3850,13 +4988,17 @@
         "src/native_route_display.inl",
         "src/build_retry.h",
         "src/fail_note.h",
+        "src/start_state.h",
+        "src/native_sortie_days.inl",
+        "src/native_move_outline.inl",
         "src/move_days_core.inl",
         "src/route_display.hlsl",
         "src/route_display_vs.h",
         "src/route_display_ps.h",
         "src/package_info.cpp",
         "src/package_core.h",
-        "src/host_links.h",
+        "src/native_core.inl",
+        "src/native_patch_core.inl",
         "src/service_contracts.h",
         "src/base_roster.h"
       ],
@@ -3926,6 +5068,28 @@
         "split-module"
       ]
     },
+    "combat-standin": {
+      "status": "active",
+      "dll": "convenience",
+      "build": "split",
+      "depends": [
+        "ambush-combat",
+        "sortie"
+      ],
+      "hook_owners": [],
+      "owns": [
+        "src/native_combat_standin.inl"
+      ],
+      "sources": [
+        "src/native_combat_standin.inl",
+        "src/movement_sites.inl",
+        "src/native_ambush_combat.inl",
+        "src/ambush_shared.h"
+      ],
+      "tests": [
+        "split-module"
+      ]
+    },
     "checks": {
       "status": "tooling",
       "dll": "tool",
@@ -3946,6 +5110,7 @@
         "tools/feature_deps.py",
         "tools/hook_map.py",
         "tools/hookmap_extract.py",
+        "tools/hook_log_check.py",
         "tools/route_inputs.py",
         "tools/select_checks.py",
         "tools/feature_brief.py",
@@ -3985,6 +5150,9 @@
         "tools/mission_*",
         "tools/analyze_progress_samples.py",
         "tools/army_option_probe.py",
+        "tools/watch_game.py",
+        "tools/game_check.py",
+        "tests/game_check_test.py",
         "tools/decomp_cache.py",
         "tools/export_source_snapshot.py",
         "tools/make_progress_kernel.py",
@@ -3996,6 +5164,7 @@
         "tools/name_lookup_trace.ps1",
         "tools/reference_index.py",
         "tools/San14Paths.ps1",
+        "tools/ClParallel.ps1",
         "tools/san14_paths.py",
         "tools/worktree.ps1",
         "tools/install_damage_preview.py",

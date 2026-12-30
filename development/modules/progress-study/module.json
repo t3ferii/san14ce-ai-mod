@@ -1,5 +1,5 @@
 {
- "schema": 2,
+ "schema": 3,
  "id": "progress-study",
  "title": "progress-study",
  "host": "tool",
@@ -41,5 +41,6 @@
   "unity": [],
   "flags": []
  },
+ "address_build": "1a4a447d",
  "notes": ""
 }

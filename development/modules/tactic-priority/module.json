@@ -1,5 +1,5 @@
 {
- "schema": 2,
+ "schema": 3,
  "id": "tactic-priority",
  "title": "tactic-priority",
  "host": "convenience",
@@ -100,7 +100,8 @@
    "owner": "tactic_priority",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x145B8C0"
   },
   {
    "key": "GA_145B8D8",
@@ -110,7 +111,8 @@
    "owner": "tactic_priority",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x145B8D8"
   },
   {
    "key": "GA_145C718",
@@ -120,7 +122,8 @@
    "owner": "tactic_priority",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x145C718"
   },
   {
    "key": "GA_145C950",
@@ -130,7 +133,8 @@
    "owner": "tactic_priority",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x145C950"
   },
   {
    "key": "GA_7EE1C4",
@@ -140,7 +144,8 @@
    "owner": "tactic_priority",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x7EE1C4"
   }
  ],
  "registry": {
@@ -161,5 +166,6 @@
   "unity": [],
   "flags": []
  },
+ "address_build": "1a4a447d",
  "notes": ""
 }

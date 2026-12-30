@@ -1,5 +1,5 @@
 {
- "schema": 2,
+ "schema": 3,
  "id": "face-keep",
  "title": "face-keep",
  "host": "convenience",
@@ -88,7 +88,9 @@
    "owner": "face_timing",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_face_timing.inl"
+   "src": "src/native_face_timing.inl",
+   "rva": "0x19A3BF",
+   "diagnostic": true
   },
   {
    "key": "GA_19A4D3",
@@ -98,7 +100,9 @@
    "owner": "face_timing",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_face_timing.inl"
+   "src": "src/native_face_timing.inl",
+   "rva": "0x19A4D3",
+   "diagnostic": true
   },
   {
    "key": "GA_19A9F7",
@@ -108,7 +112,9 @@
    "owner": "face_timing",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_face_timing.inl"
+   "src": "src/native_face_timing.inl",
+   "rva": "0x19A9F7",
+   "diagnostic": true
   },
   {
    "key": "GA_19B371",
@@ -118,7 +124,9 @@
    "owner": "face_timing",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_face_timing.inl"
+   "src": "src/native_face_timing.inl",
+   "rva": "0x19B371",
+   "diagnostic": true
   },
   {
    "key": "GA_19B391",
@@ -128,7 +136,9 @@
    "owner": "face_timing",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_face_timing.inl"
+   "src": "src/native_face_timing.inl",
+   "rva": "0x19B391",
+   "diagnostic": true
   },
   {
    "key": "GA_1AA8CB",
@@ -138,7 +148,9 @@
    "owner": "face_timing",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_face_timing.inl"
+   "src": "src/native_face_timing.inl",
+   "rva": "0x1AA8CB",
+   "diagnostic": true
   },
   {
    "key": "GA_1B4823",
@@ -148,7 +160,8 @@
    "owner": "face_keep",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_face_keep.inl"
+   "src": "src/native_face_keep.inl",
+   "rva": "0x1B4823"
   },
   {
    "key": "GA_1B4823",
@@ -158,7 +171,645 @@
    "owner": "face_timing",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_face_timing.inl"
+   "src": "src/native_face_timing.inl",
+   "rva": "0x1B4823",
+   "diagnostic": true
+  },
+  {
+   "key": "GA_26AB61",
+   "kind": "call",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "face_timing",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_face_timing.inl",
+   "rva": "0x26AB61",
+   "diagnostic": true
+  },
+  {
+   "key": "GA_2DB9FC",
+   "kind": "call",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "face_timing",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_face_timing.inl",
+   "rva": "0x2DB9FC",
+   "diagnostic": true
+  },
+  {
+   "key": "GA_2DBA04",
+   "kind": "call",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "face_timing",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_face_timing.inl",
+   "rva": "0x2DBA04",
+   "diagnostic": true
+  },
+  {
+   "key": "GA_2DBA6D",
+   "kind": "call",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "face_timing",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_face_timing.inl",
+   "rva": "0x2DBA6D",
+   "diagnostic": true
+  },
+  {
+   "key": "GA_2DBA75",
+   "kind": "call",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "face_timing",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_face_timing.inl",
+   "rva": "0x2DBA75",
+   "diagnostic": true
+  },
+  {
+   "key": "GA_2DBA85",
+   "kind": "call",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "face_timing",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_face_timing.inl",
+   "rva": "0x2DBA85",
+   "diagnostic": true
+  },
+  {
+   "key": "GA_30554D",
+   "kind": "call",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "face_timing",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_face_timing.inl",
+   "rva": "0x30554D",
+   "diagnostic": true
+  },
+  {
+   "key": "GA_305555",
+   "kind": "call",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "face_timing",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_face_timing.inl",
+   "rva": "0x305555",
+   "diagnostic": true
+  },
+  {
+   "key": "GA_30555F",
+   "kind": "call",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "face_timing",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_face_timing.inl",
+   "rva": "0x30555F",
+   "diagnostic": true
+  },
+  {
+   "key": "GA_3055A9",
+   "kind": "call",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "face_timing",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_face_timing.inl",
+   "rva": "0x3055A9",
+   "diagnostic": true
+  },
+  {
+   "key": "GA_431824",
+   "kind": "call",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "face_timing",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_face_timing.inl",
+   "rva": "0x431824",
+   "diagnostic": true
+  },
+  {
+   "key": "GA_43CA75",
+   "kind": "call",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "face_timing",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_face_timing.inl",
+   "rva": "0x43CA75",
+   "diagnostic": true
+  },
+  {
+   "key": "GA_43CAEC",
+   "kind": "call",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "face_timing",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_face_timing.inl",
+   "rva": "0x43CAEC",
+   "diagnostic": true
+  },
+  {
+   "key": "GA_44CC1D",
+   "kind": "call",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "face_timing",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_face_timing.inl",
+   "rva": "0x44CC1D",
+   "diagnostic": true
+  },
+  {
+   "key": "GA_44DD5F",
+   "kind": "call",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "face_timing",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_face_timing.inl",
+   "rva": "0x44DD5F",
+   "diagnostic": true
+  },
+  {
+   "key": "GA_44DDE6",
+   "kind": "call",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "face_timing",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_face_timing.inl",
+   "rva": "0x44DDE6",
+   "diagnostic": true
+  },
+  {
+   "key": "GA_44DE78",
+   "kind": "call",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "face_timing",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_face_timing.inl",
+   "rva": "0x44DE78",
+   "diagnostic": true
+  },
+  {
+   "key": "GA_44E332",
+   "kind": "call",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "face_timing",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_face_timing.inl",
+   "rva": "0x44E332",
+   "diagnostic": true
+  },
+  {
+   "key": "GA_44E34D",
+   "kind": "call",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "face_timing",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_face_timing.inl",
+   "rva": "0x44E34D",
+   "diagnostic": true
+  },
+  {
+   "key": "GA_44E36A",
+   "kind": "call",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "face_timing",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_face_timing.inl",
+   "rva": "0x44E36A",
+   "diagnostic": true
+  },
+  {
+   "key": "GA_44E37D",
+   "kind": "call",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "face_timing",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_face_timing.inl",
+   "rva": "0x44E37D",
+   "diagnostic": true
+  },
+  {
+   "key": "GA_44E38F",
+   "kind": "call",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "face_timing",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_face_timing.inl",
+   "rva": "0x44E38F",
+   "diagnostic": true
+  },
+  {
+   "key": "GA_44E399",
+   "kind": "call",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "face_timing",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_face_timing.inl",
+   "rva": "0x44E399",
+   "diagnostic": true
+  },
+  {
+   "key": "GA_44E3A3",
+   "kind": "call",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "face_timing",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_face_timing.inl",
+   "rva": "0x44E3A3",
+   "diagnostic": true
+  },
+  {
+   "key": "GA_44E3B6",
+   "kind": "call",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "face_timing",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_face_timing.inl",
+   "rva": "0x44E3B6",
+   "diagnostic": true
+  },
+  {
+   "key": "GA_44E3F7",
+   "kind": "call",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "face_timing",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_face_timing.inl",
+   "rva": "0x44E3F7",
+   "diagnostic": true
+  },
+  {
+   "key": "GA_44E4B0",
+   "kind": "call",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "face_timing",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_face_timing.inl",
+   "rva": "0x44E4B0",
+   "diagnostic": true
+  },
+  {
+   "key": "GA_44E4F6",
+   "kind": "call",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "face_timing",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_face_timing.inl",
+   "rva": "0x44E4F6",
+   "diagnostic": true
+  },
+  {
+   "key": "GA_44E517",
+   "kind": "call",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "face_timing",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_face_timing.inl",
+   "rva": "0x44E517",
+   "diagnostic": true
+  },
+  {
+   "key": "GA_44E52A",
+   "kind": "call",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "face_timing",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_face_timing.inl",
+   "rva": "0x44E52A",
+   "diagnostic": true
+  },
+  {
+   "key": "GA_44E545",
+   "kind": "call",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "face_timing",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_face_timing.inl",
+   "rva": "0x44E545",
+   "diagnostic": true
+  },
+  {
+   "key": "GA_44E560",
+   "kind": "call",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "face_timing",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_face_timing.inl",
+   "rva": "0x44E560",
+   "diagnostic": true
+  },
+  {
+   "key": "GA_44E56A",
+   "kind": "call",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "face_timing",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_face_timing.inl",
+   "rva": "0x44E56A",
+   "diagnostic": true
+  },
+  {
+   "key": "GA_44E57D",
+   "kind": "call",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "face_timing",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_face_timing.inl",
+   "rva": "0x44E57D",
+   "diagnostic": true
+  },
+  {
+   "key": "GA_44E587",
+   "kind": "call",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "face_timing",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_face_timing.inl",
+   "rva": "0x44E587",
+   "diagnostic": true
+  },
+  {
+   "key": "GA_44E59B",
+   "kind": "call",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "face_timing",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_face_timing.inl",
+   "rva": "0x44E59B",
+   "diagnostic": true
+  },
+  {
+   "key": "GA_44E5C8",
+   "kind": "call",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "face_timing",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_face_timing.inl",
+   "rva": "0x44E5C8",
+   "diagnostic": true
+  },
+  {
+   "key": "GA_44E647",
+   "kind": "call",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "face_timing",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_face_timing.inl",
+   "rva": "0x44E647",
+   "diagnostic": true
+  },
+  {
+   "key": "GA_44E650",
+   "kind": "call",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "face_timing",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_face_timing.inl",
+   "rva": "0x44E650",
+   "diagnostic": true
+  },
+  {
+   "key": "GA_44E6E2",
+   "kind": "call",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "face_timing",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_face_timing.inl",
+   "rva": "0x44E6E2",
+   "diagnostic": true
+  },
+  {
+   "key": "GA_44E6F4",
+   "kind": "call",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "face_timing",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_face_timing.inl",
+   "rva": "0x44E6F4",
+   "diagnostic": true
+  },
+  {
+   "key": "GA_44E706",
+   "kind": "call",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "face_timing",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_face_timing.inl",
+   "rva": "0x44E706",
+   "diagnostic": true
+  },
+  {
+   "key": "GA_44E715",
+   "kind": "call",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "face_timing",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_face_timing.inl",
+   "rva": "0x44E715",
+   "diagnostic": true
+  },
+  {
+   "key": "GA_44E71C",
+   "kind": "call",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "face_timing",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_face_timing.inl",
+   "rva": "0x44E71C",
+   "diagnostic": true
+  },
+  {
+   "key": "GA_44E723",
+   "kind": "call",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "face_timing",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_face_timing.inl",
+   "rva": "0x44E723",
+   "diagnostic": true
+  },
+  {
+   "key": "GA_44E728",
+   "kind": "call",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "face_timing",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_face_timing.inl",
+   "rva": "0x44E728",
+   "diagnostic": true
+  },
+  {
+   "key": "GA_44E72F",
+   "kind": "call",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "face_timing",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_face_timing.inl",
+   "rva": "0x44E72F",
+   "diagnostic": true
+  },
+  {
+   "key": "GA_44E736",
+   "kind": "call",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "face_timing",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_face_timing.inl",
+   "rva": "0x44E736",
+   "diagnostic": true
+  },
+  {
+   "key": "GA_44E743",
+   "kind": "call",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "face_timing",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_face_timing.inl",
+   "rva": "0x44E743",
+   "diagnostic": true
+  },
+  {
+   "key": "GA_44E74A",
+   "kind": "call",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "face_timing",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_face_timing.inl",
+   "rva": "0x44E74A",
+   "diagnostic": true
+  },
+  {
+   "key": "GA_44ECFF",
+   "kind": "call",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "face_timing",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_face_timing.inl",
+   "rva": "0x44ECFF",
+   "diagnostic": true
+  },
+  {
+   "key": "GA_458442",
+   "kind": "call",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "face_timing",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_face_timing.inl",
+   "rva": "0x458442",
+   "diagnostic": true
+  },
+  {
+   "key": "GA_458493",
+   "kind": "call",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "face_timing",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_face_timing.inl",
+   "rva": "0x458493",
+   "diagnostic": true
   },
   {
    "key": "GA_670AF1",
@@ -168,7 +819,8 @@
    "owner": "face_keep_portrait",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x670AF1"
   },
   {
    "key": "GA_670B53",
@@ -178,7 +830,8 @@
    "owner": "face_keep_portrait",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x670B53"
   },
   {
    "key": "GA_670BA2",
@@ -188,7 +841,8 @@
    "owner": "face_keep_portrait",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x670BA2"
   },
   {
    "key": "GA_892234",
@@ -198,7 +852,8 @@
    "owner": "face_keep_portrait",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x892234"
   },
   {
    "key": "GA_8AD2CB",
@@ -208,7 +863,8 @@
    "owner": "face_keep",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_face_keep.inl"
+   "src": "src/native_face_keep.inl",
+   "rva": "0x8AD2CB"
   }
  ],
  "registry": {
@@ -229,5 +885,6 @@
   "unity": [],
   "flags": []
  },
+ "address_build": "1a4a447d",
  "notes": ""
 }

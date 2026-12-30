@@ -11,6 +11,7 @@
 #include <vector>
 #include <fstream>
 #include <climits>
+#include "../src/start_state.h"
 using Obj=unsigned char *;
 static Obj image;
 static LONG enabled=1;
@@ -190,6 +191,24 @@ static void guards(const char *path){
     unsigned char before[16];std::memcpy(before,image+block,16);publications=0;fail_publication=2;
     check(!building_destruction::install(),"second publication failure rejects feature");
     check(!std::memcmp(before,image+block,16) && !building_destruction::installed,"first publication rolled back");
+    {   // indep1222-2: 군사 제안's ticket and the 건물파괴 options share the function, not their fate (publications: ticket 1, advice 2, capture 3, complete 4)
+        const unsigned ticket_site=GA(GA_1FB293),sites[4]={ticket_site,GA(GA_2F5AA0),site,complete_site};
+        unsigned char kept[4][16];for(unsigned i=0;i<4;++i)std::memcpy(kept[i],image+(sites[i]&~15u),16);
+        const auto same=[&](unsigned i){return !std::memcmp(kept[i],image+(sites[i]&~15u),16);};
+        const bool wanted_all=mod_features.building_destruction_all,wanted_boost=mod_features.building_destruction_boost;
+        const auto back=[&]{for(unsigned i=0;i<4;++i)std::memcpy(image+(sites[i]&~15u),kept[i],16);building_destruction::installed=0;publications=0;
+            mod_features.building_destruction_all=wanted_all;mod_features.building_destruction_boost=wanted_boost;mod_features.destruction_ticket=true;};
+        const auto damage_on=[&]{return mod_features.building_destruction_all==wanted_all && mod_features.building_destruction_boost==wanted_boost;};
+        const auto damage_off=[&]{return !mod_features.building_destruction_all && !mod_features.building_destruction_boost;};
+        check(!damage_off(),"the area damage is asked for");
+        back();fail_publication=1;check(building_destruction::install() && same(0) && same(1) && !same(2) && !same(3) && damage_on() && !mod_features.destruction_ticket,"a refused ticket leaves the area damage on; its own switch goes off");
+        for(unsigned nth:{3u,4u}) {back();fail_publication=nth;check(building_destruction::install() && !same(0) && !same(1) && same(2) && same(3) && damage_off() && mod_features.destruction_ticket,"refused area damage leaves the ticket on; its own switches go off");}
+        back();image[site+1]^=1;fail_publication=0;const bool on=building_destruction::install();image[site+1]^=1;
+        check(on && !same(0) && same(2) && same(3) && damage_off() && mod_features.destruction_ticket,"another mod at the capture point: the ticket goes in, the area damage does not");
+        const unsigned grade=GA(GA_1ECD20);back();image[grade+0x40]^=1;const bool other=building_destruction::install();image[grade+0x40]^=1;
+        check(!other && same(0) && same(2),"a changed grade function takes neither");
+        back();mod_features.destruction_ticket=false;
+    }
     publications=fail_publication=0;check(building_destruction::install(),"two scoped CALL hooks published");
     const unsigned displaced=6;
     bool nops=true;for(unsigned i=5;i<displaced;++i)nops=nops && image[site+i]==0x90;

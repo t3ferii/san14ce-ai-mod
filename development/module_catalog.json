@@ -22,6 +22,39 @@
    "hook_policy": {},
    "foreign_overlap": []
   },
+  "adjacency-ramp": {
+   "title": "adjacency-ramp",
+   "host": "convenience",
+   "status": "active",
+   "hub": false,
+   "depends": [],
+   "conflicts": [],
+   "checks": [
+    "adjacency-ramp",
+    "split-module"
+   ],
+   "ini": [
+    {
+     "section": "battle_rules",
+     "key": "adjacency_ramp"
+    }
+   ],
+   "installer": {
+    "items": [
+     {
+      "section": "battle_rules",
+      "key": "adjacency_ramp"
+     }
+    ]
+   },
+   "ui": [],
+   "provides": [],
+   "uses": [],
+   "hook_policy": {
+    "refuse_if_changed": 3
+   },
+   "foreign_overlap": []
+  },
   "advisor-briefing": {
    "title": "advisor-briefing",
    "host": "convenience",
@@ -94,7 +127,7 @@
    "uses": [],
    "hook_policy": {
     "chain": 22,
-    "refuse_if_changed": 31
+    "refuse_if_changed": 34
    },
    "foreign_overlap": []
   },
@@ -129,6 +162,7 @@
    ],
    "conflicts": [],
    "checks": [
+    "river-castles",
     "native"
    ],
    "ini": [
@@ -607,8 +641,8 @@
     }
    ],
    "hook_policy": {
-    "chain": 77,
-    "refuse_if_changed": 15
+    "chain": 76,
+    "refuse_if_changed": 17
    },
    "foreign_overlap": []
   },
@@ -653,7 +687,10 @@
    "ui": [],
    "provides": [],
    "uses": [],
-   "hook_policy": {},
+   "hook_policy": {
+    "chain": 286,
+    "refuse_if_changed": 2
+   },
    "foreign_overlap": []
   },
   "ambush": {
@@ -726,7 +763,7 @@
     }
    ],
    "hook_policy": {
-    "refuse_if_changed": 3
+    "refuse_if_changed": 6
    },
    "foreign_overlap": []
   },
@@ -1261,7 +1298,7 @@
    "provides": [],
    "uses": [],
    "hook_policy": {
-    "chain": 9,
+    "chain": 15,
     "refuse_if_changed": 18
    },
    "foreign_overlap": []
@@ -1307,6 +1344,31 @@
    "provides": [],
    "uses": [],
    "hook_policy": {},
+   "foreign_overlap": []
+  },
+  "combat-standin": {
+   "title": "combat-standin",
+   "host": "convenience",
+   "status": "active",
+   "hub": false,
+   "depends": [
+    "ambush-combat",
+    "sortie"
+   ],
+   "conflicts": [],
+   "checks": [
+    "split-module"
+   ],
+   "ini": [],
+   "installer": {
+    "items": []
+   },
+   "ui": [],
+   "provides": [],
+   "uses": [],
+   "hook_policy": {
+    "refuse_if_changed": 49
+   },
    "foreign_overlap": []
   },
   "convenience-misc": {
@@ -1380,7 +1442,7 @@
    "provides": [],
    "uses": [],
    "hook_policy": {
-    "chain": 3,
+    "chain": 15,
     "refuse_if_changed": 2
    },
    "foreign_overlap": []
@@ -1541,7 +1603,7 @@
    "provides": [],
    "uses": [],
    "hook_policy": {
-    "refuse_if_changed": 7
+    "refuse_if_changed": 8
    },
    "foreign_overlap": []
   },
@@ -1781,7 +1843,8 @@
     "items": [
      {
       "section": "domestic",
-      "key": "area_direct"
+      "key": "area_direct",
+      "retired": true
      },
      {
       "section": "domestic",
@@ -1793,7 +1856,7 @@
    "provides": [],
    "uses": [],
    "hook_policy": {
-    "chain": 8
+    "chain": 6
    },
    "foreign_overlap": []
   },
@@ -2005,7 +2068,9 @@
    "ui": [],
    "provides": [],
    "uses": [],
-   "hook_policy": {},
+   "hook_policy": {
+    "chain": 3
+   },
    "foreign_overlap": []
   },
   "expert-combat": {
@@ -2056,7 +2121,52 @@
    "uses": [],
    "hook_policy": {
     "chain": 28,
-    "refuse_if_changed": 4
+    "refuse_if_changed": 11
+   },
+   "foreign_overlap": []
+  },
+  "extra-traits": {
+   "title": "extra-traits",
+   "host": "editor",
+   "status": "active",
+   "hub": false,
+   "depends": [
+    "scenario-editor"
+   ],
+   "conflicts": [],
+   "checks": [
+    "extra-traits",
+    "split-module"
+   ],
+   "ini": [
+    {
+     "section": "scenario_editor",
+     "key": "extra_tactics"
+    },
+    {
+     "section": "scenario_editor",
+     "key": "extra_traits"
+    }
+   ],
+   "installer": {
+    "items": [
+     {
+      "section": "scenario_editor",
+      "key": "extra_traits",
+      "retired": true
+     },
+     {
+      "section": "scenario_editor",
+      "key": "extra_tactics",
+      "retired": true
+     }
+    ]
+   },
+   "ui": [],
+   "provides": [],
+   "uses": [],
+   "hook_policy": {
+    "exclusive": 302
    },
    "foreign_overlap": []
   },
@@ -2103,7 +2213,7 @@
    "uses": [],
    "hook_policy": {
     "chain": 4,
-    "refuse_if_changed": 9
+    "refuse_if_changed": 62
    },
    "foreign_overlap": []
   },
@@ -2235,6 +2345,47 @@
    "hook_policy": {},
    "foreign_overlap": []
   },
+  "group-board": {
+   "title": "group-board",
+   "host": "convenience",
+   "status": "active",
+   "hub": false,
+   "depends": [],
+   "conflicts": [],
+   "checks": [
+    "group-board",
+    "split-module"
+   ],
+   "ini": [
+    {
+     "section": "officer_ui",
+     "key": "board_routes"
+    },
+    {
+     "section": "officer_ui",
+     "key": "group_board"
+    }
+   ],
+   "installer": {
+    "items": [
+     {
+      "section": "officer_ui",
+      "key": "group_board"
+     },
+     {
+      "section": "officer_ui",
+      "key": "board_routes"
+     }
+    ]
+   },
+   "ui": [],
+   "provides": [],
+   "uses": [],
+   "hook_policy": {
+    "refuse_if_changed": 7
+   },
+   "foreign_overlap": []
+  },
   "hire-editor": {
    "title": "hire-editor",
    "host": "convenience",
@@ -2264,7 +2415,7 @@
    "provides": [],
    "uses": [],
    "hook_policy": {
-    "refuse_if_changed": 1
+    "refuse_if_changed": 8
    },
    "foreign_overlap": []
   },
@@ -2650,14 +2801,6 @@
     {
      "section": "extensions",
      "key": "scenery_skip"
-    },
-    {
-     "section": "extensions",
-     "key": "stats200"
-    },
-    {
-     "section": "extensions",
-     "key": "stats200_growth"
     }
    ],
    "installer": {
@@ -2665,16 +2808,6 @@
      {
       "section": "extensions",
       "key": "scenery_skip",
-      "retired": true
-     },
-     {
-      "section": "extensions",
-      "key": "stats200",
-      "retired": true
-     },
-     {
-      "section": "extensions",
-      "key": "stats200_growth",
       "retired": true
      }
     ]
@@ -2684,7 +2817,7 @@
    "uses": [],
    "hook_policy": {
     "chain": 2,
-    "yield": 17
+    "yield": 2
    },
    "foreign_overlap": []
   },
@@ -2899,7 +3032,7 @@
    "provides": [],
    "uses": [],
    "hook_policy": {
-    "refuse_if_changed": 2
+    "refuse_if_changed": 11
    },
    "foreign_overlap": []
   },
@@ -3216,7 +3349,9 @@
    "ui": [],
    "provides": [],
    "uses": [],
-   "hook_policy": {},
+   "hook_policy": {
+    "refuse_if_changed": 13
+   },
    "foreign_overlap": []
   },
   "save-host": {
@@ -3239,7 +3374,33 @@
    "uses": [],
    "hook_policy": {
     "chain": 3,
-    "refuse_if_changed": 2
+    "refuse_if_changed": 3
+   },
+   "foreign_overlap": []
+  },
+  "save-limits": {
+   "title": "save-limits",
+   "host": "convenience",
+   "status": "active",
+   "hub": false,
+   "depends": [
+    "layout"
+   ],
+   "conflicts": [],
+   "checks": [
+    "save-limits",
+    "layout-registry",
+    "split-module"
+   ],
+   "ini": [],
+   "installer": {
+    "items": []
+   },
+   "ui": [],
+   "provides": [],
+   "uses": [],
+   "hook_policy": {
+    "chain": 2
    },
    "foreign_overlap": []
   },
@@ -3254,9 +3415,18 @@
    ],
    "conflicts": [],
    "checks": [
-    "scenario-editor"
+    "scenario-editor",
+    "facing"
    ],
    "ini": [
+    {
+     "section": "battle_rules",
+     "key": "facing"
+    },
+    {
+     "section": "combat",
+     "key": "keep"
+    },
     {
      "section": "compat",
      "key": "stats200"
@@ -3276,6 +3446,10 @@
     {
      "section": "scenario_editor",
      "key": "enabled"
+    },
+    {
+     "section": "scenario_editor",
+     "key": "pack_seungrii"
     }
    ],
    "installer": {
@@ -3290,6 +3464,15 @@
       "retired": true
      },
      {
+      "section": "scenario_editor",
+      "key": "pack_seungrii"
+     },
+     {
+      "section": "battle_rules",
+      "key": "facing",
+      "retired": true
+     },
+     {
       "section": "diagnostics",
       "key": "scenario_editor_verify"
      }
@@ -3298,7 +3481,10 @@
    "ui": [],
    "provides": [],
    "uses": [],
-   "hook_policy": {},
+   "hook_policy": {
+    "chain": 164,
+    "exclusive": 1780
+   },
    "foreign_overlap": []
   },
   "shared-overlay": {
@@ -3320,7 +3506,9 @@
    "ui": [],
    "provides": [],
    "uses": [],
-   "hook_policy": {},
+   "hook_policy": {
+    "chain": 2
+   },
    "foreign_overlap": []
   },
   "small-army-campaign": {
@@ -3506,6 +3694,51 @@
    },
    "foreign_overlap": []
   },
+  "stats200": {
+   "title": "stats200",
+   "host": "editor",
+   "status": "active",
+   "hub": false,
+   "depends": [
+    "layout"
+   ],
+   "conflicts": [],
+   "checks": [
+    "split-module",
+    "native"
+   ],
+   "ini": [
+    {
+     "section": "extensions",
+     "key": "stats200"
+    },
+    {
+     "section": "extensions",
+     "key": "stats200_growth"
+    }
+   ],
+   "installer": {
+    "items": [
+     {
+      "section": "extensions",
+      "key": "stats200",
+      "retired": true
+     },
+     {
+      "section": "extensions",
+      "key": "stats200_growth",
+      "retired": true
+     }
+    ]
+   },
+   "ui": [],
+   "provides": [],
+   "uses": [],
+   "hook_policy": {
+    "yield": 16
+   },
+   "foreign_overlap": []
+  },
   "tactic-priority": {
    "title": "tactic-priority",
    "host": "convenience",
@@ -3569,6 +3802,7 @@
     "terrain-trees",
     "water-diag",
     "terrain-foam",
+    "terrain-rocks",
     "terrain-diag"
    ],
    "ini": [
@@ -3678,7 +3912,8 @@
    ],
    "uses": [],
    "hook_policy": {
-    "refuse_if_changed": 1
+    "chain": 21,
+    "refuse_if_changed": 8
    },
    "foreign_overlap": []
   },
@@ -3786,7 +4021,7 @@
   },
   "traits9-captive": {
    "title": "traits9-captive",
-   "host": "convenience",
+   "host": "editor",
    "status": "active",
    "hub": false,
    "depends": [
@@ -3818,8 +4053,8 @@
    "provides": [],
    "uses": [],
    "hook_policy": {
-    "chain": 83,
-    "yield": 14
+    "chain": 87,
+    "yield": 18
    },
    "foreign_overlap": []
   },

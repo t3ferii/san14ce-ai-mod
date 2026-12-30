@@ -1,12 +1,11 @@
 #pragma once
-// The day walk shared by the sortie panel (sortie_days, combat DLL) and the route display (route_display, convenience DLL),
+// The day walk shared by the sortie panel (sortie_days) and the route display (route_display), both in SAN14F_info.dll since report1222-3,
 // 2026-12-10 hl1210-12: one walk, so a route label's last day is the panel's number. Checked against the graded restorations
 // (San14Library recon/rules, pass): 2DB9A0 (mvb.cpp unit_step_body / advance) charges BF1B0(233310(2B3830(army))) = the terrain
 // cost of the cell ENTERED (+0x48), adds 26AB00 to +0x14 only while +0x14 < cost (cap 1000), then enters when cost <= +0x14 and
 // spends the cost; 26AB00 (mva.cpp) = int(1A4BCA4 x 2B2550(army, 22CAD0(army), 1, 0, 0) / (2B7BC0(army, 0) + 100)), and returns 0
 // when 2B7450(army) (the target cell) is past the last cell; 22CAD0 (z_09.cpp) picks the water or land formation from the
 // terrain of +0x2A; 2B7BC0 with no target reads +0x2A too. 267D90 shows int(ticks / 12.0f) (DAT 1357784 = 12.0).
-// s60a: the convenience module compiles this unit for the leg_sink cell only (route_display walks in SAN14F_info.dll), hence maybe_unused.
 namespace move_days {
 static constexpr unsigned long long kMaxTicks=1200000;
 struct State {unsigned long long ticks=0;unsigned acc=0;};
@@ -47,23 +46,9 @@ struct Fail {unsigned why=0,step=0;int cost=0,points=0;};
     return true;
 }
 [[maybe_unused]] static int days_of(unsigned long long ticks) {return static_cast<int>(static_cast<float>(ticks)/12.0f);}
-// The route editor's fresh leg (path_fast's site in 7C5000 -> route_display): route_display sets this while its switch is on; null = the
-// site only forwards the search. s54d: path_fast lives in SAN14F_perf.dll and reads this cell of the convenience DLL (core.runtime leg_sink).
-using LegSink=void(*)(Obj result,Obj ctx,unsigned start,Obj goals);
-#ifndef SPLIT_PACKAGE
-inline LegSink leg_sink=nullptr;
-#else
-// s60a: route_display sets it from SAN14F_info.dll, so the cell stays the convenience module's (core.runtime leg_sink, package_core.h); unbound = no
-// sink. A copy of this DLL's own would never be read: path_fast (SAN14F_perf.dll) reads the convenience module's.
-struct LegSinkCell {
-    const LegSinkCell &operator=(LegSink f) const {if(services::package_leg_sink)*services::package_leg_sink=f;return *this;}
-    operator LegSink() const {return services::package_leg_sink?*services::package_leg_sink:nullptr;}
-};
-inline const LegSinkCell leg_sink{};
-#endif
 // 2026-12-10 hl1210-16/17 (user 「중계 찍을땐 중계 찍을때마다 1일 이렇게 되는게 아쉽네」, 「여러무장 진형 기동이 다를떈 어떻게 해야할까」;
-// counter-proposal confirmed hl1210-21): the sortie panel's own per-unit walk (sortie_days::days, combat DLL) for the route editor's
-// labels (route_display, convenience DLL), through SAN14CombatRoutePanel. One count of the panel = the units 7C7550 counts in one go
+// counter-proposal confirmed hl1210-21): the sortie panel's own per-unit walk (sortie_days::days) for the route editor's
+// labels (route_display), through sortie_days::route_panel. One count of the panel = the units 7C7550 counts in one go
 // (until a commander comes again, on the same top state; the editor counts every frame). Plain data: a static instance is zero.
 struct RoutePanel {
     static constexpr unsigned kVersion=1,kUnits=16,kCells=2048;
@@ -75,5 +60,4 @@ struct RoutePanel {
     unsigned ticks[kUnits][kCells];     // the ticks when the unit enters cell[i] (move_days::walk's at)
 };
 // Copies the last count into out when its seq differs from known; returns the seq (0 = none, or another version).
-using RoutePanelGet=unsigned(__cdecl *)(unsigned version,unsigned known,RoutePanel *out);
 }   // namespace move_days

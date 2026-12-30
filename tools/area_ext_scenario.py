@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""지역 추가 시험용 편집 시나리오 만들기 (docs/AREA_EXT.md 6절, 미완성 기능: 로컬 진단판 DLL만 읽는다).
+"""지역 추가 시험용 편집 시나리오 만들기 (development/archive/docs_20261227/AREA_EXT.md 6절, 미완성 기능: 로컬 진단판 DLL만 읽는다).
 
 원작 자료는 San14Library origlib로 읽기만 한다. 결과는 편집 시나리오 파일(.s14scn) 하나다.
   python -X utf8 tools/area_ext_scenario.py --scenario 4 --source 55 --area 344 --kind town --name "지역시험 1 마을" --out <파일>

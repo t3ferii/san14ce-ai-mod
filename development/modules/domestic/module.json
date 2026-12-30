@@ -1,5 +1,5 @@
 {
- "schema": 2,
+ "schema": 3,
  "id": "domestic",
  "title": "domestic",
  "host": "convenience",
@@ -112,7 +112,8 @@
    "owner": "domestic_selection",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x1349E98"
   },
   {
    "key": "GA_134F918",
@@ -122,7 +123,8 @@
    "owner": "domestic_selection",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x134F918"
   }
  ],
  "registry": {
@@ -150,5 +152,6 @@
   "unity": [],
   "flags": []
  },
+ "address_build": "1a4a447d",
  "notes": ""
 }

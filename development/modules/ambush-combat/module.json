@@ -1,5 +1,5 @@
 {
- "schema": 2,
+ "schema": 3,
  "id": "ambush-combat",
  "title": "ambush-combat",
  "host": "combat",
@@ -69,7 +69,19 @@
    "owner": "ambush_combat",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_ambush_combat.inl"
+   "src": "src/native_ambush_combat.inl",
+   "rva": "0xAFFA3"
+  },
+  {
+   "key": "GA_AFFA3",
+   "kind": "call",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "ambush_combat",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_ambush_combat.inl",
+   "rva": "0xAFFA3"
   },
   {
    "key": "GA_AFFB0",
@@ -79,7 +91,19 @@
    "owner": "ambush_combat",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_ambush_combat.inl"
+   "src": "src/native_ambush_combat.inl",
+   "rva": "0xAFFB0"
+  },
+  {
+   "key": "GA_AFFB0",
+   "kind": "call",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "ambush_combat",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_ambush_combat.inl",
+   "rva": "0xAFFB0"
   },
   {
    "key": "GA_C39F4",
@@ -89,7 +113,19 @@
    "owner": "ambush_combat",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_ambush_combat.inl"
+   "src": "src/native_ambush_combat.inl",
+   "rva": "0xC39F4"
+  },
+  {
+   "key": "GA_C39F4",
+   "kind": "call",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "ambush_combat",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_ambush_combat.inl",
+   "rva": "0xC39F4"
   }
  ],
  "registry": {
@@ -98,5 +134,6 @@
   "unity": [],
   "flags": []
  },
+ "address_build": "1a4a447d",
  "notes": ""
 }

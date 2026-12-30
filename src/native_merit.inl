@@ -2,6 +2,7 @@
 /* Isolated merit candidate: original eight friends stay native. No remote
  * game calls; these wrappers execute synchronously on native caller threads. */
 #include "merit_bond.h"
+#include "host_links.h"   // editor.texts (te1223)
 // native_ui::officer_notice (shared UI call). The module include lists pull native_ui_common.inl in before this file
 // only under RECRUITMENT_UI_CANDIDATE; the merit fixture compiles without it and SAN14F_merit.dll has no such list, so provide it here.
 #if !defined(RECRUITMENT_UI_CANDIDATE) || defined(SPLIT_PACKAGE)
@@ -666,7 +667,7 @@ static void __fastcall merit_reset(Obj person) { COST_SCOPE("merit_reset");
         AcquireSRWLockExclusive(&merit_lock);merit_bonds.erase_person(id,merit_remove_native_slot);ReleaseSRWLockExclusive(&merit_lock);
     }
 }
-static unsigned char __fastcall merit_person_read(Obj person,Obj archive) { COST_SCOPE("merit_person_read");
+static int __fastcall merit_person_read(Obj person,Obj archive) { COST_SCOPE("merit_person_read");
     unsigned old=word(person,0x10);bool reading=dword(archive,0x20)==1;
     bool old_owned=enabled && reading && merit_is_world_person(person,old);
     using Read=unsigned char(__fastcall *)(Obj,Obj);
@@ -694,7 +695,8 @@ static void __fastcall merit_profile(Obj screen,Obj person) { COST_SCOPE("merit_
     try {
         // Match the native biography visibility predicates.
         if(fn<int(__fastcall *)(Obj)>(GA(GA_233D70))(person) || fn<int(__fastcall *)(Obj)>(GA(GA_233DA0))(person))return;
-        const wchar_t *original=fn<const wchar_t *(__fastcall *)(unsigned)>(GA(GA_30E0B0))(word(person,0x10));
+        const wchar_t *original=host_links::written_officer(word(person,0x10));   // te1223: the scenario's own text
+        if(!original)original=fn<const wchar_t *(__fastcall *)(unsigned)>(GA(GA_30E0B0))(word(person,0x10));
         if(!original)return;
         // Native 930E30 has a bounded stack text buffer. Keep the complete
         // biography intact in UI state and render bounded scrolling pages.

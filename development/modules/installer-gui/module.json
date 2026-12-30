@@ -1,5 +1,5 @@
 {
- "schema": 2,
+ "schema": 3,
  "id": "installer-gui",
  "title": "installer-gui",
  "host": "tool",
@@ -23,6 +23,13 @@
   "installer/art/desk.jpg",
   "installer/art/title.png",
   "installer/art/title_report.png",
+  "installer/Library.cs",
+  "installer/LibraryPage.cs",
+  "tests/installer_library_check.ps1",
+  "development/library.json",
+  "tools/library_build.py",
+  "tools/library_pack.py",
+  "tools/library_release.yml",
   "tests/installer_report_check.ps1",
   "tools/check_secrets.py",
   "tools/installer_art/make_art.py",
@@ -70,5 +77,6 @@
   "unity": [],
   "flags": []
  },
+ "address_build": "1a4a447d",
  "notes": ""
 }

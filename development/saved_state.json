@@ -1,0 +1,139 @@
+{
+ "records": {
+  "merit": {
+   "switch": "game_flow.merit (꺼져 있어도 읽고 쓴다)",
+   "keep": "always",
+   "ends": "불러오기와 새 게임에서 새 표로 바꾼다(merit_bonds_restore). 죽은 무장과 없는 세력은 prune이 뺀다",
+   "test": "tests/merit_save_fixture.inl: a load without a usable job empties the bonds"
+  },
+  "warehouse": {
+   "switch": "game_flow.awards (꺼져 있어도 읽고 쓴다)",
+   "keep": "always",
+   "ends": "불러오기와 새 게임에서 award_reset",
+   "test": "tests/awards_native_fixture.cpp: no sidecar: native state"
+  },
+  "terrain": {
+   "switch": "real_estate.terrain_edit (꺼져 있어도 읽고 쓴다)",
+   "keep": "always",
+   "ends": "불러오기와 새 게임에서 changes.clear. 판이 바뀌면 before_world_change",
+   "test": "tests/terrain_edit_fixture.cpp: unbound load"
+  },
+  "tactics": {
+   "switch": "officer_ui.tactic_priority",
+   "keep": "yes",
+   "ends": "불러오기와 새 게임에서 새 표로 바꾼다. 무장 번호로 묶인다. 무장 번호는 한 판 안에서 다시 쓰이지 않는다",
+   "test": "tests/save_host_fixture.cpp: off for another save: from the handed-on file"
+  },
+  "ambush": {
+   "switch": "game_flow.ambush",
+   "keep": "yes",
+   "ends": "불러오기와 새 게임에서 side_reset. 끈 채 불러온 기록은 들고 있다가, 도중에 켜면 그때 읽는다(AmbushLate). 나가 있는 부대의 대장 것만 되살린다",
+   "test": "tests/save_host_fixture.cpp: off for another save: from the handed-on file"
+  },
+  "auto_commands": {
+   "switch": "game_flow.auto_search 또는 auto_reward",
+   "keep": "yes",
+   "ends": "불러오기와 새 게임에서 side_reset(모두 끔, 기준 70)",
+   "test": "tests/save_host_fixture.cpp: off for another save: from the handed-on file"
+  },
+  "ranges": {
+   "switch": "battle_rules.enabled",
+   "keep": "yes",
+   "ends": "불러오기와 새 게임에서 원작 값 2와 2로",
+   "untested": "저장 자체는 save_host_fixture가 돈다. 두 숫자를 읽는 자리만 픽스처가 없다"
+  },
+  "multiplay": {
+   "switch": "multiplay.hotseat",
+   "keep": "yes",
+   "ends": "불러오기와 새 게임에서 side_reset(손님 세력 0)",
+   "untested": "손님 세력 번호 하나다. 저장 자체는 save_host_fixture가 돈다"
+  },
+  "bands": {
+   "switch": "ccz.bands",
+   "keep": "yes",
+   "ends": "불러오기 첫 단계에서 bands->reset",
+   "test": "tests/ccz_battle_fixture.cpp: sidecar round trip through the real unit table"
+  },
+  "wall_age_save": {
+   "switch": "combat.wall_age_pick (전투 DLL의 표가 있을 때)",
+   "keep": "yes",
+   "ends": "불러오기 첫 단계(side_begin_load)에서 표를 비운다. 건물 번호를 다시 쓰면 칸과 종류가 달라 새 기록이 된다",
+   "untested": "표의 규칙은 전투 AI 픽스처가 돈다. 저장 줄의 읽기만 픽스처가 없다"
+  },
+  "adjacency_ramp": {
+   "switch": "battle_rules.adjacency_ramp",
+   "keep": "no",
+   "why": "꺼 둔 동안 하루가 지나면 옛 충전 값은 틀린 값이다. 파일이 없으면 나와 있는 부대는 모두 다 찬 것으로 본다",
+   "ends": "새 게임, 불러오기, 판 도중에 켬, 부대 번호 재사용",
+   "test": "tests/adjacency_ramp_fixture.cpp: a new game: its first armies start at 0"
+  },
+  "editor_flags": {
+   "table": "scenario_editor_force_hooks.inl: namespace flags",
+   "switch": "scenario_editor.enabled",
+   "ends": "새 게임과 불러오기에서 reset. 세력 번호를 다시 쓰면 clear",
+   "test": "tests/scenario_editor_reborn_checks.inl: the new force has neither the letter nor the seats"
+  },
+  "editor_councils": {
+   "table": "scenario_editor_force_hooks.inl: namespace councils",
+   "switch": "scenario_editor.enabled",
+   "ends": "새 게임과 불러오기에서 다시 정한다. 세력 번호를 다시 쓰면 지운다",
+   "test": "tests/scenario_editor_reborn_checks.inl: the new force has neither the letter nor the seats"
+  },
+  "editor_forms": {
+   "table": "scenario_editor_force_hooks.inl: sedit::form_rules().stage[force]",
+   "switch": "scenario_editor.enabled",
+   "ends": "새 게임과 불러오기에서 다시 읽는다. 세력 번호를 다시 쓰면 그 세력의 칸을 0으로",
+   "test": "tests/scenario_editor_reborn_checks.inl: the other force keeps its own"
+  }
+ },
+ "limits": {
+  "officers": {
+   "files": [
+    "native_officer_room.inl"
+   ],
+   "without": "refused",
+   "by": "native_save_limits.inl: static int __fastcall officers(",
+   "why": "무장이 원작 표(신무장 150명)보다 많은 세이브는 원작이 표 끝을 넘어 쓴다",
+   "test": "tests/save_limits_fixture.cpp: refused: no officer is touched"
+  },
+  "bases": {
+   "files": [
+    "native_base_ext.inl",
+    "native_base_create.inl",
+    "native_base_wide.inl",
+    "native_base_checks.inl",
+    "native_base_side.inl"
+   ],
+   "without": "refused",
+   "by": "native_save_limits.inl: static bool bases_missing(",
+   "why": "거점 62~77은 세이브에 없다. 편집기가 없으면 그곳 무장과 부대가 없는 거점에 선다",
+   "test": "tests/save_limits_fixture.cpp: new cities without the editor: refused"
+  },
+  "abilities_200": {
+   "files": [
+    "stats200_tables.h"
+   ],
+   "without": "safe",
+   "why": "능력치는 원작 세이브의 한 바이트 칸에 그대로 들어간다. 원작 231770은 120에서 자른다(명품과 관직을 더한 원작의 상한과 같다)",
+   "test": "tests/bench/off_load_ability.py: the original's own answer (231770) stops at its cap of 120"
+  },
+  "traits_9": {
+   "files": [
+    "traits9_sites.h"
+   ],
+   "without": "safe",
+   "why": "원작 무장 기록에 개성 칸이 9개 있다(대도서관 data_formats_game.md, 무장 +0xB0). 원작 화면이 5개만 보일 뿐이다",
+   "test": "tests/address_guard_fixture.cpp: traits9_slots"
+  }
+ },
+ "not_saved": {
+    "scenario_editor_breathing.inl": "얼굴 그림을 보일 때만 번호를 바꿔 부른다. 무장의 얼굴 번호와 세이브는 그대로다. 숨쉬기 선은 편집기 파일에서 다시 온다",
+  "native_duel_stage.inl": "일기토가 열리는 땅만 고른다. 세이브에 남기는 값이 없다",
+  "scenario_editor_dll.cpp": "진형 능력의 상한을 읽는 다섯 자리. 진형 값은 편집기 파일에서 다시 온다. 원작 세이브에는 남지 않는다",
+  "scenario_editor_ship_hooks.inl": "배의 단계는 세이브에 원작 번호(11~13)로 남는다. 편집기 없이 열면 원작 배로 보인다"
+ },
+ "editor_stops": {
+  "count": 4,
+  "why": "이미 시작함 또는 다른 Layout 판, 스위치 꺼짐 또는 Layout 없음, 놀이에 쓰는 원작 주소가 없음(답하는 곳 둘). 마지막 것은 거점과 무장 칸을 설치한 뒤에 멈춘다"
+ }
+}

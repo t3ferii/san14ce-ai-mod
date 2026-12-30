@@ -1,5 +1,5 @@
 {
- "schema": 2,
+ "schema": 3,
  "id": "domestic-shortcut",
  "title": "domestic-shortcut",
  "host": "convenience",
@@ -34,6 +34,7 @@
   "native-panels"
  ],
  "hook_owners": [
+  "area_direct",
   "domestic_shortcut"
  ],
  "checks": [
@@ -55,7 +56,8 @@
   "items": [
    {
     "section": "domestic",
-    "key": "area_direct"
+    "key": "area_direct",
+    "retired": true
    },
    {
     "section": "domestic",
@@ -75,7 +77,8 @@
    "owner": "domestic_shortcut",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x143F530"
   },
   {
    "key": "GA_143F548",
@@ -85,7 +88,8 @@
    "owner": "domestic_shortcut",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x143F548"
   },
   {
    "key": "GA_1441620",
@@ -95,57 +99,41 @@
    "owner": "domestic_shortcut",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x1441620"
   },
   {
    "key": "GA_1441688",
    "kind": "vt",
    "via": "layout",
    "dll": "layout",
-   "owner": "domestic_shortcut",
+   "owner": "area_direct",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
-  },
-  {
-   "key": "GA_1441898",
-   "kind": "vt",
-   "via": "layout",
-   "dll": "layout",
-   "owner": "domestic_shortcut",
-   "len": 8,
-   "policy": "chain",
-   "src": "src/layout_registry.h"
-  },
-  {
-   "key": "GA_14418B8",
-   "kind": "vt",
-   "via": "layout",
-   "dll": "layout",
-   "owner": "domestic_shortcut",
-   "len": 8,
-   "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x1441688"
   },
   {
    "key": "GA_72B892",
    "kind": "call",
    "via": "layout",
    "dll": "layout",
-   "owner": "domestic_shortcut",
+   "owner": "area_direct",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x72B892"
   },
   {
    "key": "GA_76FC85",
    "kind": "call",
    "via": "layout",
    "dll": "layout",
-   "owner": "domestic_shortcut",
+   "owner": "area_direct",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x76FC85"
   }
  ],
  "registry": {
@@ -155,7 +143,7 @@
     "module": "domestic-shortcut",
     "cond": "defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)",
     "off_id": 102,
-    "wanted": "mod_features.area_direct || mod_features.officer_quick",
+    "wanted": "mod_features.officer_quick",
     "install": "package_rows::install(\"domestic_shortcut\")",
     "refused": "split_feature_off(mod_features.area_direct,102,5);split_feature_off(mod_features.officer_quick,102,5)",
     "after": [],
@@ -166,5 +154,6 @@
   "unity": [],
   "flags": []
  },
+ "address_build": "1a4a447d",
  "notes": ""
 }

@@ -123,6 +123,20 @@ int main() {
     require(gpu_pixel(device,context,third,0)==0xff00ff00u,"material zero is a real retained target, distinct from absence");
     terrain_edit::changes.clear();terrain_edit::sync_render();on_present(context);
     require(gpu_pixel(device,context,third,0)==asset && !has_goal[0],"empty sidecar restores retained material-zero goal");
+    // map1223-63 (user 2026-12-23 「관도 확대전장에서 esc 시작화면 가니까 매우느림 응답없음이 뜸」): a preset's shapes and corners wait for the resync,
+    // which takes them all away at once; the world change itself touches no cell.
+    {
+        const terrain_edit::ExternalMark cells[2]={{0,3,1,0},{22101,5,1,0}};tile0[0x10]=3;tile1[0x10]=5;
+        const San14TerrainShape shapes[2]={{terrain_shape::cell_word(900.0f,22101,false),0,0},{terrain_shape::cell_word(700.0f,0,false),0,0}};
+        const San14TerrainValue corners[2]={{terrain_shape::corner_of(0,1),900},{terrain_shape::corner_of(22101,2),800}};
+        terrain_edit::external_marks(cells,2,nullptr,nullptr,shapes,corners,2);while(needs_present())on_present(context);
+        require(shape_word[0] && shape_word[22101] && corner_set[corners[0].id]==900 && gpu_pixel(device,context,third,0)!=asset,"the preset is drawn");
+        const uint32_t word=shape_word[0];terrain_edit::before_world_change();
+        require(shape_word[0]==word && corner_set[corners[0].id]==900 && has_goal[0] && !dirty_count && terrain_edit::external_hexes.empty() && terrain_edit::external_corners.empty(),"the world change queues no cell");
+        tile0[0x10]=tile1[0x10]=1;terrain_edit::sync_render();while(needs_present())on_present(context);
+        require(!shape_word[0] && !shape_word[22101] && corner_set[corners[0].id]<0 && corner_set[corners[1].id]<0 && !has_goal[0] && !shapes_live,"the resync takes every shape and corner away");
+        require(gpu_pixel(device,context,third,0)==asset && gpu_pixel(device,context,third,22101)==asset,"the next world shows the original ground");
+    }
     restore();require(!ctrl_texture && !needs_present(),"unload releases capture and pending work");
 #ifndef NO_RUNTIME_LOG
     require(!readback_texture && !ctrl_create,"unload releases diagnostic staging and its saved factory");

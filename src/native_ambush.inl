@@ -1,6 +1,7 @@
 // [game_flow] ambush (매복기동, user 2026-11-11, docs/AMBUSH.md). SAN14F_tactics.dll (s62c): state, tickets, sidecar and UI.
 // Effects (AI blindness through condition 29, half mobility) live in SAN14_CombatAI.dll (native_ambush_combat.inl);
-// this module writes the shared table that DLL hands over (combat.links ambush). Without it the feature is off.
+// this module writes the shared table that DLL hands over (combat.links ambush). With 모드 전투 지휘 off SAN14_Convenience.dll
+// applies them (native_combat_standin.inl) from a table of this module's own (indep1222-3). 파괴공작 needs neither.
 // Flow:
 //  1. Once per month, at the first 10-day turn (상순), a chance of 5 % + 10 % per player region lost since the last
 //     monthly roll (lost = drops of the player region count between consecutive turns). A hit = one pending offer.
@@ -22,7 +23,8 @@ namespace ambush {
 // kMaxTickets ready tickets; a proposal lives for the turn it was made in and counts as declined when the turn changes.
 static const unsigned kMaxTickets=2;
 static const int kCost=1000,kDays=kAmbushMaxDays;   // 180 days at most, 60 from the first ZOC day (ambush_shared.h)
-static AmbushTable *shared;               // combat module table (nullptr = feature unusable)
+static AmbushTable own_table={sizeof(AmbushTable),kAmbushVersion,0,{},{}};   // used while the combat module hands none over
+static AmbushTable *shared;               // the combat module's table or own_table (nullptr = not installed)
 static unsigned tickets,offers,lost;       // ready tickets, pending offers, regions lost since the last roll
 static int prev_count=-1,last_roll_month=-1,last_turn=-1,offer_turn=-1;
 // [game_flow] destruction_ticket (user 2026-11-13 "플레이어 1차 인접선에는 계략 건물파괴를 무조건 성공하는 티켓을 군사제안에 넣자"):
@@ -40,6 +42,12 @@ static void log_capped(const char *kind,unsigned a=0,unsigned b=0,unsigned c=0) 
 static void log_capped(const char *,unsigned=0,unsigned=0,unsigned=0) {}
 #endif
 static bool usable() {return mod_features.ambush && shared;}
+// indep1222-3: are the effects of a hidden march in (by either owner)? Without them no march is proposed or marked; 파괴공작 goes on.
+static bool march_usable() {
+    if(!usable())return false;
+    const auto combat_link=host_links::combat_fn(&San14CombatLinksV1::ambush);
+    return ambush_standin::effects_in(shared,combat_link.fn?combat_link.fn(kAmbushVersion):nullptr,ambush_standin::march);
+}
 // local64 (user 2026-11-12): the blue head count is pending proposals only; ready tickets get their own ticket mark.
 static unsigned badge() {return usable()?offers:0;}
 static bool destroy_usable() {return usable() && mod_features.destruction_ticket;}
@@ -172,8 +180,10 @@ static bool destroy_use(Obj person,Obj region) { COST_SCOPE("ambush:destroy_use"
     return true;
 }
 // Player frame (advisor hud, outside the progress phase): one pass per 10-day turn.
+static void late_record();   // below: the record of a save that was read with the switch off
 static void tick() { COST_SCOPE("ambush:tick");
     if(!usable())return;
+    late_record();
     int month=0,xun=0;if(!calendar(month,xun))return;
     const int key=month*3+xun;if(key==last_turn){refund_cancelled();return;}
     last_turn=key;fresh.clear();
@@ -203,7 +213,7 @@ static void tick() { COST_SCOPE("ambush:tick");
     lost=0;
     // user 2026-11-13 "전체 티켓은 2장으로 제한": ambush and destruction tickets share one cap of kMaxTickets.
     const bool room=tickets+destroy_tickets<kMaxTickets;
-    const bool ambush_hit=roll<chance && room;
+    const bool ambush_hit=roll<chance && room && march_usable();
     bool destroy_hit=false;
     if(destroy_usable() && room) {
         // 2026-12-07: offered without hostile facilities next to the player's land too (20 %); each such facility still adds 5 % (at most 60 %)
@@ -330,7 +340,7 @@ static void run_toggle(Obj state) {
 static void reset_screen() {tog=Toggle();marked.clear();departed=0;toggle_pending=0;screen=nullptr;}
 static void on_update(Obj state) { COST_SCOPE("ambush:on_update");
     if(!usable())return;
-    if(screen!=state) {reset_screen();screen=state;tog.skipped=!tickets;   // no ticket at entry = no toggle at all
+    if(screen!=state) {reset_screen();screen=state;tog.skipped=!tickets || !march_usable();   // no ticket at entry = no toggle at all
         log_capped("ambush_screen",tickets,offers,tog.skipped?1u:0u);}
     if(tog.skipped)return;
     if(!tog.built && tog.tries<=600)build_toggle(state);
@@ -413,10 +423,10 @@ static const sortie_bridge::Hooks sortie_hooks={&on_update,&on_leave,&on_depart}
 // Called after tactic_priority::install (registry order); the screen hooks are tactic_priority's.
 static bool install() {
     const auto combat_link=host_links::combat_fn(&San14CombatLinksV1::ambush);   // combat.links (stage 4.7)
-    AmbushTable *table=combat_link.fn?combat_link.fn(kAmbushVersion):nullptr;
-    if(!table || table->size!=sizeof(AmbushTable) || table->version!=kAmbushVersion) {log_event("ambush_combat_missing",combat_link.loaded?1u:0u,combat_link.fn?1u:0u,0);return false;}
+    AmbushTable *table=ambush_standin::pick(combat_link.fn?combat_link.fn(kAmbushVersion):nullptr,&own_table);
+    if(table==&own_table)log_event("ambush_own_table",combat_link.loaded?1u:0u,combat_link.fn?1u:0u,0);   // 모드 전투 지휘 off or refused
     if(!tactic_priority::screen_hooks_ready()) {log_event("ambush_screen_missing");return false;}
-    shared=table;advisor_bridge::ambush=&bridge_hooks;sortie_bridge::extra=&sortie_hooks;
+    shared=table;ambush_standin::table=table;advisor_bridge::ambush=&bridge_hooks;sortie_bridge::extra=&sortie_hooks;
     building_destruction::ticket_use=&destroy_use;building_destruction::ticket_ready=&destroy_check;   // the CALL link is building_destruction's (destruction_ticket)
     log_event("ambush_ready",0,0,0);return true;
 }
@@ -425,13 +435,30 @@ static bool install() {
 static const size_t kSideHead=56,kSideEntries=64,kSideSize=kSideHead+kSideEntries*8;
 static std::vector<uint8_t> saved;
 static SidecarCache side_cache;
+static AmbushLate late;
 static void side_reset() {
+    late.drop();
     tickets=offers=lost=0;destroy_tickets=offer_kind=0;fresh.clear();prev_count=-1;last_roll_month=-1;last_turn=-1;offer_turn=-1;
     table_clear();reset_screen();
 }
 static void put32(uint8_t *at,int v) {memcpy(at,&v,4);}
 static int get32(const uint8_t *at) {int v;memcpy(&v,at,4);return v;}
+static void side_take(const uint8_t *b,bool field_only) {   // b = the file behind its head; field_only: only leaders who lead an army now
+    tickets=(std::min)(static_cast<unsigned>(b[0]),kMaxTickets);offers=(b[1]&0x0F)?1u:0u;offer_kind=(b[1]>>4)&1u;lost=b[2];
+    destroy_tickets=(std::min)(static_cast<unsigned>(b[3]),kMaxTickets);prev_count=get32(b+4);last_roll_month=get32(b+8);last_turn=-1;
+    for(unsigned n=0;n<kSideEntries;++n) {
+        const uint8_t *e=b+16+n*8;const unsigned leader=e[0]|(e[1]<<8);const int until=get32(e+4);
+        if(!leader || leader>=kAmbushPeople || until<=0)continue;
+        bool out=!field_only;
+        for(unsigned i=1;i<=500 && !out;++i) {Obj army=table(0x7E838,i,500);out=valid(army) && word(army,0x12)==leader;}
+        if(out) {table_set(leader,until);InterlockedExchange(&shared->contact[leader],e[2]?1:0);}
+    }
+}
+static void late_record() {
+    if(late.take(usable(),[](const uint8_t *b) {table_clear();side_take(b,true);}))log_event("ambush_load_late",tickets,offers,static_cast<unsigned>(shared->count));
+}
 static void side_snapshot() { COST_SCOPE("ambush:side_snapshot");
+    late_record();
     saved.assign(kSideSize-40,0);   // without magic/version/binding
     uint8_t *b=saved.data();
     // destruction_ticket: the kind of the pending proposal in b[1] bit 4, destruction tickets in the former pad b[3]
@@ -452,7 +479,7 @@ static bool side_write(const merit::SaveCoordinator::Completed &job,save_host::W
 }
 static bool side_restore(const merit::SaveCoordinator::Completed *job) { COST_SCOPE("ambush:side_restore");
     side_reset();bool restored=false;
-    if(job && usable()) {
+    if(job && shared) {
         wchar_t path[MAX_PATH];
         if(save_host::path(self_module,save_host::Job{job->name,job->binding},L"ambush",path,MAX_PATH,false)) {
             HANDLE file=CreateFileW(path,GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
@@ -461,13 +488,7 @@ static bool side_restore(const merit::SaveCoordinator::Completed *job) { COST_SC
                 if(GetFileSizeEx(file,&length) && length.QuadPart==static_cast<LONGLONG>(kSideSize) &&
                    ReadFile(file,bytes.data(),static_cast<DWORD>(kSideSize),&got,nullptr) && got==kSideSize &&
                    !memcmp(bytes.data(),"AMBH",4) && bytes[4]==1 && !memcmp(bytes.data()+8,job->binding.data(),32)) {
-                    const uint8_t *b=bytes.data()+40;
-                    tickets=(std::min)(static_cast<unsigned>(b[0]),kMaxTickets);offers=(b[1]&0x0F)?1u:0u;offer_kind=(b[1]>>4)&1u;lost=b[2];
-                    destroy_tickets=(std::min)(static_cast<unsigned>(b[3]),kMaxTickets);prev_count=get32(b+4);last_roll_month=get32(b+8);last_turn=-1;
-                    for(unsigned n=0;n<kSideEntries;++n) {
-                        const uint8_t *e=b+16+n*8;const unsigned leader=e[0]|(e[1]<<8);const int until=get32(e+4);
-                        if(leader && leader<kAmbushPeople && until>0){table_set(leader,until);InterlockedExchange(&shared->contact[leader],e[2]?1:0);}
-                    }
+                    if(usable())side_take(bytes.data()+40,false);else late.hold(bytes.data()+40,kSideSize-40);
                     restored=true;
                 }
                 CloseHandle(file);
@@ -482,5 +503,5 @@ static const save_host::SidecarPlugin sidecar_plugin={"ambush",L"ambush",1,"ambu
     []() {side_snapshot();},
     [](const save_host::Job &job,save_host::Written &out) {return side_write(*static_cast<const merit::SaveCoordinator::Completed *>(job.source),out);},
     []() {side_cache.clear();side_reset();},
-    [](const save_host::Job *job) {return side_restore(job?static_cast<const merit::SaveCoordinator::Completed *>(job->source):nullptr);}};
+    [](const save_host::Job *job) {return side_restore(job?static_cast<const merit::SaveCoordinator::Completed *>(job->source):nullptr);},true};
 }   // namespace ambush

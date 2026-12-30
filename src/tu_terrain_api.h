@@ -13,6 +13,7 @@ struct ID3D11DeviceContext;
 // Include markers the rest of the root tests (same conditions as in the modules; tools/gen_module_table.py checks the list).
 #ifndef SPLIT_COMBAT
 #define SAN14_TERRAIN_FOAM_INCLUDED 1
+#define SAN14_TERRAIN_ROCKS_INCLUDED 1
 #endif
 #define SAN14_TERRAIN_TREES_INCLUDED 1
 #ifndef NO_RUNTIME_LOG
@@ -28,6 +29,12 @@ void restore();
 void install();
 }
 bool terrain_foam_guards_match();
+namespace terrain_rocks {   // map1223-66: the placed 3D hills and cliffs
+extern bool permitted;
+void restore();
+void install();
+}
+bool terrain_rocks_guards_match();
 #endif
 
 namespace terrain_trees {

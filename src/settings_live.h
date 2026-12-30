@@ -29,6 +29,7 @@ struct Key {const wchar_t *section,*key;bool ModFeatures::*field;unsigned char r
             bool ModFeatures::*parent=nullptr;};   // hireadv1218-20: a live child of another live key listed before it: never on without it
 // Riding fields (compat1211-24): derived values and children copied from a fresh parse with their key.
 inline void also_duel(ModFeatures &d,const ModFeatures &s) {d.duel_relay_gap=s.duel_relay_gap;d.duel_relay_join=s.duel_relay_join;d.duel_relay_cam=s.duel_relay_cam;}
+inline void also_officer_quick(ModFeatures &d,const ModFeatures &s) {d.area_direct=s.area_direct;}   // march1227-1
 inline void also_drag(ModFeatures &d,const ModFeatures &s) {d.drag_learn_multi=s.drag_learn_multi;}
 inline void also_ambush(ModFeatures &d,const ModFeatures &s) {d.destruction_ticket=s.destruction_ticket;}
 inline void also_briefing(ModFeatures &d,const ModFeatures &s) {d.briefing16=s.briefing16;}   // compat1212-09: folded into the key
@@ -39,6 +40,7 @@ inline void also_population(ModFeatures &d,const ModFeatures &s) {d.population_r
 inline void also_awards_ai(ModFeatures &d,const ModFeatures &s) {d.awards_v16=s.awards_v16;d.awards_horse=s.awards_horse;}   // refactor1214-59: folded 2026-12-07
 inline void also_injury(ModFeatures &d,const ModFeatures &s) {d.injury_herbal=s.injury_herbal;}
 inline void also_merit(ModFeatures &d,const ModFeatures &s) {d.merit_troops_level=s.merit_troops_level;}
+inline void also_ramp(ModFeatures &d,const ModFeatures &s) {d.adjacency_ramp_choice=s.adjacency_ramp_choice;}   // adjramp1226: the days ride the switch
 inline void also_battle_rules(ModFeatures &d,const ModFeatures &s) {d.expert_ingame=s.expert_ingame;}
 inline void also_tactic_rate(ModFeatures &d,const ModFeatures &s) {d.ai_tactic_rate_mode=s.ai_tactic_rate_mode;}   // 2026-12-12: 1 / 2 rides the switch
 // compat1211-25: the combat module's two folded keys (native_core.inl: their derived switches)
@@ -76,9 +78,8 @@ inline const Key kLive[]={
     {L"combat",L"neutral_wall",&ModFeatures::neutral_wall,0,"combat",&also_neutral_wall},
     {L"combat",L"computer_trade",&ModFeatures::computer_trade,0,"combat"},
     // compat1211-20: convenience switches whose hook entries / services read them (and move_estimate, combat sortie links)
-    {L"officer_ui",L"move_estimate",&ModFeatures::move_estimate,0,nullptr},
-    {L"domestic",L"area_direct",&ModFeatures::area_direct,0,nullptr},     // ui1213-1: every domestic_shortcut entry reads it
-    {L"domestic",L"officer_quick",&ModFeatures::officer_quick,0,nullptr}, // ui1213-2
+    {L"officer_ui",L"move_estimate",&ModFeatures::move_estimate,0,"route_display"},
+    {L"domestic",L"officer_quick",&ModFeatures::officer_quick,0,nullptr,&also_officer_quick}, // ui1213-2; every domestic_shortcut entry reads it
     {L"game_flow",L"speed_buttons",&ModFeatures::speed_buttons,1,"speed_buttons"},
     {L"officer_ui",L"officer_filter",&ModFeatures::officer_filter,3,"officer_filter"},
     {L"officer_ui",L"lord_change",&ModFeatures::lord_change,4,"lord_change"},
@@ -86,6 +87,8 @@ inline const Key kLive[]={
     {L"officer_ui",L"dispatch_days",&ModFeatures::dispatch_days,0,"dispatch_days"},
     {L"officer_ui",L"damage_preview",&ModFeatures::damage_preview,0,"damage_preview"},
     {L"officer_ui",L"encircle_helper",&ModFeatures::encircle_helper,0,"encircle"},
+    {L"officer_ui",L"group_board",&ModFeatures::group_board,0,"group_board"},
+    {L"officer_ui",L"board_routes",&ModFeatures::board_routes,0,nullptr},   // read when 명령 결정 is pressed
     {L"officer_ui",L"route_display",&ModFeatures::route_display,0,"route_display"},
     {L"domestic",L"region_officers",&ModFeatures::region_officers,0,"region_officers"},
     {L"game_flow",L"occupy_fast",&ModFeatures::occupy_fast,0,"occupy_fast"},
@@ -124,6 +127,8 @@ inline const Key kLive[]={
     {L"personnel",L"injury",&ModFeatures::injury,0,"injury",&also_injury},   // compat1211-25
     {L"personnel",L"merit",&ModFeatures::merit,0,"merit",&also_merit},
     {L"battle_rules",L"battle_rules",&ModFeatures::battle_rules,5,"battle_rules",&also_battle_rules},
+    {L"battle_rules",L"adjacency_ramp",&ModFeatures::adjacency_ramp,0,"adjacency_ramp",&also_ramp},
+    {L"scenario_editor",L"pack_seungrii",&ModFeatures::pack_seungrii,0,"editor_reads"},   // map1224-57: no hook; the scenario editor reads the key at every scenario list
 };
 constexpr unsigned kLiveCount=static_cast<unsigned>(sizeof(kLive)/sizeof(kLive[0]));
 constexpr unsigned kRecordGroups=6;   // layout_residue groups 1..5, 0 = no screen records
@@ -138,10 +143,10 @@ inline volatile LONG started=0;
 inline volatile LONG title_visits=0;   // the title state built in this process (native_ccz_title.inl), 1 = the first visit
 inline SRWLOCK apply_lock=SRWLOCK_INIT;
 // Screen records (convenience: native_layout_residue.inl sets these). allowed: may this group switch now; set: point it (true = mod).
-inline bool (*record_allowed)(unsigned group)=nullptr;
-inline bool (*record_set)(unsigned group,bool mod)=nullptr;
+inline bool (*record_allowed)(unsigned group)=nullptr;   // per-dll: the combat DLL has no screen records
+inline bool (*record_set)(unsigned group,bool mod)=nullptr;   // per-dll: the combat DLL has no screen records
 // known (refactor1214-18): our entries of the group are in the game's index, so a change that cannot happen now works at the next launch.
-inline bool (*record_known)(unsigned group)=nullptr;
+inline bool (*record_known)(unsigned group)=nullptr;   // per-dll: the combat DLL has no screen records
 // refactor1214-18: does any key of the record group have its switch on in this value list?
 inline bool group_on(const bool (&v)[kLiveCount],unsigned g) {
     for(unsigned i=0;i<kLiveCount;++i)if(kLive[i].records==g && v[i])return true;
@@ -187,10 +192,10 @@ inline bool sole(const wchar_t *section,const wchar_t *key) {
 }
 inline void put(const Key &k,bool value) {*reinterpret_cast<volatile bool *>(&(mod_features.*k.field))=value;}   // readers take it on their next use
 // compat1211-25: the convenience module runs the combat module's apply first (SAN14CombatLive), so its row "combat" answers are final.
-inline void (*pre_apply)(LONG generation)=nullptr;
+inline void (*pre_apply)(LONG generation)=nullptr;   // per-dll: only the convenience module runs another module first
 // compat1212-01: a layer of ours over the hook slots steps aside while the switches move (the convenience module: the diagnostic trace's
 // node wrappers, ai_trace::hold) - true before the first switch, false after the last.
-inline void (*step_aside)(bool out)=nullptr;
+inline void (*step_aside)(bool out)=nullptr;   // per-dll: the convenience module holds its trace before it calls the combat module's apply
 inline LONG applied_generation=0;   // one apply per saved generation (the combat watcher and the window's direct call)
 inline unsigned apply(LONG generation) {
     if(pre_apply)pre_apply(generation);

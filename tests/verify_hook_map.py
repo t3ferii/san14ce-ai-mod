@@ -270,6 +270,105 @@ def c_r14():
 
 
 # ---------------------------------------------------------------- driver
+EDITOR = '''#include "game_addresses.h"
+static const char *const Owner="editor_x";
+static void install() {
+    if(!layout || !layout->hook_vtable)return;
+    layout->hook_vtable(Owner,GA(GA_A000)+0x20,GA(GA_F000),x,&next,LAYOUT_CHAIN_OK|LAYOUT_ALL_OR_NONE);
+%s}
+'''
+ROW = 'struct Row {unsigned id,at;bool jump;};\nstatic const Row rows[]={{GA_B008,0,false},{%s,4,true}};\n'
+TERNARY = '    for(const Row &r:rows)(r.jump?layout->hook_jump:layout->hook_call)(Owner,GA(r.id)+r.at,GA(GA_F100),x,&next,LAYOUT_CHAIN_OK);\n'
+ROWS = {'file': 'scenario_editor_dll.cpp', 'call': 'api::jump|api::call', 'arg': 'GA(r.id)+r.at', 'table': 'rows', 'field': 'id', 'add_field': 'at',
+        'kind_field': {'field': 'jump', 'values': {'true': 'jmp5', 'false': 'call5'}}}
+
+
+def closed_world(check):
+    """manifest1223-1 (user 2026-12-23): a hook that the tool cannot read must stop the check. One omission each; every one of them passed before."""
+    n = [0]
+
+    def run(edits=None, extra=None, **sites):
+        n[0] += 1
+        e = dict(edits or {})
+        e['development/hook_sites.json'] = json.dumps(dict({'schema': 1, 'bindings': [], 'ignore_calls': [], 'com_sites': []}, **sites))
+        return run_case('closed%d' % n[0], edits=e, extra=extra)
+    errors = lambda res: [f['msg'] for f in res['findings'] if f['severity'] == 'error']
+    keys = lambda res: {(s['owner'], s['kind'], s['key']) for s in res['mp'].sites if s['dll'] != 'unreached'}
+
+    def stops(text, msg, *a, **k):
+        es = errors(run(*a, **k))
+        check(len(es) == 1 and text in es[0], '%s (%s)' % (msg, [x[:110] for x in es] or 'no error'))
+    editor = lambda body='', head='': {'src/scenario_editor_dll.cpp': EDITOR.replace('static void install', head + 'static void install') % body}
+
+    res = run(extra=editor())
+    check(not errors(res) and ('editor_x', 'vt', 'GA_A000+32') in keys(res), 'a hook of the editor DLL is a site, a null check of the API is none (%s)' % errors(res)[:2])
+    res = run(extra=editor(TERNARY, ROW % 'GA_D00E'), bindings=[ROWS])
+    check(not errors(res) and {('editor_x', 'call', 'GA_B008'), ('editor_x', 'jump', 'GA_D00E+4')} <= keys(res),
+          'each row of a bound table is a site with its own kind and offset (%s)' % errors(res)[:2])
+    stops('not resolvable', 'a call through ?: without a binding stops', extra=editor(TERNARY, ROW % 'GA_D00E'))
+    es = errors(run(extra=editor(TERNARY, ROW % 'late_id'), bindings=[ROWS]))
+    check(any('row 1 of table rows does not resolve' in x for x in es), 'a table row without an address stops')
+    stops('rows give no site', 'a table of which a binding takes only a part stops', extra=editor(TERNARY, ROW % 'GA_D00E'), bindings=[dict(ROWS, where={'jump': 'false'})])
+    stops('used as a value', 'a hook function of the API kept in a variable stops', extra=editor('    auto later=layout->hook_call;\n'))
+    late = 'static void late(unsigned at){layout->hook_call(Owner,at,GA(GA_F100),x,&next,LAYOUT_CHAIN_OK);}\n'
+    stops('not resolvable', 'a parameter is not the local of the same name in another function',
+          extra=editor(head='static void other(){unsigned at=GA(GA_B008);use(at);}\n' + late))
+    stops('not resolvable', 'a parameter hides the constant of the same name', extra=editor(head='static const unsigned at=GA(GA_B008);\n' + late))
+    for what, arg, use, head, beta in (
+            ('a parameter is not the constant of another file', 'unsigned k', 'k', '', 'static const unsigned k=GA(GA_B008);\n'),
+            ('a parameter is not the array of another function', 'const unsigned *v', 'v[0]', 'static void o(){const unsigned v[]={GA(GA_B008)};use(v);}\n', ''),
+            ('a parameter is not the array of another file', 'const unsigned *v', 'v[0]', '', 'static const unsigned v[]={GA(GA_B008)};\n'),
+            ('a reference to an array is not the array of another file', 'const unsigned (&v)[2]', 'v[0]', '', 'static const unsigned v[]={GA(GA_B008)};\n'),
+            ('a parameter hides the array of its file', 'const unsigned *v', 'v[0]', 'static const unsigned v[]={GA(GA_B008)};\n', '')):
+        stops('not resolvable', what, edits={'src/native_beta.inl': append('', beta)} if beta else None,
+              extra=editor(head=head + 'static void late(%s){layout->hook_call(Owner,%s,GA(GA_F100),x,&next,LAYOUT_CHAIN_OK);}\n' % (arg, use)))
+    stops('not resolvable', 'a local without a readable value is not the constant of another file', edits={'src/native_beta.inl': append('', 'static const unsigned k=GA(GA_B008);\n')},
+          extra=editor('    unsigned k=next_site();\n    layout->hook_call(Owner,k,GA(GA_F100),x,&next,LAYOUT_CHAIN_OK);\n'))
+    stops('flags', 'flags that cannot be read stop', extra=editor('    layout->hook_call(Owner,GA(GA_B008),GA(GA_F100),x,&next,some_flags());\n'))
+    stops('DLL_ROOTS', 'a new DLL of build_split.ps1 stops until the tool knows its source',
+          extra={'tools/build_split.ps1': "Add-Job 'SAN14_New.dll' $f @() @((Join-Path $taskSrc 'new_dll.cpp')) @() -Dll\n"})
+    res = run(edits={'src/native_beta.inl': append('', """static void late(unsigned at) {
+    layout_client::span("beta",at,expect,5,relay,LF_Y);   // layout_rows is named in this file
+}
+""")})
+    check(any('not resolvable' in x for x in errors(res)), 'a span whose address cannot be read stops, also in a file that names layout_rows')
+    writer = append('', "static bool poke(unsigned at) {\n    DWORD old=0;\n    return VirtualProtect(image+at,8,PAGE_READWRITE,&old)!=0;\n}\n")
+    judged = {'file': 'native_c.inl', 'function': 'poke', 'writes': 1, 'covers': 'own_memory', 'reason': 'self test'}
+    stops('does not judge', 'a new function that can write protected memory stops', edits={'src/native_c.inl': writer})
+    check(not errors(run(edits={'src/native_c.inl': writer}, raw_writes=[judged])), 'and passes once raw_writes judges it')
+    stops('judge it again', 'one more write in a judged function stops', edits={'src/native_c.inl': writer}, raw_writes=[dict(judged, writes=2)])
+    stops('names none', 'raw_writes "sites" without a site stops', edits={'src/native_c.inl': writer}, raw_writes=[dict(judged, covers='sites')])
+    two = append('', """static bool one(Obj relay) {
+    static const unsigned at[]={GA(GA_B002)};
+    if(ga::mcmp(image,GA_B002,0,k,16))return false;
+    return prepare_link(l,at[0],0xE9,relay);
+}
+static bool two() {
+    static const unsigned at[]={GA(GA_B008),GA(GA_D00E)};
+    return at[0]!=0;
+}
+""")
+    res = run(edits={'src/native_c.inl': two})
+    check(('c', 'jump', 'GA_B002') in keys(res), 'of two arrays with one name the visible one is read (%s)' % sorted(k for k in keys(res) if k[0] == 'c'))
+    ign = {'file': 'native_c.inl', 'call': 'prepare_link', 'arg': 'at', 'reason': 'self test'}
+    free = append('', "static bool any(Obj relay,unsigned at) {return prepare_link(l,at,0xE9,relay);}\n")
+    stops('needs body_of', 'an ignored call that does not say where its sites are stops', edits={'src/native_c.inl': free}, ignore_calls=[ign])
+    # the generator: a hook without a module is an error, and the lists hold every active hook
+    import gen_module_manifests as G
+    res, keep = run(extra=editor()), (H.analyse, G.read, G._HOOKS, list(G._GAPS), G.BUILD)
+    try:
+        for owned, want in ((['alpha', 'beta', 'c'], 1), (['alpha', 'beta', 'c', 'editor_x'], 0)):
+            mods = {'m': {'hook_owners': owned, 'owns': []}}
+            for s in res['mp'].sites:
+                s['feature'] = 'm' if s['owner'] in owned else ''
+            H.analyse, G.read, G._HOOKS, G._GAPS[:] = (lambda *a, **k: res), (lambda p: {'modules': mods, 'sites': []}), None, []
+            hooks = G.hook_sites()
+            check(sum(map(len, hooks.values())) == sum(s['dll'] != 'unreached' for s in res['mp'].sites) and len(G._GAPS) == want and
+                  (not want or 'belongs to no module' in G._GAPS[0]), 'manifests: %s (%s)' % ('a hook of no module stops' if want else 'every hook has a module', G._GAPS[:1] or 'no gap'))
+    finally:
+        H.analyse, G.read, G._HOOKS, G._GAPS[:], G.BUILD = keep
+
+
 def main():
     ok = True
     total = 0
@@ -310,8 +409,8 @@ def main():
     res = run_case('stale', edits={'development/hook_policy.json': json.dumps(pol2), 'development/hook_sites.json': json.dumps(hs)})
     msgs = [f['msg'] for f in res['findings'] if f['severity'] == 'warn']
     check(any('stale policy entry' in m for m in msgs), 'stale policy entry is reported as a warning')
-    check(any('hook_sites.json' in m and 'stale' in m for m in msgs), 'stale hook_sites.json entry is reported as a warning')
-    check(not [f for f in res['findings'] if f['severity'] == 'error'], 'stale entries are warnings, not errors')
+    check(any('hook_sites.json' in f['msg'] and 'stale' in f['msg'] for f in res['findings'] if f['severity'] == 'error'), 'stale hook_sites.json entry is an error (2026-12-23)')
+    closed_world(check)
     # policy entry without reason is an error
     pol3 = {'schema': 1, 'entries': [{'rule': 'R2', 'sites': ['GA_F010'], 'kind': 'mutex'}]}
     res = run_case('noreason', edits={'development/hook_policy.json': json.dumps(pol3)})

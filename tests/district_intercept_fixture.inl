@@ -77,6 +77,26 @@ static void district_intercept_tests() {
     cmd[13]=7;cmd[14]=27;corps[0x17]=3;
     check(district_intercept::dispatch(cmd,1)==nullptr && district_fixture_dispatches==2,"attack corps forwards exactly once");
     corps[0x17]=5;
+    // report1222-1: 772CB0 (the player's 출정 screen) and 3C2EC0 (the scenario event) write into the army without asking whether it is there,
+    // so their order reaches the original whatever the policy says. Every other caller is judged as before.
+    {const uintptr_t base=reinterpret_cast<uintptr_t>(image),screen=base+0x772E7A,event=base+0x3C339E,node=base+0x361C7;
+    using district_intercept::needs_army;
+    check(needs_army(screen) && needs_army(event) && !needs_army(node) && !needs_army(base+0x772CB0) && !needs_army(base+0x772CB0+0x336) && !needs_army(0),"only the two callers without a null check need an army");
+    for(unsigned policy:{4u,5u}) {
+        corps[0x17]=static_cast<unsigned char>(policy);
+        for(uintptr_t back:{screen,event}) {
+            district_fixture_dispatches=0;
+            sortie_dispatch_from(cmd,1,back);district_intercept::dispatch_from(cmd,1,back);
+            check(district_fixture_dispatches==2,"the player's sortie and the event sortie of a restricted corps reach the original");
+        }
+        district_fixture_dispatches=0;
+        sortie_dispatch_from(cmd,1,node);district_intercept::dispatch_from(cmd,1,node);
+        check(district_fixture_dispatches==0,"the restricted corps' own departures stay blocked");
+    }
+    // Any delegated corps: under 1,000 soldiers the combat rules refuse, the player's own order does not.
+    corps[0x17]=3;cmd[2]=500;district_fixture_dispatches=0;
+    sortie_dispatch_from(cmd,1,screen);check(district_fixture_dispatches==1,"a small army of the player's sortie reaches the original");
+    cmd[2]=12000;corps[0x17]=5;}
     check(memcmp(saved_cmd,cmd,sizeof(cmd))==0,"command is never modified");
     original_sortie_dispatch=saved_dispatch;district_intercept::original_dispatch=saved_entry;
     functions=saved_functions;mod_features=saved_features;enabled=saved_enabled;

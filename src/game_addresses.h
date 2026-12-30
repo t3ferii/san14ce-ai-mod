@@ -132,7 +132,7 @@ inline unsigned long long hash_expect(unsigned long long reference) {
 // compat1211-24: a late install from the title-screen mod window sets original_view on its thread, so the guards read the bytes this
 // module's own earlier hooks replaced as the game's bytes (patch_journal::original_byte); every other byte is read as it is.
 // view_miss: the first byte a guard found changed during such an install (logged with the refusal: which hook was in the way).
-inline thread_local unsigned char (*original_view)(const unsigned char *)=nullptr;
+inline thread_local unsigned char (*original_view)(const unsigned char *)=nullptr;   // per-dll: a DLL without late installs reads the bytes as they are
 inline thread_local const unsigned char *view_miss=nullptr;
 inline int view_cmp(const unsigned char *a,const unsigned char *e,size_t n) {
     if(!original_view)return memcmp(a,e,n);

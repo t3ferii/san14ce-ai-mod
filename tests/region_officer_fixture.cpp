@@ -73,7 +73,7 @@ static int __fastcall visible(Obj p){return p && (dword(p,0x40)&3)==3 && (!point
 static int absolute_x(Obj p){return static_cast<int>(dword(p,0x20))+(pointer(p,8)?absolute_x(pointer(p,8)):0);}
 static Obj __fastcall popup_manager(){return image+32;}
 static Obj __fastcall current_popup(Obj){return fixture_popup;}
-static void __fastcall frame(Obj){++frames;}
+static Obj frame_context;static void __fastcall frame(Obj,Obj context){++frames;frame_context=context;}
 static void __fastcall face_leave(Obj,Obj){}
 static void __fastcall native_leave(Obj,Obj){++native_leaves;}
 static Obj __fastcall destroy_face(Obj p,unsigned f){check(f==1,"game allocator owns the face");delete[] p;++freed;return nullptr;}
@@ -121,7 +121,7 @@ static void *function(unsigned r) {
     }
 }
 template<class T>static T fn(unsigned r){return reinterpret_cast<T>(function(r));}
-namespace region_officers {static void __fastcall frame(Obj);}
+namespace region_officers {static void __fastcall frame(Obj,Obj);}
 // 2026-11-05 user Layout compatibility design 8: region_officers::install now registers its six vtable slots with the
 // SAN14_Layout.dll hook manager (layout_client). This stub plays the manager for the fixture: it publishes into the
 // synthetic image, refuses a slot that is not original, can fail the Nth registration, and a failed install takes its
@@ -137,7 +137,7 @@ static int vt(unsigned slot,void *p,void **,uint32_t=0){
     const LayoutRow *row=row_for(slot);
     check(row && pointer(image,slot)==image+row->original,"only original slot may publish");put(image,slot,reinterpret_cast<Obj>(p));
     published.push_back(slot);
-    if(patch_calls==1)region_officers::frame(nullptr); // publication gate must not touch UI state
+    if(patch_calls==1)region_officers::frame(nullptr,nullptr); // publication gate must not touch UI state
     return 1;
 }
 struct Transaction {
@@ -266,6 +266,7 @@ int main(int argc,char **argv) {
     region_officers::destroy(layout,1);check(freed==2 && starts==ends,"unbegun failed resource has no unmatched unregister");
     check(word(area,0x36)==0 && tile[0x14]==1 && word(person,0xA6)==322,"display adapter never writes appointment or game data");
     check(frames>=10100,"original frame callback always executes");
+    region_officers::frame(layout,parent);check(frame_context==parent,"the original gets the frame's context too (audit1226-2)");tick();
     // Heavy native UI work is split: one face/text resource or portrait load per native frame.
     unsigned char layout2[0x230]{},layout3[0x230]{};memcpy(layout2,layout,sizeof(layout2));memcpy(layout3,layout,sizeof(layout3));
     bad_resource=false;short_number(area,0x36,10);

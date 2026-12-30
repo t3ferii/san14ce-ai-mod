@@ -15,7 +15,6 @@
 #endif
 #ifdef UNITY_SLOT_DEPARTURES
 #include "compat_ijok.inl"
-#include "move_days_core.inl"
 #include "native_district_intercept.inl"
 #if defined(SORTIE_FORMATION)
 #include "native_sortie.inl"
@@ -60,6 +59,7 @@
 #include "native_awards.inl"
 #endif
 #include "native_terrain_foam.inl"
+#include "native_terrain_rocks.inl"
 #include "native_terrain_trees.inl"
 #include "native_water_diag.inl"
 #include "native_terrain_render.inl"
@@ -106,6 +106,7 @@
 #endif
 #include "native_siege_guard.inl"
 #include "native_ambush_combat.inl"
+#include "native_combat_standin.inl"
 #include "native_tactic_rate.inl"
 #include "native_route_hook.inl"
 #include "native_army_journal.inl"
@@ -128,6 +129,7 @@
 #include "native_occupy_fast.inl"
 #include "native_stat_exp.inl"
 #include "native_dispatch_days.inl"
+#include "native_save_limits.inl"
 #include "native_fast_menu.inl"
 #include "native_area_index.inl"
 #include "native_path_fast.inl"

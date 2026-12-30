@@ -8,6 +8,13 @@
 #include <algorithm>
 #include "terrain_call_profile.h"
 #include "season_dxbc.h"
+#include <atomic>
+#include <memory>
+#include <new>
+#include <string>
+#include <limits>
+#include "terrain_shape.h"   // te1222: the shape of a cell in seven handles
+#include "start_picture.h"   // map1223-82
 namespace terrain_render {
 using CreateTexture2D=HRESULT(STDMETHODCALLTYPE *)(ID3D11Device *,const D3D11_TEXTURE2D_DESC *,const D3D11_SUBRESOURCE_DATA *,ID3D11Texture2D **);
 #ifndef NO_RUNTIME_LOG
@@ -136,6 +143,13 @@ static uint16_t copy_src[HexCount];
 static float copy_level[HexCount];
 static short mark_offset[HexCount];
 static float coast_height;
+// te1222 terrain editing v3 (native_terrain_shape.inl): cells with a shape of their own. shape_word 0 = none, else the stored word with the
+// top bit; corner_set -1 = none; touched = the cell's heights differ from the older rules; near_shape = within two rings of a shaped cell.
+static constexpr uint32_t kNoShape=0xFFFFFFFFu;static constexpr float kUnknown=-1.0e30f;
+static uint32_t shape_word[HexCount],cell_paint[HexCount];static uint8_t shape_fine[HexCount];
+static bool bent[HexCount],may_sink[HexCount],near_shape[HexCount],shapes_live,hand_live,any_pads;
+static std::vector<short> corner_set;static std::vector<uint32_t> dabs;static std::vector<float> left_centres,left_corners;
+static std::vector<unsigned char> wet_now,shore_drawn,shore_first;static terrain_shape::Original originals;
 static constexpr int kHeightOffsetMax=3000;
 static std::vector<unsigned> original_ctrl,shadow_ctrl;
 static signed char goals[HexCount]={};
@@ -149,11 +163,31 @@ static ID3D11Texture2D *readback_texture;
 static CreateTexture2D ctrl_create;
 static bool readback_failed;
 #endif
+
+// 2026-12-23 map1223-37 (user 「렌더가 한줄씩 내려가서 오래걸렸음 (1-2분?)」): a load or the editor's marks that change at least kBulkCells
+// cells are drawn in the next frame, all of them (bulk_locked), instead of 3 ms a frame. Set where a whole map is queued: a resync, the end
+// of a load's or the editor's batch, a texture that is created after the marks. The season's changes during play keep the 3 ms budget.
+static constexpr unsigned kBulkCells=1500;
+static bool bulk_draw=true;   // the fixtures turn it off to compare
+static bool bulk_due,bulk_ran;
+static long long frame_budget_ms=3;   // of the cells one by one; a fixture that counts the cells of a frame lifts it (a busy PC ended the frame early)
+static void whole_map_due_locked();
+static volatile LONG batch_works;   // a batch of marks is being taken or worked out (another thread than the picture's)
 namespace season_bake {static bool wants();static void frame(ID3D11DeviceContext *c);static bool mat_ready();}
-bool needs_present() {return InterlockedCompareExchange(&present_pending,0,0)!=0 || season_bake::wants();}
+namespace rapid_shade {static bool compare;static bool wants();static void drop();static void forget();static void say(unsigned hex,unsigned terrain,unsigned original_terrain);}   // native_terrain_shade.inl
+static volatile LONG shade_pending;
+namespace small_map {static bool due;static bool wants();static void drop();static unsigned call(void *bytes,unsigned size,unsigned how);}   // native_small_map.inl
+namespace backdrop {static bool due;static bool wants();static void drop();static void marked_locked();static void surround(const unsigned char *cells,unsigned wide,unsigned high);static void paint(const char *text,unsigned size);}   // native_start_backdrop.inl
+static void shade_due_locked() {InterlockedExchange(&shade_pending,rapid_shade::wants() || small_map::wants() || backdrop::wants()?1:0);}
+bool needs_present() {return InterlockedCompareExchange(&present_pending,0,0)!=0 || InterlockedCompareExchange(&shade_pending,0,0)!=0 || season_bake::wants();}
 static void publish_pending_locked() {
-    InterlockedExchange(&present_pending,ctrl_texture && dirty_count && !render_failed?1:0);
+    InterlockedExchange(&present_pending,ctrl_texture && dirty_count && !render_failed?1:0);shade_due_locked();
 }
+// 2026-12-23 map1223-38 (user 「원작 관도대전시나리오에 저런게 섞여있음」): the queue is dropped at a world change, but a cell that is being
+// given back has no goal any more, so nothing asked for it again and the left map stayed on the screen (the textures live as long as the
+// program). The dropped cells are remembered and queued again by the next resync.
+static bool retained[HexCount];
+static void retain_pending_locked() {for(unsigned i=0;i<dirty_count;++i)retained[dirty_hex[(dirty_head+i)%HexCount]]=true;}
 static void clear_queue_locked() {
     memset(queued,0,sizeof(queued));dirty_head=dirty_count=0;
     publish_pending_locked();
@@ -163,6 +197,7 @@ static void clear_queue_locked() {
 static short season_goal[HexCount]={};   // up to 255: R2 adds materials 240..243
 static bool season_has[HexCount]={};
 static int cell_goal(unsigned hex) {return season_has[hex]?season_goal[hex]:has_goal[hex]?goals[hex]:RestoreOriginal;}
+static void clear_shapes_locked();
 static void clear_targets_locked() {
     memset(season_goal,0,sizeof(season_goal));memset(season_has,0,sizeof(season_has));
     memset(goals,0,sizeof(goals));memset(has_goal,0,sizeof(has_goal));memset(height_delta,0,sizeof(height_delta));
@@ -170,8 +205,10 @@ static void clear_targets_locked() {
     memset(mark_local,0,sizeof(mark_local));memset(mark_offset,0,sizeof(mark_offset));memset(fill_on,0,sizeof(fill_on));
         memset(pad_on,0,sizeof(pad_on));memset(pad_level,0,sizeof(pad_level));
         memset(reshape_on,0,sizeof(reshape_on));memset(mark_flags,0,sizeof(mark_flags));wide_marks=0;memset(copy_on,0,sizeof(copy_on));
-    world_transition=false;clear_queue_locked();
+    clear_shapes_locked();any_pads=false;rapid_shade::forget();small_map::due=backdrop::due=true;
+    world_transition=false;clear_queue_locked();memset(retained,0,sizeof(retained));bulk_due=false;
 }
+static void whole_map_due_locked() {if(dirty_count>=kBulkCells) {bulk_due=true;backdrop::marked_locked();}}
 static void enqueue_locked(unsigned hex) {
     if(!queued[hex]) {
         dirty_hex[(dirty_head+dirty_count)%HexCount]=static_cast<unsigned short>(hex);
@@ -187,13 +224,14 @@ static void discard_ctrl_locked() {
     for(unsigned i=0;i<ctrl_work_count;++i){ctrl_work[i]->Release();ctrl_work[i]=nullptr;}
     ctrl_work_count=0;
     if(ctrl_texture){ctrl_texture->Release();ctrl_texture=nullptr;}
-    ctrl_device=nullptr;original_ctrl.clear();shadow_ctrl.clear();publish_pending_locked();
+    ctrl_device=nullptr;original_ctrl.clear();shadow_ctrl.clear();std::vector<unsigned char>().swap(wet_now);publish_pending_locked();
 }
 static void discard_height_locked() {
     for(unsigned i=0;i<height_work_count;++i){height_work[i]->Release();height_work[i]=nullptr;}
     height_work_count=0;
     if(height_texture){height_texture->Release();height_texture=nullptr;}
-    height_device=nullptr;original_height.clear();shadow_height.clear();
+    height_device=nullptr;original_height.clear();shadow_height.clear();originals=terrain_shape::Original();std::vector<unsigned char>().swap(wet_now);
+    std::fill(left_centres.begin(),left_centres.end(),kUnknown);std::fill(left_corners.begin(),left_corners.end(),kUnknown);
 }
 static void discard_mask_candidate_locked(WaterMask &m) {
     if(m.texture)m.texture->Release();
@@ -232,6 +270,7 @@ static float carve(unsigned terrain) {
         default:return 0.0f;
     }
 }
+static constexpr int kPlaceMaterial=2;   // the trodden ground of a place
 static int material(unsigned terrain) {
     switch(terrain) {
         case 1:case 25:return 0;case 3:return 1;case 2:return 2;   // local137: 25 「결빙」 (the season ice paint goes over it)
@@ -251,7 +290,8 @@ static void refresh_cliffs_locked(unsigned hex);
 // (season flood / ice) only stamps the +/-11 pixel box of each cell; end_batch() works out every stamped pixel once (neighbouring
 // cells shared each pixel about nine times) and publishes once. The final heights depend only on the final cell arrays, so the
 // result is the same as marking the cells one by one.
-static bool batching;static std::vector<unsigned char> batch_dirty;static unsigned batch_l,batch_t,batch_r,batch_b;
+static bool batching;static std::vector<unsigned char> batch_dirty;static unsigned batch_l,batch_t,batch_r,batch_b,batch_depth;static void touches_settle_locked();
+static bool season_cause;   // the cell being marked is flood water or ice: whatever it redraws around it is the season's too (ctrl_lock held)
 static void cpu_stamp_locked(unsigned hex);
 static void cpu_or_stamp_locked(unsigned hex) {if(batching)cpu_stamp_locked(hex);else cpu_cell_locked(hex);}
 static void cpu_pixels_locked();
@@ -268,24 +308,29 @@ static void recompute_near_locked(unsigned hex);
 // local382: local = an edit (부동산 개발, the scenario editor): its height follows the ground around it (local_change) and its original
 // terrain is the cell's base terrain; floods and ice pass false (height_change as before). offset = the scenario editor's own height.
 static bool water_now(unsigned hex);
+static void forget_left_locked(unsigned hex);static void touch_around_locked(unsigned hex);static void redraw_around_locked(unsigned hex);
 static void pad_refresh_locked(unsigned hex,bool all=false);
 static int ground_kind(unsigned t);
 static void mark(unsigned hex,unsigned terrain,unsigned original_terrain,bool local=true,int offset=0,unsigned flags=0,uint32_t copy=0) {
     if(hex>=HexCount || !active())return;
 #ifdef SAN14_TERRAIN_TREES_INCLUDED
-    terrain_trees::mark(hex,terrain,original_terrain);
+    struct Hold {Hold() {terrain_trees::hold(true);}~Hold() {terrain_trees::hold(false);}} trees_wait;   // map1223-59: this cell's ground first
+    terrain_trees::mark(hex,terrain,original_terrain,local);
 #endif
     if(!local)flags=0;
     // step 5 (see pad_on): a place made on land keeps the cell's ground material. te1221 round 1: the editor can force a pad on an
     // original place (San14MarkPadForce, 「성 터 다시 평평하게」) or turn the automatic pads off (San14MarkPadOff, 「성 터 평평하게」 off).
     const bool place=terrain>=15 && terrain<=18 && !water_terrain(original_terrain);
     const bool pad=local && place && !(flags&8u) && (terrain!=original_terrain || (flags&4u));
-    int goal=terrain==original_terrain || pad?RestoreOriginal:material(terrain);
+    // map1223-61: a cell of a map preset shows another cell's ground (its shape names the source): that ground's own pattern, not what lay here
+    const uint32_t own=shape_word[hex]?terrain_shape::cell_source(shape_word[hex]&0x3FFFFFFFu):terrain_shape::NoSource;const bool moved=local && own<HexCount && own!=hex;
+    int goal=moved?(terrain>=15 && terrain<=18?kPlaceMaterial:material(terrain)):terrain==original_terrain || pad?RestoreOriginal:material(terrain);
     if(goal<-1)return;
     AcquireSRWLockExclusive(&ctrl_lock);
     // before_world_change precedes terrain_edit's CPU rollback. Those original
     // notifications must not erase the next-load targets requested by R2b.
     if(!render_failed && !(world_transition && goal==RestoreOriginal && !pad)) {   // step 5: a pad is no rollback
+        season_cause=!local;
         const bool was_water=water_now(hex);   // local397: the fill cells around re-read only when this changes
         goals[hex]=static_cast<signed char>(goal);has_goal[hex]=true;
         mark_terrain[hex]=static_cast<uint8_t>(terrain);mark_original[hex]=static_cast<uint8_t>(original_terrain);mark_local[hex]=local;
@@ -293,7 +338,7 @@ static void mark(unsigned hex,unsigned terrain,unsigned original_terrain,bool lo
         fill_on[hex]=local && terrain!=original_terrain && water_terrain(original_terrain) && !water_terrain(terrain) && terrain!=20 && terrain!=25 &&
             terrain_height(terrain)>=0;   // local392: water made ground (ground_kind != 0)
         const bool base_moved=local && base_ready && base_terrain[hex]!=original_terrain;
-        if(local)base_terrain[hex]=static_cast<uint8_t>(original_terrain);
+        if(local) {base_terrain[hex]=static_cast<uint8_t>(original_terrain);rapid_shade::say(hex,terrain,original_terrain);small_map::due=backdrop::due=true;}
         if(base_moved)coast_dirty=true;
         if(batching && local && (base_moved || batch_recompute)) {batch_recompute=true;height_delta[hex]=height_change(terrain,original_terrain)+static_cast<float>(mark_offset[hex]);}
         else height_delta[hex]=cell_delta_locked(hex);
@@ -303,9 +348,9 @@ static void mark(unsigned hex,unsigned terrain,unsigned original_terrain,bool lo
          const float ice=terrain==25 && water(original_terrain)?1.0f:0.0f;
          if(ice!=ice_flag[hex]) {ice_count+=ice>0?1u:0u;ice_count-=ice>0?0u:1u;ice_flag[hex]=ice;}}
 #ifndef NO_RUNTIME_LOG
-        if(cliff[hex])log_cliff_locked(hex);
+        if(cliff[hex] && !batching)log_cliff_locked(hex);   // map1223-53: 24,000 lines at one load
 #endif
-        const bool was_pad=pad_on[hex];pad_on[hex]=pad;
+        const bool was_pad=pad_on[hex];pad_on[hex]=pad;if(pad)any_pads=true;
         reshape_on[hex]=local && terrain!=original_terrain && !pad && ground_kind(terrain)==1 && ground_kind(original_terrain)==2;   // te1221
         {   // te1221 round 2: copy = the editor's source word + 1 (0 none): low 16 bits the source cell, high 16 bits the signed level
             const uint32_t word=copy?copy-1u:0u;const unsigned src=word&0xFFFFu;
@@ -313,10 +358,15 @@ static void mark(unsigned hex,unsigned terrain,unsigned original_terrain,bool lo
                 !(base_ready && water_terrain(base_terrain[src]));
             copy_src[hex]=static_cast<uint16_t>(copy_on[hex]?src:0u);copy_level[hex]=copy_on[hex]?static_cast<float>(static_cast<int16_t>(word>>16)):0.0f;
         }
+        const bool own_shape=shape_word[hex]!=0;
+        if(own_shape) {   // te1222: the handles give the height; the older rules see plain ground here
+            height_delta[hex]=0;carve_delta[hex]=0;cliff[hex]=false;fill_on[hex]=false;reshape_on[hex]=false;copy_on[hex]=false;copy_level[hex]=0;mark_offset[hex]=0;flags&=~51u;
+        }
         if((mark_flags[hex]&3u)==2u)--wide_marks;
         mark_flags[hex]=static_cast<uint8_t>(flags);
         if((flags&3u)==2u)++wide_marks;
         if(pad || was_pad)pad_refresh_locked(hex);   // step 5: this cell's group takes its level before the cell's pixels
+        if(shapes_live) {forget_left_locked(hex);touch_around_locked(hex);if(bent[hex] || near_shape[hex])redraw_around_locked(hex);}
         cpu_or_stamp_locked(hex);
         enqueue_around_locked(hex);   // 2026-12-05: neighbours' pixels may read this cell
         if(local && water_now(hex)!=was_water) {   // local396: the fill cells within two rings read this cell's water state (their shore distance)
@@ -333,6 +383,7 @@ static void mark(unsigned hex,unsigned terrain,unsigned original_terrain,bool lo
         }
         refresh_cliffs_locked(hex);
         if(base_moved && !batching)recompute_near_locked(hex);   // the cells around read this cell's original terrain (a batch: end_batch)
+        season_cause=false;
         if(!batching)publish_pending_locked();
     }
     ReleaseSRWLockExclusive(&ctrl_lock);
@@ -375,6 +426,7 @@ static unsigned probe_cell(unsigned hex,int *height) {
 #endif
 static void cell_refresh_locked(unsigned hex);
 static bool refresh_all_local_locked();
+static unsigned ctrl_owner(int x,int z);
 // Invoked only by terrain_edit's existing UI/load-host paths. First queue raw
 // asset restoration of old targets; the current sidecar list overrides these.
 static bool take_ui_work(bool &install_present) {
@@ -383,19 +435,34 @@ static bool take_ui_work(bool &install_present) {
     bool resync=ctrl_texture && !render_failed && resync_needed;
     world_transition=false;
     if(resync) {
-        resync_needed=false;clear_queue_locked();
+        resync_needed=false;retain_pending_locked();clear_queue_locked();
+        for(unsigned hex=0;hex<HexCount;++hex)if(retained[hex])enqueue_locked(hex);
+        memset(retained,0,sizeof(retained));
+        // map1223-47: the heights once at the end; each cell wrote its own 23x23 box (45,000 cells: 13 s at the load after 지도시험 2).
+        const bool outer=batching;batching=true;
+        if(shapes_live || hand_live) {   // te1222: the shaped cells' neighbours have no goal of their own
+            touches_settle_locked();
+            std::vector<unsigned> drawn;for(unsigned hex=0;hex<HexCount;++hex)if(bent[hex] || near_shape[hex] || cell_paint[hex])drawn.push_back(hex);
+            for(size_t i=0;i<dabs.size();++i)if(dabs[i]) {
+                const unsigned o=ctrl_owner(static_cast<int>(i%terrain_shape::DabWide)*3+1,static_cast<int>(i/terrain_shape::DabWide)*2);if(o<HexCount)drawn.push_back(o);
+            }
+            clear_shapes_locked();for(unsigned hex:drawn) {cpu_or_stamp_locked(hex);enqueue_around_locked(hex);}
+        }
         for(unsigned hex=0;hex<HexCount;++hex)if(has_goal[hex]) {
-            goals[hex]=RestoreOriginal;has_goal[hex]=false;height_delta[hex]=0.0f;carve_delta[hex]=0.0f;cliff[hex]=false;if(ice_flag[hex]>0){ice_flag[hex]=0;--ice_count;}cpu_cell_locked(hex);enqueue_around_locked(hex);
+            goals[hex]=RestoreOriginal;has_goal[hex]=false;height_delta[hex]=0.0f;carve_delta[hex]=0.0f;cliff[hex]=false;if(ice_flag[hex]>0){ice_flag[hex]=0;--ice_count;}cpu_or_stamp_locked(hex);enqueue_around_locked(hex);
         }
         memset(mark_local,0,sizeof(mark_local));memset(mark_offset,0,sizeof(mark_offset));memset(fill_on,0,sizeof(fill_on));
         memset(pad_on,0,sizeof(pad_on));memset(pad_level,0,sizeof(pad_level));
         memset(reshape_on,0,sizeof(reshape_on));memset(mark_flags,0,sizeof(mark_flags));wide_marks=0;memset(copy_on,0,sizeof(copy_on));
+        clear_shapes_locked();any_pads=false;rapid_shade::forget();small_map::due=backdrop::due=true;
+        batching=outer;if(!outer)cpu_pixels_locked();
+        whole_map_due_locked();
         if(!original_height.empty())heights_recompute=false;   // the caller marks every cell again next, with the heights
         publish_pending_locked();
     } else if(ctrl_texture && !render_failed && heights_recompute && !original_height.empty()) {
         // local382: the ground heights came after the marks (or a new height asset): the edits' local heights again
         heights_recompute=false;coast_dirty=true;
-        refresh_all_local_locked();
+        refresh_all_local_locked();whole_map_due_locked();
     }
     if(ctrl_texture && !render_failed && !present_install_requested) {
         present_install_requested=true;install_present=true;
@@ -405,12 +472,28 @@ static bool take_ui_work(bool &install_present) {
 }
 // local382: terrain_edit's UI caller, right after a resync and until the first one arrives: every cell's original terrain (its tile
 // value, or the original an edit / editor cell / flood noted). The edits marked so far keep their own original and take new heights.
+static unsigned small_map_call(void *bytes,unsigned size,unsigned how) {   // map1223-62: terrain.marks small_map, game UI thread
+    AcquireSRWLockExclusive(&ctrl_lock);unsigned r=0;
+    try {r=render_failed?0u:small_map::call(bytes,size,how);shade_due_locked();} catch(...) {r=0;}
+    ReleaseSRWLockExclusive(&ctrl_lock);return r;
+}
+static void backdrop_picture(const char *text,unsigned size) {   // map1223-82: terrain.marks picture, game UI thread
+    AcquireSRWLockExclusive(&ctrl_lock);
+    try {if(!render_failed)backdrop::paint(text,size);shade_due_locked();} catch(...) {}
+    ReleaseSRWLockExclusive(&ctrl_lock);
+}
+static void backdrop_call(const uint8_t *cells,unsigned wide,unsigned high) {   // map1223-73: terrain.marks around, game UI thread
+    AcquireSRWLockExclusive(&ctrl_lock);
+    try {if(!render_failed)backdrop::surround(cells,wide,high);shade_due_locked();} catch(...) {}
+    ReleaseSRWLockExclusive(&ctrl_lock);
+}
 static void set_base_terrain(const uint8_t *values) {
     AcquireSRWLockExclusive(&ctrl_lock);
     memcpy(base_terrain,values,sizeof(base_terrain));
     for(unsigned hex=0;hex<HexCount;++hex)if(has_goal[hex] && mark_local[hex])base_terrain[hex]=mark_original[hex];
-    base_ready=true;coast_dirty=true;
+    base_ready=true;coast_dirty=true;rapid_shade::compare=true;
     if(!render_failed)refresh_all_local_locked();
+    shade_due_locked();
     ReleaseSRWLockExclusive(&ctrl_lock);
 }
 static bool base_known() {AcquireSRWLockShared(&ctrl_lock);const bool known=base_ready;ReleaseSRWLockShared(&ctrl_lock);return known;}
@@ -528,7 +611,7 @@ static bool fit_mask_locked(WaterMask &m,const float *uv,unsigned &error,MaskFit
 }
 static void queue_mask_targets_locked() {
     for(unsigned hex=0;hex<HexCount;++hex)if(has_goal[hex])enqueue_around_locked(hex);
-    publish_pending_locked();
+    whole_map_due_locked();publish_pending_locked();
 }
 #ifndef NO_RUNTIME_LOG
 static bool mask_dump_attempted; // Once per process, even if the fit is rejected.
@@ -697,6 +780,30 @@ static constexpr unsigned to_rgba(unsigned bgra) {
     return (bgra&0xff00ff00u)|((bgra>>16)&0xffu)|((bgra&0xffu)<<16);
 }
 static_assert(to_rgba(0xff05ff00u)==0xff00ff05u && to_rgba(0xff06ff1au)==0xff1aff06u,"pure material 5 -> R=5; blend byte moves to B");
+// Rows or cells worked out side by side: f(i) for every i<n, on the caller and the system's thread pool. f must write only what belongs to
+// its own i. The caller waits for the parts that have begun, never for a pool thread to start; a late one finds nothing left.
+template<class F> static void spread(unsigned n,const F &f) {
+    struct Job {
+        std::atomic<unsigned> next{0},done{0};unsigned n=0;const F *f=nullptr;
+        static void run(Job &j) {for(unsigned k;(k=j.next.fetch_add(1))<j.n;) {(*j.f)(k);j.done.fetch_add(1);}}
+    };
+    std::shared_ptr<Job> job;
+    try {job=std::make_shared<Job>();} catch(...) {for(unsigned i=0;i<n;++i)f(i);return;}
+    job->n=n;job->f=&f;
+    SYSTEM_INFO info={};GetSystemInfo(&info);
+    const unsigned helpers=(std::min)(7u,info.dwNumberOfProcessors>2?static_cast<unsigned>(info.dwNumberOfProcessors)-2u:0u);
+    using Held=std::shared_ptr<Job>;
+    for(unsigned i=0;i<helpers && i+1<n;++i) {
+        Held *held=new(std::nothrow) Held(job);if(!held)break;
+        if(!TrySubmitThreadpoolCallback([](PTP_CALLBACK_INSTANCE,void *p) {
+            Held *h=static_cast<Held *>(p);
+            Job::run(**h);
+            delete h;
+        },held,nullptr)) {delete held;break;}
+    }
+    Job::run(*job);
+    while(job->done.load()<n)SwitchToThread();
+}
 struct Center {double x,z;};
 static Center center(unsigned hex) {
     unsigned row=hex/220,col=hex%220;
@@ -749,8 +856,15 @@ static double warp_noise(int x,int z,unsigned axis) {   // smooth value noise in
     const double a=lattice(ix,iz)+(lattice(ix+1,iz)-lattice(ix,iz))*sx,b=lattice(ix,iz+1)+(lattice(ix+1,iz+1)-lattice(ix,iz+1))*sx;
     return a+(b-a)*sz;
 }
+// map1223-53: the owner of every control pixel, worked out once (it depends on nothing but the grid). Asked for a whole map before it was
+// ready it is built there; a single cell keeps the direct way until then.
+static std::vector<unsigned short> owner_table;static std::atomic<bool> owner_ready{false};static SRWLOCK owner_lock=SRWLOCK_INIT;
+static bool outer_cell(unsigned hex) {return hex<220 || hex>=HexCount-220 || hex%220==0 || hex%220==219;}
 static bool ctrl_owns(unsigned hex,int x,int z) {
     if(!natural_edges)return owns_point(hex,x,z);
+    // The outer cells keep the test itself: beyond the map a pixel can have two owners there.
+    if(owner_ready.load(std::memory_order_acquire) && !outer_cell(hex) && x>=0 && z>=0 && x<static_cast<int>(CtrlSize) && z<static_cast<int>(CtrlSize))
+        return owner_table[static_cast<size_t>(z)*CtrlSize+x]==hex;
     return owns_point(hex,x+kWarp*warp_noise(x,z,0),z+kWarp*warp_noise(x,z,1));
 }
 static D3D11_BOX ctrl_box(unsigned hex) {   // hex_box widened by the warp
@@ -760,6 +874,8 @@ static D3D11_BOX ctrl_box(unsigned hex) {   // hex_box widened by the warp
     return b;
 }
 static unsigned ctrl_owner(int x,int z) {   // the cell whose material a pixel shows (the warped nearest centre; ties: the lower cell)
+    if(natural_edges && owner_ready.load(std::memory_order_acquire) && x>=0 && z>=0 && x<static_cast<int>(CtrlSize) && z<static_cast<int>(CtrlSize))
+        return owner_table[static_cast<size_t>(z)*CtrlSize+x];
     const double qx=(x+kWarp*warp_noise(x,z,0))*100.0,qz=(z+kWarp*warp_noise(x,z,1))*100.0;
     int col=static_cast<int>(std::floor((qx-37594.0)/702.0+0.5));col=col<0?0:col>219?219:col;
     int row=static_cast<int>(std::floor((qz-13335.3-((col%2==0)?RowHeight/2:0))/RowHeight+0.5));row=row<0?0:row>219?219:row;
@@ -772,11 +888,25 @@ static unsigned ctrl_owner(int x,int z) {   // the cell whose material a pixel s
     }
     return best;
 }
+static void owner_build() {
+    if(owner_ready.load(std::memory_order_acquire) || !natural_edges)return;
+    AcquireSRWLockExclusive(&owner_lock);
+    if(!owner_ready.load(std::memory_order_acquire))try {
+        std::vector<unsigned short> made(static_cast<size_t>(CtrlSize)*CtrlSize);
+        spread(CtrlSize,[&](unsigned z) {for(unsigned x=0;x<CtrlSize;++x)made[static_cast<size_t>(z)*CtrlSize+x]=static_cast<unsigned short>(ctrl_owner(static_cast<int>(x),static_cast<int>(z)));});
+        owner_table.swap(made);owner_ready.store(true,std::memory_order_release);
+    } catch(...) {}
+    ReleaseSRWLockExclusive(&owner_lock);
+}
 static void enqueue_around_locked(unsigned hex) {   // the cell and the cells whose material pixels may read it
     if(!natural_edges) {enqueue_locked(hex);return;}
     const int row=static_cast<int>(hex/220),col=static_cast<int>(hex%220);
     for(int r=row-1;r<=row+1;++r)for(int k=col-1;k<=col+1;++k)if(r>=0 && r<220 && k>=0 && k<220)enqueue_locked(static_cast<unsigned>(r*220+k));
 }
+static bool whole(unsigned hex);struct Shift {int x,z;};static Shift shift_of(unsigned hex);
+static size_t shifted(unsigned px,unsigned pz,Shift s,unsigned *qx=nullptr,unsigned *qz=nullptr);
+static bool sunken(unsigned owner,int x,int z);static unsigned patterned(unsigned hex,int goal,unsigned x,unsigned z);
+static unsigned with_hand(unsigned v,int x,int z,unsigned owner);
 static unsigned write_cell(std::vector<unsigned> &pixels,const std::vector<unsigned> &original,unsigned hex,int goal) {
     D3D11_BOX box=ctrl_box(hex);unsigned written=0;
     // 2026-12-05 natural edges: warped ownership, and a shore ring only where an edit meets water (see ctrl_owns above)
@@ -798,6 +928,15 @@ static unsigned write_cell(std::vector<unsigned> &pixels,const std::vector<unsig
         const unsigned o=ctrl_owner(x,z);const int g=o<HexCount?cell_goal(o):RestoreOriginal;edited=g!=RestoreOriginal;
         return edited?g:static_cast<int>((original[static_cast<size_t>(z)*CtrlSize+x]>>16)&0xFFu);
     };
+    // te1222: a cell with a shape of its own takes its source's pattern (all of it as a whole copy), a pixel its shape put under water is
+    // water with its shore ring, and a hand-painted pattern lies over everything but the season's paint.
+    const bool season=season_has[hex],own_shape=shape_word[hex]!=0 && !season,own_copy=own_shape && whole(hex);
+    bool sink_near=false;
+    if(shapes_live && !season) {
+        sink_near=may_sink[hex];
+        const int row=static_cast<int>(hex/220),col=static_cast<int>(hex%220);
+        for(int r=row-1;r<=row+1 && !sink_near;++r)for(int k=col-1;k<=col+1;++k)if(r>=0 && r<220 && k>=0 && k<220 && may_sink[r*220+k]) {sink_near=true;break;}
+    }
     int copy_dx=0,copy_dz=0;   // te1221 round 2: a copied cell takes the original ground pattern around its source's centre
     if(copy_on[hex]) {const Center a=center(hex),b=center(copy_src[hex]);copy_dx=static_cast<int>(std::lround((b.x-a.x)/100.0));copy_dz=static_cast<int>(std::lround((b.z-a.z)/100.0));}
     for(unsigned z=box.top;z<box.bottom;++z)for(unsigned x=box.left;x<box.right;++x)if(ctrl_owns(hex,static_cast<int>(x),static_cast<int>(z))) {
@@ -806,22 +945,27 @@ static unsigned write_cell(std::vector<unsigned> &pixels,const std::vector<unsig
             const int sx=std::clamp(static_cast<int>(x)+copy_dx,0,static_cast<int>(CtrlSize)-1),sz=std::clamp(static_cast<int>(z)+copy_dz,0,static_cast<int>(CtrlSize)-1);
             pixels[at]=original[static_cast<size_t>(sz)*CtrlSize+static_cast<size_t>(sx)];++written;continue;
         }
-        unsigned v=goal==RestoreOriginal?original[at]:0xff00ff00u|(static_cast<unsigned>(goal)<<16);
-        if(shore_work) {
-            const int here=goal==RestoreOriginal?static_cast<int>((original[at]>>16)&0xFFu):goal;
+        if(own_copy) {
+            pixels[at]=with_hand(original[shifted(x,z,shift_of(hex))],static_cast<int>(x),static_cast<int>(z),hex);++written;continue;
+        }
+        unsigned v=goal==RestoreOriginal?original[at]:own_shape?patterned(hex,goal,x,z):0xff00ff00u|(static_cast<unsigned>(goal)<<16);
+        const bool under=sink_near && sunken(hex,static_cast<int>(x),static_cast<int>(z));
+        if(under)v=0xff00ff00u|(static_cast<unsigned>(kWaterMaterial)<<16);
+        else if(shore_work || sink_near) {
+            const int here=static_cast<int>((v>>16)&0xFFu);
             if(here!=kWaterMaterial && here!=kShoreMaterial) {
                 int ring_hit=3;
                 for(int dz=-2;dz<=2 && ring_hit>1;++dz)for(int dx=-2;dx<=2;++dx) {
                     const int qx=static_cast<int>(x)+dx,qz=static_cast<int>(z)+dz,ring=(std::max)(std::abs(dx),std::abs(dz));
                     if(!ring || ring>=ring_hit || qx<0 || qz<0 || qx>=static_cast<int>(CtrlSize) || qz>=static_cast<int>(CtrlSize))continue;
                     bool edited=false;const int m=material_at(qx,qz,edited);
-                    if(m==kWaterMaterial && (goal!=RestoreOriginal || edited))ring_hit=ring;
+                    if((m==kWaterMaterial && (goal!=RestoreOriginal || edited)) || (sink_near && sunken(ctrl_owner(qx,qz),qx,qz)))ring_hit=ring;
                 }
                 if(ring_hit<=1)v=0xff00ff00u|(static_cast<unsigned>(kShoreMaterial)<<16);
                 else if(ring_hit==2)v=0xff000000u|(static_cast<unsigned>(here)<<16)|(static_cast<unsigned>(kShoreMaterial)<<8)|kShoreMix;
             }
         }
-        pixels[at]=v;++written;
+        pixels[at]=season?v:with_hand(v,static_cast<int>(x),static_cast<int>(z),hex);++written;
     }
     return written;
 }
@@ -1005,6 +1149,7 @@ static bool local_change(unsigned hex,unsigned terrain,unsigned original,float &
     return true;
 }
 static float cell_delta_locked(unsigned hex) {
+    if(shape_word[hex])return 0.0f;   // te1222
     float d=height_change(mark_terrain[hex],mark_original[hex]);
     if(mark_local[hex]) {float local=0;if(local_change(hex,mark_terrain[hex],mark_original[hex],local))d=local;}
     return d+static_cast<float>(mark_offset[hex]);
@@ -1012,7 +1157,7 @@ static float cell_delta_locked(unsigned hex) {
 static void cell_refresh_locked(unsigned hex) {   // a marked cell whose inputs changed: new delta, heights, upload, cliffs around
     const float d=cell_delta_locked(hex);
     if(d==height_delta[hex])return;
-    height_delta[hex]=d;cpu_or_stamp_locked(hex);enqueue_locked(hex);refresh_cliffs_locked(hex);
+    height_delta[hex]=d;forget_left_locked(hex);cpu_or_stamp_locked(hex);enqueue_locked(hex);refresh_cliffs_locked(hex);
 }
 static void recompute_near_locked(unsigned hex) {   // the edits whose samples hold this cell (same window as local_change)
     const int row=static_cast<int>(hex/220),col=static_cast<int>(hex%220);
@@ -1051,7 +1196,7 @@ static void pad_refresh_locked(unsigned hex,bool all) {
             }
         }
         std::vector<float> heights;heights.reserve(group.size());
-        for(unsigned g:group)heights.push_back(centre_height(g)+height_delta[g]);
+        for(unsigned g:group)heights.push_back(shape_word[g]?terrain_shape::cell_centre(shape_word[g]&0x3FFFFFFFu):centre_height(g)+height_delta[g]);
         std::sort(heights.begin(),heights.end());
         const float level=heights.size()%2?heights[heights.size()/2]:0.5f*(heights[heights.size()/2-1]+heights[heights.size()/2]);
         for(unsigned g:group)if(pad_level[g]!=level) {pad_level[g]=level;changed.push_back(g);}
@@ -1060,7 +1205,7 @@ static void pad_refresh_locked(unsigned hex,bool all) {
     if(!all)changed.erase(std::remove(changed.begin(),changed.end(),hex),changed.end());
     if(changed.empty())return;
     const bool outer=batching;batching=true;   // local385: the shared pixels once
-    for(unsigned g:changed) {cpu_or_stamp_locked(g);enqueue_around_locked(g);}
+    for(unsigned g:changed) {forget_left_locked(g);cpu_or_stamp_locked(g);enqueue_around_locked(g);}
     batching=outer;if(!outer)cpu_pixels_locked();
 }
 struct CliffSection {float lo,hi;Center low,high;};
@@ -1245,7 +1390,7 @@ static float shore_profile(bool water,double pixels) {
     const int i=static_cast<int>(pixels);const float f=static_cast<float>(pixels-i);
     return t[i]+(t[i+1]-t[i])*f;
 }
-static float carve_at(unsigned px,unsigned pz,float original_carve) {
+static float old_carve_at(unsigned px,unsigned pz,float original_carve) {
     double x=px*100.0,z=pz*100.0;
     int col=static_cast<int>(std::floor((x-37594.0)/702.0+0.5));
     int row=static_cast<int>(std::floor((z-13335.3-((col%2==0)?RowHeight/2:0))/RowHeight+0.5));
@@ -1277,7 +1422,7 @@ static float carve_at(unsigned px,unsigned pz,float original_carve) {
     if(have<target)out+=target-have;
     return out;
 }
-static float height_at(unsigned px,unsigned pz) {
+static float old_height_at(unsigned px,unsigned pz) {   // before te1222: every cell without a shape of its own
     size_t at=static_cast<size_t>(pz)*CtrlSize+px;
     float base=ground_at(px,pz,at);
     unsigned hex=pixel_owner(px,pz);
@@ -1302,14 +1447,16 @@ static float height_at(unsigned px,unsigned pz) {
     w=w<0?0:w>1?1:w;
     return base+static_cast<float>(400.0*w);
 }
+#include "native_terrain_shape.inl"
+#include "native_terrain_known.inl"
 // te1221 round 1: the drawn height at a cell's centre pixel (the editor's 평평하게 / 부드럽게 / 수위 맞추기 brushes, terrain.marks ground);
 // -1e30 while the heights are not known.
 [[maybe_unused]] static float cell_ground(unsigned hex) {
     if(hex>=HexCount)return -1.0e30f;
-    AcquireSRWLockShared(&ctrl_lock);
+    AcquireSRWLockExclusive(&ctrl_lock);   // te1222: height_at keeps the older heights it works out
     float value=-1.0e30f;
     if(!original_height.empty()) {const Center c=center(hex);value=height_at(center_pixel(c.x),center_pixel(c.z));}
-    ReleaseSRWLockShared(&ctrl_lock);
+    ReleaseSRWLockExclusive(&ctrl_lock);
     return value;
 }
 // te1221 round 2 (원작 지형 붙이기): the original 5x5 mean height at a cell's centre, the level a pasted group is measured from.
@@ -1348,6 +1495,17 @@ static constexpr unsigned MaxHeightfields=2;
 static unsigned char *heightfields[MaxHeightfields];
 static const void *heightfield_vtable;
 static std::vector<unsigned char> cpu_touched;
+static void trees_ground([[maybe_unused]] unsigned x,[[maybe_unused]] unsigned z) {   // map1223-68: this pixel's height changed, its trees follow
+#ifdef SAN14_TERRAIN_TREES_INCLUDED
+    terrain_trees::ground_moved(x,z);
+#endif
+}
+static void trees_ground_done() {
+#ifdef SAN14_TERRAIN_TREES_INCLUDED
+    terrain_trees::ground_written();
+#endif
+}
+static bool passing(unsigned hex) {return season_cause || (has_goal[hex] && !mark_local[hex]);}   // flood water or ice: the trees stay as they stand
 static bool heightfield_ok(const unsigned char *o) {
     return o && heightfield_vtable && *reinterpret_cast<const void *const *>(o)==heightfield_vtable &&
         !memcmp(o+0x38,"_MHK0100",8) && *reinterpret_cast<const unsigned short *>(o+0x48)==CtrlSize-1 &&
@@ -1362,6 +1520,7 @@ static void cpu_cell_locked(unsigned hex) {
     Center c=center(hex);int px=static_cast<int>(std::floor(c.x/100+0.5)),pz=static_cast<int>(std::floor(c.z/100+0.5));
     auto clip=[](int value) {return static_cast<unsigned>(value<0?0:value>static_cast<int>(CtrlSize)?CtrlSize:value);};
     unsigned left=clip(px-11),top=clip(pz-11),right=clip(px+12),bottom=clip(pz+12);
+    const bool trees=!passing(hex);
     for(auto &o:heightfields) {
         if(o && !heightfield_ok(o))o=nullptr;
         if(!o)continue;
@@ -1372,9 +1531,11 @@ static void cpu_cell_locked(unsigned hex) {
             size_t at=static_cast<size_t>(z)*CtrlSize+x;float height=height_at(x,z);
             if(height==original_height[at] && !cpu_touched[at])continue;
             double t=(height-low)/(high-low);t=t<0?0:t>1?1:t;
-            data[at]=static_cast<unsigned>(t*4294967295.0+0.5);
+            const unsigned value=static_cast<unsigned>(t*4294967295.0+0.5);if(data[at]==value)continue;
+            data[at]=value;if(trees)trees_ground(x,z);
         }
     }
+    if(trees)trees_ground_done();
     for(unsigned z=top;z<bottom;++z)for(unsigned x=left;x<right;++x)
         cpu_touched[static_cast<size_t>(z)*CtrlSize+x]=height_at(x,z)!=original_height[static_cast<size_t>(z)*CtrlSize+x];
 }
@@ -1385,7 +1546,8 @@ static void cpu_stamp_locked(unsigned hex) {
     auto clip=[](int value) {return static_cast<unsigned>(value<0?0:value>static_cast<int>(CtrlSize)?CtrlSize:value);};
     unsigned left=clip(px-11),top=clip(pz-11),right=clip(px+12),bottom=clip(pz+12);
     if(left>=right || top>=bottom)return;
-    for(unsigned z=top;z<bottom;++z)memset(&batch_dirty[static_cast<size_t>(z)*CtrlSize+left],1,right-left);
+    if(!passing(hex))for(unsigned z=top;z<bottom;++z)memset(&batch_dirty[static_cast<size_t>(z)*CtrlSize+left],2,right-left);   // 2: the trees follow
+    else for(unsigned z=top;z<bottom;++z)for(unsigned x=left;x<right;++x) {auto &d=batch_dirty[static_cast<size_t>(z)*CtrlSize+x];if(!d)d=1;}
     if(batch_r<=batch_l) {batch_l=left;batch_t=top;batch_r=right;batch_b=bottom;}
     else {batch_l=(std::min)(batch_l,left);batch_t=(std::min)(batch_t,top);batch_r=(std::max)(batch_r,right);batch_b=(std::max)(batch_b,bottom);}
 }
@@ -1402,14 +1564,22 @@ static void cpu_pixels_locked() {
         float lo=*reinterpret_cast<const float *>(o+0x50),hi=*reinterpret_cast<const float *>(o+0x54);
         if(!(hi>lo))continue;data[i]=reinterpret_cast<unsigned *>(o+0x58);low[i]=lo;high[i]=hi;
     }
-    for(unsigned z=batch_t;z<batch_b;++z)for(unsigned x=batch_l;x<batch_r;++x) {
-        size_t at=static_cast<size_t>(z)*CtrlSize+x;if(!batch_dirty[at])continue;batch_dirty[at]=0;
-        const float height=height_at(x,z);const bool same=height==original_height[at];
+    // map1223-53: the heights the renderer needs again at Present, or knows already (native_terrain_known.inl)
+    const bool big=static_cast<size_t>(batch_r-batch_l)*(batch_b-batch_t)>=250000;quick_map::Sources known;float *kept=nullptr;
+    if(big && dirty_count>=kBulkCells) {known=quick_map::sources_locked(false);if(!known.height)kept=quick_map::memo_begin_locked();}   // not for a few cells far apart (a season's day)
+    auto line=[&](unsigned down) {const unsigned z=batch_t+down;for(unsigned x=batch_l;x<batch_r;++x) {
+        size_t at=static_cast<size_t>(z)*CtrlSize+x;const bool trees=batch_dirty[at]==2;if(!batch_dirty[at])continue;batch_dirty[at]=0;
+        const float height=quick_map::height_of(known,x,z);const bool same=height==original_height[at];if(kept)kept[at]=height;
         if(!(same && !cpu_touched[at]))for(unsigned i=0;i<MaxHeightfields;++i)if(data[i]) {
-            double t=(height-low[i])/(high[i]-low[i]);t=t<0?0:t>1?1:t;data[i][at]=static_cast<unsigned>(t*4294967295.0+0.5);
+            double t=(height-low[i])/(high[i]-low[i]);t=t<0?0:t>1?1:t;const unsigned value=static_cast<unsigned>(t*4294967295.0+0.5);
+            if(data[i][at]!=value) {data[i][at]=value;if(trees)trees_ground(x,z);}
         }
         cpu_touched[at]=!same;
-    }
+    }};
+    // map1223-47 / 69: height_at only reads; the older heights a map with shaped cells keeps come out the same on every thread
+    if(big)spread(batch_b-batch_t,line);
+    else for(unsigned i=0;i<batch_b-batch_t;++i)line(i);
+    trees_ground_done();
     batch_l=batch_r=batch_t=batch_b=0;
 }
 // local385: every edit's local height again (new base terrains or ground heights); the pixels once, here or at the end of an outer batch.
@@ -1417,6 +1587,7 @@ static bool refresh_all_local_locked() {
     const bool outer=batching;batching=true;bool any=false;
     for(unsigned hex=0;hex<HexCount;++hex)if(has_goal[hex] && mark_local[hex]) {cell_refresh_locked(hex);any=true;}
     if(any)pad_refresh_locked(0,true);   // step 5: the pads' levels from the new heights
+    if(shapes_live) {shapes_settle_locked();any=true;}
     batching=outer;
     if(!outer) {cpu_pixels_locked();if(any)publish_pending_locked();}
     return any;
@@ -1428,21 +1599,31 @@ static bool refresh_all_local_locked() {
     if(!render_failed && !original_height.empty()) {
         coast_dirty=true;
         for(unsigned hex=0;hex<HexCount;++hex)if(has_goal[hex] && mark_local[hex])enqueue_around_locked(hex);
-        refresh_all_local_locked();
+        refresh_all_local_locked();whole_map_due_locked();
     }
     ReleaseSRWLockExclusive(&ctrl_lock);
 }
-static unsigned batch_depth;   // local385: a batch inside a batch (a resync while the editor's marks run) ends with the outer one
-static void begin_batch() {AcquireSRWLockExclusive(&ctrl_lock);++batch_depth;batching=true;ReleaseSRWLockExclusive(&ctrl_lock);}
-static void end_batch() {
+// batch_depth (declared above): local385: a batch inside a batch (a resync while the editor's marks run) ends with the outer one
+static void trees_hold([[maybe_unused]] bool on) {
+#ifdef SAN14_TERRAIN_TREES_INCLUDED
+    terrain_trees::hold(on);   // map1223-59: no tree is set while the ground under it changes
+#endif
+}
+static void begin_batch() {
+    AcquireSRWLockExclusive(&ctrl_lock);const bool first=!batch_depth;++batch_depth;batching=true;ReleaseSRWLockExclusive(&ctrl_lock);
+    if(first) {InterlockedIncrement(&batch_works);trees_hold(true);}
+}
+static void end_batch(bool whole=true) {   // whole = a load or the editor; the season's day keeps the 3 ms budget
     AcquireSRWLockExclusive(&ctrl_lock);
     if(batch_depth>1) {--batch_depth;ReleaseSRWLockExclusive(&ctrl_lock);return;}
-    batch_depth=0;
+    const bool held=batch_depth!=0;batch_depth=0;
+    if(!render_failed) {COST_SCOPE("terrain_render:end_batch_touch");touches_settle_locked();}   // still batching: the pixels once, below
     if(!render_failed && batch_recompute) {COST_SCOPE("terrain_render:end_batch_heights");refresh_all_local_locked();}   // still batching
     batch_recompute=false;batching=false;
-    if(!render_failed) {{COST_SCOPE("terrain_render:end_batch_cpu");cpu_pixels_locked();}publish_pending_locked();}
+    if(!render_failed) {{COST_SCOPE("terrain_render:end_batch_cpu");cpu_pixels_locked();}if(whole)whole_map_due_locked();publish_pending_locked();}
     else {batch_l=batch_r=batch_t=batch_b=0;if(!batch_dirty.empty())std::fill(batch_dirty.begin(),batch_dirty.end(),static_cast<unsigned char>(0));}
     ReleaseSRWLockExclusive(&ctrl_lock);
+    if(held) {InterlockedDecrement(&batch_works);trees_hold(false);}
 }
 // Called on the loading thread right after A07B70 returns, before the owner publishes it.
 void heightfield_created(unsigned index,unsigned char *object,const void *vtable) {
@@ -1456,7 +1637,7 @@ void heightfield_created(unsigned index,unsigned char *object,const void *vtable
         unsigned char *others[MaxHeightfields];memcpy(others,heightfields,sizeof(others));
         for(unsigned i=0;i<MaxHeightfields;++i)if(i!=index)heightfields[i]=nullptr;
         if(!cpu_touched.empty())memset(cpu_touched.data(),0,cpu_touched.size());
-        for(unsigned hex=0;hex<HexCount;++hex)if(has_goal[hex] && (height_delta[hex]!=0.0f || cliff[hex] || fill_on[hex]))cpu_cell_locked(hex);
+        for(unsigned hex=0;hex<HexCount;++hex)if(bent[hex] || (has_goal[hex] && (height_delta[hex]!=0.0f || cliff[hex] || fill_on[hex] || pad_on[hex] || copy_on[hex] || (mark_flags[hex]&48u))))cpu_cell_locked(hex);
         memcpy(heightfields,others,sizeof(others));
     }
     ReleaseSRWLockExclusive(&ctrl_lock);
@@ -1467,6 +1648,18 @@ void heightfield_created(unsigned index,unsigned char *object,const void *vtable
 // The mask is not a copy of the ground (about 15 units apart even on land), so
 // write the original mask plus our ground offset and the terrain carve change.
 // A zero offset writes the original bits, so restores are exact.
+static float original_carve_of(const WaterMask &m,size_t ground) {   // the shipped mask minus the ground at a pixel of the height map
+    const int x=static_cast<int>(ground%CtrlSize)-mask_offset_x,z=static_cast<int>(ground/CtrlSize)-mask_offset_z;
+    const int cx=x<0?0:x>=static_cast<int>(MaskSize)?static_cast<int>(MaskSize)-1:x,cz=z<0?0:z>=static_cast<int>(MaskSize)?static_cast<int>(MaskSize)-1:z;
+    const size_t g=static_cast<size_t>(std::clamp(cz+mask_offset_z,0,static_cast<int>(CtrlSize)-1))*CtrlSize+static_cast<size_t>(std::clamp(cx+mask_offset_x,0,static_cast<int>(CtrlSize)-1));
+    return m.original[static_cast<size_t>(cz)*MaskSize+static_cast<size_t>(cx)]/(mask_scale!=0.0f?mask_scale:1.0f)-original_height[g];
+}
+static float carve_change(const WaterMask &m,unsigned x,unsigned z) {
+    const size_t at=static_cast<size_t>(z)*CtrlSize+x;const float own=original_carve_of(m,at);
+    if(!shapes_live)return old_carve_at(x,z,own);
+    const unsigned owner=pixel_owner(x,z);if(owner>=HexCount || !near_shape[owner] || wet_now.empty())return old_carve_at(x,z,own);
+    return carve_now(x,z,[&m](size_t q) {return original_carve_of(m,q);})-own;
+}
 static unsigned mask_cell_locked(ID3D11DeviceContext *context,const D3D11_BOX &ground_box) {
     if(!mask_ready || mask_selected<0 || world_transition || render_failed)return 0;
     WaterMask &m=water_masks[mask_selected];
@@ -1484,8 +1677,7 @@ static unsigned mask_cell_locked(ID3D11DeviceContext *context,const D3D11_BOX &g
                 if(gx<0 || gz<0 || gx>=static_cast<int>(CtrlSize) || gz>=static_cast<int>(CtrlSize)){if(count)break;++x;start=static_cast<unsigned>(x);continue;}
                 size_t at=static_cast<size_t>(z)*MaskSize+x;
                 const size_t g=static_cast<size_t>(gz)*CtrlSize+gx;
-                float offset=height_at(static_cast<unsigned>(gx),static_cast<unsigned>(gz))-original_height[g]+
-                    carve_at(static_cast<unsigned>(gx),static_cast<unsigned>(gz),m.original[at]/(mask_scale!=0.0f?mask_scale:1.0f)-original_height[g]);   // local395
+                float offset=height_at(static_cast<unsigned>(gx),static_cast<unsigned>(gz))-original_height[g]+carve_change(m,static_cast<unsigned>(gx),static_cast<unsigned>(gz));   // local395
                 float value=offset!=0.0f?m.original[at]+offset*mask_scale:m.original[at];
                 if(!memcmp(&value,&m.shadow[at],4) && (!mask_mirror_pending || !memcmp(&value,&m.original[at],4))){if(count)break;++x;start=static_cast<unsigned>(x);continue;}
                 memcpy(&m.shadow[at],&value,4);memcpy(run+count,&value,4);++count;++x;
@@ -1534,7 +1726,8 @@ static unsigned height_cell_locked(ID3D11DeviceContext *context,unsigned hex) {
 // height_cell_locked, which stays for single cells.
 static std::vector<unsigned char> upload_stamp;static std::vector<unsigned short> up_span_l,up_span_r;
 static unsigned up_t=CtrlSize,up_b=0,up_pixels=0;
-static bool stamp_upload_locked(unsigned hex) {
+static constexpr unsigned kSpreadPixels=100000;
+static bool stamp_upload_locked(unsigned hex,int grow=0) {   // grow: te1222, the river depth reads the shore 10 pixels away
     if(!height_texture || shadow_height.empty())return false;
     if(upload_stamp.empty()) {
         try {upload_stamp.assign(static_cast<size_t>(CtrlSize)*CtrlSize,0);up_span_l.assign(CtrlSize,static_cast<unsigned short>(CtrlSize));up_span_r.assign(CtrlSize,0);}
@@ -1542,7 +1735,7 @@ static bool stamp_upload_locked(unsigned hex) {
     }
     Center c=center(hex);int px=static_cast<int>(std::floor(c.x/100+0.5)),pz=static_cast<int>(std::floor(c.z/100+0.5));
     auto clip=[](int value) {return static_cast<unsigned>(value<0?0:value>static_cast<int>(CtrlSize)?CtrlSize:value);};
-    const unsigned l=clip(px-11),t=clip(pz-11),r=clip(px+12),b=clip(pz+12);
+    const unsigned l=clip(px-11-grow),t=clip(pz-11-grow),r=clip(px+12+grow),b=clip(pz+12+grow);
     if(l>=r || t>=b)return true;
     up_t=(std::min)(up_t,t);up_b=(std::max)(up_b,b);
     for(unsigned z=t;z<b;++z) {
@@ -1553,6 +1746,25 @@ static bool stamp_upload_locked(unsigned hex) {
     }
     return true;
 }
+// map1223-53 (user 「원작 지도 로딩만큼 빨라진건 아냐」): a whole map was 130,000 uploads of one row's run each, half of its time. Our own
+// mirror of a texture goes up whole; the work textures (the engine's own pixels lie between ours) take only the written pixels, as
+// rectangles: a run and every row below it that is written over the same width. `touched` is emptied.
+template<class Texel> static void upload_marked(ID3D11DeviceContext *context,ID3D11Texture2D *const *textures,unsigned count,const Texel *data,unsigned size,std::vector<unsigned char> &touched) {
+    if(!count)return;
+    for(unsigned z=0;z<size;++z)for(unsigned x=0;x<size;) {
+        unsigned char *row=touched.data()+static_cast<size_t>(z)*size;
+        const auto *first=static_cast<const unsigned char *>(memchr(row+x,1,size-x));if(!first)break;
+        x=static_cast<unsigned>(first-row);unsigned end=x;while(end<size && row[end])++end;
+        unsigned bottom=z;
+        do {memset(touched.data()+static_cast<size_t>(bottom)*size+x,0,end-x);++bottom;}
+        while(bottom<size && !memchr(touched.data()+static_cast<size_t>(bottom)*size+x,0,end-x));
+        const D3D11_BOX box={x,z,0,end,bottom,1};
+        for(unsigned i=0;i<count;++i)profile_upload(context,textures[i],0,&box,data+static_cast<size_t>(z)*size+x,size*4,0);
+        x=end;
+    }
+}
+static bool flushed_locked() {return up_b<=up_t;}
+static quick_map::Sources known_now;   // of the frame being flushed
 static unsigned mask_stamped_locked(ID3D11DeviceContext *context) {
     if(!mask_ready || mask_selected<0 || world_transition || render_failed)return 0;
     WaterMask &m=water_masks[mask_selected];
@@ -1561,7 +1773,22 @@ static unsigned mask_stamped_locked(ID3D11DeviceContext *context) {
     // into several UpdateSubresource calls per texture. A row-wide buffer (under ctrl_lock) writes the same pixels in one call
     // per run; gaps (unchanged pixels) still end a run as before.
     unsigned pixels=0;static float run[MaskSize];
+    auto value_of=[&m](size_t at,size_t g,int gx,int gz) {
+        const float offset=shadow_height[g]-original_height[g]+carve_change(m,static_cast<unsigned>(gx),static_cast<unsigned>(gz));   // local395
+        return offset!=0.0f?m.original[at]+offset*mask_scale:m.original[at];
+    };
     const int top=(std::max)(0,static_cast<int>(up_t)-mask_offset_z),bottom=(std::min)(static_cast<int>(MaskSize),static_cast<int>(up_b)-mask_offset_z);
+    std::vector<unsigned char> wrote;
+    std::vector<float> values;   // map1223-47: a whole map's depths side by side, then written in order as before
+    if(up_pixels>=kSpreadPixels && bottom>top)try {wrote.resize(static_cast<size_t>(MaskSize)*MaskSize);values.resize(wrote.size());} catch(...) {values.clear();}
+    if(!values.empty())spread(static_cast<unsigned>(bottom-top),[&](unsigned i) {
+        const int z=top+static_cast<int>(i),gz=z+mask_offset_z;if(gz<0 || gz>=static_cast<int>(CtrlSize))return;
+        for(int x=0;x<static_cast<int>(MaskSize);++x) {
+            const int gx=x+mask_offset_x;if(gx<0 || gx>=static_cast<int>(CtrlSize))continue;
+            const size_t at=static_cast<size_t>(z)*MaskSize+x,g=static_cast<size_t>(gz)*CtrlSize+gx;
+            if(upload_stamp[g])values[at]=known_now.depth?known_now.depth[at]:value_of(at,g,gx,gz);
+        }
+    });
     for(int z=top;z<bottom;++z) {
         const int gz=z+mask_offset_z;if(gz<0 || gz>=static_cast<int>(CtrlSize) || up_span_r[gz]<=up_span_l[gz])continue;
         const unsigned char *stamp=upload_stamp.data()+static_cast<size_t>(gz)*CtrlSize;
@@ -1572,38 +1799,52 @@ static unsigned mask_stamped_locked(ID3D11DeviceContext *context) {
                 const int gx=x+mask_offset_x;
                 if(gx<0 || gx>=static_cast<int>(CtrlSize) || !stamp[gx]){if(count)break;++x;start=static_cast<unsigned>(x);continue;}
                 size_t at=static_cast<size_t>(z)*MaskSize+x,g=static_cast<size_t>(gz)*CtrlSize+gx;
-                float offset=shadow_height[g]-original_height[g]+carve_at(static_cast<unsigned>(gx),static_cast<unsigned>(gz),m.original[at]/(mask_scale!=0.0f?mask_scale:1.0f)-original_height[g]);   // local395
-                float value=offset!=0.0f?m.original[at]+offset*mask_scale:m.original[at];
+                const float value=values.empty()?value_of(at,g,gx,gz):values[at];
                 if(!memcmp(&value,&m.shadow[at],4) && (!mask_mirror_pending || !memcmp(&value,&m.original[at],4))){if(count)break;++x;start=static_cast<unsigned>(x);continue;}
                 memcpy(&m.shadow[at],&value,4);memcpy(run+count,&value,4);++count;++x;
             }
             if(!count)continue;
+            pixels+=count;
+            if(!values.empty()) {memset(wrote.data()+static_cast<size_t>(z)*MaskSize+start,1,count);continue;}
             D3D11_BOX row={start,static_cast<UINT>(z),0,start+count,static_cast<UINT>(z)+1,1};
             profile_upload(context,m.texture,0,&row,run,count*4,0);
             for(unsigned i=0;i<mask_work_count;++i)profile_upload(context,mask_work[i],0,&row,run,count*4,0);
-            pixels+=count;
         }
+    }
+    if(!values.empty() && pixels) {
+        profile_upload(context,m.texture,0,nullptr,m.shadow.data(),MaskSize*4,0);   // the mirror holds every write to it
+        upload_marked(context,mask_work,mask_work_count,m.shadow.data(),MaskSize,wrote);
     }
     return pixels;
 }
 static unsigned flush_upload_locked(ID3D11DeviceContext *context) {
     if(up_b<=up_t || upload_stamp.empty())return 0;
     COST_SCOPE("terrain_render:upload_flush");
-    unsigned result=0;
+    unsigned result=0;known_now=quick_map::Sources();if(bulk_ran && up_pixels>=kSpreadPixels)known_now=quick_map::sources_locked(false);
     if(height_texture && !shadow_height.empty()) {
         static float run[CtrlSize];
-        for(unsigned z=up_t;z<up_b;++z) {
-            const unsigned l=up_span_l[z],r=up_span_r[z];if(r<=l)continue;
+        auto line=[](unsigned z,unsigned char *touched) {
+            const unsigned l=up_span_l[z],r=up_span_r[z];
             const unsigned char *stamp=upload_stamp.data()+static_cast<size_t>(z)*CtrlSize;
             float *row=shadow_height.data()+static_cast<size_t>(z)*CtrlSize;const float *base=original_height.data()+static_cast<size_t>(z)*CtrlSize;
-            static unsigned char touched[CtrlSize];
             for(unsigned x=l;x<r;++x) {
                 if(!stamp[x]) {touched[x]=0;continue;}
-                const float before=row[x];row[x]=height_at(x,z);
+                const float before=row[x];row[x]=quick_map::height_of(known_now,x,z);
                 touched[x]=(before!=base[x] || row[x]!=base[x])?1:0;   // work textures may carry engine edits
             }
+        };
+        std::vector<unsigned char> all;   // map1223-47: a whole map's rows side by side first, then the uploads in order as before
+        if(up_pixels>=kSpreadPixels)try {all.resize(static_cast<size_t>(CtrlSize)*CtrlSize);} catch(...) {all.clear();}
+        if(!all.empty())spread(up_b-up_t,[&](unsigned i) {line(up_t+i,all.data()+static_cast<size_t>(up_t+i)*CtrlSize);});
+        if(!all.empty())profile_upload(context,height_texture,0,nullptr,shadow_height.data(),CtrlSize*4,0);   // map1223-53: once, not a row at a time
+        for(unsigned z=up_t;z<up_b;++z) {
+            const unsigned l=up_span_l[z],r=up_span_r[z];if(r<=l)continue;
+            const float *row=shadow_height.data()+static_cast<size_t>(z)*CtrlSize;
+            static unsigned char one[CtrlSize];unsigned char *touched=all.empty()?one:all.data()+static_cast<size_t>(z)*CtrlSize;
+            if(all.empty())line(z,touched);
             D3D11_BOX span={l,z,0,r,z+1,1};
-            profile_upload(context,height_texture,0,&span,row+l,(r-l)*4,0);   // shadow_height mirrors the whole texture
+            if(all.empty())profile_upload(context,height_texture,0,&span,row+l,(r-l)*4,0);   // shadow_height mirrors the whole texture
+            if(!all.empty())continue;
             for(unsigned x=l;height_work_count && x<r;) {
                 if(!touched[x]){++x;continue;}
                 unsigned start=x,count=0;
@@ -1612,6 +1853,8 @@ static unsigned flush_upload_locked(ID3D11DeviceContext *context) {
                 for(unsigned i=0;i<height_work_count;++i)profile_upload(context,height_work[i],0,&part,run,count*4,0);
             }
         }
+        if(!all.empty())upload_marked(context,height_work,height_work_count,shadow_height.data(),CtrlSize,all);
+        quick_map::check_depths_locked(known_now);
         result=mask_stamped_locked(context);
     }
     for(unsigned z=up_t;z<up_b;++z) {
@@ -1654,6 +1897,98 @@ static void readback_locked(ID3D11DeviceContext *context,unsigned hex) {
     } else {readback_failed=true;log_event("terrain_render_readback_error",static_cast<unsigned>(hr),2,0);}
 }
 #endif
+// map1223-37: every waiting cell in this frame. The same pixels as the loop in on_present: the asset textures take their shadow whole, the
+// work textures (they may hold the engine's own pixels) only the pixels of the drawn cells, one run of a row at a time.
+static volatile LONG map_drawing;   // map1223-80: a whole map is being drawn; the editor's twice-a-second sync comes again later instead of waiting for it
+[[maybe_unused]] static bool drawing_map() {return InterlockedCompareExchange(&map_drawing,0,0)!=0;}
+#ifndef NO_RUNTIME_LOG
+static unsigned bulk_us[8];static LARGE_INTEGER bulk_from;   // us of its parts, logged after the lock
+static void bulk_step(unsigned n) {LARGE_INTEGER now,hz;QueryPerformanceCounter(&now);QueryPerformanceFrequency(&hz);if(n)bulk_us[n&7u]=static_cast<unsigned>((now.QuadPart-bulk_from.QuadPart)*1000000/hz.QuadPart);bulk_from=now;}
+#define BULK_STEP(n) bulk_step(n)
+#else
+#define BULK_STEP(n) ((void)0)
+#endif
+static unsigned bulk_locked(ID3D11DeviceContext *context,unsigned &pixels,unsigned &mask_cells,unsigned &mask_pixels) {
+    BULK_STEP(0);
+    confirm_release_masks_locked(context);   // it may queue cells: before the queue is taken
+    std::vector<unsigned short> cells;std::vector<unsigned char> mine;std::vector<unsigned> turned;
+    try {
+        cells.reserve(dirty_count);mine.resize(HexCount);
+        if(ctrl_work_count)turned.resize(static_cast<size_t>(CtrlSize)*CtrlSize);
+    } catch(...) {return 0;}   // no memory: cell by cell
+    while(dirty_count) {
+        const unsigned short hex=dirty_hex[dirty_head];dirty_head=(dirty_head+1)%HexCount;--dirty_count;queued[hex]=false;cells.push_back(hex);mine[hex]=1;
+    }
+    std::atomic<unsigned> written{0};const unsigned count=static_cast<unsigned>(cells.size());constexpr unsigned kPart=64;
+    // Beyond the outer cells a pixel can belong to two cells of the rim (ctrl_owns asks only the cells next to it): the rim keeps its order.
+    const auto rim=&outer_cell;
+    owner_build();
+    auto part=[&](unsigned i) {
+        unsigned n=0;for(unsigned k=i*kPart;k<count && k<(i+1)*kPart;++k)if(!rim(cells[k]))n+=write_cell(shadow_ctrl,original_ctrl,cells[k],cell_goal(cells[k]));
+        written.fetch_add(n);
+    };
+    const unsigned parts=(count+kPart-1)/kPart;
+    // map1223-53: a picture that is known goes over whole; the cells by a season cell are written after it as always
+    quick_map::Sources known=quick_map::sources_locked(true);if(quick_map::make==1 && quick_map::looked_key)quick_map::make=2;
+    if(known.ctrl && known.ctrl!=original_ctrl.data() && !quick_map::sample_cells_locked(known.ctrl)) {quick_map::tell(3);quick_map::drop();known=quick_map::Sources();}
+    struct Heights {explicit Heights(const float *h) {drawn_heights=h;}~Heights() {drawn_heights=nullptr;}} heights(known.height);(void)heights;
+    if(known.ctrl) {
+        spread(CtrlSize,[&](unsigned z) {memcpy(shadow_ctrl.data()+static_cast<size_t>(z)*CtrlSize,known.ctrl+static_cast<size_t>(z)*CtrlSize,CtrlSize*4);});
+        written=CtrlSize*CtrlSize;
+        for(unsigned hex=0;hex<HexCount;++hex)if(quick_map::near_season(hex))write_cell(shadow_ctrl,original_ctrl,hex,cell_goal(hex));
+        if(known.ctrl!=original_ctrl.data()) {if(quick_map::depth_ready || !quick_map::mask_locked())quick_map::make=0;++quick_map::used;}   // a file without the depths is made again
+    }
+    else spread(parts,part);
+    if(!known.ctrl)for(unsigned short hex:cells)if(rim(hex))written.fetch_add(write_cell(shadow_ctrl,original_ctrl,hex,cell_goal(hex)));
+    pixels+=written.load();BULK_STEP(1);
+    profile_upload(context,ctrl_texture,0,nullptr,shadow_ctrl.data(),CtrlPitch,0);
+    if(ctrl_work_count) {
+        std::vector<unsigned char> own;
+        try {own.resize(turned.size());} catch(...) {own.clear();}
+        if(own.empty())for(unsigned short hex:cells)mirror_cell_locked(context,hex);
+        else {
+            spread(CtrlSize,[&](unsigned z) {
+                for(unsigned x=0;x<CtrlSize;++x) {
+                    const unsigned o=ctrl_owner(static_cast<int>(x),static_cast<int>(z));if(o>=HexCount || !mine[o])continue;
+                    const D3D11_BOX b=ctrl_box(o);if(x<b.left || x>=b.right || z<b.top || z>=b.bottom)continue;
+                    const size_t at=static_cast<size_t>(z)*CtrlSize+x;own[at]=1;turned[at]=to_rgba(shadow_ctrl[at]);
+                }
+            });
+            // map1223-80 (user 「우리 그림으로 교체할떄 렉이 좀걸리는데」): the rim's cells, a pixel of theirs may lie in no box above, were 24,000 of
+            // the 24,768 uploads of a whole map (0.2 s). The colour is the shadow's whoever owns the pixel, so they join the same rectangles.
+            for(unsigned short hex:cells)if(rim(hex)) {
+                const D3D11_BOX b=ctrl_box(hex);
+                for(unsigned z=b.top;z<b.bottom;++z)for(unsigned x=b.left;x<b.right;++x)if(ctrl_owns(hex,static_cast<int>(x),static_cast<int>(z))) {
+                    const size_t at=static_cast<size_t>(z)*CtrlSize+x;own[at]=1;turned[at]=to_rgba(shadow_ctrl[at]);
+                }
+            }
+            upload_marked(context,ctrl_work,ctrl_work_count,turned.data(),CtrlSize,own);
+        }
+    }
+    BULK_STEP(2);
+    // map1223-80: a marked or bent cell worked out just now has not moved since; the others (a neighbour of a shape bends too; the map's rim, whose pixels belong to two cells) are asked as ever
+    std::vector<unsigned char> moved;
+    if(shapes_live && wet_ready_locked()) {
+        std::vector<unsigned short> rest;std::vector<unsigned> place;std::vector<unsigned char> rest_moved;moved.assign(cells.size(),0);
+        for(unsigned k=0;k<cells.size();++k)if(outer_cell(cells[k]) || (!has_goal[cells[k]] && !bent[cells[k]])) {rest.push_back(cells[k]);place.push_back(k);}
+        wet_refresh_all_locked(rest,rest_moved);for(size_t i=0;i<rest.size();++i)moved[place[i]]=rest_moved[i];
+    } else wet_refresh_all_locked(cells,moved);
+    BULK_STEP(3);
+    if(shapes_live && !wet_now.empty() && !known.depth)shore_all(shore_drawn,wet_now);
+    BULK_STEP(4);
+    for(unsigned k=0;k<count;++k) {
+        const unsigned short hex=cells[k];
+        if(stamp_upload_locked(hex,moved[k]?kShoreReach:0))++mask_cells;
+        else {const unsigned updated=height_cell_locked(context,hex);if(updated) {++mask_cells;mask_pixels+=updated;}}
+    }
+#ifndef NO_RUNTIME_LOG
+    readback_locked(context,cells[0]);
+#endif
+    return count;
+}
+#include "native_terrain_shade.inl"
+#include "native_small_map.inl"
+#include "native_start_backdrop.inl"
 void on_present(ID3D11DeviceContext *context) {
     TERRAIN_SCOPE(RenderUpload);
     {TERRAIN_SCOPE(SeasonFrame);season_bake::frame(context);}   // local268: its own share of render_on_present (Fable advice)
@@ -1663,11 +1998,15 @@ void on_present(ID3D11DeviceContext *context) {
 #endif
     if(!needs_present())return;
     unsigned cells=0,pixels=0,mask_cells=0,mask_pixels=0;
-    AcquireSRWLockExclusive(&ctrl_lock);
+    // map1223-72: while a load works out a whole map the picture goes on moving; the map is drawn in a later frame
+    if(!TryAcquireSRWLockExclusive(&ctrl_lock)) {
+        if(InterlockedCompareExchange(&batch_works,0,0)>0)return;
+        AcquireSRWLockExclusive(&ctrl_lock);
+    }
 #ifndef NO_RUNTIME_LOG
     // local268 (Fable advice): is a growing UpdateSubresource count more work textures, or more cells? terrain_render_upload's
     // third field = ctrl work textures | height work << 8 | mask work << 16; water_mask_upload's = UpdateSubresource calls.
-    upload_calls=0;
+    upload_calls=0;unsigned bulk_cells=0,bulk_ms=0;
     const unsigned work_counts=(ctrl_work_count&0xFF)|(height_work_count&0xFF)<<8|(mask_work_count&0xFF)<<16;
 #endif
     if(ctrl_texture && !render_failed) {
@@ -1677,15 +2016,23 @@ void on_present(ID3D11DeviceContext *context) {
         // control pixels here; the frame also stops at kUploadPixels stamped height pixels.
         LARGE_INTEGER budget_start,budget_now,budget_freq;QueryPerformanceCounter(&budget_start);QueryPerformanceFrequency(&budget_freq);
         bool confirmed=false;
-        while(dirty_count && cells<FrameLimit && up_pixels<kUploadPixels) {
-            if(cells>=8) {QueryPerformanceCounter(&budget_now);if((budget_now.QuadPart-budget_start.QuadPart)*1000>budget_freq.QuadPart*3)break;}
+        if(bulk_draw && bulk_due && natural_edges && dirty_count>=kBulkCells) {
+            InterlockedExchange(&map_drawing,1);cells=bulk_locked(context,pixels,mask_cells,mask_pixels);bulk_ran=true;BULK_STEP(5);
+#ifndef NO_RUNTIME_LOG
+            bulk_cells=cells;
+#endif
+        }
+        bulk_due=false;
+        while(dirty_count && cells<FrameLimit && up_pixels<(shapes_live?kUploadPixels/2:kUploadPixels)) {
+            if(cells>=8) {QueryPerformanceCounter(&budget_now);if((budget_now.QuadPart-budget_start.QuadPart)*1000>budget_freq.QuadPart*frame_budget_ms)break;}
             unsigned hex=dirty_hex[dirty_head];dirty_head=(dirty_head+1)%HexCount;--dirty_count;queued[hex]=false;
             D3D11_BOX box=ctrl_box(hex);unsigned written=write_cell(shadow_ctrl,original_ctrl,hex,cell_goal(hex));   // 2026-12-05: warped box
             if(written) {
                 profile_upload(context,ctrl_texture,0,&box,shadow_ctrl.data()+static_cast<size_t>(box.top)*CtrlSize+box.left,CtrlPitch,0);
                 mirror_cell_locked(context,hex);
                 if(!confirmed) {confirm_release_masks_locked(context);confirmed=true;}
-                if(stamp_upload_locked(hex))++mask_cells;
+                if(shapes_live)wet_ready_locked();   // te1222
+                if(stamp_upload_locked(hex,wet_refresh_locked(hex)?kShoreReach:0))++mask_cells;
                 else {unsigned updated=height_cell_locked(context,hex);if(updated){++mask_cells;mask_pixels+=updated;}}
             }
 #ifndef NO_RUNTIME_LOG
@@ -1694,13 +2041,26 @@ void on_present(ID3D11DeviceContext *context) {
             ++cells;pixels+=written;
         }
         mask_pixels+=flush_upload_locked(context);
+        if(bulk_ran) {bulk_ran=false;quick_map::after_draw_locked();quick_map::drawn_locked();}
+        else if(quick_map::make==2)quick_map::after_draw_locked();   // a save while a few cells were still to be drawn
+        else if(!dirty_count && quick_map::memo_key)quick_map::drawn_locked();   // a season's big day kept them for nothing
+#ifndef NO_RUNTIME_LOG
+        if(bulk_cells) {BULK_STEP(6);QueryPerformanceCounter(&budget_now);bulk_ms=static_cast<unsigned>((budget_now.QuadPart-budget_start.QuadPart)*1000/budget_freq.QuadPart);}
+#endif
     }
+    if(!render_failed)rapid_shade::frame(context);   // te1222-7: the dark band of the 격류 cells
+    if(!render_failed)small_map::frame(context);   // map1223-62
+    if(!render_failed)backdrop::frame(context);   // map1223-73
     if(!dirty_count)mask_mirror_pending=false;
 #ifndef NO_RUNTIME_LOG
-    const unsigned frame_uploads=upload_calls;
+    const unsigned frame_uploads=upload_calls;if(bulk_cells)BULK_STEP(7);
 #endif
-    publish_pending_locked();ReleaseSRWLockExclusive(&ctrl_lock);
+    InterlockedExchange(&map_drawing,0);publish_pending_locked();ReleaseSRWLockExclusive(&ctrl_lock);
 #ifndef NO_RUNTIME_LOG
+    if(bulk_cells) {
+        log_event("terrain_render_bulk",bulk_cells,bulk_ms,frame_uploads);
+        for(unsigned n=1;n<8;++n)if(bulk_us[n]>=2000)log_event("terrain_bulk_part",n,bulk_us[n],0);   // 1 pattern, 2 its upload, 3 water, 4 shores, 5 cells, 6 heights, 7 the rest
+    }
     if(cells)log_event("terrain_render_upload",cells,pixels,work_counts);
     if(mask_cells)log_event("water_mask_upload",mask_cells,mask_pixels,frame_uploads);
 #else
@@ -1897,6 +2257,30 @@ static HRESULT STDMETHODCALLTYPE create_texture_2d(ID3D11Device *dev,const D3D11
             writable=*desc;writable.Usage=D3D11_USAGE_DEFAULT;
         } catch(...) {mask_capture=false;}
     }
+    // te1222-7: the picture of the dark band becomes DEFAULT with the same bytes; rapid_shade redraws it near changed 격류 cells.
+    bool shade_capture=false;std::vector<unsigned char> shade_bytes,shade_light;
+    if(!capture && !height_capture && !mask_capture && observing && active() && out && rapid_shade::described(desc,initial)) {
+        try {shade_capture=rapid_shade::take(initial,shade_bytes,shade_light);} catch(...) {shade_capture=false;}
+        if(shade_capture) {writable=*desc;writable.Usage=D3D11_USAGE_DEFAULT;}
+    }
+    // map1223-62: the UI atlas with the small map's picture, the same way.
+    bool small_capture=false;std::vector<unsigned char> small_bytes;
+    if(!capture && !height_capture && !mask_capture && !shade_capture && observing && active() && out && small_map::described(desc,initial)) {
+        try {small_capture=small_map::take(initial,small_bytes);} catch(...) {small_capture=false;}
+        if(small_capture) {writable=*desc;writable.Usage=D3D11_USAGE_DEFAULT;}
+    }
+    // map1223-73: the painted picture around the map of the screens before a game.
+    bool backdrop_capture=false;std::vector<unsigned char> backdrop_bytes;
+    if(!capture && !height_capture && !mask_capture && !shade_capture && !small_capture && observing && active() && out && backdrop::described(desc,initial)) {
+        try {backdrop_capture=backdrop::take(initial,backdrop_bytes);} catch(...) {backdrop_capture=false;}
+        if(backdrop_capture) {writable=*desc;writable.Usage=D3D11_USAGE_DEFAULT;}
+#ifndef NO_RUNTIME_LOG
+        else log_event("start_backdrop_other",static_cast<unsigned>(desc->Format),0,0);
+#endif
+    }
+#ifndef NO_RUNTIME_LOG
+    if(!small_capture)small_map::missed(desc,initial,!(observing && active())?3u:small_map::described(desc,initial)?1u:2u);
+#endif
 #ifndef NO_RUNTIME_LOG
     // Season G0: tint only textures this module does not already capture.
     season_probe::TintStore tint_store;unsigned tint_ordinal=0;int tinted=-1;
@@ -1918,7 +2302,7 @@ static HRESULT STDMETHODCALLTYPE create_texture_2d(ID3D11Device *dev,const D3D11
     } else if(mat_match)season_bake::mat_created(true,false,-1);
     HRESULT result;
     {COST_ORIG("create_texture_2d:original");   // the D3D11 driver call; the mod part is the capture and copy around it
-     result=original(dev,(capture || height_capture || mask_capture || season_kind>=0)?&writable:desc,create_initial,out);}
+     result=original(dev,(capture || height_capture || mask_capture || shade_capture || small_capture || backdrop_capture || season_kind>=0)?&writable:desc,create_initial,out);}
     if(season_kind>=0) {
         if(FAILED(result))result=original(dev,desc,initial,out);
         else if(*out)season_bake::map_created(dev,season_kind,desc,initial,*out);
@@ -1928,6 +2312,39 @@ static HRESULT STDMETHODCALLTYPE create_texture_2d(ID3D11Device *dev,const D3D11
     if(tinted>=0 && FAILED(result))result=original(dev,desc,initial,out);
     if(observing)season_probe::texture_created(desc,initial,result,season_probe::now_ms()-probe_start,tinted);
 #endif
+    if(shade_capture) {
+        if(FAILED(result))result=original(dev,desc,initial,out);
+        else if(*out) {
+            AcquireSRWLockExclusive(&ctrl_lock);
+            if(!render_failed)rapid_shade::created(*out,dev,shade_bytes,shade_light);
+            shade_due_locked();ReleaseSRWLockExclusive(&ctrl_lock);
+        }
+#ifndef NO_RUNTIME_LOG
+        log_event("rapid_shade_capture",desc->Format,SUCCEEDED(result)?1u:0u,desc->Usage);
+#endif
+    }
+    if(small_capture) {
+        if(FAILED(result))result=original(dev,desc,initial,out);
+        else if(*out) {
+            AcquireSRWLockExclusive(&ctrl_lock);
+            if(!render_failed)small_map::created(*out,dev,small_bytes);
+            shade_due_locked();ReleaseSRWLockExclusive(&ctrl_lock);
+        }
+#ifndef NO_RUNTIME_LOG
+        log_event("small_map_capture",desc->Format,SUCCEEDED(result)?1u:0u,desc->Usage);
+#endif
+    }
+    if(backdrop_capture) {
+        if(FAILED(result))result=original(dev,desc,initial,out);
+        else if(*out) {
+            AcquireSRWLockExclusive(&ctrl_lock);
+            if(!render_failed)try {backdrop::created(*out,dev,backdrop_bytes);} catch(...) {backdrop::drop();}
+            shade_due_locked();ReleaseSRWLockExclusive(&ctrl_lock);
+        }
+#ifndef NO_RUNTIME_LOG
+        log_event("start_backdrop_capture",desc->Format,SUCCEEDED(result)?1u:0u,desc->Usage);
+#endif
+    }
     if(mask_capture) {
         if(FAILED(result))result=original(dev,desc,initial,out);
         else if(*out) {
@@ -1979,7 +2396,7 @@ static HRESULT STDMETHODCALLTYPE create_texture_2d(ID3D11Device *dev,const D3D11
 #ifndef NO_RUNTIME_LOG
                     ctrl_create=original;
 #endif
-                    original_ctrl.swap(base);shadow_ctrl.swap(shadow);clear_queue_locked();world_transition=false;resync_needed=true;saved=true;
+                    original_ctrl.swap(base);shadow_ctrl.swap(shadow);retain_pending_locked();clear_queue_locked();world_transition=false;resync_needed=true;saved=true;
 #ifndef NO_RUNTIME_LOG
                     dump_ctrl_once(original_ctrl);   // 2026-12-04 diagnostic: the shipped control map once (own thread)
 #endif
@@ -2000,7 +2417,7 @@ static HRESULT STDMETHODCALLTYPE create_texture_2d(ID3D11Device *dev,const D3D11
             (*out)->AddRef();ctrl_work[ctrl_work_count++]=*out;kept=ctrl_work_count;
             // Cells uploaded before this texture existed must be mirrored again.
             for(unsigned hex=0;hex<HexCount;++hex)if(has_goal[hex])enqueue_around_locked(hex);
-            publish_pending_locked();
+            whole_map_due_locked();publish_pending_locked();
         }
         ReleaseSRWLockExclusive(&ctrl_lock);
 #ifndef NO_RUNTIME_LOG
@@ -2015,7 +2432,7 @@ static HRESULT STDMETHODCALLTYPE create_texture_2d(ID3D11Device *dev,const D3D11
         if(height_texture && height_device==dev && !render_failed && height_work_count<MaxWork) {
             (*out)->AddRef();height_work[height_work_count++]=*out;kept=height_work_count;
             for(unsigned hex=0;hex<HexCount;++hex)if(has_goal[hex])enqueue_around_locked(hex);
-            publish_pending_locked();
+            whole_map_due_locked();publish_pending_locked();
         }
         ReleaseSRWLockExclusive(&ctrl_lock);
 #ifndef NO_RUNTIME_LOG
@@ -2035,7 +2452,7 @@ static HRESULT STDMETHODCALLTYPE create_texture_2d(ID3D11Device *dev,const D3D11
             // makes release selection ambiguous before this mirror is uploaded.
             mask_mirror_pending=true;
             for(unsigned hex=0;hex<HexCount;++hex)if(has_goal[hex])enqueue_around_locked(hex);
-            publish_pending_locked();
+            whole_map_due_locked();publish_pending_locked();
         }
         ReleaseSRWLockExclusive(&ctrl_lock);
 #ifndef NO_RUNTIME_LOG
@@ -2185,6 +2602,9 @@ void on_device(ID3D11Device *dev) {
     if(ctrl_texture && ctrl_device!=dev) {discard_ctrl_locked();resync_needed=true;}
     if(height_texture && height_device!=dev)discard_height_locked();
     for(const auto &m:water_masks)if(m.texture && m.device!=dev){discard_masks_locked();break;}
+    if(rapid_shade::texture && rapid_shade::owner_device!=dev)rapid_shade::drop();
+    if(small_map::texture && small_map::owner_device!=dev)small_map::drop();
+    if(backdrop::texture && backdrop::owner_device!=dev)backdrop::drop();
     ReleaseSRWLockExclusive(&ctrl_lock);
 #ifndef NO_RUNTIME_LOG
     int match=-1;
@@ -2206,7 +2626,7 @@ void on_device(ID3D11Device *dev) {
 static void before_world_change() {
     // R2b diagnostic: retain targets across a same-session reload. A different
     // save/new game can briefly inherit these until its sidecar resynchronizes.
-    AcquireSRWLockExclusive(&ctrl_lock);world_transition=true;memset(cliff,0,sizeof(cliff));clear_queue_locked();resync_needed=true;base_ready=false;ReleaseSRWLockExclusive(&ctrl_lock);
+    AcquireSRWLockExclusive(&ctrl_lock);world_transition=true;memset(cliff,0,sizeof(cliff));retain_pending_locked();clear_queue_locked();resync_needed=true;base_ready=false;ReleaseSRWLockExclusive(&ctrl_lock);
 #ifndef NO_RUNTIME_LOG
     if(!active())return;
     AcquireSRWLockShared(&record_lock);bool missing=!saw_2049;ReleaseSRWLockShared(&record_lock);
@@ -2222,7 +2642,7 @@ void restore() {
 #endif
     season_bake::restore();
     AcquireSRWLockExclusive(&slot_lock);stopping=true;
-    AcquireSRWLockExclusive(&ctrl_lock);render_failed=true;clear_targets_locked();discard_ctrl_locked();discard_height_locked();discard_masks_locked();ReleaseSRWLockExclusive(&ctrl_lock);
+    AcquireSRWLockExclusive(&ctrl_lock);render_failed=true;clear_targets_locked();discard_ctrl_locked();discard_height_locked();discard_masks_locked();rapid_shade::drop();small_map::drop();backdrop::drop();ReleaseSRWLockExclusive(&ctrl_lock);
     for(auto &s:slots)if(s.published) {
         DWORD prior=0;
         if(!VirtualProtect(s.table+CreateTexture2DSlot,sizeof(void *),PAGE_READWRITE,&prior))continue;

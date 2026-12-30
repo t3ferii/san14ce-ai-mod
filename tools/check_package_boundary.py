@@ -45,6 +45,7 @@ HOOK_MAP = os.path.join(ROOT, 'build', 'development', 'hook_map.json')
 RULES_DOC = os.path.join(ROOT, 'docs', 'PACKAGE_RULES.md')
 LAYOUT_REGISTRY = os.path.join(ROOT, 'src', 'layout_registry.h')
 MOVES = os.path.join(ROOT, 'development', 'package_moves.json')
+EDITOR_ROWS = 'scenario_editor_rows.cpp'   # second unit of SAN14_ScenarioEditor.dll: core.module rows of a fixed DLL
 MANAGE = ('SplitManage.ps1', 'distribution/SplitManage.ps1')
 
 FIXED = {'loader': 'dinput8.dll', 'layout': 'SAN14_Layout.dll', 'host': 'SAN14_Host.dll',
@@ -160,6 +161,8 @@ def findings(model, doc_text=None):
         for s in model.hook_map.get('sites', []):
             if s.get('dll') == 'unreached':
                 continue
+            if s.get('method') == 'raw_write' and 'CHAIN_OK' in (s.get('flags') or []):
+                continue        # judged in hook_sites.json raw_writes: it stands over whatever holds the slot and calls it on (the AI trace)
             m, dll = model.site_target(s)
             by_key.setdefault(s['key'], {}).setdefault(dll, set()).add(m or s.get('owner') or '?')
         for key, dlls in sorted(by_key.items()):
@@ -251,9 +254,13 @@ def package_sources(src_dir):
     return out
 
 
-def register_findings(sources, table, registry, moves, manage):
-    """B8: what a package source needs in the hand-kept lists. manage = {file: text of a SplitManage.ps1 copy}."""
+def register_findings(sources, table, registry, moves, manage, fixed=None):
+    """B8: what a package source needs in the hand-kept lists. manage = {file: text of a SplitManage.ps1 copy}.
+    fixed = {DLL: text of the unit of a fixed DLL that offers rows} (edui1228-5: the scenario editor)."""
     out, provided = [], {}
+    rows_of = lambda text: re.findall(r'sizeof\(San14CoreModuleV1\),\s*"[^"]+",\s*"([^"]+)"', text)
+    for dll, text in (fixed or {}).items():
+        provided.update({row: dll for row in rows_of(text)})
     for pkg, text in sorted(sources.items()):
         dll = 'SAN14F_' + pkg
         if pkg not in table.get('packages', {}):
@@ -265,7 +272,9 @@ def register_findings(sources, table, registry, moves, manage):
             listed = re.search(r'^\$taskPackageModules=@\(([^)]*)\)', body, re.M)
             if not listed or "'%s.dll'" % dll not in listed.group(1):
                 out.append(('B8', 'manage:%s:%s' % (name, dll), '%s.dll is not in $taskPackageModules of %s' % (dll, name)))
-        for row in re.findall(r'sizeof\(San14CoreModuleV1\),\s*"[^"]+",\s*"([^"]+)"', text):
+        for row in rows_of(text):
+            if row in provided:
+                out.append(('B8', 'twice:' + row, '%s and %s both offer the row %s: the second one is refused' % (provided[row], dll, row)))
             provided[row] = dll
     called = set()
     for r in registry.get('rows', []):
@@ -274,7 +283,7 @@ def register_findings(sources, table, registry, moves, manage):
         out.append(('B8', 'row:' + row, '%s offers the row %s, but no module_registry.json row calls package_rows::install("%s"): '
                     'it would never install' % (provided[row], row, row)))
     for row in sorted(called - set(provided)):
-        out.append(('B8', 'row:' + row, 'module_registry.json calls package_rows::install("%s"), but no src/package_*.cpp offers it' % row))
+        out.append(('B8', 'row:' + row, 'module_registry.json calls package_rows::install("%s"), but neither a src/package_*.cpp nor a fixed DLL offers it' % row))
     return out
 
 
@@ -308,7 +317,9 @@ def run(table_path, features_path, registry_path, hook_map_path, doc_path):
     for name in MANAGE:
         with open(os.path.join(ROOT, name), encoding='utf-8-sig') as f:
             manage[name] = f.read()
-    found += register_findings(package_sources(os.path.join(ROOT, 'src')), table, model.registry, load(MOVES)['moves'], manage)
+    with open(os.path.join(ROOT, 'src', EDITOR_ROWS), encoding='utf-8-sig') as f:
+        fixed = {'SAN14_ScenarioEditor': f.read()}
+    found += register_findings(package_sources(os.path.join(ROOT, 'src')), table, model.registry, load(MOVES)['moves'], manage, fixed)
     unresolved, waived, problems = resolve(found, table.get('pending', []), () if hook_map is not None else ('B3',))
     return {'status': 'boundary_passed' if not unresolved and not problems else 'boundary_failed',
             'modules_in_packages': sum(1 for d in model.target.values() if is_package(d)),

@@ -1,5 +1,5 @@
 {
- "schema": 2,
+ "schema": 3,
  "id": "damage-preview",
  "title": "damage-preview",
  "host": "convenience",
@@ -23,6 +23,7 @@
   "src/native_damage_preview.inl",
   "src/damage_preview.h",
   "src/damage_preview_profile.h",
+  "src/form_stat_sites.h",
   "src/package_info.cpp",
   "src/package_core.h",
   "src/native_layout_client.inl",
@@ -79,7 +80,8 @@
    "owner": "damage_preview",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x7F7C51"
   },
   {
    "key": "GA_7FC6CD",
@@ -89,7 +91,8 @@
    "owner": "damage_preview",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x7FC6CD"
   }
  ],
  "registry": {
@@ -98,10 +101,10 @@
     "name": "damage_preview",
     "module": "damage-preview",
     "cond": "defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)",
-    "off_id": 0,
+    "off_id": 137,
     "wanted": "mod_features.damage_preview",
-    "install": "(package_rows::install(\"damage_preview\"),true)",
-    "refused": "",
+    "install": "package_rows::install(\"damage_preview\")",
+    "refused": "split_feature_off(mod_features.damage_preview,137,5)",
     "after": [],
     "seq": 330
    }
@@ -110,5 +113,6 @@
   "unity": [],
   "flags": []
  },
+ "address_build": "1a4a447d",
  "notes": ""
 }

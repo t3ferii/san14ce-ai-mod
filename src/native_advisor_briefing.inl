@@ -5,6 +5,7 @@
 #include "advisor_terrain_bridge.h"
 #include <d3d11.h>   // local17 briefing16: direct face texture
 #include <psapi.h>   // GetModuleInformation -> K32GetModuleInformation (kernel32.lib)
+#include "own_face.inl"   // audit1226-1: 7000..7999
 #include "advisor_face_files.h"   // local224: portrait heads read from the original archive files (worker thread below)
 #include "advisor_ambush_bridge.h"   // [game_flow] ambush (docs/AMBUSH.md): proposal + blue count, nullptr = off
 #include "ic_gate.h"   // 2026-11-18: the 9332B0 text link waits for the integrated patch's IC check
@@ -863,7 +864,7 @@ static void native_log_lines(int speaker,const wchar_t *text) { COST_SCOPE("advi
     static thread_local wchar_t buffer[2048];
     fn<void(__fastcall *)(wchar_t *,const wchar_t *)>(GA(GA_30FE00))(buffer,text);
     struct {Obj head;unsigned long long size;} lines{};
-    lines.head=fn<Obj(__fastcall *)(void *,int,int)>(GA(GA_2037E0))(&lines,0,0);
+    lines.head=fn<Obj(__fastcall *)(void *,Obj,Obj)>(GA(GA_2037E0))(&lines,nullptr,nullptr);
     if(!lines.head)return;
     fn<void(__fastcall *)(void *,wchar_t *)>(GA(GA_8463D0))(&lines,buffer);
     unsigned added=0;
@@ -2728,7 +2729,7 @@ static void person_principle_survey() {
 // native node, so the heads come from the archive files instead. A worker thread of ours builds the face index once per run (the
 // sprite tables of 0002/ScreenLayout.rdb, about 7,000 small reads, 0.3 s in Python) and decodes the asked faces (one ~110 KB entry
 // each). It only reads files: no game memory, no game function, no log_event (the log reads the game day; the hud logs for it).
-// The hud asks by face number (person +0xA6) and takes the decoded heads (face_file). A face not in the files (a custom face) or a
+// The hud asks by face number (person +0xA6) and takes the decoded heads (face_file). A face not in the files or a
 // failed index falls back to the game's resident texture (resident_face).
 // Faces 6000..6214 (extra portraits a new officer can take) come from 0005\000..002.bin instead (pack = the file); local233: 6215..6244
 // from DLC\0005\003.bin, the 19 age faces (2179..2197, face_NNNNb_ctr) and the two tables whose texture the index keeps in another bank.
@@ -2829,6 +2830,7 @@ static unsigned face_file_build_index() {   // worker: the number of faces found
     return static_cast<unsigned>(face_file_index.size());
 }
 static bool face_file_decode(unsigned art,std::vector<std::uint8_t> &pixels) {   // worker
+    if(faces_read::own_face(art)) {std::vector<std::uint8_t> own;return faces_read::read_own(art,own) && face_files::head_from_g1t(own.data(),own.size(),0,pixels);}
     const auto it=face_file_index.find(art);if(it==face_file_index.end())return false;
     std::vector<std::uint8_t> raw,g1t;const FaceSpot &s=it->second;
     if(s.pack>=0)return face_file_read(face_file_pack(static_cast<unsigned>(s.pack)),s.offset,s.size,raw) && face_files::unpack_zp1(raw.data(),raw.size(),g1t) && face_files::head_from_g1t(g1t.data(),g1t.size(),0,pixels);
@@ -2910,6 +2912,9 @@ static void face_file_start() {   // hud, once per run
         const std::wstring path(exe,n<MAX_PATH?n:0);const size_t slash=path.find_last_of(L"\\/");
         face_file_dir=(slash==std::wstring::npos?std::wstring():path.substr(0,slash+1))+L"0002\\";
     }
+#ifndef ADVISOR_BRIEFING_FIXTURE
+    faces_read::own_folder=faces_read::find_own_folder();
+#endif
 #ifdef ADVISOR_BRIEFING_FIXTURE
     face_file_index_now();   // fixtures run the worker's steps inline (face_file_serve after asking)
 #else
@@ -2976,7 +2981,7 @@ static FaceFile face_file(unsigned art,const std::vector<std::uint8_t> *&pixels)
     if(!InterlockedCompareExchange(&face_file_state,0,0))face_file_start();
     const LONG state=InterlockedCompareExchange(&face_file_state,0,0);
     if(state==1)return FaceFile::Pending;
-    if(state!=2 || !face_file_index.count(art) || has_art(face_file_failed,art))return FaceFile::None;
+    if(state!=2 || (!faces_read::own_face(art) && !face_file_index.count(art)) || has_art(face_file_failed,art))return FaceFile::None;
     for(auto it=face_file_heads.rbegin();it!=face_file_heads.rend();++it)if(it->first==art){pixels=&it->second;return FaceFile::Ready;}
     if(!has_art(face_file_pending,art)) {
         face_file_pending.push_back(art);
@@ -2987,12 +2992,14 @@ static FaceFile face_file(unsigned art,const std::vector<std::uint8_t> *&pixels)
     }
     return FaceFile::Pending;
 }
+// Another adviser: a picture 7000..7999 that was not there may have come since (another scenario, the player's own tool). audit1226-1
+static void own_faces_again() {face_file_failed.erase(std::remove_if(face_file_failed.begin(),face_file_failed.end(),faces_read::own_face),face_file_failed.end());}
 // local232: the report badge's adviser face while the advice panel is hidden (its frame does not run): the adviser (+0x448) is read here,
 // on the log frame. The face file first, then the resident texture (250 ms, briefing16), then the hold: the panel is shown again and its
 // frame runs with the old face retry and capture (advice_frame) until the face is taken, at most 4 s; then it is hidden anyway.
 static void native_adviser_tick(Obj advice_layout) { COST_SCOPE("advisor_briefing:native_adviser");
     Obj adviser=advice_refresh::current(advice_layout);const unsigned art=adviser?word(adviser,0xA6):~0u;   // local233: picked at a skipped rebuild
-    if(adviser!=last_adviser || art!=last_art){last_adviser=adviser;last_art=art;++portrait_serial;}
+    if(adviser!=last_adviser || art!=last_art){last_adviser=adviser;last_art=art;++portrait_serial;own_faces_again();}
     NativeHud &h=native_hud;const ULONGLONG now=GetTickCount64();
     if(h.face_serial!=portrait_serial){h.face_serial=portrait_serial;h.face_path=0;h.face_started=now;h.face_tried=0;h.hold_started=0;h.hold=false;}
     if(!adviser || briefing_overlay::captured(portrait_serial)) {
@@ -3184,7 +3191,7 @@ static void __fastcall advice_frame(Obj layout) { COST_SCOPE("advisor_briefing::
     slot_call<void(__fastcall *)(Obj)>(12)(layout);
     if(!active()){move(old_advice,false);return;}
     Obj adviser=pointer(layout,0x448);unsigned art=adviser?word(adviser,0xA6):~0u;
-    if(adviser!=last_adviser || art!=last_art){last_adviser=adviser;last_art=art;++portrait_serial;}
+    if(adviser!=last_adviser || art!=last_art){last_adviser=adviser;last_art=art;++portrait_serial;own_faces_again();}
     bool needs_portrait=replace_legacy() && adviser && !briefing_overlay::captured(portrait_serial);
     // refactor1214-25 (user 2026-12-16 「군사보고 창의 초상화가 이상한 사진으로 바뀌었어」): the face file first, as the report's badge and rows
     // take it; then the texture the game itself holds (resident_face: counted, never the +0x08 load job, whose memory another face's load

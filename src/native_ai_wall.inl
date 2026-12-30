@@ -3,7 +3,9 @@
 // Combat AI: wall/catapult build guards (build_permission and the order cancellers), moved verbatim out of native_adapter.cpp (W6-D).
 // Shared native eligibility covers both dedicated AI builders and campaign
 // construction. Tile ownership alone cannot identify the acting force.
-using BuildPermission = bool(__fastcall *)(Obj, Obj, Obj, int);
+// 27AAC0 answers in the whole EAX (27A8D0 and 37210 read it with `test eax,eax`), so both types are int. A bool answer sets AL only: in the
+// release build the refusal was read as "allowed" and skipped every original check (hookret1225, MOD_DEV_LESSONS G19-1).
+using BuildPermission = int(__fastcall *)(Obj, Obj, Obj, int);
 static BuildPermission original_build_permission = nullptr;
 static volatile LONG wall_log_day[52][2];
 static unsigned blocked_wall_force(Obj force, Obj definition) { COST_SCOPE("ai_wall:blocked_wall_force");
@@ -129,7 +131,7 @@ static bool strict_build_blocked(Obj force,Obj tile,Obj definition) { COST_SCOPE
         log_event("build_rule_blocked",id,(reason<<8)|kind,hex);
     return true;
 }
-static bool __fastcall build_permission(Obj force, Obj tile, Obj definition, int check_policy) { COST_SCOPE("build_permission");
+static int __fastcall build_permission(Obj force, Obj tile, Obj definition, int check_policy) { COST_SCOPE("build_permission");
     unsigned owner = enabled && mod_features.ai_wall_block ? blocked_wall_force(force,definition) : 0;
     if (owner) {
         unsigned facility = definition == table(0x73958,9,30) ? 9 : 10;

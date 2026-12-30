@@ -1,21 +1,26 @@
 // 이름 바꾸기·중심 옮기기 (baseid-17·18, 2026-12-18, docs/BASE_EXT_CREATE.md 9절). Included by scenario_editor_model.h inside
 // namespace sedit, after area_ext_model.h.
-//   placename <area | base << 16 marker> <pair 0..1> <two UTF-16 units, lo | hi << 16>
+//   placename <area | base << 16 marker> <pair 0..3> <two UTF-16 units, lo | hi << 16>
 //   areamove  <area> <new centre cell> <terrain the cells it leaves take>
 // Names are common data (fixdata tables 1·2·6, not in the scenario or the save): written again after every load of an edited game, the
 // originals put back for any other game (fixdefs). The runtime keeps the name and its reading side by side; the Korean reading is the
 // name itself, so both are written:
-//   area +0x10 name u16[5], +0x1A reading u16[5]      (original names are at most 3 characters; 4 + the terminator here)
-//   base +0x12 name u16[4], +0x1A reading u16[10]     (original names are at most 3 characters; 3 + the terminator here)
+//   area +0x10 name u16[5], +0x1A reading u16[5]      (original names are at most 3 characters)
+//   base +0x12 name u16[4], +0x1A reading u16[10]     (original names are at most 3 characters)
+// map1223-28 (「성 관문 거점 항구 이름이 3글자밖에 안된다고 들었는데 … 글자 확장 방법을 테스트해야할거야」): the game hands a name on as its start address and
+// reads to the terminator. The reading is only a sort key of the lists (343D20 for 344D30, 343DF0, 346000 …: pairs {1, +0x1A} that 254560 compares),
+// so a longer name shows whole but sorts by its later characters. It runs on from the name field into the reading beside
+// it (area 10 units, base 14). Eight characters: the shortest copy the game makes (save header 31CFE0) keeps nine units. A name of up to 4 / 3
+// characters is written as before, name and reading. Pairs 2 and 3 exist only for a name of 5 or more; the second pair ends the name.
 // A centre move is a map op replayed in list order (new game before the rebuild 331FE0, a load through the save marker): the centre cell
 // +0x3A (common data, fixdefs), the terrain of the cells it leaves and takes, and for a city / gate the building cell +0x10 (the rebuild
 // 333450 stamps the building id on the centre and its six neighbours from it; the session stamps them itself for the preview).
 constexpr uint32_t PlaceBase=1u<<16;
-constexpr unsigned PlaceReading=0x1A,AreaNameUnits=5,AreaReadingUnits=5,BaseNameUnits=4,BaseReadingUnits=10,AreaNameMax=4,BaseNameMax=3;
+constexpr unsigned PlaceReading=0x1A,AreaNameUnits=5,AreaReadingUnits=5,BaseNameUnits=4,BaseReadingUnits=10,AreaNameMax=8,BaseNameMax=8;
 inline bool place_is_base(uint32_t target) {return (target&PlaceBase)!=0;}
 inline unsigned place_id(uint32_t target) {return target&0xFFFFu;}
 inline bool place_name_valid(const Op &o) {
-    if(o.b>1 || (o.a>>16)>1)return false;
+    if(o.b>3 || (o.a>>16)>1)return false;
     const unsigned id=place_id(o.a);
     return place_is_base(o.a)?id>=1 && id<=LastNewBase:id>=1 && id<=MaxArea;   // a new gate (62..) too: fixdefs writes it after base_create
 }
@@ -26,29 +31,37 @@ inline unsigned place_name_max(uint32_t target) {return place_is_base(target)?Ba
 inline unsigned place_name_bytes(uint32_t target) {return place_is_base(target)?PlaceReading+BaseReadingUnits*2-off::BaseName:PlaceReading+AreaReadingUnits*2-off::AreaName;}
 inline std::wstring place_name(const World &w,uint32_t target) {
     std::wstring out;uint8_t *p=place_owner(w,target);if(!p)return out;
-    const unsigned units=place_is_base(target)?BaseNameUnits:AreaNameUnits;
-    for(unsigned i=0;i<units;++i) {const wchar_t c=static_cast<wchar_t>(field<uint16_t>(p,place_name_at(target)+i*2));if(!c)break;out+=c;}
+    for(unsigned i=0;i<place_name_max(target);++i) {const wchar_t c=static_cast<wchar_t>(field<uint16_t>(p,place_name_at(target)+i*2));if(!c)break;out+=c;}
     return out;
 }
-inline std::vector<Op> place_name_ops(uint32_t target,const std::wstring &name) {
+// was: characters of the name it replaces, so pairs 2 and 3 of a longer one are emptied in the same edit list.
+inline std::vector<Op> place_name_ops(uint32_t target,const std::wstring &name,size_t was=0) {
     const unsigned max=place_name_max(target);
     auto unit=[&](unsigned i)->uint32_t {return i<max && i<name.size()?static_cast<uint16_t>(name[i]):0u;};
-    return std::vector<Op>{Op{OpKind::PlaceName,target,0,unit(0)|(unit(1)<<16)},Op{OpKind::PlaceName,target,1,unit(2)|(unit(3)<<16)}};
+    std::vector<Op> out;
+    for(unsigned b=0;b<(std::max(name.size(),was)>4?4u:2u);++b)out.push_back(Op{OpKind::PlaceName,target,b,unit(b*2)|(unit(b*2+1)<<16)});
+    return out;
 }
 inline bool apply_place_name(const World &w,const Op &o) {
     if(o.kind!=OpKind::PlaceName || !place_name_valid(o))return false;
     uint8_t *p=place_owner(w,o.a);if(!p)return false;
     const bool base=place_is_base(o.a);
-    const unsigned at=place_name_at(o.a),units=base?BaseNameUnits:AreaNameUnits,reading=base?BaseReadingUnits:AreaReadingUnits,max=place_name_max(o.a);
+    const unsigned at=place_name_at(o.a),units=base?BaseNameUnits:AreaNameUnits,reading=base?BaseReadingUnits:AreaReadingUnits,all=place_name_bytes(o.a)/2;
+    const auto unit=[&](unsigned i){return static_cast<uint16_t>(i?o.c>>16:o.c&0xFFFFu);};
+    if(o.b>=2) {   // characters 5..8 run on into the reading; an empty pair leaves the shorter name as the second pair wrote it
+        if(!o.c)return true;
+        for(unsigned u=o.b*2;u<all;++u)field<uint16_t>(p,at+u*2)=u<o.b*2+2?unit(u-o.b*2):0;
+        return true;
+    }
     for(unsigned i=0;i<2;++i) {
         const unsigned u=o.b*2+i;
-        const uint16_t v=u<max?static_cast<uint16_t>(i?o.c>>16:o.c&0xFFFFu):0;
-        if(u<units)field<uint16_t>(p,at+u*2)=v;
-        if(u<reading)field<uint16_t>(p,PlaceReading+u*2)=v;
+        field<uint16_t>(p,at+u*2)=unit(i);
+        field<uint16_t>(p,PlaceReading+u*2)=unit(i);
     }
     if(o.b==1) {   // the second pair ends the name: the rest of both fields is the terminator
         for(unsigned u=4;u<units;++u)field<uint16_t>(p,at+u*2)=0;
         for(unsigned u=4;u<reading;++u)field<uint16_t>(p,PlaceReading+u*2)=0;
+        if(unit(1) && units<=4)for(unsigned u=0;u<reading;++u)field<uint16_t>(p,PlaceReading+u*2)=0;   // four characters fill a base's name field
     }
     return true;
 }
@@ -301,11 +314,14 @@ inline bool apply_area_void(const World &w,const Op &o) {
     clear_dead_stamps(w,c);
     for(unsigned k=0;k<6;++k)if(ring>>k&1u)field<uint8_t>(hex_at(w,hex_step(c,k)),off::HexTerrain)=static_cast<uint8_t>(o.c);
     field<uint8_t>(hex_at(w,c),off::HexTerrain)=static_cast<uint8_t>(o.c);
+    // edui1228-30: who stands in the area itself (재야) stands in the one that takes its cells; with a city, basevoid has moved them already
+    each_person(w,[&](unsigned,uint8_t *p) {uint16_t &loc=field<uint16_t>(p,off::PersonLocation);if(loc==FirstAreaLocation+o.a)loc=static_cast<uint16_t>(FirstAreaLocation+o.b);});
+    for(unsigned t=1;t<=MaxTreasure;++t)if(uint8_t *x=entry(w,off::TreasureTable,t))if(field<uint8_t>(x,off::TreasureState)==2 && field<uint16_t>(x,off::TreasureLocation)==o.a)field<uint16_t>(x,off::TreasureLocation)=static_cast<uint16_t>(o.b);   // hidden there: 13 of 40 places of 반동탁연합 kept their ground for it
     field<uint16_t>(a,off::AreaTiles)=0;field<uint8_t>(a,off::AreaInitBase)=0;   // counts as no area (235470)
     return true;
 }
 enum PlaceWhy:unsigned {PlaceOk=0,PlaceBadOp,PlaceNoArea,PlaceOriginal,PlaceSame,PlaceGround,PlaceTaken,PlaceWater,PlaceWall,PlaceNoHome,PlaceAreasFull,PlaceGatesFull,PlaceSplit,PlaceCentre,PlaceNotNew,PlaceTreasure,
-    PlaceNoTribe,PlaceLastCity,PlaceLeader,PlaceAfterForce,PlaceCitiesFull,PlaceRing,PlaceCityFirst,PlaceForceSeat};   // baseid-38
+    PlaceNoTribe,PlaceLastCity,PlaceLeader,PlaceAfterForce,PlaceCitiesFull,PlaceRing,PlaceCityFirst,PlaceForceSeat,PlaceTribeLand};   // baseid-38
 inline unsigned area_kind_check(const World &w,const Op &o,bool live) {
     if(o.kind!=OpKind::AreaKind || !area_kind_valid(o))return PlaceBadOp;
     uint8_t *a=area_at(w,o.a);const unsigned from=area_kind_now(w,o.a),to=area_kind_terrain(o);
@@ -384,7 +400,7 @@ inline unsigned gate_number_of(const std::vector<Op> &ops,unsigned area) {for(co
 inline void drop_gate_ops(std::vector<Op> &ops,unsigned n,unsigned home) {
     for(Op &o:ops) {if(o.kind==OpKind::PersonMove && o.c==n)o.c=0;else if(o.kind==OpKind::PersonRevive && o.b==n)o.b=home;}
     ops.erase(std::remove_if(ops.begin(),ops.end(),[n](const Op &o){
-        return ((o.kind==OpKind::BaseCreate || o.kind==OpKind::BaseState) && new_base(o)==n) || (o.kind==OpKind::PlaceName && o.a==(PlaceBase|n)) || (o.kind==OpKind::BaseFieldSet && o.a==n);}),ops.end());
+        return ((o.kind==OpKind::BaseCreate || o.kind==OpKind::BaseState) && new_base(o)==n) || (o.kind==OpKind::PlaceName && o.a==(PlaceBase|n)) || ((o.kind==OpKind::BaseFieldSet || o.kind==OpKind::RiverRule) && o.a==n) || pair_of_base(o,n);}),ops.end());
 }
 // A saved scenario numbers its gates 62, 63, ... without a gap (the original checks one range). Within a session a number may be free.
 inline unsigned compact_gates(std::vector<Op> &ops) {
@@ -394,7 +410,7 @@ inline unsigned compact_gates(std::vector<Op> &ops) {
     const auto gate_at=[&](unsigned n){return n>=FirstNewBase && !city_founded(ops,n);};   // a new city keeps its number
     unsigned moved=0;std::vector<Op> out;
     for(Op o:ops) {
-        const bool gate=o.kind==OpKind::BaseCreate || (o.kind==OpKind::BaseState && gate_at(new_base(o))),name=o.kind==OpKind::PlaceName && place_is_base(o.a) && gate_at(place_id(o.a)),value=o.kind==OpKind::BaseFieldSet && gate_at(o.a);
+        const bool gate=o.kind==OpKind::BaseCreate || (o.kind==OpKind::BaseState && gate_at(new_base(o))),name=o.kind==OpKind::PlaceName && place_is_base(o.a) && gate_at(place_id(o.a)),value=(o.kind==OpKind::BaseFieldSet || o.kind==OpKind::GateFree) && gate_at(o.a);
         if(gate || name || value) {
             const unsigned n=gate?new_base(o):place_id(o.a),next=to(n);
             if(!next)continue;
@@ -402,6 +418,11 @@ inline unsigned compact_gates(std::vector<Op> &ops) {
         }
         if(o.kind==OpKind::PersonMove && gate_at(o.c))o.c=to(o.c);   // baseid-35
         else if(o.kind==OpKind::PersonRevive && gate_at(o.b)) {o.b=to(o.b);if(!o.b)continue;}
+        else if(o.kind==OpKind::BaseLink) {   // siegepath1224-9
+            const auto now=[&](unsigned n){return gate_at(n)?to(n):n;};const unsigned x=now(o.a&0xFFFFu),y=now(o.a>>16);
+            if(!x || !y)continue;
+            o=base_link_op(x,y,o.c!=0);
+        }
         out.push_back(o);
     }
     ops.swap(out);
@@ -649,7 +670,8 @@ inline unsigned free_city(const World &w,const std::vector<Op> &ops) {
 struct LateState;struct LateShot;   // void_late_model.h
 // An area's place made another kind. `drop` = the new gate whose ops go away (gate -> town / port). baseid-38: `gone` = the city / original gate that
 // goes out of use and `heir`, the city that takes over; `city` = the number the new city takes; `into` = the area that takes the cells (지우기).
-struct PlaceKindPlan {unsigned why=PlaceBadOp,from=0,drop=0,gate=0,angle=0,gone=0,heir=0,city=0,into=0;std::vector<unsigned> cells;std::vector<Op> ops;
+struct PlaceKindPlan {bool fall=false;   // edui1228-30: the last city of a force may go, the force falls with it
+    unsigned why=PlaceBadOp,from=0,drop=0,gate=0,angle=0,gone=0,heir=0,city=0,into=0;std::vector<unsigned> cells;std::vector<Op> ops;
     std::vector<Op> list;std::shared_ptr<const LateState> state;std::shared_ptr<const LateShot> world;};   // baseid-129: the whole list with the void in it, when a newforce is in the list
 inline unsigned plan_base_void(const World &w,const std::vector<Op> &now,unsigned area,bool area_goes,PlaceKindPlan &p);   // of p.gone: p.heir, p.ops (base_void_model.h)
 inline PlaceKindPlan plan_place_kind(const World &w,const std::vector<Op> &now,unsigned area,unsigned kind) {
@@ -699,16 +721,13 @@ inline PlaceKindPlan plan_place_kind(const World &w,const std::vector<Op> &now,u
 // border (of the same city when there is one, so a gate's ground stays on its city's side). The area counts as none.
 // baseid-130: a town, port or new gate of the edits too, when a city stood there once or the ground of a city came to it (PlaceCityFirst: the list
 // cannot be told as if the place had never been). It had to be undone back to before the city, and 새 세력 empties 되돌리기.
-inline PlaceKindPlan plan_area_void(const World &w,const std::vector<Op> &now,unsigned area) {
-    PlaceKindPlan p;uint8_t *a=area_at(w,area);p.from=area_kind_now(w,area);
+// edui1228-30 (user 2026-12-28 「원작에 있는 거점도 지워야 편집기 의미가있짢아」): the towns and ports of the original go the same way; `fall` = a force's last city too.
+inline PlaceKindPlan plan_area_void(const World &w,const std::vector<Op> &now,unsigned area,bool fall=false) {
+    PlaceKindPlan p;p.fall=fall;uint8_t *a=area_at(w,area);p.from=area_kind_now(w,area);
     if(!a || !p.from) {p.why=PlaceNoArea;return p;}
     const unsigned c=field<uint16_t>(a,off::AreaCenter);p.gone=building_on(w,c);
     const bool castle=land_base(p.gone) && !gate_number_of(now,area);
-    if(!castle) {
-        p.gone=0;p.drop=gate_number_of(now,area);p.heir=area_city(w,area);
-        if(std::none_of(now.begin(),now.end(),[&](const Op &o){return o.kind==OpKind::AreaCreate && o.a==area;})) {p.why=PlaceNotNew;return p;}
-    }
-    for(unsigned t=1;t<=MaxTreasure;++t)if(uint8_t *x=entry(w,off::TreasureTable,t))if(field<uint8_t>(x,off::TreasureState)==2 && field<uint16_t>(x,off::TreasureLocation)==area) {p.why=PlaceTreasure;return p;}
+    if(!castle) {p.gone=0;p.drop=gate_number_of(now,area);p.heir=area_city(w,area);}
     p.why=castle?plan_base_void(w,now,area,true,p):PlaceOk;
     if(p.why)return p;
     const unsigned home=p.gone && city_number(p.gone)?p.gone:p.heir;

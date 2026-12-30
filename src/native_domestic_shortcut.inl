@@ -1,8 +1,7 @@
-// 내정 단축 (user 2026-12-13, ui1213-1/2/4/6; development/USER_REQUESTS.md). Two switches of [domestic], both live (plan A: the hooks
+// 내정 단축 (user 2026-12-13, ui1213-1/2/4/6; development/USER_REQUESTS.md). One switch of [domestic] (officer_quick), live (plan A: the hooks
 // stay as installed at start and every entry reads its switch):
-//  area_direct  — 거점 클릭 → 「지역내정」 opens that area's officer screen at once (no map-select screen, no camera move) with its
-//                 지역담당 picker already open (ui1213-12); after its 결정 everything is the original flow (ui1213-14, restored ui1213-40).
-//                 The 본성 → 지역내정 path stays original.
+//  area_direct  — 거점 클릭 → 「지역내정」: the original's own steps, only the camera stays where it is. Folded into officer_quick (march1227-1,
+//                 user 2026-12-27): no key of its own. The 본성 → 지역내정 path moves the camera as the original does.
 //  officer_quick — 본성 menu: the 내정 group and 도시내정 rows are not built, 지역내정 is a top row, and a panel beside the menu holds
 //                 the 도시내정 screen's choices (내정방침, 모병담당, 훈련담당, 명령서), committed once when the 본성 menu closes.
 // Original evidence (Steam 1a4a447d, read 2026-12-13 through decomp_cache / raw bytes):
@@ -23,63 +22,37 @@
 //  - City domestic (14415F8, entry 729880, update 735720): +0x480 / +0x488 the 모병 / 훈련 name buttons, +0x490 the picker;
 //    7724C0 / 775CA0 (state) open the picker for 모병 / 훈련 (functors 144F4B0 / 144F520 pass (state, control)).
 #include "game_addresses.h"
+#include "host_links.h"   // traits.extra (traits1227)
 #include "domestic_shortcut_bridge.h"
 #include "pick_window.h"
 namespace domestic_shortcut {
 static uint64_t (__fastcall *next_area_open)(Obj,const char *,void *,void *);
-static uint64_t (__fastcall *next_enter)(Obj);
+static uint64_t (__fastcall *next_enter)(Obj,Obj);   // (state, the argument it is entered with)
 static Obj (__fastcall *next_camera)();
-static uint64_t (__fastcall *next_area_update)(Obj);
-static uint64_t (__fastcall *next_area_enter)(Obj);
 static uint64_t (__fastcall *next_hex_update)(Obj);
 static uint64_t (__fastcall *next_hex_leave)(Obj,Obj);
 static uint64_t (__fastcall *next_city_update)(Obj);
 
 // ---- 지역내정 바로 열기 (UI thread only) ----
-// ui1213-40 (user 2026-12-13 「거점클릭해서 내정 선택하는건 바로 무장선택창으로 보내고 카메라 스킵만 … 결정버튼 두번눌러서 월드맵으로복귀하는건
-// 유지하기로 했어」): local587's flow, verified by the user (「잘되네」): no camera move, the area screen opens with its 지역담당 picker
-// first, and after the picker everything is original (area screen 결정, region map 결정, back to the world map). Nothing is hidden.
-static Obj pending_area;     // the area whose 지역내정 the area menu opened on our path, until the next domestic entry
-static Obj direct_state;     // the CStrategyDomesticState opened on our path
+// march1227-1 (user 2026-12-27 「거점 클릭하면 카메라 이동만 스킵하는 것만 남기고 퇴역시켜」, 「거점 클릭지역내정은 원작 방식대로 가는데 카메라 포커스만
+// 사라지는거야」): {city, 0} goes to the original untouched, so the region map opens first and nothing is picked ahead. The officer picker that opened
+// first (ui1213-12~59) is gone with its two hooks.
+static domestic_shortcut_bridge::CameraHold hold;   // the city whose 지역내정 a 거점 menu has just opened
 static bool skip_camera;
-static int area_pick;        // ui1213-12: frames left to open the 지역담당 picker on the area screen our path opened (0 = none)
-// ui1213-59 (user 「무장선택하면서 뒤에서 원작의 지역내정 창을 열면 안되는거야? 끊기는 듯한 느낌이 싫은데 … 그냥 원작의 거점클릭 ->
-// 지역내정 클릭에서 무장선택창만 땅겨서 하는방식은 없나」): the original area screen opens at once ({city, area}, camera move skipped), and
-// its own 지역담당 picker (772350) is opened in the same entry call, right after 725350 returns: 725350 builds the picker +0x4C8 (70A1D0)
-// and +0x4E0 (700E60) and shows the screen last (vt+0x38), so the picker opens on top in the first frame. 결정 is the original's
-// (functor 1450898 -> 76B9C0). Nothing is hidden or moved.
 static bool picker_open(Obj city,int kind,unsigned current,Obj area);
 static Obj person(unsigned id);
 // 72B89B reads [RAX+0x50+0x1E0]: 3 = the original's own no-move case.
 alignas(16) static unsigned char fake_camera[0x240];
-struct OpenParams {Obj city,area;};
-static_assert(sizeof(OpenParams)==16,"689820 parameters: city, area");
-
 uint64_t __fastcall area_open(Obj manager,const char *name,void *params,void *functor) { COST_SCOPE("domestic_shortcut::area_open");
-    if(mod_features.area_direct && params && functor) {
-        Obj hex_state=pointer(static_cast<Obj>(functor),8);   // 76F930 builds the functor with its own state in slot 1
-        Obj tile=hex_state?pointer(hex_state,0x470):nullptr;
-        Obj area=tile && valid(tile)?fn<Obj(__fastcall *)(Obj)>(GA(GA_22B8E0))(tile):nullptr;
-        auto *p=static_cast<OpenParams *>(params);
-        const bool ours=area && valid(area) && p->city && !p->area;
-        if(ours) {p->area=area;pending_area=area;}
-#ifndef NO_RUNTIME_LOG
-        log_event("domestic_direct_open",ours?1u:0u,area?area[0x35]:0u,0);
-#endif
-    }
+    hold.opened(mod_features.area_direct,params?pointer(static_cast<Obj>(params),0):nullptr);   // 689820's parameters: {city, area}
     return next_area_open(manager,name,params,functor);
 }
-// The picker's 결정: the 거점 menu's own call, made now (the 거점 state is still under the closed picker).
-uint64_t __fastcall domestic_enter(Obj state) { COST_CRUMB("domestic_shortcut::domestic_enter",state);
-    const bool ours=pending_area && state && pointer(state,0x4A8)==pending_area;
-    pending_area=nullptr;
-    if(ours) {direct_state=state;area_pick=600;}
-    else if(state==direct_state)direct_state=nullptr;   // a new state at a reused address
+uint64_t __fastcall domestic_enter(Obj state,Obj argument) { COST_CRUMB("domestic_shortcut::domestic_enter",state);
+    const bool ours=hold.entered(state?pointer(state,0x470):nullptr);
     skip_camera=ours;
     uint64_t result;
-    __try {result=next_enter(state);}
+    __try {result=next_enter(state,argument);}
     __finally {skip_camera=false;}
-
 #ifndef NO_RUNTIME_LOG
     if(ours)log_event("domestic_direct_enter",1,0,0);
 #endif
@@ -95,44 +68,6 @@ Obj __fastcall camera_get() { COST_SCOPE("domestic_shortcut::camera_get");
     }
     return next_camera();
 }
-// ui1213-14 (user 2026-12-13 「결정누르고 나머지는 그냥 원작처럼」): after the area screen's 결정 the original flow runs unchanged
-// (back to the parent region map, its 결정 6CA6F0 and the appointment narration); local583~586 ended the parent here instead.
-// ui1213-12: on our path the area screen (CStrategyAreaDomesticState, entry 725350) opens its 지역담당 picker first. 772350 is
-// what the officer card's click functor (vtable 1450828, thunk 7AB390) runs with the state alone; it needs the picker +4C8.
-// ui1213-59: the area screen's own entry (CStrategyAreaDomesticState vt+8 = 725350; local598 called 772350 from the wrapper
-// CStrategyDomesticState's entry 72B800, whose +0x4C8 is no picker, and crashed at 772442 vt+0x200). 72B800 only queues this state
-// (688E10 "CStrategyAreaDomesticState"); 725350 builds the picker +0x4C8 and +0x4E0 and shows the screen last, so the picker opened
-// here is on top from the first frame.
-uint64_t __fastcall area_enter(Obj state) { COST_CRUMB("domestic_shortcut::area_enter",state);
-    const uint64_t result=next_area_enter(state);
-    if(area_pick>0 && direct_state && state && mod_features.area_direct && pointer(state,0)==image+GA(GA_1441890) &&
-       pointer(state,0x4C8) && pointer(state,0x470) && pointer(state,0x488)) {
-        area_pick=0;
-        fn<void(__fastcall *)(Obj)>(GA(GA_772350))(state);
-#ifndef NO_RUNTIME_LOG
-        log_event("domestic_direct_pick",1,0,0);
-#endif
-    }
-    return result;
-}
-uint64_t __fastcall area_update(Obj state) { COST_SCOPE("domestic_shortcut::area_update");
-    if(area_pick>0 && state && direct_state && mod_features.area_direct && pointer(state,0)==image+GA(GA_1441890)) {   // fallback: no picker at entry
-        --area_pick;
-        Obj layout=pointer(state,0x488);
-        if(pointer(state,0x4C8) && layout && fn<int(__fastcall *)(Obj)>(GA(GA_871600))(layout)!=0) {
-            area_pick=0;
-            fn<void(__fastcall *)(Obj)>(GA(GA_772350))(state);
-#ifndef NO_RUNTIME_LOG
-            log_event("domestic_direct_pick",2,0,0);
-#endif
-        }
-#ifndef NO_RUNTIME_LOG
-        else if(!area_pick)log_event("domestic_direct_pick",0,pointer(state,0x4C8)?1u:0u,layout?1u:0u);
-#endif
-    }
-    return next_area_update(state);
-}
-
 // ---- 내정 창 (ui1213-11 B안 → ui1213-19~33, user 2026-12-13) ----
 // The original 도시내정 screen (729880) moved into one mod panel beside the 본성 menu (user 「원작의 도시내정을 간이창으로 옮기는건데」):
 //  - 내정방침 radio run (현상·상업·농업·병영·위임), 모병담당 / 훈련담당 rows (square portrait, name, 해임, change and cost lines as
@@ -508,7 +443,7 @@ static unsigned job_traits(Obj officer,unsigned kind,unsigned *out) {
     unsigned count=0;
     for(unsigned slot=0;slot<9 && count<kChips;++slot) {
         const unsigned id=fn<unsigned(__fastcall *)(Obj,unsigned)>(GA(GA_232030))(officer,slot);
-        if(!id || id>0x163)continue;
+        if(!id || !host_links::trait_record(w,id))continue;
         bool dup=false;for(unsigned i=0;i<count;++i)dup=dup || out[i]==id;
         if(dup || !fn<int(__fastcall *)(unsigned,int)>(GA(GA_89D800))(kind,static_cast<int>(id)))continue;
         out[count++]=id;
@@ -599,7 +534,7 @@ static void panel_refresh(Obj city) {
             for(unsigned j=0;j<static_cast<unsigned>(kChips);++j) {
                 Obj c=panel.chip[k][j];
                 if(!c)continue;
-                Obj data=j<n?pointer(w,0x7DD18+traits[j]*8u):nullptr;
+                Obj data=j<n?host_links::trait_record(w,traits[j]):nullptr;
                 panel.chip_on[k][j]=data!=nullptr;
                 if(data) {
                     layout_client::ui_node_text(c,3,reinterpret_cast<const wchar_t *>(data+0x10));
@@ -653,6 +588,19 @@ static void panel_show(bool on) {
         for(int k=0;k<2;++k)for(int j=0;j<kChips;++j)if(panel.chip[k][j])layout_client::ui_show(panel.chip[k][j],on && panel.chip_on[k][j]?1:0);
     }
 }
+// The posts alone. report-13 (2026-12-24): a screen opened from the 본성 menu reads the city's own +0xCA / +0xCC (지역내정's 자동임명 6B87A0
+// leaves those officers out; 출진 lists who is free), so a pending choice must be in the city before that screen opens. Otherwise 자동임명
+// took the same officer for an area, and the later commit (201A80 -> 29DE10) emptied that area.
+static unsigned commit_posts(Obj city) {
+    unsigned done[2]={0,0};
+    if(!pick_window::settle(panel.orig,panel.want,done,[&](int k){return static_cast<unsigned>(word(city,k?0xCC:0xCA));},
+                            [&](int k,unsigned id){return set_officer(city,k+1,id);}))return 0;
+    panel.numbers_due=true;
+#ifndef NO_RUNTIME_LOG
+    log_event("domestic_posts_commit",done[0]|done[1]<<8,word(city,0xCA),word(city,0xCC));
+#endif
+    return done[0]|done[1]<<8;
+}
 // Commit of one opening (the original 결정 76C350 order: officers, then the policy).
 static void commit(Obj city) {
     if(!panel.session)return;
@@ -660,18 +608,12 @@ static void commit(Obj city) {
     if(!city || !valid(city))return;
     // Only what the user changed in this opening: a slot the city changed meanwhile (the 지역내정 screen's 결정 also writes +0xCA /
     // +0xCC through 743290) is left alone, so nothing is reverted and no 명령서 is spent for a choice the user did not make here.
-    unsigned done[2]={0,0};
-    const unsigned now[2]={word(city,0xCA),word(city,0xCC)};
-    for(int k=0;k<2;++k) {
-        if(panel.want[k]==panel.orig[k])continue;
-        if(now[k]!=panel.orig[k]) {done[k]=0xEE;continue;}
-        done[k]=set_officer(city,k+1,panel.want[k]);
-    }
+    const unsigned done=commit_posts(city);
     const bool policy=panel.policy && apply_policy(city,panel.policy);
 #ifndef NO_RUNTIME_LOG
-    log_event("domestic_commit",done[0]|done[1]<<8,static_cast<unsigned>(panel.policy)|(policy?0x100u:0u),word(city,0xCA)|word(city,0xCC)<<16);
+    log_event("domestic_commit",done,static_cast<unsigned>(panel.policy)|(policy?0x100u:0u),word(city,0xCA)|word(city,0xCC)<<16);
 #else
-    (void)policy;
+    (void)policy;(void)done;
 #endif
 }
 // ui1213-31 (user 「사진1의 위치 바로잡아주고」, local590 picture 11: the panel covered the menu): the menu is a window made at (x, y)
@@ -781,7 +723,7 @@ static void panel_tick(Obj state) {
 #ifndef NO_RUNTIME_LOG
         log_event("domestic_session",panel.orig[0],panel.orig[1],word(city,0x10));
 #endif
-    }
+    } else if(pick_window::follow(panel.orig,panel.want,word(city,0xCA),word(city,0xCC)))panel.numbers_due=true;
     int mx=0,my=0,px=0,py=0,bx=0,by=0,bw=0,bh=0,node=-1;
     layout_client::ui_position(menu,&mx,&my);
     layout_client::ui_position(pane,&px,&py);
@@ -855,6 +797,9 @@ uint64_t __fastcall hex_update(Obj state) { COST_SCOPE("domestic_shortcut::hex_u
             // ui1213-54 (user 「본성에서 지역내정 눌렀더니 아무일도 안일어나네」, local593 log: the click reached the original update and nothing
             // opened): the row's click is handed to the menu's own handler as its click functor does (7AA610 -> 771750(state, index) when
             // state +0x4BC != 0; index 3 = CStrategyDomesticState), on the press frame, and the original update skips that frame.
+            const int hit=panel_hit(under);
+            // report-13: any other control pressed (a menu row about to open its screen) - the chosen officers go into the city first.
+            if(under && !hit && !picker.kind && panel.session && panel.city && valid(panel.city))commit_posts(panel.city);
             if(under && under==panel.area_ctl && (under[0x40]&4) && dword(state,0x4BC)!=0) {
 #ifndef NO_RUNTIME_LOG
                 log_event("domestic_area_row_click",1,0,0);
@@ -862,7 +807,6 @@ uint64_t __fastcall hex_update(Obj state) { COST_SCOPE("domestic_shortcut::hex_u
                 fn<void(__fastcall *)(Obj,int)>(GA(GA_771750))(state,3);
                 return 0;
             }
-            const int hit=panel_hit(under);
 #ifndef NO_RUNTIME_LOG
             log_event("domestic_panel_click",static_cast<unsigned>(hit),static_cast<unsigned>(pending_click),0);
 #endif
@@ -944,19 +888,22 @@ static bool guards_match() {
     if(failed)log_event("domestic_shortcut_guard_rejected",failed,0,0);
     return failed==0;
 }
-static bool install() {
+// indep1222-1 (user 2026-12-22 「각각 스위치가 독립적으로 작동하게 해줘」): each half has its own hooks, Layout owner and transaction. Before, the
+// eight places were one ALL_OR_NONE group and one refused place (another mod had it first) took both features out.
+static bool install_area() {   // area_direct, owner "area_direct"
     if(!guards_match())return false;
     layout_client::Transaction tx;
     if(!layout_client::call(GA(GA_76FC85),reinterpret_cast<void *>(&area_open),reinterpret_cast<void **>(&next_area_open)) ||
        !layout_client::vt(GA(GA_1441688),reinterpret_cast<void *>(&domestic_enter),reinterpret_cast<void **>(&next_enter)) ||
-       !layout_client::call(GA(GA_72B892),reinterpret_cast<void *>(&camera_get),reinterpret_cast<void **>(&next_camera)) ||
-       !layout_client::vt(GA(GA_1441898),reinterpret_cast<void *>(&area_enter),reinterpret_cast<void **>(&next_area_enter)) ||
-       !layout_client::vt(GA(GA_14418B8),reinterpret_cast<void *>(&area_update),reinterpret_cast<void **>(&next_area_update)) ||
-       !layout_client::vt(GA(GA_143F548),reinterpret_cast<void *>(&hex_update),reinterpret_cast<void **>(&next_hex_update)) ||
+       !layout_client::call(GA(GA_72B892),reinterpret_cast<void *>(&camera_get),reinterpret_cast<void **>(&next_camera)))return false;
+    tx.done=true;
+    return true;
+}
+static bool install_panel() {   // officer_quick, owner "domestic_shortcut" (kOwner: the panel's UI scope opens with these hooks only)
+    layout_client::Transaction tx;
+    if(!layout_client::vt(GA(GA_143F548),reinterpret_cast<void *>(&hex_update),reinterpret_cast<void **>(&next_hex_update)) ||
        !layout_client::vt(GA(GA_143F530),reinterpret_cast<void *>(&hex_leave),reinterpret_cast<void **>(&next_hex_leave)) ||
-       !layout_client::vt(GA(GA_1441620),reinterpret_cast<void *>(&city_update),reinterpret_cast<void **>(&next_city_update))) {
-        log_event("domestic_shortcut_register_rejected");return false;
-    }
+       !layout_client::vt(GA(GA_1441620),reinterpret_cast<void *>(&city_update),reinterpret_cast<void **>(&next_city_update)))return false;
 #ifndef NO_RUNTIME_LOG
     if(const San14LayoutApiV1 *api=layout_client::get()) {
         static const char *const names[3]={"00_02_00_mein_offset_10","00_02_00_mein_offset_10_cn","00_02_00_mein_offset_12"};
@@ -965,7 +912,15 @@ static bool install() {
 #endif
     tx.done=true;
     domestic_shortcut_bridge::city_rows=&city_rows;
-    log_event("domestic_shortcut_installed",mod_features.area_direct?1u:0u,mod_features.officer_quick?1u:0u,0);
     return true;
+}
+// Two halves of one switch: a refused place takes out its own half only.
+static bool install() {
+    const bool area=install_area(),city=install_panel();
+    log_event("domestic_shortcut_installed",mod_features.area_direct?1u:0u,mod_features.officer_quick?1u:0u,(area?1u:0u)|(city?2u:0u));
+    // each half that did not go in switches its own flag off (they are the convenience module's: core.runtime features)
+    if(!area) {start_state::add("feature area_direct refused");mod_features.area_direct=false;}
+    if(!city) {start_state::add("feature officer_quick refused");mod_features.officer_quick=false;}
+    return area || city;
 }
 }

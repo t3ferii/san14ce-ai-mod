@@ -87,10 +87,10 @@ def parse_text(t):
             end = names_blob.index(b'\0', e.a)
             e.rname = names_blob[e.a:end].decode('latin1')
     body = _braced(t, t.index('ga_users[GA_COUNT]'))[0]
-    words = re.findall(r'\{(0x[0-9A-Fa-f]+)ULL,(0x[0-9A-Fa-f]+)ULL\}', body)
+    words = re.findall(r'\{((?:0x[0-9A-Fa-f]+ULL,?)+)\}', body)   # as many words as the files need (emit)
     assert len(words) == n
     for e, w in zip(T.entries, words):
-        v = int(w[0], 16) | (int(w[1], 16) << 64)
+        v = sum(int(x[:-3], 16) << (64 * k) for k, x in enumerate(w.split(',')))
         for k, f in enumerate(T.files):
             if (v >> k) & 1:
                 e.users.add(f)
@@ -165,7 +165,8 @@ def emit(T, header):
     if line:
         w(','.join(line) + ',')
     w('GA_COUNT=%d};' % n)
-    w('enum : unsigned {GA_FILE_COUNT=%d,GA_FILE_WORDS=2};' % len(T.files))
+    file_words = (len(T.files) + 63) // 64   # 2026-12-27: the 129th file
+    w('enum : unsigned {GA_FILE_COUNT=%d,GA_FILE_WORDS=%d};' % (len(T.files), file_words))
     w('static const char *const ga_file_names[GA_FILE_COUNT]={' + ','.join('"%s"' % f for f in T.files) + '};')
     w('enum GaFile : unsigned {' + ','.join('GF_%s=%d' % (f.replace('.', '_'), i) for i, f in enumerate(T.files)) + '};')
     w('struct GaEntry {unsigned rva;unsigned char kind,method;unsigned short len;unsigned a,b,c;int d;};')
@@ -177,7 +178,7 @@ def emit(T, header):
     w('static const char ga_names[%d]={' % len(names) + ','.join(str(x) for x in names) + '};')
     w('static const unsigned long long ga_users[GA_COUNT][GA_FILE_WORDS]={')
     for e in T.entries:
-        words = [0, 0]
+        words = [0] * file_words
         for u in e.users:
             k = fidx[u]
             words[k // 64] |= 1 << (k % 64)

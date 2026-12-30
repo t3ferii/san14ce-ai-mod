@@ -87,7 +87,7 @@ using KeyHeldFn=bool(__fastcall *)(void *,unsigned);
 using KeyPressedFn=unsigned long long(__fastcall *)(int,unsigned);
 static void *volatile next_key_held;
 static void *input_pressed_trampoline;
-static bool __fastcall key_held_hook(void *input,unsigned code) {
+static int __fastcall key_held_hook(void *input,unsigned code) {
     COST_SCOPE("layout_key_held");
     if(code<0x100 && input_blocked()){InterlockedIncrement(&input_drop_held);return false;}
     return reinterpret_cast<KeyHeldFn>(next_key_held)(input,code);

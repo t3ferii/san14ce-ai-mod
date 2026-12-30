@@ -24,7 +24,7 @@ try:
     for f in GAME.iterdir():
         if f.is_file() and f.suffix.lower() in ('.exe','.dll','.txt'):shutil.copy2(f,T/f.name)
     for f in (GAME/'0002').iterdir():
-        if f.is_file() and f.name.startswith(('ScreenLayout','KIDSSystemResource','RRPreview')) and f.stat().st_size<60e6:shutil.copy2(f,T/'0002'/f.name)
+        if f.is_file() and f.name.startswith(('ScreenLayout','KIDSSystemResource','RRPreview','CharacterEditor','MaterialEditor')) and f.stat().st_size<60e6:shutil.copy2(f,T/'0002'/f.name)
     G=GAME/'AI_TacticsMod'
     for d in ('.','backup'):
         for f in (G/d).iterdir():
@@ -35,11 +35,16 @@ try:
         if (G/d).is_dir():shutil.copytree(G/d,A/d)
     if state().get('installed'):run('Restore')
     original=(data(),dlls())
+    left=[f.name for f in (T/'0002').glob('*.rdb.bin30')]+[f.name for f in (T/'0002').glob('*.rdb') if re.search(rb'@[0-9a-f]+#1e\x00',f.read_bytes())]
+    assert not left,'the installed mod did not leave this copy, so it is no original: '+', '.join(left)
     unpack(old);run('Apply');assert state()['release_version']==old
     ini=A/'기능설정.ini';settings=ini.read_bytes()
     unpack(new);ini.write_bytes(settings);run('Apply');assert state()['release_version']==new
     files=json.loads((A/'build/input_package/manifest.json').read_text(encoding='utf-8'))['split_modules']['files']
     assert all(sha(T/n)==h for n,h in files.items()),'installed DLLs differ from the new package'
+    # 2026-12-26 (v19.2): the ships are optional groups, a missing index is only skipped. So every bank of the package has to be there now.
+    bind=json.loads((A/'build/input_package/duel_motion.json').read_text(encoding='utf-8-sig'))
+    assert all(sha(T/'0002'/('%s.rdb.bin%d'%(g['index'],g['bank'])))==g['bank_sha256'] for g in bind['indexes']),'a bank of the package was not installed'
     changed=sorted(n for n,h in data().items() if h!=original[0].get(n))
     run('Restore');assert (data(),dlls())==original,'removal did not restore the original files'
     print(json.dumps({'status':'release_update_verified','from':old,'to':new,'dlls':len(files),'data_changed_while_installed':changed},ensure_ascii=False))

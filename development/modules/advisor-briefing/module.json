@@ -1,5 +1,5 @@
 {
- "schema": 2,
+ "schema": 3,
  "id": "advisor-briefing",
  "title": "advisor-briefing",
  "host": "convenience",
@@ -44,6 +44,7 @@
   "src/advisor_terrain_bridge.h",
   "src/advisor_ambush_bridge.h",
   "src/advisor_face_files.h",
+  "src/own_face.inl",
   "src/native_advisor_briefing.inl",
   "src/native_briefing_sources.inl",
   "src/advisor_companion.h",
@@ -155,7 +156,8 @@
    "owner": "advisor_briefing",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13A5EF0"
   },
   {
    "key": "GA_13A5F48",
@@ -165,7 +167,8 @@
    "owner": "advisor_briefing",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13A5F48"
   },
   {
    "key": "GA_13A5F68",
@@ -175,7 +178,8 @@
    "owner": "advisor_briefing",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13A5F68"
   },
   {
    "key": "GA_13A5FE0",
@@ -185,7 +189,8 @@
    "owner": "advisor_briefing",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13A5FE0"
   },
   {
    "key": "GA_13A6000",
@@ -195,7 +200,8 @@
    "owner": "advisor_briefing",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13A6000"
   },
   {
    "key": "GA_13D9438",
@@ -205,7 +211,8 @@
    "owner": "advisor_briefing",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13D9438"
   },
   {
    "key": "GA_13D9440",
@@ -215,7 +222,8 @@
    "owner": "advisor_briefing",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13D9440"
   },
   {
    "key": "GA_13D9458",
@@ -225,7 +233,8 @@
    "owner": "advisor_briefing",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13D9458"
   },
   {
    "key": "GA_13D9960",
@@ -235,7 +244,8 @@
    "owner": "advisor_briefing",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13D9960"
   },
   {
    "key": "GA_1430230",
@@ -245,7 +255,8 @@
    "owner": "advisor_briefing",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x1430230"
   },
   {
    "key": "GA_1430248",
@@ -255,7 +266,8 @@
    "owner": "advisor_briefing",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x1430248"
   },
   {
    "key": "GA_1431ED0",
@@ -265,7 +277,8 @@
    "owner": "advisor_briefing",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x1431ED0"
   },
   {
    "key": "GA_1431F30",
@@ -275,7 +288,8 @@
    "owner": "advisor_briefing",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x1431F30"
   },
   {
    "key": "GA_1431F38",
@@ -285,7 +299,8 @@
    "owner": "advisor_briefing",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x1431F38"
   },
   {
    "key": "GA_1431F50",
@@ -295,7 +310,8 @@
    "owner": "advisor_briefing",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x1431F50"
   },
   {
    "key": "GA_1462A80",
@@ -305,7 +321,8 @@
    "owner": "advisor_briefing",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x1462A80"
   },
   {
    "key": "GA_1462AA0",
@@ -315,7 +332,8 @@
    "owner": "advisor_briefing",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x1462AA0"
   },
   {
    "key": "GA_1468318",
@@ -325,7 +343,8 @@
    "owner": "advisor_briefing",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x1468318"
   },
   {
    "key": "GA_1477890",
@@ -335,7 +354,8 @@
    "owner": "advisor_briefing",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x1477890"
   },
   {
    "key": "GA_14778B0",
@@ -345,7 +365,8 @@
    "owner": "advisor_briefing",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x14778B0"
   },
   {
    "key": "GA_1478268",
@@ -355,7 +376,8 @@
    "owner": "advisor_hud",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x1478268"
   },
   {
    "key": "GA_1478280",
@@ -365,7 +387,8 @@
    "owner": "advisor_hud",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x1478280"
   },
   {
    "key": "GA_1F1DA0",
@@ -375,7 +398,8 @@
    "owner": "advisor_briefing",
    "len": 11,
    "policy": "refuse_if_changed",
-   "src": "src/native_advisor_briefing.inl"
+   "src": "src/native_advisor_briefing.inl",
+   "rva": "0x1F1DA0"
   },
   {
    "key": "GA_1F1E90",
@@ -385,7 +409,8 @@
    "owner": "advisor_briefing",
    "len": 8,
    "policy": "refuse_if_changed",
-   "src": "src/native_advisor_briefing.inl"
+   "src": "src/native_advisor_briefing.inl",
+   "rva": "0x1F1E90"
   },
   {
    "key": "GA_1F2190",
@@ -395,7 +420,41 @@
    "owner": "advisor_briefing",
    "len": 8,
    "policy": "refuse_if_changed",
-   "src": "src/native_advisor_briefing.inl"
+   "src": "src/native_advisor_briefing.inl",
+   "rva": "0x1F2190"
+  },
+  {
+   "key": "GA_1FBB50",
+   "kind": "call",
+   "via": "direct",
+   "dll": "SAN14F_advisor",
+   "owner": "advisor_briefing",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_advisor_briefing.inl",
+   "rva": "0x1FBB50"
+  },
+  {
+   "key": "GA_1FCA60",
+   "kind": "call",
+   "via": "direct",
+   "dll": "SAN14F_advisor",
+   "owner": "advisor_briefing",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_advisor_briefing.inl",
+   "rva": "0x1FCA60"
+  },
+  {
+   "key": "GA_1FDB73",
+   "kind": "call",
+   "via": "direct",
+   "dll": "SAN14F_advisor",
+   "owner": "advisor_briefing",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_advisor_briefing.inl",
+   "rva": "0x1FDB73"
   },
   {
    "key": "GA_28FCE4",
@@ -405,7 +464,8 @@
    "owner": "advisor_briefing",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_advisor_briefing.inl"
+   "src": "src/native_advisor_briefing.inl",
+   "rva": "0x28FCE4"
   },
   {
    "key": "GA_291256",
@@ -415,7 +475,8 @@
    "owner": "advisor_briefing",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_advisor_briefing.inl"
+   "src": "src/native_advisor_briefing.inl",
+   "rva": "0x291256"
   },
   {
    "key": "GA_291256",
@@ -425,7 +486,8 @@
    "owner": "advisor_briefing",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_advisor_briefing.inl"
+   "src": "src/native_advisor_briefing.inl",
+   "rva": "0x291256"
   },
   {
    "key": "GA_29A31B",
@@ -435,7 +497,8 @@
    "owner": "advisor_briefing",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_advisor_briefing.inl"
+   "src": "src/native_advisor_briefing.inl",
+   "rva": "0x29A31B"
   },
   {
    "key": "GA_29A31B",
@@ -445,7 +508,8 @@
    "owner": "advisor_briefing",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_advisor_briefing.inl"
+   "src": "src/native_advisor_briefing.inl",
+   "rva": "0x29A31B"
   },
   {
    "key": "GA_29A323",
@@ -455,7 +519,8 @@
    "owner": "advisor_briefing",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_advisor_briefing.inl"
+   "src": "src/native_advisor_briefing.inl",
+   "rva": "0x29A323"
   },
   {
    "key": "GA_29A323",
@@ -465,7 +530,8 @@
    "owner": "advisor_briefing",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_advisor_briefing.inl"
+   "src": "src/native_advisor_briefing.inl",
+   "rva": "0x29A323"
   },
   {
    "key": "GA_29A715",
@@ -475,7 +541,8 @@
    "owner": "advisor_briefing",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_advisor_briefing.inl"
+   "src": "src/native_advisor_briefing.inl",
+   "rva": "0x29A715"
   },
   {
    "key": "GA_29A715",
@@ -485,7 +552,8 @@
    "owner": "advisor_briefing",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_advisor_briefing.inl"
+   "src": "src/native_advisor_briefing.inl",
+   "rva": "0x29A715"
   },
   {
    "key": "GA_29A71D",
@@ -495,7 +563,8 @@
    "owner": "advisor_briefing",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_advisor_briefing.inl"
+   "src": "src/native_advisor_briefing.inl",
+   "rva": "0x29A71D"
   },
   {
    "key": "GA_29A71D",
@@ -505,7 +574,8 @@
    "owner": "advisor_briefing",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_advisor_briefing.inl"
+   "src": "src/native_advisor_briefing.inl",
+   "rva": "0x29A71D"
   },
   {
    "key": "GA_306A30",
@@ -515,7 +585,8 @@
    "owner": "advisor_briefing",
    "len": 11,
    "policy": "refuse_if_changed",
-   "src": "src/native_advisor_briefing.inl"
+   "src": "src/native_advisor_briefing.inl",
+   "rva": "0x306A30"
   },
   {
    "key": "GA_41F8C0",
@@ -525,7 +596,8 @@
    "owner": "advisor_briefing",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_advisor_briefing.inl"
+   "src": "src/native_advisor_briefing.inl",
+   "rva": "0x41F8C0"
   },
   {
    "key": "GA_4421F0",
@@ -535,7 +607,8 @@
    "owner": "advisor_briefing",
    "len": 12,
    "policy": "refuse_if_changed",
-   "src": "src/native_advisor_briefing.inl"
+   "src": "src/native_advisor_briefing.inl",
+   "rva": "0x4421F0"
   },
   {
    "key": "GA_4541E0",
@@ -545,7 +618,8 @@
    "owner": "advisor_briefing",
    "len": 15,
    "policy": "refuse_if_changed",
-   "src": "src/native_advisor_briefing.inl"
+   "src": "src/native_advisor_briefing.inl",
+   "rva": "0x4541E0"
   },
   {
    "key": "GA_60D702",
@@ -555,7 +629,8 @@
    "owner": "advisor_briefing",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_advisor_briefing.inl"
+   "src": "src/native_advisor_briefing.inl",
+   "rva": "0x60D702"
   },
   {
    "key": "GA_6254A7",
@@ -565,7 +640,8 @@
    "owner": "advisor_briefing",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_advisor_briefing.inl"
+   "src": "src/native_advisor_briefing.inl",
+   "rva": "0x6254A7"
   },
   {
    "key": "GA_6793CD",
@@ -575,7 +651,8 @@
    "owner": "advisor_briefing",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_advisor_briefing.inl"
+   "src": "src/native_advisor_briefing.inl",
+   "rva": "0x6793CD"
   },
   {
    "key": "GA_6C6B10",
@@ -585,7 +662,8 @@
    "owner": "advisor_briefing",
    "len": 6,
    "policy": "refuse_if_changed",
-   "src": "src/native_advisor_briefing.inl"
+   "src": "src/native_advisor_briefing.inl",
+   "rva": "0x6C6B10"
   },
   {
    "key": "GA_6C6DD0",
@@ -595,7 +673,8 @@
    "owner": "advisor_briefing",
    "len": 6,
    "policy": "refuse_if_changed",
-   "src": "src/native_advisor_briefing.inl"
+   "src": "src/native_advisor_briefing.inl",
+   "rva": "0x6C6DD0"
   },
   {
    "key": "GA_6CD573",
@@ -605,7 +684,8 @@
    "owner": "advisor_briefing",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_advisor_briefing.inl"
+   "src": "src/native_advisor_briefing.inl",
+   "rva": "0x6CD573"
   },
   {
    "key": "GA_6D5987",
@@ -615,7 +695,8 @@
    "owner": "advisor_briefing",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_advisor_briefing.inl"
+   "src": "src/native_advisor_briefing.inl",
+   "rva": "0x6D5987"
   },
   {
    "key": "GA_7216CF",
@@ -625,7 +706,8 @@
    "owner": "advisor_briefing",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_advisor_briefing.inl"
+   "src": "src/native_advisor_briefing.inl",
+   "rva": "0x7216CF"
   },
   {
    "key": "GA_7222AF",
@@ -635,7 +717,8 @@
    "owner": "advisor_briefing",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_advisor_briefing.inl"
+   "src": "src/native_advisor_briefing.inl",
+   "rva": "0x7222AF"
   },
   {
    "key": "GA_83CB38",
@@ -645,7 +728,8 @@
    "owner": "advisor_briefing",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_advisor_briefing.inl"
+   "src": "src/native_advisor_briefing.inl",
+   "rva": "0x83CB38"
   },
   {
    "key": "GA_843B60",
@@ -655,7 +739,8 @@
    "owner": "advisor_briefing",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_advisor_briefing.inl"
+   "src": "src/native_advisor_briefing.inl",
+   "rva": "0x843B60"
   },
   {
    "key": "GA_844860",
@@ -665,7 +750,8 @@
    "owner": "advisor_briefing",
    "len": 6,
    "policy": "refuse_if_changed",
-   "src": "src/native_advisor_briefing.inl"
+   "src": "src/native_advisor_briefing.inl",
+   "rva": "0x844860"
   },
   {
    "key": "GA_9332B0",
@@ -675,7 +761,8 @@
    "owner": "advisor_briefing",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_advisor_briefing.inl"
+   "src": "src/native_advisor_briefing.inl",
+   "rva": "0x9332B0"
   }
  ],
  "registry": {
@@ -696,5 +783,6 @@
   "unity": [],
   "flags": []
  },
+ "address_build": "1a4a447d",
  "notes": ""
 }

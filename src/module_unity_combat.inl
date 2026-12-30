@@ -14,7 +14,6 @@
 #endif
 #ifdef UNITY_SLOT_DEPARTURES
 #include "compat_ijok.inl"
-#include "move_days_core.inl"
 #include "native_district_intercept.inl"
 #if defined(SORTIE_FORMATION)
 #include "native_sortie.inl"

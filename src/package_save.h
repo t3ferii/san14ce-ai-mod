@@ -47,6 +47,6 @@ template<const save_host::SidecarPlugin *P> bool __cdecl restore(const San14Save
 // position = the place the convenience module's registry gave the plugin (module_registry.json sidecars order) before the move.
 template<const save_host::SidecarPlugin *P> San14CoreSavePluginV1 entry(uint32_t position) {
     return {sizeof(San14CoreSavePluginV1),P->name,position,P->ext,P->version,P->log_ok,P->log_fail,
-            &active<P>,&snapshot<P>,&write<P>,&begin_load<P>,&restore<P>};
+            &active<P>,&snapshot<P>,&write<P>,&begin_load<P>,&restore<P>,P->keep?1u:0u};
 }
 }

@@ -1,5 +1,5 @@
 {
- "schema": 2,
+ "schema": 3,
  "id": "small-army-campaign",
  "title": "small-army-campaign",
  "host": "combat",
@@ -15,6 +15,7 @@
  "owns": [],
  "sources": [
   "src/campaign_policy.h",
+  "src/march_relay.h",
   "src/native_campaign_operations.inl",
   "src/sortie_policy.h",
   "src/base_roster.h"
@@ -50,5 +51,6 @@
   "unity": [],
   "flags": []
  },
+ "address_build": "1a4a447d",
  "notes": ""
 }

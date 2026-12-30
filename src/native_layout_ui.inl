@@ -65,7 +65,7 @@ struct Live {Obj obj;unsigned ktid,name_hash;char name[48];};
 struct Pending {Obj obj;unsigned hash;char name[48];int async;};
 struct LayoutSub {void *cb;void *ctx;unsigned ktid;char name[48];bool destroyed;};
 enum CreatedKind : unsigned {CK_PANE=1,CK_BUTTON=2,CK_LABEL=3};
-struct Created {void *obj;unsigned kind;void *owner;char feature[24];bool radio;};   // feature = owner feature of a UI-ownership scope (ui_begin), empty for event-callback objects
+struct Created {void *obj;unsigned kind;void *owner;char feature[24];bool radio;bool icon;};   // feature = owner feature of a UI-ownership scope (ui_begin), empty for event-callback objects
 // 2026-11-05 local3 (docs/HISTORY.md 9-10): the live table was a 512-entry linear array that filled during a normal session
 // (12,736 builds, 1,395 matched destroys). It is now an open-addressing hash table (linear probing, backward-shift erase) keyed by
 // the layout address; a power of two, bounded probing, never grows. Overflow is still counted and logged once (table_full).
@@ -524,7 +524,7 @@ static void track(void *object,unsigned kind,void *owner) {
     AcquireSRWLockExclusive(&ui_lock);
     if(created_count<kCreatedMax) {
         Created &c=created[created_count++];
-        c.obj=object;c.kind=kind;c.owner=owner;c.radio=false;
+        c.obj=object;c.kind=kind;c.owner=owner;c.radio=c.icon=false;
         strcpy_s(c.feature,scope_depth>0?scope_owner:"");
     } else full=true;
     ReleaseSRWLockExclusive(&ui_lock);
@@ -613,6 +613,39 @@ static void *svc_clone_control(void *layout,int node,int style,int kind) {
         if(kind==1) {AcquireSRWLockExclusive(&ui_lock);int i=find_created_locked(control);if(i>=0)created[i].radio=true;ReleaseSRWLockExclusive(&ui_lock);}
     }
     return control;
+}
+// 887300 at 88747C..88758D (망원경) and 8876F5 (its golden rim). 9309C0 builds the same class (84D9D0, kind 2) but only with a skin of the style
+// table, none of which carries an icon; the skin of this row (84CE80) is made by its owner alone. The button owns the skin, the layout the button.
+static void *svc_ui_icon_toggle(void *layout,int node,int icon) {
+    if(!in_event() || scope_depth<=0) {reject("ui_icon_toggle",1);return nullptr;}
+    if(!layout || node<0 || icon<0 || !image || !game_object(layout))return nullptr;
+    Obj table=static_cast<Obj>(layout)+0x130,nodes=rdptr(table,8);
+    if(node>=static_cast<int>(rd32(table,0x10)) || !nodes || !rdptr(nodes,static_cast<unsigned>(node)*8)) {
+        emit("layout_ui_icon_unavailable",static_cast<unsigned>(node),nodes?1u:0u,0);return nullptr;
+    }
+    Obj button=nullptr;bool ok=false;
+    const bool clean=guarded([&] {
+        Obj skin=gf<Obj(__fastcall *)(size_t)>(GA(GA_3F90E0))(0x10);if(!skin)return;
+        skin=gf<Obj(__fastcall *)(Obj)>(GA(GA_84CE80))(skin);
+        button=gf<Obj(__fastcall *)(size_t)>(GA(GA_3F90E0))(0x1A0);if(!button)return;
+        button=gf<Obj(__fastcall *)(Obj)>(GA(GA_84D9D0))(button);
+        reinterpret_cast<void(__fastcall *)(Obj,int,int,Obj,Obj,unsigned long long,unsigned long long)>(vslot(button,0x1A0))(button,0,0,static_cast<Obj>(layout),skin,0,0);
+        reinterpret_cast<void(__fastcall *)(Obj,int)>(vslot(button,0x200))(button,icon);
+        gf<void(__fastcall *)(Obj,int,Obj,int,int,int)>(GA(GA_930640))(table,node,button,4,1,0);
+        ok=gf<Obj(__fastcall *)(Obj,int)>(GA(GA_92F390))(table,node)==button;
+    });
+    if(!clean || !button || !ok) {emit_fail("layout_ui_fault",8,static_cast<unsigned>(node),(clean?1u:0u)|(button?2u:0u));return nullptr;}   // left as it is: half a button is never freed
+    track(button,CK_BUTTON,layout);
+    AcquireSRWLockExclusive(&ui_lock);const int i=find_created_locked(button);if(i>=0)created[i].icon=true;ReleaseSRWLockExclusive(&ui_lock);
+    return button;
+}
+static int svc_ui_icon_mark(void *button,int on) {
+    if(!in_event() || scope_depth<=0 || !button)return -1;
+    AcquireSRWLockShared(&ui_lock);
+    const int i=find_created_locked(button);const bool ours=i>=0 && created[i].icon && !strcmp(created[i].feature,scope_owner);
+    ReleaseSRWLockShared(&ui_lock);
+    Obj skin=ours?rdptr(static_cast<Obj>(button),0x188):nullptr;if(!skin)return -1;
+    return guarded([&] {gf<void(__fastcall *)(Obj,Obj,int)>(GA(GA_85D290))(skin,static_cast<Obj>(button),on?1:0);})?0:-1;
 }
 static void *svc_create_label(void *parent,int node) {
     if(!in_event()) {reject("create_label",1);return nullptr;}
@@ -838,7 +871,7 @@ static bool tip_make() {
         *reinterpret_cast<Obj *>(tip)=image+GA(GA_139F580);
         *reinterpret_cast<Obj *>(tip+0x178)=nullptr;
         tip_state.tip=tip;
-        gf<void(__fastcall *)(Obj,int)>(GA(GA_89E550))(tip,0);
+        gf<void(__fastcall *)(Obj,Obj)>(GA(GA_89E550))(tip,nullptr);
         reinterpret_cast<void(__fastcall *)(Obj,int)>(vslot(tip,0xC8))(tip,0);
         if(rdptr(tip,0x138)) {
             tip[0x40]|=8;
@@ -1350,6 +1383,8 @@ static int svc_ui_node_image(void *pane,int node,int kind,int art) {
 }
 static int api_ui_cells(void *control,const int *spec,int n) {return svc_ui_cells(control,spec,n);}
 static int api_ui_cell_text(void *control,int index,const wchar_t *text,int colour) {return svc_ui_cell_text(control,index,text,colour);}
+static void *api_ui_icon_toggle(void *layout,int node,int icon) {return svc_ui_icon_toggle(layout,node,icon);}
+static int api_ui_icon_mark(void *button,int on) {return svc_ui_icon_mark(button,on);}
 static int api_ui_node_image(void *pane,int node,int kind,int art) {return svc_ui_node_image(pane,node,kind,art);}
 static int api_ui_forget(void *pane) {return svc_ui_forget(pane);}
 static int api_ui_tooltip(const wchar_t *text) {return svc_ui_tooltip(text);}

@@ -41,7 +41,7 @@ static bool find_sites() {
 static bool guards_match() {return image[kTextCall]==0xE8 && find_sites();}   // the text CALL target is judged by the Layout hook manager
 static int percent(Obj person,int stat) {
     if(!valid(person) || stat<0 || stat>4)return -1;
-    unsigned level=person[0xEC+stat];if(level>=100 && !mod_features.stats200_growth)return -1;
+    unsigned level=person[0xEC+stat];if(level>=100 && !SAN14_ABILITY_PAST_100)return -1;
     Obj table=fn<Obj(__fastcall *)()>(GA(GA_337C40))();if(!table)return -1;
     auto need=[&](unsigned l,int &out)->bool {
         if(!l) {out=0;return true;}
@@ -49,7 +49,7 @@ static int percent(Obj person,int stat) {
         if(!entry || !fn<int(__fastcall *)(Obj)>(GA(GA_331750))(entry))return false;
         out=fn<int(__fastcall *)(Obj,int)>(GA(GA_2442F0))(entry,stat);return true;
     };
-    if(level>=100) {   // s66 (refactor1214-42): the growth past 100 (native_modpack.inl) has its own needs
+    if(level>=100) {   // s66 (refactor1214-42): the growth past 100 (native_stats200.inl) has its own needs
         int at99=0,at100=0;if(!need(99,at99) || !need(100,at100))return -1;
         return statgrowth::percent(level,dword(person,0x104+stat*4),static_cast<unsigned>(at99),static_cast<unsigned>(at100),static_cast<unsigned>(stat));
     }

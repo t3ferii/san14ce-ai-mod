@@ -27,7 +27,7 @@ struct CurrentCell {
 };
 inline constexpr CurrentCell current{};
 #else
-inline thread_local Step *current=nullptr;
+inline thread_local Step *current=nullptr;   // per-dll: diagnosis; only the DLL with the steps counts
 #endif
 inline void texture(unsigned width,unsigned height,unsigned bind,long long ticks) {
     Step *s=current;if(!s)return;

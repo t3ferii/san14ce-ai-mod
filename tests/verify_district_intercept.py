@@ -24,7 +24,7 @@ assert 'policy==kPolicySupport?(action==2 || action==3?Allow:BlockSupport):(mili
 assert 'kPolicyDomestic=4,kPolicySupport=5' in policy and 'district[0x17]' in policy and 'district[0x15]' not in policy
 assert '(0x2350F0)(district)' in policy
 assert 'valid(direct) && district==direct' in policy.replace('!valid(direct) || district==direct','valid(direct) && district==direct')
-assert 'combat_module_loaded()' in link and 'prepare_link(link,0x1EDC30,0xE9,stub)' in link
+assert 'GetModuleHandle' not in link and 'prepare_link(link,0x1EDC30,0xE9,stub)' in link
 assert read(0x1EDC30,16)==bytes.fromhex('405556574154415541564157488d6c24'),'dispatcher entry'
 # Condition 84 (v12.19): C2610 jump table C38A0[0x54-1] -> stub C2F65 whose CALL at C2F73 is AEE60.
 stub=struct.unpack('<I',read(0xC4930+(0x54-1)*4,4))[0]
@@ -32,10 +32,17 @@ assert stub==0xC3FF5 and read(0xC4003,1)==bytes([0xE8]) and 0xC4008+struct.unpac
 assert read(0xC4000,16)==bytes.fromhex('498bcae8b8bdfeff0fb6d04883c4205d')
 assert 'prepare_link(link,0xC4003,0xE8,relay+3392)' in link and 'args[0]==5 && args[3]==15' in link and 'restricted_corps(corps)' in link
 sortie=(P/'src/native_sortie.inl').read_text(encoding='utf-8')
-i=sortie.index('static Obj __fastcall sortie_dispatch')
-assert sortie.index('district_intercept::blocked(command)',i) < sortie.index('original_sortie_dispatch',i)
+i=sortie.index('static Obj sortie_dispatch_from')
+assert sortie.index('district_intercept::blocked(command)',i) < sortie.index('original_sortie_dispatch',sortie.index('district_intercept::blocked(command)',i))
+# report1222-1: the two callers that write army+13C with no null check, and the pass for them ahead of every refusal.
+for site,after,base,size in ((0x772E75,0x772E7A,0x772CB0,0x335),(0x3C3399,0x3C339E,0x3C2EC0,0x552)):
+    assert read(site,1)==b'\xe8' and site+5+struct.unpack('<i',read(site+1,4))[0]==0x1edc30 and base<after<=base+size
+    assert '{GA(GA_%X),0x%X}'%(base,size) in policy or '{0x%X,0x%X}'%(base,size) in policy
+assert sortie.index('district_intercept::needs_army(back)') < sortie.index('district_intercept::blocked(command)')
+assert '!needs_army(back) && blocked(command)' in link
 install=(P/'src/native_split_install.inl').read_text(encoding='utf-8')
 assert 'district_intercept::prepare(s.intercept,r)' in install and 'publish_link(s.intercept)' in install
+assert 'combat_standin::owned_by()==combat_standin::kOurs' in install.split('static void split_intercept_publish() {')[1].split('\n}')[0]   # indep1222-3: one owner of 1EC890
 result={'status':'district_intercept_native_verified','native_call_rva':'0x361C2',
         'native_return_rva':'0x361C7','original_dispatch':'0x1EDC30','invalid_result_bt_failure':2,
         'new_hooks':1,'owner':'1EC890 dispatcher: combat sortie_dispatch, else SAN14_Convenience.dll entry hook (never both)',

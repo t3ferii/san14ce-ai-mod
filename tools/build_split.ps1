@@ -22,6 +22,18 @@ $taskLayoutFixtureFlags=@('/nologo','/W4','/WX','/wd4505','/utf-8','/O2','/MT','
 $taskCl=Join-Path $taskVc 'bin\Hostx64\x64\cl.exe'
 $taskSrc=Join-Path $taskProject 'src';$taskTests=Join-Path $taskProject 'tests'
 $taskPython=(Get-Command python).Source
+# 2026-12-22 user (indep1222-6): no DLL is built from sources that break the switch rules (a new switch included), so the gate cannot be skipped.
+& $taskPython -B -X utf8 (Join-Path $PSScriptRoot 'check_switch_rules.py')
+if($LASTEXITCODE -ne 0) {throw 'Switch rules failed: docs/NEW_FEATURE_GUIDE.md 0-1.'}
+# 2026-12-25 user (hookret1225-5): no DLL is built while a hook answers in 1 or 2 bytes (the release build then answered garbage in EAX).
+& $taskPython -B -X utf8 (Join-Path $PSScriptRoot 'check_hook_returns.py')
+if($LASTEXITCODE -ne 0) {throw 'Hook answer width failed: docs/MOD_DEV_LESSONS.md G19-1.'}
+# audit1226: a pointer every DLL has its own copy of, filled in one DLL and read in another, is empty there for ever (the faces of the group board).
+& $taskPython -B -X utf8 (Join-Path $PSScriptRoot 'check_dll_slots.py')
+if($LASTEXITCODE -ne 0) {throw 'A DLL reads a pointer it never sets: docs/NEW_FEATURE_GUIDE.md 5.'}
+# audit1226-13: what the mod keeps for one game, and what a save does without the DLL that made the original's tables longer, is said once in a list.
+& $taskPython -B -X utf8 (Join-Path $PSScriptRoot 'check_saved_state.py')
+if($LASTEXITCODE -ne 0) {throw 'A record or a save limit is not listed: development/saved_state.json.'}
 
 function Get-TaskVariant([string]$kind) {   # release | diag | costs | fixture -> @{Dir; Jobs}
     $rel=@{release='build\development\loader_split';fixture='build\development\loader_split';diag='build\development\loader_split_diagnostic';costs='build\development\loader_split_cost_profile'}[$kind]
@@ -52,7 +64,7 @@ function Get-TaskVariant([string]$kind) {   # release | diag | costs | fixture -
         # 2026-11-24 user: 2P / network play = SAN14_Multiplay.dll (7th DLL, state only), loaded by the convenience module
         Add-Job 'SAN14_Multiplay.dll' $f @("/I$taskSrc") @((Join-Path $taskSrc 'multiplay_dll.cpp')) (@($link)+@('kernel32.lib')) -Dll
         # 2026-12-02 user exception: in-game scenario editor = SAN14_ScenarioEditor.dll (8th DLL), loaded by dinput8 after Layout
-        Add-Job 'SAN14_ScenarioEditor.dll' $f @("/I$taskSrc") @((Join-Path $taskSrc 'scenario_editor_dll.cpp')) (@($link)+@('kernel32.lib','user32.lib','gdi32.lib')) -Dll
+        Add-Job 'SAN14_ScenarioEditor.dll' $f @("/I$taskSrc",'/bigobj') @((Join-Path $taskSrc 'scenario_editor_dll.cpp'),(Join-Path $taskSrc 'scenario_editor_rows.cpp')) (@($link)+@('kernel32.lib','user32.lib','gdi32.lib')) -Dll
         # 2026-11-01 user: 조조전 탭 = SAN14_CCZ.dll, loaded by the convenience module
         Add-Job 'SAN14_CCZ.dll' $f @("/I$taskSrc") @((Join-Path $taskSrc 'ccz_module.cpp')) (@($link)+@('kernel32.lib','user32.lib','gdi32.lib')) -Dll
         # 2026-11-05 user exception: SAN14_Layout.dll = hook manager + Present/WndProc owner, loaded first by dinput8
@@ -76,6 +88,9 @@ function Get-TaskVariant([string]$kind) {   # release | diag | costs | fixture -
         Add-Job 'LayoutMockConvenience.dll' $taskMock @() @((Join-Path $taskTests 'layout_loader_mock.cpp')) @('kernel32.lib') -Dll
         # 2026-12-02 user exception: the scenario editor loads after Layout and works without the AI modules.
         Add-Job 'EditorMock.dll' $taskMock @('/DMOCK_EDITOR') @((Join-Path $taskTests 'layout_loader_mock.cpp')) @('kernel32.lib') -Dll
+        Add-Job 'EditorMockOld.dll' $taskMock @('/DMOCK_EDITOR_OLD') @((Join-Path $taskTests 'layout_loader_mock.cpp')) @('kernel32.lib') -Dll
+        Add-Job 'LayoutMockConvenienceFail.dll' $taskMock @('/DMOCK_CONVENIENCE_FAIL') @((Join-Path $taskTests 'layout_loader_mock.cpp')) @('kernel32.lib') -Dll
+        Add-Job 'LayoutMockConvenienceNoStart.dll' $taskMock @('/DMOCK_CONVENIENCE_NOSTART') @((Join-Path $taskTests 'layout_loader_mock.cpp')) @('kernel32.lib') -Dll
         Add-Job 'EditorMockFail.dll' $taskMock @('/DMOCK_EDITOR_FAIL') @((Join-Path $taskTests 'layout_loader_mock.cpp')) @('kernel32.lib') -Dll
         # 2026-12-12: SAN14_Host.dll loads right after a ready Layout, before the editor.
         Add-Job 'HostMock.dll' $taskMock @('/DMOCK_HOST') @((Join-Path $taskTests 'layout_loader_mock.cpp')) @('kernel32.lib') -Dll

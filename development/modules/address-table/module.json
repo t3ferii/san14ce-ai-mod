@@ -1,5 +1,5 @@
 {
- "schema": 2,
+ "schema": 3,
  "id": "address-table",
  "title": "address-table",
  "host": "tool",
@@ -15,6 +15,7 @@
   "src/game_addresses_gates.inl",
   "tests/addr_resolver_fixture.cpp",
   "tests/address_guard_fixture.cpp",
+  "tests/map_exe.h",
   "tests/ga_equiv_dump.cpp",
   "tests/ga_expand.py",
   "tests/native_search_callgraph.py",
@@ -38,6 +39,7 @@
   "tools/build_addr_fixtures.ps1",
   "tests/addr_resolver_fixture.cpp",
   "tests/address_guard_fixture.cpp",
+  "tests/map_exe.h",
   "tests/ga_expand.py",
   "docs/PATCH_RESILIENCE.md"
  ],
@@ -62,5 +64,6 @@
   "unity": [],
   "flags": []
  },
+ "address_build": "1a4a447d",
  "notes": ""
 }

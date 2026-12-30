@@ -1,0 +1,257 @@
+{
+ "schema": 3,
+ "id": "stats200",
+ "title": "stats200",
+ "host": "editor",
+ "build": "split",
+ "status": "active",
+ "hub": false,
+ "alias_of": "",
+ "depends": [
+  "layout"
+ ],
+ "conflicts": [],
+ "owns": [
+  "src/native_stats200.inl",
+  "src/stats200_tables.h"
+ ],
+ "sources": [
+  "src/game_addresses.h",
+  "src/native_stats200.inl",
+  "src/stats200_tables.h",
+  "src/stat_growth.h",
+  "src/scenario_editor_rows.cpp",
+  "src/modpack_stage.h",
+  "src/modpack_parts.h",
+  "src/package_core.h",
+  "src/package_rows.h",
+  "src/native_layout_client.inl",
+  "src/service_contracts.h",
+  "src/native_split_install.inl",
+  "tests/verify_modpack_static.py"
+ ],
+ "tests": [
+  "split-module",
+  "native"
+ ],
+ "hook_owners": [
+  "stats200"
+ ],
+ "checks": [
+  "split-module",
+  "native"
+ ],
+ "ini": [
+  {
+   "section": "extensions",
+   "key": "stats200"
+  },
+  {
+   "section": "extensions",
+   "key": "stats200_growth"
+  }
+ ],
+ "installer": {
+  "items": [
+   {
+    "section": "extensions",
+    "key": "stats200",
+    "retired": true
+   },
+   {
+    "section": "extensions",
+    "key": "stats200_growth",
+    "retired": true
+   }
+  ]
+ },
+ "ui": [],
+ "provides": [],
+ "uses": [],
+ "hooks": [
+  {
+   "key": "GA_142FC70",
+   "kind": "bytes",
+   "via": "layout",
+   "dll": "layout",
+   "owner": "stats200",
+   "len": 1,
+   "policy": "yield",
+   "src": "src/native_stats200.inl",
+   "rva": "0x142FC70"
+  },
+  {
+   "key": "GA_20B7C5",
+   "kind": "bytes",
+   "via": "layout",
+   "dll": "layout",
+   "owner": "stats200",
+   "len": 1,
+   "policy": "yield",
+   "src": "src/native_stats200.inl",
+   "rva": "0x20B7C5"
+  },
+  {
+   "key": "GA_20BFDA",
+   "kind": "bytes",
+   "via": "layout",
+   "dll": "layout",
+   "owner": "stats200",
+   "len": 1,
+   "policy": "yield",
+   "src": "src/native_stats200.inl",
+   "rva": "0x20BFDA"
+  },
+  {
+   "key": "GA_211F0D",
+   "kind": "bytes",
+   "via": "layout",
+   "dll": "layout",
+   "owner": "stats200",
+   "len": 1,
+   "policy": "yield",
+   "src": "src/native_stats200.inl",
+   "rva": "0x211F0D"
+  },
+  {
+   "key": "GA_226E2A",
+   "kind": "bytes",
+   "via": "layout",
+   "dll": "layout",
+   "owner": "stats200",
+   "len": 1,
+   "policy": "yield",
+   "src": "src/native_stats200.inl",
+   "rva": "0x226E2A"
+  },
+  {
+   "key": "GA_226E7F",
+   "kind": "bytes",
+   "via": "layout",
+   "dll": "layout",
+   "owner": "stats200",
+   "len": 1,
+   "policy": "yield",
+   "src": "src/native_stats200.inl",
+   "rva": "0x226E7F"
+  },
+  {
+   "key": "GA_22AE26",
+   "kind": "bytes",
+   "via": "layout",
+   "dll": "layout",
+   "owner": "stats200",
+   "len": 1,
+   "policy": "yield",
+   "src": "src/native_stats200.inl",
+   "rva": "0x22AE26"
+  },
+  {
+   "key": "GA_22AE99",
+   "kind": "bytes",
+   "via": "layout",
+   "dll": "layout",
+   "owner": "stats200",
+   "len": 1,
+   "policy": "yield",
+   "src": "src/native_stats200.inl",
+   "rva": "0x22AE99"
+  },
+  {
+   "key": "GA_23C458",
+   "kind": "bytes",
+   "via": "layout",
+   "dll": "layout",
+   "owner": "stats200",
+   "len": 1,
+   "policy": "yield",
+   "src": "src/native_stats200.inl",
+   "rva": "0x23C458"
+  },
+  {
+   "key": "GA_23C4B6",
+   "kind": "bytes",
+   "via": "layout",
+   "dll": "layout",
+   "owner": "stats200",
+   "len": 1,
+   "policy": "yield",
+   "src": "src/native_stats200.inl",
+   "rva": "0x23C4B6"
+  },
+  {
+   "key": "GA_2BC14A",
+   "kind": "bytes",
+   "via": "layout",
+   "dll": "layout",
+   "owner": "stats200",
+   "len": 1,
+   "policy": "yield",
+   "src": "src/native_stats200.inl",
+   "rva": "0x2BC14A"
+  },
+  {
+   "key": "GA_2BC30A",
+   "kind": "span",
+   "via": "layout",
+   "dll": "layout",
+   "owner": "stats200",
+   "len": 5,
+   "policy": "yield",
+   "src": "src/native_stats200.inl",
+   "rva": "0x2BC30A"
+  },
+  {
+   "key": "GA_321F3E",
+   "kind": "bytes",
+   "via": "layout",
+   "dll": "layout",
+   "owner": "stats200",
+   "len": 1,
+   "policy": "yield",
+   "src": "src/native_stats200.inl",
+   "rva": "0x321F3E"
+  },
+  {
+   "key": "GA_5DFB83",
+   "kind": "bytes",
+   "via": "layout",
+   "dll": "layout",
+   "owner": "stats200",
+   "len": 1,
+   "policy": "yield",
+   "src": "src/native_stats200.inl",
+   "rva": "0x5DFB83"
+  },
+  {
+   "key": "GA_5DFD18",
+   "kind": "bytes",
+   "via": "layout",
+   "dll": "layout",
+   "owner": "stats200",
+   "len": 1,
+   "policy": "yield",
+   "src": "src/native_stats200.inl",
+   "rva": "0x5DFD18"
+  },
+  {
+   "key": "dyn:stats200.clamp",
+   "kind": "span",
+   "via": "layout",
+   "dll": "layout",
+   "owner": "stats200",
+   "len": 5,
+   "policy": "yield",
+   "src": "src/native_stats200.inl",
+   "dynamic": "branch target of the short form at GA_231AFB, read from the bytes at run time"
+  }
+ ],
+ "registry": {
+  "rows": [],
+  "subscriptions": [],
+  "unity": [],
+  "flags": []
+ },
+ "address_build": "1a4a447d",
+ "notes": ""
+}

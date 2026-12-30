@@ -25,7 +25,7 @@ ids={s+'.'+k for s,k in cs}
 # 사용자 결정 2026-10-28: 충돌 옵션 사용 중지 (ExcludedBy보다 우선, mission_v2 OFF도 동일).
 # ??? ?? 2026-11-03: ?? ?? ?? ??? ?? ?? ?? ?? ???? ??.
 # 사용자 결정: 사용 중지 키 읽기 제거 2026-11-03.
-retired={'combat.departures','combat.group_advance','combat.support','diplomacy.diplomacy_overinvest','officer_ui.unified',
+retired={'scenario_editor.extra_traits','scenario_editor.extra_tactics','battle_rules.facing','domestic.area_direct','combat.departures','combat.group_advance','combat.support','diplomacy.diplomacy_overinvest','officer_ui.unified',
          'ccz.ccz_hide_model','ccz.ccz_depth','ccz.ccz_far_keep','performance.timer_1ms',
          'combat.siege_native','extensions.scenery_skip',
          'season.season_fire','season.season_rain','diagnostics.band_dev_spawn',
@@ -85,7 +85,7 @@ for key in ('departures','group_advance','support'):
 ok('retired 2026-10-28 (mission_v2 conflict); keys no longer read' in adapter,'DLL combat retirement decision recorded')
 ok('diplomacy_overinvest' not in adapter,'archived diplomacy key is not read (2026-12-07)')
 ok(gui.count('Catalog.Counted(f) && Catalog.Listed(f)')==2 and 'public static bool Listed(Feature f) { return !Retired.Contains(f.Id) && f.Section != "compat"; }' in gui and 'public static bool Counted(Feature f) { return !f.IsMaster || !Items.Any(c => !c.IsMaster && c.Group == f.Key && !Retired.Contains(c.Id)); }' in gui,'tab denominator excludes retired rows and group masters, counts a standalone master (맵에디터) and a master whose children are all retired (게임 렉 제거, 2026-12-09)')
-ok(menu.count("Retired=$true;")==118 and   # 2026-12-16 +2 (ai_search2, officer_first);   # 2026-12-12 +8 compat choice rows (compat1212-22);   # 2026-12-11 +3 compat fixed rows (collab, drag_learn, stats200)
+ok(menu.count("Retired=$true;")==122 and   # 2026-12-30 +2 scenario_editor.extra_traits, extra_tactics (into the scenario editor);   # 2026-12-28 +1 battle_rules.facing (into the scenario editor);   # 2026-12-16 +2 (ai_search2, officer_first);   # 2026-12-12 +8 compat choice rows (compat1212-22);   # 2026-12-11 +3 compat fixed rows (collab, drag_learn, stats200)
      # 2026-12-09 +15 게임 렉 제거 children;   # +1 injury_herbal;   # +1 destruction_ticket;   # 2026-12-07 +14 folded children / choice keys;   # 2026-12-07 +1 domestic_direct;   # 2026-12-07 +3 (merit_friendship, merit_bond16, stats200_growth); 2026-12-07 +23 (combat switch consolidation); 2026-12-06 +2 (traits9, stats200 into the scenario editor); 10.9 stage 1 +5 (build keys)
      # 2026-11-22 +1 extensions.duel_multi (multi-duel removed); v16.7 +2 relay dev keys moved; local316 +1 combat.wall_age_siege; 2026-11-30 stage 1 +5; 2026-12-04 +10 (멀티플레이·180 tabs)
    menu.count("Note='\uc784\ubb34 \uc77c\uad00\uc131 v2\uc640 \ucda9\ub3cc\ud574 \uc0ac\uc6a9\uc774 \uc911\uc9c0\ub41c \uae30\ub2a5\uc785\ub2c8\ub2e4.'")==3 and
@@ -125,14 +125,15 @@ for (s,k),(g,d,r,i,t) in cs.items():
             ok(str(d)=='0','compat.%s reads a missing key as 0 (peer first): the installer default must be 0 too'%k)
     elif r and s+'.'+k not in retired and (s,k) not in {('progress_native','geometry'),('ccz','ccz_hide_model'),('ccz','ccz_depth'),('ccz','ccz_far_keep'),('domestic','population_rate'),('personnel','merit_troops_level'),('combat','siege_guard_range'),('ccz','band_troops'),('ccz','band_morale'),('ccz','band_setting'),('extensions','duel_relay_gap'),('extensions','duel_relay_join'),('season','season_fire'),('season','season_rain'),('season','season_weather'),('season','season_disaster'),('season','season_damage'),('season','season_news'),('season','season_domestic'),('season','season_cloud'),('season','season_tiles'),('diagnostics','band_dev_spawn')}:  # season_*: retired (fire/rain local133, rest 2026-12-04); band_dev_spawn: ccz_bands && dev_group() + raw diagnostics read
         # The DLL must AND the parent so a child can never run alone.
-        parent=r.split('.')[1]
+        parent={'scenario_editor.enabled':'scenario_editor'}.get(r,r.split('.')[1])   # the field of the editor's own switch
         ok(re.search(r'f\.%s = f\.%s && feature_key\(config, L"%s", L"%s"'%(k,parent,s,k),adapter) is not None,'DLL does not AND %s with %s'%(k,parent))
     if i:
         # combat-group keys are read without `on &&`: they follow [groups] combat, not the convenience master.
         ok(re.search(r'f\.%s = %sfeature_key\(config, L"%s", L"%s", f\.%s\)'%(k,'' if g=='combat' else 'on && ',s,k,i.split('.')[1]),adapter) is not None,'DLL inherit differs for %s'%k)
-masters={k for (s,k),(g,*_) in cs.items() if g==''}
+masters={k for (s,k),(g,_,r,*_) in cs.items() if g=='' and r==''}
 # W9 dependency audit: every feature-level AND / split inheritance in the DLL must be a child row in the installer.
 expected_requires={
+ ('scenario_editor','pack_seungrii'):'scenario_editor.enabled',
  ('combat','wall_age_pick'):'combat.path_wall',
  ('combat','wall_hold_chase'):'combat.obstacle',
  ('combat','path_wall_siege'):'combat.path_wall',
@@ -159,6 +160,7 @@ expected_requires={
  ('compat','battle_deaths'):'extensions.battle_deaths',   # compat1210 same-feature choices (Layout reads them)
  ('compat','drag_learn'):'officer_ui.drag_learn',
  ('compat','speed_buttons'):'game_flow.speed_buttons',
+ ('officer_ui','board_routes'):'officer_ui.group_board',   # groupmove1224
 }
 for (s,k),parent in expected_requires.items():
     ok(cs.get((s,k),(None,None,None,None,None))[2]==parent,'installer Requires missing for %s.%s -> %s'%(s,k,parent))
@@ -217,8 +219,8 @@ exe=Path(sys.argv[1]) if len(sys.argv)>1 else None
 # 사용자 결정 2026-10-30: 기능 설명뿐 아니라 출처 탭 전체 목록과 배포 차단을 검증한다.
 credits=[line for line in (P/'docs/CREDITS.md').read_text(encoding='utf-8-sig').splitlines() if line.startswith('- ')]
 credits_body=re.search(r'static class Credits \{.*?string\[\] Lines = \{(.*?)\};',gui,re.S)
-ok(len(credits)==17 and credits_body is not None and re.findall(r'"([^"]+)"',credits_body[1])==credits,'credits tab matches all seventeen canonical lines in order')   # v17: + scenario editor (SAN14CE Editor, Noto Sans KR)
-ok('pages["출처"] = creditsPage;' in gui and 'new[] { ReportTab, "업데이트", "출처", "작업 기록" }' in gui,'credits page registered as a peer tab')
+ok(len(credits)==19 and credits_body is not None and re.findall(r'"([^"]+)"',credits_body[1])==credits,'credits tab matches all nineteen canonical lines in order')   # 2026-12-24: + 석군, 승리이. v17: + scenario editor (SAN14CE Editor, Noto Sans KR)
+ok('pages["출처"] = creditsPage;' in gui and 'new[] { LibraryTab, ReportTab, "업데이트", "출처", "작업 기록" }' in gui,'credits page registered as a peer tab')
 for key,source in re.findall(r'^\* `(\w+)` = (.+)$',(P/'docs/CREDITS.md').read_text(encoding='utf-8-sig'),re.M):
     ok(any('"'+key+'",' in row and '출처: '+source in row for row in gui.splitlines()),'GUI credit note: '+key)
     ok(any("Key='"+key+"';" in row and '출처: '+source in row for row in menu.splitlines()),'PS credit note: '+key)

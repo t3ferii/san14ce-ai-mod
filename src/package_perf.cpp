@@ -7,20 +7,14 @@
 //  - s54b: appear_batch (army appearance frames, native_appear_batch.inl). Its face prefetch runs the convenience module's
 //    appear-prefetch list and its diagnostic step is that module's (core.runtime appear_prefetch, appear_slot).
 //  - s54d: path_fast (path search frame, native_path_fast.inl, with its children path_alt, sort_cache, path_city_ring, the turn reuse,
-//    the ZOC walk and the route editor site) and path_count (diagnostic search count, native_path_count.inl). SAN14_Convenience.dll
-//    keeps path_fast's start guards (its prepare and the mod window's live row). The route editor site reads the convenience module's
-//    leg sink (route_display sets it there); path_count reads its force-AI span profile and registers its day flush on
-//    core.progress_flush under the same owner and order as the convenience row it replaces (core.runtime leg_sink, progress_profile,
+//    the ZOC walk) and path_count (diagnostic search count, native_path_count.inl). SAN14_Convenience.dll
+//    keeps path_fast's start guards (its prepare and the mod window's live row). The route editor site is the route display's since
+//    report1222-3 (SAN14F_info.dll); path_count reads its force-AI span profile and registers its day flush on
+//    core.progress_flush under the same owner and order as the convenience row it replaces (core.runtime progress_profile,
 //    progress_scope; PACKAGE_RULES 1.7).
 #define SPLIT_PACKAGE
 #include "native_core.inl"
 #include "package_core.h"
-// s54d: path_fast's route editor site calls the convenience module's leg sink through this cell (move_days_core.inl leg_sink there).
-namespace move_days {
-using LegSink=void(*)(Obj result,Obj ctx,unsigned start,Obj goals);
-struct LegSinkCell {operator LegSink() const {return services::package_leg_sink?*services::package_leg_sink:nullptr;}};
-inline const LegSinkCell leg_sink{};
-}
 #include "native_rank_fast.inl"
 #include "native_appear_batch.inl"
 #include "native_path_fast.inl"

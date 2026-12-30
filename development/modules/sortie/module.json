@@ -1,5 +1,5 @@
 {
- "schema": 2,
+ "schema": 3,
  "id": "sortie",
  "title": "sortie",
  "host": "combat",
@@ -12,6 +12,7 @@
  "owns": [],
  "sources": [
   "src/native_sortie.inl",
+  "src/host_links.h",
   "src/native_sortie_links.inl",
   "src/sortie_policy.h",
   "src/tribe_sortie_policy.h",
@@ -95,5 +96,6 @@
   "unity": [],
   "flags": []
  },
+ "address_build": "1a4a447d",
  "notes": ""
 }

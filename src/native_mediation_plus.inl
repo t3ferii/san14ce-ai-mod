@@ -47,25 +47,22 @@ static bool married_pair(Obj a,Obj b) {return word(a,0xBA)==id_of(b) || word(b,0
 // Members of the union of the given persons' sworn groups; more than 8 -> 99.
 // local315 (docs/PERFORMANCE_EQUIVALENCE_REVIEW.md R01/O14): the logic lives in sworn_union.h (tests/sworn_union_fixture.cpp);
 // it stops at the 9th member before any read past out[7] and scans a group shared by several people once.
-static unsigned sworn_union(Obj *people,unsigned n,Obj *out) {
-    return sworn::union_of(people,n,out,[](Obj p) {return word(p,0xBC);},
-        [](unsigned id)->Obj {Obj p=table(0x158,id,6000);return valid(p)?p:nullptr;});
-}
+// sworn1225 (user 2026-12-25 「의형제 맺고 한명 죽었을때 새로의형제 맺기 가능해?」): the dead are no members, whatever number they keep.
+static bool living(Obj p) {return p && sworn::living(valid(p),p[0xE6]);}
+static unsigned short group_of(Obj p) {return word(p,0xBC);}
+static Obj member(unsigned id) {Obj p=table(0x158,id,6000);return living(p)?p:nullptr;}
 // 2-3 same-sex persons may form or join one sworn group of at most three.
 static bool sworn_ok(Obj *people,unsigned n) {
     if(!mod_features.mediation_plus || n<2)return false;
     for(unsigned i=0;i<n;++i)for(unsigned j=i+1;j<n;++j)
         if(!people[i] || people[i]==people[j] || people[i][0xA9]!=people[j][0xA9])return false;
-    unsigned short g=word(people[0],0xBC);bool same=g!=0;
-    for(unsigned i=1;i<n;++i)same=same && word(people[i],0xBC)==g;
-    if(same)return false;
-    Obj all[8];unsigned count=sworn_union(people,n,all);
-    if(count<2 || count>3)return false;
-    for(unsigned i=0;i<count;++i)for(unsigned j=i+1;j<count;++j) {
-        unsigned short gi=word(all[i],0xBC);
-        if((!gi || gi!=word(all[j],0xBC)) && related(all[i],all[j]))return false;
-    }
-    return true;
+    Obj all[sworn::kSlots];
+    return sworn::may_swear(people,n,all,group_of,member,related);
+}
+// The two who are left may be picked first and the new one last; the button stays off until the third is there (sworn_ok).
+static bool sworn_first_two(Obj a,Obj b) {
+    Obj all[sworn::kSlots];
+    return mod_features.mediation_plus && a!=b && sworn::room_for_third(a,b,all,group_of,member);
 }
 // A man (married or not) and an unmarried woman, adults, not related; or a couple to divorce.
 static bool marry_ok(Obj a,Obj b) {
@@ -83,7 +80,7 @@ static unsigned long long __fastcall pair(Obj view,Obj candidate,Obj a,Obj b) { 
     unsigned long long r=next_pick(next_pair,kPair)(view,candidate,a,b);
     if(r || !candidate || !a)return r;
     if(b) {Obj p[3]={candidate,a,b};return sworn_ok(p,3);}
-    if(candidate[0xA9]==a[0xA9]) {Obj p[2]={candidate,a};return sworn_ok(p,2);}
+    if(candidate[0xA9]==a[0xA9]) {Obj p[2]={candidate,a};return sworn_ok(p,2) || sworn_first_two(candidate,a);}
     return marry_ok(candidate,a);
 }
 // 6D7D90 (the filter CALL) now belongs to batteki/yuga (design 8.4, 8.7); the one condition that differed from the
@@ -122,7 +119,7 @@ static void divorce(Obj man,Obj woman) {
     if(word(man,0xBA)!=id_of(woman))return;
     unsigned short next=0;   // a man with other wives keeps one of them as his spouse
     for(unsigned id=1;id<=6000 && !next;++id) {Obj p=table(0x158,id,6000);
-        if(valid(p) && p!=woman && word(p,0xBA)==id_of(man))next=static_cast<unsigned short>(id);}
+        if(living(p) && p!=woman && word(p,0xBA)==id_of(man))next=static_cast<unsigned short>(id);}
     *reinterpret_cast<unsigned short *>(man+0xBA)=static_cast<unsigned short>(next);
 }
 static unsigned long long __fastcall marry_exec(Obj command) { COST_SCOPE("mediation_plus::marry_exec");
@@ -156,8 +153,11 @@ static unsigned long long __fastcall sworn_exec(Obj command) { COST_SCOPE("media
     unsigned long long r=original(command);
     if(!r || !mod_features.mediation_plus || !s[0])return r;
     unsigned short now=word(s[0],0xBC);if(!now)return r;
-    for(unsigned short g:old) {if(!g || g==now)continue;
-        for(unsigned id=1;id<=6000;++id) {Obj p=table(0x158,id,6000);if(valid(p) && word(p,0xBC)==g)*reinterpret_cast<unsigned short *>(p+0xBC)=static_cast<unsigned short>(now);}}
+    sworn::bring_along(old,3,now,s,group_of,member,[](Obj p,unsigned short id){*reinterpret_cast<unsigned short *>(p+0xBC)=id;});
+#ifndef NO_RUNTIME_LOG
+    Obj all[sworn::kSlots];const unsigned together=sworn::union_of(s,1u,all,group_of,member);
+    log_event("mediation_sworn",now,together);   // the living members after the oath, 2 or 3
+#endif
     return r;
 }
 // Two call sites share each button body; every site keeps its own next.

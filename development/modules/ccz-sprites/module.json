@@ -1,5 +1,5 @@
 {
- "schema": 2,
+ "schema": 3,
  "id": "ccz-sprites",
  "title": "ccz-sprites",
  "host": "ccz",
@@ -283,7 +283,8 @@
    "owner": "ccz_sprites",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13A3410"
   },
   {
    "key": "GA_13AF608",
@@ -293,7 +294,8 @@
    "owner": "unified_dialogs",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13AF608"
   },
   {
    "key": "GA_13AF618",
@@ -303,7 +305,8 @@
    "owner": "unified_dialogs",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13AF618"
   },
   {
    "key": "GA_13AF640",
@@ -313,7 +316,8 @@
    "owner": "unified_dialogs",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13AF640"
   },
   {
    "key": "GA_13E7D20",
@@ -323,7 +327,8 @@
    "owner": "ccz_title",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13E7D20"
   },
   {
    "key": "GA_13E7EA0",
@@ -333,7 +338,8 @@
    "owner": "ccz_title",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13E7EA0"
   },
   {
    "key": "GA_13E7EA8",
@@ -343,7 +349,8 @@
    "owner": "ccz_title",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13E7EA8"
   },
   {
    "key": "GA_13E7EC0",
@@ -353,7 +360,8 @@
    "owner": "ccz_title",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13E7EC0"
   },
   {
    "key": "GA_16AF3B",
@@ -363,7 +371,8 @@
    "owner": "ccz_bridge",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_ccz_bridge.inl"
+   "src": "src/native_ccz_bridge.inl",
+   "rva": "0x16AF3B"
   },
   {
    "key": "GA_16B86C",
@@ -373,7 +382,8 @@
    "owner": "ccz_bands",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_ccz_bands.inl"
+   "src": "src/native_ccz_bands.inl",
+   "rva": "0x16B86C"
   },
   {
    "key": "GA_177E98",
@@ -383,7 +393,8 @@
    "owner": "ccz_bands",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_ccz_bands.inl"
+   "src": "src/native_ccz_bands.inl",
+   "rva": "0x177E98"
   },
   {
    "key": "GA_186E60",
@@ -393,7 +404,8 @@
    "owner": "ccz_bands",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_ccz_bands.inl"
+   "src": "src/native_ccz_bands.inl",
+   "rva": "0x186E60"
   },
   {
    "key": "GA_22E690",
@@ -403,7 +415,8 @@
    "owner": "ccz_bands",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_ccz_bands.inl"
+   "src": "src/native_ccz_bands.inl",
+   "rva": "0x22E690"
   },
   {
    "key": "GA_230460",
@@ -413,7 +426,8 @@
    "owner": "ccz_bands",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_ccz_bands.inl"
+   "src": "src/native_ccz_bands.inl",
+   "rva": "0x230460"
   },
   {
    "key": "GA_25A880",
@@ -423,7 +437,8 @@
    "owner": "ccz_bands",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_ccz_bands.inl"
+   "src": "src/native_ccz_bands.inl",
+   "rva": "0x25A880"
   },
   {
    "key": "GA_268070",
@@ -433,7 +448,8 @@
    "owner": "ccz_bands",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_ccz_bands.inl"
+   "src": "src/native_ccz_bands.inl",
+   "rva": "0x268070"
   },
   {
    "key": "GA_278290",
@@ -443,7 +459,8 @@
    "owner": "ccz_bands",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_ccz_bands.inl"
+   "src": "src/native_ccz_bands.inl",
+   "rva": "0x278290"
   },
   {
    "key": "GA_2801C0",
@@ -453,7 +470,8 @@
    "owner": "ccz_bands",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_ccz_bands.inl"
+   "src": "src/native_ccz_bands.inl",
+   "rva": "0x2801C0"
   },
   {
    "key": "GA_2CCC60",
@@ -463,7 +481,8 @@
    "owner": "ccz_bands",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_ccz_bands.inl"
+   "src": "src/native_ccz_bands.inl",
+   "rva": "0x2CCC60"
   },
   {
    "key": "GA_2DC550",
@@ -473,7 +492,8 @@
    "owner": "ccz_bands",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_ccz_bands.inl"
+   "src": "src/native_ccz_bands.inl",
+   "rva": "0x2DC550"
   },
   {
    "key": "GA_2ECEA0",
@@ -483,7 +503,8 @@
    "owner": "ccz_bands",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_ccz_bands.inl"
+   "src": "src/native_ccz_bands.inl",
+   "rva": "0x2ECEA0"
   },
   {
    "key": "GA_2ECF00",
@@ -493,7 +514,8 @@
    "owner": "ccz_bands",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_ccz_bands.inl"
+   "src": "src/native_ccz_bands.inl",
+   "rva": "0x2ECF00"
   },
   {
    "key": "GA_301D00",
@@ -503,7 +525,8 @@
    "owner": "ccz_bands",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_ccz_bands.inl"
+   "src": "src/native_ccz_bands.inl",
+   "rva": "0x301D00"
   },
   {
    "key": "GA_43EB3E",
@@ -513,7 +536,8 @@
    "owner": "ccz_bands",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_ccz_bands.inl"
+   "src": "src/native_ccz_bands.inl",
+   "rva": "0x43EB3E"
   },
   {
    "key": "GA_4522B0",
@@ -523,7 +547,8 @@
    "owner": "ccz_bands",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_ccz_bands.inl"
+   "src": "src/native_ccz_bands.inl",
+   "rva": "0x4522B0"
   },
   {
    "key": "GA_4EAC33",
@@ -533,7 +558,8 @@
    "owner": "ccz_title",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x4EAC33"
   },
   {
    "key": "GA_8AD530",
@@ -543,7 +569,73 @@
    "owner": "ccz_bands",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_ccz_bands.inl"
+   "src": "src/native_ccz_bands.inl",
+   "rva": "0x8AD530"
+  },
+  {
+   "key": "com:ID3D11DeviceContext#12",
+   "kind": "com",
+   "via": "direct",
+   "dll": "ccz",
+   "owner": "ccz_sprites",
+   "len": 8,
+   "policy": "chain",
+   "src": "src/native_ccz_sprites.inl",
+   "diagnostic": true
+  },
+  {
+   "key": "com:ID3D11DeviceContext#13",
+   "kind": "com",
+   "via": "direct",
+   "dll": "ccz",
+   "owner": "ccz_sprites",
+   "len": 8,
+   "policy": "chain",
+   "src": "src/native_ccz_sprites.inl",
+   "diagnostic": true
+  },
+  {
+   "key": "com:ID3D11DeviceContext#20",
+   "kind": "com",
+   "via": "direct",
+   "dll": "ccz",
+   "owner": "ccz_sprites",
+   "len": 8,
+   "policy": "chain",
+   "src": "src/native_ccz_sprites.inl",
+   "diagnostic": true
+  },
+  {
+   "key": "com:ID3D11DeviceContext#21",
+   "kind": "com",
+   "via": "direct",
+   "dll": "ccz",
+   "owner": "ccz_sprites",
+   "len": 8,
+   "policy": "chain",
+   "src": "src/native_ccz_sprites.inl",
+   "diagnostic": true
+  },
+  {
+   "key": "com:ID3D11DeviceContext#33",
+   "kind": "com",
+   "via": "direct",
+   "dll": "ccz",
+   "owner": "ccz_sprites",
+   "len": 8,
+   "policy": "chain",
+   "src": "src/native_ccz_sprites.inl"
+  },
+  {
+   "key": "com:ID3D11DeviceContext#39",
+   "kind": "com",
+   "via": "direct",
+   "dll": "ccz",
+   "owner": "ccz_sprites",
+   "len": 8,
+   "policy": "chain",
+   "src": "src/native_ccz_sprites.inl",
+   "diagnostic": true
   }
  ],
  "registry": {
@@ -603,5 +695,6 @@
   "unity": [],
   "flags": []
  },
+ "address_build": "1a4a447d",
  "notes": ""
 }

@@ -200,7 +200,7 @@ int main() {
     for(const auto &e:events)if(!strcmp(e.name,"terrain_render_upload"))require(e.a==1 && e.b>0 && e.c==0,"upload diagnostics contain cell and pixel totals");
 #endif
     uploads.clear();for(unsigned hex=0;hex<257;++hex)mark(hex,3,1);
-    on_present(ctx);require(uploads.size()==256 && dirty_count==1 && needs_present(),"256 cell frame limit leaves remainder pending");
+    frame_budget_ms=60000;on_present(ctx);frame_budget_ms=3;require(uploads.size()==256 && dirty_count==1 && needs_present(),"256 cell frame limit leaves remainder pending");
     on_present(ctx);require(uploads.size()==257 && !dirty_count && !needs_present(),"remaining cell uploads next frame");
     unsigned events_before=event_count("terrain_render_upload");on_present(ctx);require(event_count("terrain_render_upload")==events_before,"empty frames emit no upload diagnostic");
     for(unsigned hex=0;hex<48400;++hex)mark(hex,3,1);

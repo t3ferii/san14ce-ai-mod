@@ -71,8 +71,8 @@ static void check_edit(ID3D11Texture2D *asset,ID3D11Texture2D *work,unsigned hex
         int gx=static_cast<int>(x)+mask_offset_x,gz=static_cast<int>(z)+mask_offset_z;
         float expected=mask[at];
         if(gx>=0 && gx<2049 && gz>=0 && gz<2049) {
-            const size_t g=static_cast<size_t>(gz)*CtrlSize+gx;   // local395: the shore profile near water made ground (carve_at)
-            float offset=height_at(gx,gz)-original_height[g]+carve_at(gx,gz,mask[at]/(mask_scale!=0.0f?mask_scale:1.0f)-original_height[g]);
+            const size_t g=static_cast<size_t>(gz)*CtrlSize+gx;   // local395: the shore profile near water made ground (old_carve_at)
+            float offset=height_at(gx,gz)-original_height[g]+old_carve_at(gx,gz,mask[at]/(mask_scale!=0.0f?mask_scale:1.0f)-original_height[g]);
             if(offset!=0.0f)expected=mask[at]+offset*mask_scale;
         }
         if(expected!=mask[at])++changed;

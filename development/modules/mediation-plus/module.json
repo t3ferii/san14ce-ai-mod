@@ -1,5 +1,5 @@
 {
- "schema": 2,
+ "schema": 3,
  "id": "mediation-plus",
  "title": "mediation-plus",
  "host": "convenience",
@@ -14,11 +14,13 @@
  "owns": [
   "src/native_mediation_plus.inl",
   "src/sworn_union.h",
+  "tests/sworn_death_emulate.py",
   "tests/sworn_union_fixture.cpp"
  ],
  "sources": [
   "src/native_mediation_plus.inl",
   "src/sworn_union.h",
+  "tests/sworn_death_emulate.py",
   "tests/sworn_union_fixture.cpp"
  ],
  "tests": [
@@ -59,7 +61,8 @@
    "owner": "mediation_plus",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x6BCDF7"
   },
   {
    "key": "GA_6BCDFF",
@@ -69,7 +72,8 @@
    "owner": "mediation_plus",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x6BCDFF"
   },
   {
    "key": "GA_710CD1",
@@ -79,7 +83,8 @@
    "owner": "mediation_plus",
    "len": 10,
    "policy": "refuse",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x710CD1"
   },
   {
    "key": "GA_710DEC",
@@ -89,7 +94,8 @@
    "owner": "mediation_plus",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x710DEC"
   },
   {
    "key": "GA_7373BB",
@@ -99,7 +105,8 @@
    "owner": "mediation_plus",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x7373BB"
   },
   {
    "key": "GA_7373C5",
@@ -109,7 +116,8 @@
    "owner": "mediation_plus",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x7373C5"
   },
   {
    "key": "GA_799303",
@@ -119,7 +127,8 @@
    "owner": "mediation_plus",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x799303"
   },
   {
    "key": "GA_79930B",
@@ -129,7 +138,8 @@
    "owner": "mediation_plus",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x79930B"
   }
  ],
  "registry": {
@@ -138,10 +148,10 @@
     "name": "mediation_plus",
     "module": "mediation-plus",
     "cond": "defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)",
-    "off_id": 0,
+    "off_id": 134,
     "wanted": "mod_features.mediation_plus",
-    "install": "(mediation_plus::install(),true)",
-    "refused": "",
+    "install": "mediation_plus::install()",
+    "refused": "split_feature_off(mod_features.mediation_plus,134,5)",
     "after": [],
     "seq": 210
    }
@@ -150,5 +160,6 @@
   "unity": [],
   "flags": []
  },
+ "address_build": "1a4a447d",
  "notes": ""
 }

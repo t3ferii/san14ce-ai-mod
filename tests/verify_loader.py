@@ -6,8 +6,9 @@ folder=Path(tempfile.mkdtemp(prefix='loader_verify_',dir=p/'build')).resolve()
 checks=0
 try:
     # Optional [groups] in AI_TacticsMod\기능설정.ini (UTF-16, as installed).
-    cases=[('complete','LoaderMockCombat.dll',True,1,None),('missing_combat',None,True,0,None),
-           ('missing_convenience','LoaderMockCombat.dll',False,0,None),('bad_abi','LoaderMockBadCombat.dll',True,0,None),
+    # indep1222-3: a missing or unusable combat module takes only itself out; the convenience module starts with the null combat API.
+    cases=[('complete','LoaderMockCombat.dll',True,1,None),('missing_combat',None,True,1,None),
+           ('missing_convenience','LoaderMockCombat.dll',False,0,None),('bad_abi','LoaderMockBadCombat.dll',True,1,None),
            ('combat_group_off_without_dll',None,True,1,'combat=0'),
            ('combat_group_off_ignores_bad_dll','LoaderMockBadCombat.dll',True,1,'combat=0'),
            ('convenience_group_off_still_coordinates','LoaderMockCombat.dll',True,1,'convenience=0'),

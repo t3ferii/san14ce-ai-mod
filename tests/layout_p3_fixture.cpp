@@ -12,8 +12,9 @@
 #include "../src/layout_registry.h"
 #include "../src/layout_keep_policy.h"
 #include "../src/pick_window.h"
-struct ModpackBytes {unsigned rva,size;unsigned char before[16],after[16];};   // row type of src/modpack_tables.h (declared by native_modpack.inl in the module)
-#include "../src/modpack_tables.h"
+#include "../src/domestic_shortcut_bridge.h"
+struct ModpackBytes {unsigned rva,size;unsigned char before[16],after[16];};   // row type of src/stats200_tables.h (declared by native_stats200.inl in the module)
+#include "../src/stats200_tables.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <vector>
@@ -144,6 +145,25 @@ int main() {
         check(names.size()==kMax && !reserve(names,"overflow"),"U35 capacity stays bounded at 512");
         cancel(names,"missing");check(names.size()==kMax,"U35 unknown cancellation preserves retained names");
     }
+    // uiview1225: the 'callers' column of the UI record
+    {
+        using namespace layout_keep_core;
+        const unsigned three[]={0x4E966E,0x4EAA9C,0x506EDD};char text[64];
+        check(chain_text(three,3,text,sizeof(text))==3 && std::string(text)=="4E966E>4EAA9C>506EDD","callers are written innermost first");
+        check(chain_text(three,0,text,sizeof(text))==0 && !*text,"no original caller = empty column");
+        char small_text[14];check(chain_text(three,3,small_text,sizeof(small_text))==2 && std::string(small_text)=="4E966E>4EAA9C","an exact fit keeps both whole numbers");
+        char tight[13];check(chain_text(three,3,tight,sizeof(tight))==1 && std::string(tight)=="4E966E","a number is never cut in half");
+        unsigned full[kChain];for(auto &v:full)v=0x1ABCDEF;
+        char line[kChain*8+1];check(chain_text(full,kChain,line,sizeof(line))==kChain,"the record's own buffer holds every 7-digit caller");
+    }
+    {   // march1227-1: 거점 → 지역내정 without the camera, everything else as the original
+        domestic_shortcut_bridge::CameraHold h;const int a=0,b=0;
+        h.opened(true,&a);check(h.entered(&a),"camera: opened from a 거점, it stays");
+        check(!h.entered(&a),"camera: the same city from the 본성 menu next, it moves");
+        h.opened(true,&a);check(!h.entered(&b) && !h.entered(&a),"camera: another city entered, it moves and the word is used up");
+        h.opened(false,&a);check(!h.entered(&a),"camera: switched off, it moves");
+        h.opened(true,nullptr);check(!h.entered(nullptr),"camera: no city, it moves");
+    }
     // s65 refactor1214-32: our closed officer list leaves the shared window slot (leave, delete, slot = 0); a window that is not ours stays.
     {
         using namespace pick_window;
@@ -179,6 +199,23 @@ int main() {
         assign(want,1,20);check(want[0]==0 && want[1]==20,"담당관: and back");
         assign(want,0,10);check(want[0]==10 && want[1]==20,"담당관: another officer changes one post only");
         want[1]=0;assign(want,0,0);check(want[0]==0 && want[1]==0,"담당관: an empty post frees nothing");
+        {   // report-13: the chosen posts are in the city before a screen opens from the 본성 menu, and are never paid twice
+            unsigned city[2]={10,0},paid=0;bool orders=true;
+            const auto read=[&](int k){return city[k];};
+            const auto set=[&](int k,unsigned id)->unsigned {if(!orders)return 0u;++paid;if(id && city[1-k]==id)city[1-k]=0;city[k]=id;return 1u;};
+            unsigned orig[2]={10,0},done[2]={};
+            want[0]=30;want[1]=40;
+            check(settle(orig,want,done,read,set) && city[0]==30 && city[1]==40 && paid==2 && done[0]==1 && done[1]==1,"담당관: both choices go into the city at once");
+            check(!settle(orig,want,done,read,set) && paid==2,"담당관: closing the menu later pays nothing again");
+            assign(want,0,40);
+            check(settle(orig,want,done,read,set) && city[0]==40 && city[1]==0 && want[0]==40 && want[1]==0,"담당관: one officer moved to the other post");
+            city[0]=0;check(follow(orig,want,city[0],city[1]) && want[0]==0 && orig[0]==0 && !follow(orig,want,city[0],city[1]),"담당관: an untouched post follows the city");
+            assign(want,0,40);check(!follow(orig,want,city[0],city[1]) && settle(orig,want,done,read,set) && city[0]==40,"담당관: the same officer can be chosen again");
+            const unsigned before=paid;assign(want,0,50);city[0]=60;
+            check(settle(orig,want,done,read,set) && paid==before && done[0]==0xEE && city[0]==60 && want[0]==60,"담당관: a post the city changed meanwhile is left alone");
+            orders=false;assign(want,0,50);
+            check(settle(orig,want,done,read,set) && !done[0] && city[0]==60 && want[0]==60,"담당관: without 명령서 the panel shows the city's officer again");
+        }
         // refactor1214-38: one face file per frame
         FaceTurn building{false};check(!building.take(true) && building.take(false),"faces: none while the panel is built, an empty post is free");
         FaceTurn frame{true};check(frame.take(false) && frame.take(true) && !frame.take(true),"faces: one per frame");
@@ -195,7 +232,7 @@ int main() {
         for(unsigned i=0;i<layout_row_count;++i)for(unsigned j=i+1;j<layout_row_count;++j)
             check(layout_rows[i].rva!=layout_rows[j].rva,"registry RVAs are unique");
         static const struct {const char *owner;unsigned rows;} expected[]={
-            {"speed_buttons",4},{"lord_change",2},{"domestic_shortcut",8},{"officer_filter",3},{"region_officers",6},{"ccz_title",5},{"ccz_sprites",1},{"layout_wait",3},{"layout_keep_wrap",1},{"face_keep_portrait",4},
+            {"speed_buttons",4},{"encircle_button",2},{"encircle_ground",1},{"lord_change",2},{"domestic_shortcut",3},{"area_direct",3},{"officer_filter",3},{"region_officers",6},{"ccz_title",5},{"ccz_sprites",1},{"layout_wait",3},{"layout_keep_wrap",1},{"face_keep_portrait",4},
             {"fast_menu",3},{"stat_exp",31},{"dispatch_days",1},{"damage_preview",2},{"expert_links",28},{"unified_dialogs",3},
             {"advisor_hud",2},{"recruit_ui",4},{"merit_save",2},{"merit_prisoner",1},{"merit",2},{"start_guard",1},
             {"collab",2},{"scenery",2},{"domestic_selection",2},{"mediation_plus",7},{"trait_hover",156},{"battle_deaths",4},{"tactic_priority",5},{"drag_learn",1},{"auto_buttons",6},{"advisor_briefing",20},
@@ -204,6 +241,7 @@ int main() {
             {"multiplay",3},           // 2026-11-24 2P 핫시트: CStrategyState 슬롯 5(13DA3E0) + 세력상세 창 슬롯 81·79
             {"layout_residue",3},      // refactor1214-19 화면 준비 슬롯 3개(1476F98, 14772C8, 13D9220)
             {"award_board",2},         // ui1209-103 명품 분배 한 화면: CStrategyItemState 떠남 슬롯 2(1447278)
+            {"save_limits",2},         // audit1226-4 무장이 표보다 많은 세이브를 거절하는 CALL 2곳
             {"traits9",1}};            // compat1212-13 출진 무장선택 개성 탭: 열 표 넘기는 CALL 7D791F
         unsigned total=0;
         for(const auto &e:expected) {check(rows_of(e.owner)==e.rows,e.owner);total+=e.rows;}
@@ -233,7 +271,7 @@ int main() {
             check(row.rva+8<=kImage && row.original<kImage,"row inside the image");
         }
         check(whitelist==6+1+1+1,"whitelist rows: 1473F50, six region officer slots, ccz_sprites, merit 1413600");
-        check(layout_row_count==414,"registry holds 414 manager rows (2026-12-17 title1217-2 +1 ccz_title submit 13E7D20; 2026-12-16 refactor1214-19 +3 layout_residue; 2026-12-14 ui1214-3 +1 officer_filter tab call 2C2CA2; 2026-12-13 ui1213-59 +1 area entry, ui1213-11 -3 +2, ui1213-14 -2, ui1213-12 +1, ui1213-1/2 +9 domestic_shortcut; 2026-12-12 compat1212-13 +1 traits9 sortie list CALL 7D791F; 2026-12-10 local504 tactic_priority pick limit: -1 CALL 7CA732, +2 pick dialog slots 2/73; 2026-12-09 +1 tactic_priority pick limit CALL 7CA732; 2026-12-09 +1 award_board enter 1447270; 2026-12-09 +1 award_board leave 1447278; 2026-12-08 +2 officer_filter: CALL 2C37B1, 2FD856; 2026-12-08 +2 auto_buttons: player frame 44EDD1, 진행 44F281; 2026-11-24 +3 multiplay: CStrategyState slot 5, 세력상세 slots 81/79; 2026-11-22 -1 tactic_priority footer CALL 7DE5BD; local283 +1 duel_multi bottom bar owner; local237 +16 traits9_screens detail tabs; local236 +66 traits9_screens; interop S7 +20 advisor_briefing state slots; local166 +1 start_guard; local105 +2 normal-mode frame and 확인; local102 +10 normal-mode rows; U35 local29 +4 face_keep_portrait); (local17: +3 expert_ingame, +1 drag_learn, +4 auto_buttons; U35 +1 layout_keep_wrap; 31 stat_exp + 66 others + 156 trait_hover + 4 battle_deaths + 3 tactic_priority) beside 13 traits9 patches and 70E9C1");
+        check(layout_row_count==417,"registry holds 417 manager rows (2026-12-27 march1227-1 -2 area_direct 1441898 14418B8; 2026-12-27 audit1226-4 +2 save_limits 323593 32BC7E; 2026-12-26 uiview1226-13 +1 encircle_ground 18D6E9; 2026-12-24 encirclebtn1224 +2 encircle_button; 2026-12-17 title1217-2 +1 ccz_title submit 13E7D20; 2026-12-16 refactor1214-19 +3 layout_residue; 2026-12-14 ui1214-3 +1 officer_filter tab call 2C2CA2; 2026-12-13 ui1213-59 +1 area entry, ui1213-11 -3 +2, ui1213-14 -2, ui1213-12 +1, ui1213-1/2 +9 domestic_shortcut; 2026-12-12 compat1212-13 +1 traits9 sortie list CALL 7D791F; 2026-12-10 local504 tactic_priority pick limit: -1 CALL 7CA732, +2 pick dialog slots 2/73; 2026-12-09 +1 tactic_priority pick limit CALL 7CA732; 2026-12-09 +1 award_board enter 1447270; 2026-12-09 +1 award_board leave 1447278; 2026-12-08 +2 officer_filter: CALL 2C37B1, 2FD856; 2026-12-08 +2 auto_buttons: player frame 44EDD1, 진행 44F281; 2026-11-24 +3 multiplay: CStrategyState slot 5, 세력상세 slots 81/79; 2026-11-22 -1 tactic_priority footer CALL 7DE5BD; local283 +1 duel_multi bottom bar owner; local237 +16 traits9_screens detail tabs; local236 +66 traits9_screens; interop S7 +20 advisor_briefing state slots; local166 +1 start_guard; local105 +2 normal-mode frame and 확인; local102 +10 normal-mode rows; U35 local29 +4 face_keep_portrait); (local17: +3 expert_ingame, +1 drag_learn, +4 auto_buttons; U35 +1 layout_keep_wrap; 31 stat_exp + 66 others + 156 trait_hover + 4 battle_deaths + 3 tactic_priority) beside 13 traits9 patches and 70E9C1");
         check(layout_row_count+layout_traits9_site_count+2+16+1+1<=kMaxHooks,"manager capacity (4096) covers every row, the traits9 patches, the 2 traits9_screens unit-tab spans, the 16 stats200 registrations, 70E9C1 and Present");
         // C-4 / 8.3: no row is an entry patch of a blocked entry (calls are 5-byte patches at the site, vtable rows write data)
         const unsigned blocked_count=sizeof(layout_blocked_entries)/sizeof(layout_blocked_entries[0]);
@@ -970,8 +1008,8 @@ int main() {
         layout::publish_hooks();
         check(state_of(ys)==LAYOUT_STATE_YIELDED && state_of(yb)==LAYOUT_STATE_YIELDED && !memcmp(image+0x5000,expect,17),"traits9 spans and byte patches yield to R1 Traits9");
     }
-    // ===== stats200 (W6-E, F-03): the real rows of src/modpack_tables.h plus the two relay spans as ONE all-or-none owner =====
-    // Same registrations as native_modpack.inl register_stats200 (the clamp site is the MOV ESI,100 of the 1a4a447d short form).
+    // ===== stats200 (W6-E, F-03): the real rows of src/stats200_tables.h plus the two relay spans as ONE all-or-none owner =====
+    // Same registrations as native_stats200.inl register_stats200 (the clamp site is the MOV ESI,100 of the 1a4a447d short form).
     {
         const unsigned code_rows=sizeof(modpack_bytes)/sizeof(modpack_bytes[0]),data_rows=sizeof(modpack_data_bytes)/sizeof(modpack_data_bytes[0]);
         check(code_rows==13 && data_rows==1,"stats200: 13 code rows and the 16-byte data row");

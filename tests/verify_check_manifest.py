@@ -180,6 +180,15 @@ rep, _, _, _ = run(mutated(lambda m: m['modules'].update(ed=ED)), FILES + ['src/
 ok(any(c == 'V10' and 'src/b.h' in s and 'm2' in s for c, s in rep.errors), 'V10 flags an unsaid include of another module')
 rep, _, _, _ = run(mutated(lambda m: m['modules'].update(ed=dict(ED, sources=['src/ed.cpp', 'src/b.h']))), FILES + ['src/ed.cpp'])
 ok(not any(c == 'V10' for c, _ in rep.errors), 'V10 accepts it once it is in sources')
+# edui1228-16: another feature of the editor's DLL answers for the files it owns, not for those of others it only names
+moved = lambda **k: run(mutated(lambda m: m['modules'].update(ed=dict(ED, **k))), FILES + ['src/ed.cpp'])[0].errors
+ok(any(c == 'V10' and 'src/b.h' in s for c, s in moved()), 'V10 flags the own file of a feature that moved into the editor')
+write('src/c.h', '#include "b.h"\n')
+write('src/ed.cpp', '#include "c.h"\n')
+own_c = mutated(lambda m: m['modules'].update({'ed': dict(ED, sources=['src/ed.cpp', 'src/c.h']), 'm3': dict(ED, dll='convenience', owns=['src/c.h'], sources=['src/c.h'])}))
+ok(not any(c == 'V10' for c, _ in run(own_c, FILES + ['src/ed.cpp', 'src/c.h'])[0].errors), 'V10 leaves what a file of another feature takes in to that feature')
+all_c = mutated(lambda m: m['modules'].update({'scenario-editor': dict(ED, sources=['src/ed.cpp', 'src/c.h']), 'm3': dict(ED, dll='convenience', owns=['src/c.h'], sources=['src/c.h'])}))
+ok(any(c == 'V10' and 'src/c.h includes src/b.h' in s for c, s in run(all_c, FILES + ['src/ed.cpp', 'src/c.h'])[0].errors), 'V10 has the editor itself name everything')
 
 # inventory
 rows = cm.inventory(BASE, FILES, run(BASE)[2], run(BASE)[3])

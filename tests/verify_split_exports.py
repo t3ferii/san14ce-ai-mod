@@ -21,7 +21,7 @@ expected={'dinput8.dll':['DirectInput8Create'],'SAN14_CombatAI.dll':['AIInitiali
           'SAN14_Layout.dll':['SAN14LayoutGetApi','SAN14LayoutInitialize','SAN14LayoutPublish'],
           # 2026-11-24 user: the seventh DLL (2P / network play state), loaded by the convenience module.
           'SAN14_Multiplay.dll':['SAN14MultiplayGetApi'],
-          'SAN14_ScenarioEditor.dll':['SAN14EditorInitialize'],
+          'SAN14_ScenarioEditor.dll':['SAN14EditorAlone','SAN14EditorInitialize'],
           # 2026-12-12: SAN14_Host.dll, the service broker between our DLLs (no hooks), loaded by dinput8 right after Layout.
           'SAN14_Host.dll':['SAN14HostGetApi','SAN14HostInitialize']}
 # 리팩토링 2단계 (2026-12-14, docs/PACKAGE_RULES.md 1.6): a feature package SAN14F_<id>.dll (src/package_<id>.cpp) exports one function.

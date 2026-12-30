@@ -66,11 +66,30 @@ static bool take_ui_work(bool &install){install=install_needed;install_needed=fa
 // 2026-11-16: the batch/probe calls the flood sync (local132/142/156) makes on the renderer.
 static unsigned batches,batch_ends;
 static void begin_batch(){++batches;}
-static void end_batch(){++batch_ends;}
+static void end_batch(bool=true){++batch_ends;}
 static unsigned probe_cell(unsigned,int *height){if(height)*height=0;return 0;}
 static float cell_ground(unsigned hex){return static_cast<float>(hex);}   // te1221 round 1: terrain.marks ground
 static float cell_original_ground(unsigned hex){return static_cast<float>(hex)+0.5f;}   // te1221 round 2
 static unsigned retouches;static void retouch(){++retouches;}
+// te1222: the shapes the engine sends, as the renderer would hold them
+static uint32_t shape_words[48400];static std::vector<std::pair<unsigned,int>> corners;static std::vector<std::pair<unsigned,uint32_t>> dabs;
+static void set_shape(unsigned h,uint32_t word,uint32_t,uint32_t){shape_words[h]=word==0xFFFFFFFFu?0u:word+1u;}
+static void set_corner(unsigned id,int v){corners.push_back({id,v});}
+static void set_dab(unsigned id,uint32_t v){dabs.push_back({id,v});}
+static bool cell_handles(unsigned,float *seven){for(int i=0;i<7;++i)seven[i]=static_cast<float>(i);return true;}
+static bool original_handles(float *,float *){return false;}
+static bool original_picture(unsigned,unsigned,float *,uint8_t *){return false;}
+namespace quick_map {static unsigned call(const wchar_t *,unsigned){return 0;}}
+static unsigned small_map_call(void *,unsigned,unsigned){return 0;}   // map1223-62
+static void backdrop_call(const uint8_t *,unsigned,unsigned){}   // map1223-73
+static bool drawing;static bool drawing_map(){return drawing;}   // map1223-80
+static void backdrop_picture(const char *,unsigned){}   // map1223-82
+}
+// map1223-66: the cells the engine reports to the placed 3D rocks.
+#define SAN14_TERRAIN_ROCKS_INCLUDED 1
+namespace terrain_rocks {
+static bool told[48400];static unsigned told_count;
+template<class Changed> static void sync(Changed changed) {told_count=0;for(unsigned h=0;h<48400;++h)if((told[h]=changed(h))!=false)++told_count;}
 }
 // 2026-11-16: the flood sync (local132) breaks a building through fn(GA(296AA0)); fixtures never stand a building under flood water.
 template<class T> static T fn(unsigned){return nullptr;}
@@ -90,6 +109,7 @@ static void write_bytes(const wchar_t *path,const std::vector<uint8_t> &bytes) {
     bool ok=WriteFile(f,bytes.data(),static_cast<DWORD>(bytes.size()),&wrote,nullptr)!=0 && wrote==bytes.size();CloseHandle(f);
     require(ok,"fixture file write");
 }
+static unsigned corners_kept() {unsigned n=0;for(uint32_t v:terrain_edit::external_corners)n+=v!=0;return n;}   // map1223-80: a table by number, 0 = none
 int main() {
     using namespace terrain_edit;
     for(unsigned old=0;old<256;++old)for(unsigned next=0;next<256;++next) {
@@ -222,7 +242,7 @@ int main() {
     tiles[2][0x10]=5;external_mark(2,5,1);tiles[2][0x10]=1;external_mark(2,1,1);
     require(external_hexes.empty() && !external_to[2] && terrain_render::marks.back().terrain==1 && terrain_render::marks.back().original==1,"editor gives the original back (undo)");
     tiles[2][0x10]=5;external_mark(2,5,1);terrain_render::marks.clear();before_world_change();
-    require(external_hexes.empty() && tiles[2][0x10]==5 && has_mark(2,1,1),"world change draws the original back and never writes the editor's tile");
+    require(external_hexes.empty() && tiles[2][0x10]==5 && terrain_render::marks.empty(),"world change forgets the editor's cells without a mark each (the resync gives them back) and never writes their tile");
     tiles[2][0x10]=1;
     require(apply(3,2)==Result::Applied && changes.size()==1,"own edit under an editor paint");
     tiles[3][0x10]=5;external_mark(3,5,2);
@@ -249,8 +269,12 @@ int main() {
         "resync sends every cell's original terrain (own edit and editor cell originals)");
     require(has_mark(5,5,1) && has_mark(6,2,1),"resync redraws own and editor cells");
     for(const auto &m:terrain_render::marks)require(m.local && (m.hex!=5 || m.offset==-200),"resync redraws local, with the editor's height");
+    sync_render();require(terrain_rocks::told[5] && terrain_rocks::told[6] && terrain_rocks::told_count==2,"an editor cell and an own edit of another terrain tell the rocks");
+    tiles[5][0x10]=1;external_mark(5,1,1,300);sync_render();require(terrain_rocks::told[5] && terrain_rocks::told_count==2,"a height alone tells the rocks");
+    flood_from[7]=1;flood_to[7]=14;sync_rocks();require(!terrain_rocks::told[7],"flood water does not");flood_from[7]=flood_to[7]=0;
     external_mark(5,1,1,0);require(!external_to[5] && !external_offset[5] && external_hexes.empty(),"original terrain without a height drops the cell");
     require(apply(6,1)==Result::Applied,"own edit back");
+    sync_render();require(!terrain_rocks::told_count,"the original ground takes both cells back");
     {   // local385 (terrain.marks marks): one flush = one renderer batch; bad records skipped; the originals come back the same way
         const unsigned b0=terrain_render::batches,e0=terrain_render::batch_ends;terrain_render::marks.clear();
         tiles[5][0x10]=5;tiles[7][0x10]=4;
@@ -268,6 +292,8 @@ int main() {
         // are drawn back to the original - a cell with only a height too (its tile still holds the terrain) - and the renderer replays.
         terrain_render::marks.clear();tiles[5][0x10]=1;external_mark(5,1,1,300);tiles[7][0x10]=4;external_mark(7,4,1);
         require(external_hexes.size()==2,"editor sync setup");
+        terrain_render::drawing=true;const unsigned w9=world_reads;editor_sync(false);terrain_render::drawing=false;
+        require(world_reads==w9,"while a whole map is drawn the half-second sync does not wait for it");
         const unsigned w0=world_reads;editor_sync(false);
         require(external_hexes.size()==2 && world_reads>w0,"a sync is a world check that keeps the editor cells");
         const unsigned b0=terrain_render::boundaries,bt=terrain_render::batches;terrain_render::marks.clear();
@@ -284,6 +310,30 @@ int main() {
             "editor alone: its cells are drawn, no own edit");
         tiles[5][0x10]=1;editor_sync(true);require(external_hexes.empty(),"editor alone: a new world clears its cells");
         mod_features.scenario_editor=false;mod_features.convenience=true;mod_features.terrain_edit=true;
+    }
+    {   // te1222: a painted river freezes and thaws - the world check keeps the editor's cell, and it comes back as the editor drew it
+        tiles[5][0x10]=14;tiles[6][0x10]=14;   // 6 = a river of the original map
+        const ExternalMark river{5,14,1,-120};const San14TerrainShape shape{77,0,0};const San14TerrainValue corner{9,300};external_marks(&river,1,nullptr,nullptr,&shape,&corner,1);
+        require(external_hexes.size()==1 && terrain_render::shape_words[5]==78 && corners_kept()==1 && terrain_render::corners.back().second==300,"a painted river with a shape");
+        terrain_render::marks.clear();flood_sync([](int h){return h==5 || h==6?1:0;});
+        require(flood_count==2 && flood_from[5]==14 && tiles[5][0x10]!=14 && terrain_render::marks.back().original==14 && !terrain_render::marks.back().local,"both freeze over the river they are");
+        const unsigned frozen=tiles[5][0x10];
+        check_world();editor_sync(false);
+        require(external_hexes.size()==1 && external_to[5]==14 && external_from[5]==1 && external_offset[5]==-120 && tiles[5][0x10]==frozen && terrain_render::shape_words[5]==78,"the world check under ice keeps the editor's cell");
+        terrain_render::marks.clear();flood_sync([](int){return 0;});
+        require(!flood_count && tiles[5][0x10]==14 && tiles[6][0x10]==14,"thawed");
+        const auto drawn=[](unsigned hex){for(auto i=terrain_render::marks.rbegin();i!=terrain_render::marks.rend();++i)if(i->hex==hex)return *i;return decltype(terrain_render::marks)::value_type{};};
+        require(drawn(5).terrain==14 && drawn(5).original==1 && drawn(5).local && drawn(5).offset==-120 && terrain_render::shape_words[5]==78 && corners_kept()==1,"the painted river is drawn as the editor made it");
+        require(drawn(6).terrain==14 && drawn(6).original==14 && !drawn(6).local,"the original river is the original again");
+        flood_sync([](int h){return h==5?1:0;});tiles[5][0x10]=3;check_world();require(external_hexes.empty() && !terrain_render::shape_words[5],"a tile somebody else wrote under the ice is not the editor's any more");
+        flood_sync(nullptr);external_clear(true);tiles[5][0x10]=tiles[6][0x10]=1;require(!flood_count && external_hexes.empty(),"left clean");
+    }
+    {   // map1223-63: leaving a map preset sends the renderer nothing cell by cell (unbatched it took five minutes); its resync takes all away
+        tiles[5][0x10]=14;const ExternalMark river{5,14,1,-120};const San14TerrainShape shape{77,0,0};const San14TerrainValue corner{9,300};external_marks(&river,1,nullptr,nullptr,&shape,&corner,1);
+        terrain_render::marks.clear();terrain_render::corners.clear();before_world_change();
+        require(external_hexes.empty() && !corners_kept() && !external_shape[5].word,"the preset's cells are forgotten");
+        require(terrain_render::marks.empty() && terrain_render::corners.empty() && terrain_render::shape_words[5]==78,"no mark, corner or shape call at the world change");
+        terrain_render::shape_words[5]=0;tiles[5][0x10]=1;
     }
     for(unsigned h=8;h<48400;++h)tiles[h]=nullptr;
     tiles[5][0x10]=1;

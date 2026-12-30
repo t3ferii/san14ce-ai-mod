@@ -67,7 +67,7 @@ inline void connect_log() {if(const San14LayoutApiV1 *api=get())api->set_log_sin
     for(unsigned i=0;i<layout_row_count;++i)if(layout_rows[i].rva==rva)return &layout_rows[i];
     return nullptr;
 }
-static const unsigned kMaxHandles=512;   // local236: with kMaxHooks (native_layout_core.inl)
+static const unsigned kMaxHandles=1024;   // local236: with kMaxHooks (native_layout_core.inl)
 inline int handles[kMaxHandles];
 inline DWORD handle_threads[kMaxHandles];   // compat1210h: the registering thread; a rollback takes back only its own thread's handles
 inline unsigned handle_count;
@@ -109,6 +109,15 @@ inline SRWLOCK handle_lock=SRWLOCK_INIT;   // compat1210h: battle_deaths registe
     return remember(handle);
 }
 [[maybe_unused]] static int vt(unsigned slot,void *replacement,void **next,uint32_t drop=0) {return add(slot,LR_VT,replacement,next,drop);}
+// indep1222-8: a registry slot whose own owner is not installed, taken by `owner` instead (published and taken back with that owner's rows).
+[[maybe_unused]] static int vt_for(const char *owner,unsigned slot,void *replacement,void **next) {
+    const San14LayoutApiV1 *api=get();const LayoutRow *row=row_for(slot);
+    if(!api || !row || row->kind!=LR_VT || (row->flags&LAYOUT_NEED_WHITELIST) || !replacement || !image) {log_event("layout_register_rejected",slot,api?1u:0u,row?1u:0u);return 0;}
+    if(next)*next=image+row->original;
+    const int handle=api->hook_vtable(owner,row->rva,row->original,replacement,next,row->flags);
+    if(handle<=0)log_event("layout_register_failed",slot,static_cast<unsigned>(-handle),0);
+    return remember(handle);
+}
 inline int call(unsigned site,void *replacement,void **next,uint32_t drop=0,uint32_t extra=0) {return add(site,LR_CALL,replacement,next,drop,extra);}
 inline int jump(unsigned site,void *replacement,void **next,uint32_t drop=0) {return add(site,LR_JUMP,replacement,next,drop);}
 // Block, span and raw-byte registrations (owner and flags given by the caller; the blocklist applies).
@@ -217,6 +226,8 @@ inline int ui_cells(void *control,const int *spec,int n) {const San14LayoutApiV1
 inline int ui_cell_text(void *control,int index,const wchar_t *text,int colour) {const San14LayoutApiV1 *a=get();return a&&a->size>=offsetof(San14LayoutApiV1,ui_cell_text)+sizeof(void *)&&a->ui_cell_text?a->ui_cell_text(control,index,text,colour):-1;}
 inline int ui_forget(void *pane) {const San14LayoutApiV1 *a=get();return a&&a->size>=offsetof(San14LayoutApiV1,ui_forget)+sizeof(void *)&&a->ui_forget?a->ui_forget(pane):-1;}
 inline int ui_node_image(void *pane,int node,int kind,int art) {const San14LayoutApiV1 *a=get();return a&&a->size>=offsetof(San14LayoutApiV1,ui_node_image)+sizeof(void *)&&a->ui_node_image?a->ui_node_image(pane,node,kind,art):-1;}
+inline void *ui_icon_toggle(void *layout,int node,int icon) {const San14LayoutApiV1 *a=get();return a&&a->size>=offsetof(San14LayoutApiV1,ui_icon_toggle)+sizeof(void *)&&a->ui_icon_toggle?a->ui_icon_toggle(layout,node,icon):nullptr;}
+inline int ui_icon_mark(void *button,int on) {const San14LayoutApiV1 *a=get();return a&&a->size>=offsetof(San14LayoutApiV1,ui_icon_mark)+sizeof(void *)&&a->ui_icon_mark?a->ui_icon_mark(button,on):-1;}
 inline bool input_blocked() {const San14LayoutApiV1 *a=get();return a&&a->size>=offsetof(San14LayoutApiV1,input_blocked)+sizeof(void *)&&a->input_blocked&&a->input_blocked()!=0;}
 inline int ui_attach(void *parent,int node,void *child) {const San14LayoutApiV1 *a=get();return a&&a->attach?a->attach(parent,node,child):-1;}
 inline void *ui_label(void *parent,int node) {const San14LayoutApiV1 *a=get();return a&&a->create_label?a->create_label(parent,node):nullptr;}

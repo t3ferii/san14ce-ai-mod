@@ -15,11 +15,13 @@ inline int reward_decision(int n, int gold, int tokens) {
 inline int clamp_threshold(int value) { return value < 0 ? 0 : value > 100 ? 100 : value; }
 // user 2026-11-09: one award for the whole force at the ruler's base. No ticket -> nobody; otherwise the lowest
 // loyalty first (ties by id) as far as the base gold pays 100 each, at most 300 officers.
-struct RewardCandidate { unsigned short id; unsigned char loyalty; };
+// user 2026-12-25 「돈을 항상 태수 포상에 우선해서 쓰도록해」: every eligible 태수 is paid before anyone else, whatever the loyalty.
+struct RewardCandidate { unsigned short id; unsigned char loyalty; bool governor = false; };
 inline std::vector<unsigned short> reward_pick(std::vector<RewardCandidate> list, int gold, int tokens) {
     std::vector<unsigned short> out;
     if (tokens < 1 || gold < 100) return out;
     std::sort(list.begin(), list.end(), [](const RewardCandidate &a, const RewardCandidate &b) {
+        if (a.governor != b.governor) return a.governor;
         return a.loyalty != b.loyalty ? a.loyalty < b.loyalty : a.id < b.id;
     });
     const size_t afford = static_cast<size_t>(gold / 100);
@@ -82,8 +84,10 @@ inline int loyalty_stars(int raw) {
 // 태수에 한해서 기준값 이하면 포상」): 의리 단계마다 기준(kCommon = 입력 없음 → 공통 기준), 고른 성·관문의 태수는 의리와 무관하게 태수 기준.
 // 충성 100은 포상하지 않는다. 숫자 입력기의 「공통」 버튼(원작 「최대」 자리)은 kInputCommon을 돌려준다.
 const int kCommon = 255, kInputCommon = 101;
-// 기본 충성 기준 97 (user 2026-12-08 「충성도 기본값은 97로」).
-struct RewardRule { int common = 97; int stars[5] = {kCommon, kCommon, kCommon, kCommon, kCommon}; int governor = 97; };
+// 기본 충성 기준 97 (user 2026-12-08 「충성도 기본값은 97로」), 태수만 99 (user 2026-12-25 「태수 포상기준 기본값을 99로 바꾸고」:
+// 구호탄랑은 충성 98 이하 태수면 의리와 무관하게 통하고 100이면 막힌다, 원작 1EC1C0). 저장된 세이브의 값은 그대로 읽는다. 단
+// 태수 기준이 99가 되기 전 파일([51] = 0)이고 모든 기준이 그때 기본값(97·공통·97) 그대로이면 태수 99로 읽는다(audit1226, 손대지 않은 세이브).
+struct RewardRule { int common = 97; int stars[5] = {kCommon, kCommon, kCommon, kCommon, kCommon}; int governor = 99; };
 inline int clamp_rule_value(int v) { return v == kCommon || v == kInputCommon ? kCommon : clamp_threshold(v); }
 inline int reward_limit(int stars, bool chosen_governor, const RewardRule &rule) {
     if (chosen_governor) return clamp_threshold(rule.governor);
@@ -103,7 +107,7 @@ inline bool search_excluded(unsigned short id, unsigned base, const std::vector<
 //  v1(44바이트): "ACMD", 1, 패드 3, 바인딩 32, 탐색, 포상, 충성 기준, 패드.
 //  v2(local437, 가변): … [42] 충성 기준 [43] 의리★ [44] 태수★ [45] 도시 수 [46..47] 무장 수, 도시들, 무장들.
 //  v3(가변): "ACMD", 3, 패드 3, 바인딩 32, [40] 탐색 [41] 포상 [42] 공통 기준 [43..47] 의리 1..5 기준(255 = 공통) [48] 태수 기준
-//  [49] 제외 거점 수 [50] 태수 거점 수 [51] 패드 [52..53] 제외 무장 수(u16 LE), 그다음 제외 거점(u8), 태수 거점(u8), 제외 무장(u16 LE).
+//  [49] 제외 거점 수 [50] 태수 거점 수 [51] 기준 판(1 = 태수 99 뒤, 옛 모드는 0) [52..53] 제외 무장 수(u16 LE), 그다음 제외 거점(u8), 태수 거점(u8), 제외 무장(u16 LE).
 //  v1·v2를 읽으면: 충성 기준 → 공통 기준, v2의 도시 → 제외 거점, 무장 → 제외 무장, 의리 기준은 모두 공통, 태수 거점 없음.
 struct SideState {
     bool search = false, reward = false;
@@ -122,7 +126,7 @@ inline std::vector<unsigned char> side_encode(const SideState &s, const unsigned
     b[42] = static_cast<unsigned char>(clamp_threshold(s.rule.common));
     for (int i = 0; i < 5; ++i) b[43 + i] = static_cast<unsigned char>(clamp_rule_value(s.rule.stars[i]));
     b[48] = static_cast<unsigned char>(clamp_threshold(s.rule.governor));
-    b[49] = static_cast<unsigned char>(bases); b[50] = static_cast<unsigned char>(governors);
+    b[49] = static_cast<unsigned char>(bases); b[50] = static_cast<unsigned char>(governors); b[51] = 1;
     b[52] = static_cast<unsigned char>(officers & 0xFF); b[53] = static_cast<unsigned char>(officers >> 8);
     size_t at = kSideHead;
     for (size_t i = 0; i < bases; ++i) b[at++] = s.bases[i];
@@ -156,6 +160,11 @@ inline bool side_decode(const unsigned char *b, size_t n, const unsigned char bi
         for (size_t i = 0; i < governors; ++i) s.governors.push_back(b[at++]);
         for (size_t i = 0; i < officers; ++i) { s.officers.push_back(static_cast<unsigned short>(b[at] | (b[at + 1] << 8))); at += 2; }
     } else return false;
+    if (b[4] < 3 || !b[51]) {   // written before the governors' own default
+        bool plain = s.rule.common == 97 && s.rule.governor == 97;
+        for (int v : s.rule.stars) plain = plain && v == kCommon;
+        if (plain) s.rule.governor = RewardRule{}.governor;
+    }
     out = s;
     return true;
 }

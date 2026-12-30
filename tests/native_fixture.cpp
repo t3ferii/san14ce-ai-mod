@@ -42,7 +42,7 @@ static unsigned alternative_calls;
 static unsigned build_permission_calls;
 static Obj permission_force,permission_tile,permission_definition;
 static int permission_policy;
-static bool __fastcall mock_build_permission(Obj force,Obj tile,Obj definition,int policy) {
+static int __fastcall mock_build_permission(Obj force,Obj tile,Obj definition,int policy) {
     ++build_permission_calls;permission_force=force;permission_tile=tile;
     permission_definition=definition;permission_policy=policy;return policy==7;
 }
@@ -170,7 +170,7 @@ static void __fastcall mock_finalize(Obj army) {
 static int __fastcall mock_cost(Obj, Obj) { return 100; }
 static unsigned locked_facilities = 0;   // local214/216: kinds the original refuses with the unlock check on (not unlocked)
 static int seen_policy = -1;
-static bool __fastcall capture_permission(Obj, Obj, Obj, int policy) { seen_policy = policy; return true; }
+static int __fastcall capture_permission(Obj, Obj, Obj, int policy) { seen_policy = policy; return true; }
 static bool mock_native_build_hook;
 static int __fastcall mock_possible(GameList *people, Obj tile, Obj def) {
     if(mock_native_build_hook && !build_permission(table(0xDF30,2,51),tile,def,7))return 0;
@@ -299,6 +299,9 @@ static void catapult_policy_tests(Obj army) {
         Obj camp=table(0x73958,3,30);
         ++corps_build_scope;calls=build_permission_calls;
         check(!build_permission(force,tiles[0],camp,7) && build_permission_calls==calls,"stage 1: inside a corps build node a computer camp is refused");
+        // hookret1225: the game reads the answer in EAX (27A987 `test eax,eax`), so a refusal is 0 in all 32 bits, the second one of a day too.
+        using WholeAnswer=unsigned(__fastcall *)(Obj,Obj,Obj,int);WholeAnswer volatile whole=reinterpret_cast<WholeAnswer>(&build_permission);
+        check(whole(force,tiles[0],camp,7)==0 && whole(force,tiles[0],camp,7)==0,"hookret1225: a refusal clears the whole EAX");
         check(build_permission(player,tiles[0],camp,7),"stage 1: inside a corps build node the player force (direct and delegated) keeps the original answer");
         ++build_unlock_scope;check(build_permission(force,tiles[0],camp,7),"stage 1: the mod's own check keeps the original answer inside a corps node");--build_unlock_scope;
         mod_features.ai_build_control=false;check(build_permission(force,tiles[0],camp,7),"stage 1: switch off = original answer inside a corps node");
@@ -397,7 +400,9 @@ static Obj corridor_origin_city;
 static int __fastcall corridor_core(Obj a) {return a && a[0x34]==1;}
 static Obj __fastcall corridor_origin(Obj) {return corridor_origin_city;}
 static unsigned __fastcall corridor_hex(Obj o) {return word(o,0x20);}
+static int __fastcall corridor_gate(Obj a) {return a && a[0x34]==3;}
 static void corridor_tests() {
+    BIND(0x234590,corridor_gate);
     BIND(0x234020,corridor_core);BIND(0x22BFE0,corridor_origin);BIND(0x22F190,corridor_hex);
     const unsigned edges[][2]={{401,403},{401,406},{401,410},{403,404},{403,405},{404,402},{404,406},{405,402},
         {410,411},{411,402},{401,407},{407,408},{408,412},{412,409},{409,402}};
@@ -409,7 +414,7 @@ static void corridor_tests() {
     areas[1][0x34]=1;areas[2][0x34]=1;areas[10][0x34]=1;areas[6][0x34]=2;   // cities, gate, port
     table(0xE270,40001,48399)[0x14]=1;table(0xE270,40003,48399)[0x14]=1;  // departure city, own region
     corridor_origin_city=object(1);put16(corridor_origin_city,0x20,40001);
-    Obj lead=object(77),troops=object(5);lead[0x150]=1;put16(lead,0x58,5);put16(troops,0x16,9);
+    Obj lead=object(77),troops=object(5);lead[0x150]=1;put16(lead,0x58,5);put16(troops,0x16,9);army_ids[lead]=77;put16(lead,0x12,301);put16(lead,0x2A,40001);
     for(unsigned i=0;i<10;++i)put16(troops,0x18+i*2,48400);put16(troops,0x18,40099);
     mission_route_corridor(troops,lead,40002);
     check(word(troops,0x18)==40099 && word(troops,0x1A)==40006 && word(troops,0x1C)==40004 && word(troops,0x1E)==40005 &&
@@ -419,8 +424,22 @@ static void corridor_tests() {
     check(word(troops,0x1A)==48400,"mission_v2 corridor: offered once per goal, the original list consumption is not refilled");
     put16(troops,0x16,8);mission_route_corridor(troops,lead,40002);
     check(word(troops,0x1A)==40006,"mission_v2 corridor: a new goal gets a fresh offer");
+    {   // siegepath1224-7: the groups that leave one castle for one goal share the roads out
+        const auto offer=[&](unsigned leader,std::initializer_list<unsigned> list) {
+            put16(lead,0x12,leader);put16(troops,0x16,9);unsigned i=0;for(unsigned h:list)put16(troops,0x18+i++*2,h);for(;i<10;++i)put16(troops,0x18+i*2,48400);
+            mission_route_corridor(troops,lead,40002);return word(troops,0x18);
+        };
+        mission_roads=march_relay::Book{};memset(static_cast<void *>(mission_corridor_seen),0,sizeof(mission_corridor_seen));
+        check(offer(302,{40004})==40004 && mission_roads.pairs.size()==1 && mission_roads.pairs[0].roads.size()==1,"road share: the first group keeps what the original drew");
+        put16(lead,0x2A,100);
+        check(offer(303,{40004})==40004 && mission_roads.pairs[0].roads.size()==2,"road share: a group already on its way keeps its list, its road is written down");
+        put16(lead,0x2A,40001);mission_roads=march_relay::Book{};offer(304,{40004});
+        const unsigned other=offer(305,{40004});
+        check(other==40005 && mission_roads.pairs[0].roads.size()==2,"road share: the same troops number with other officers takes the road with the fewest areas in common");
+        check(offer(305,{40004})==40004 && mission_roads.pairs[0].roads.size()==2,"road share: the same group is asked once");
+    }
     for(unsigned i=0;i<13;++i) {slot(0x6CAF0,400+i,nullptr);slot(0xE270,40000+i,nullptr);}
-    BIND(0x234020,mock_zone_flag);BIND(0x22BFE0,mock_origin);BIND(0x22F190,mock_goal_hex);
+    BIND(0x234020,mock_zone_flag);BIND(0x234590,mock_zone_flag);BIND(0x22BFE0,mock_origin);BIND(0x22F190,mock_goal_hex);
 }
 static void recheck_tests() {
     BIND(0x1137FF0,recheck_blackboard);BIND(0xB28BB0,recheck_read);BIND(0xB29250,recheck_write);
@@ -1310,8 +1329,12 @@ int main() {
         check(helm_policy::reach_hexes(0,10,16,30)==16 && helm_policy::reach_hexes(10,0,16,30)==16 && helm_policy::reach_hexes(1,13,16,30)==16 &&
               helm_policy::reach_hexes(2,13,16,30)==24 && helm_policy::reach_hexes(10,13,16,30)==30,
               "local359: the helm reach = 1.3순 (156 ticks) of mobility over the hex cost, 16..30 hexes");
-        check(helm_policy::hold(true,0,99999,3000)==1 && helm_policy::hold(false,1,99999,3000)==2 && helm_policy::hold(false,0,12999,3000)==3 &&
-              helm_policy::hold(false,0,13000,3000)==0,"local355: a 조타 ship sails only with no foe within 10, none of its ships out and 3,000 + 10,000 at home");
+        check(helm_policy::hold(true,0,99999,3000)==1 && helm_policy::hold(false,1,99999,3000)==2 && helm_policy::hold(false,0,8999,3000)==3 &&
+              helm_policy::hold(false,0,9000,3000)==0,"local355: a 조타 ship sails only with no foe within 10, none of its ships out and 3,000 + 6,000 at home");
+        check(helm_policy::crew(3000,20000,3000)==4000 && helm_policy::crew(8000,20000,3000)==9000 && helm_policy::crew(12000,20000,3000)==13000 &&
+              helm_policy::crew(2100,20000,3000)==3100 && helm_policy::crew(700,20000,3000)==3000,"gamecheck1227-20: the ship's own threshold + 1,000");
+        check(helm_policy::crew(3000,3400,3000)==3400 && helm_policy::crew(8000,8500,3000)==8500 && helm_policy::crew(8000,7999,3000)==3000 &&
+              helm_policy::crew(0,20000,3000)==3000 && helm_policy::crew(3000,2999,3000)==0,"gamecheck1227-20: a short room gives a smaller crew, down to 3,000");
         {   // local360 order layer: one mod order family per army and AI turn
             namespace ol = order_layer_policy;
             check(ol::verdict(ol::kNone,ol::kCampaign)==ol::kTake && ol::verdict(ol::kCampaign,ol::kCampaign)==ol::kKeep &&
@@ -1360,7 +1383,7 @@ int main() {
               "local367: a base within 6 hexes and a detour of 3 or less comes before the route list");
         check(cut_victim(true,false,-1) && !cut_victim(false,false,3) && cut_victim(false,true,6) && !cut_victim(false,true,7) && !cut_victim(false,true,-1),
               "local367: a layer member also cuts a hostile computer army within 6 hexes; others player armies only");
-        check(detach_room(5000,0) && !detach_room(4999,0) && detach_room(9000,2) && !detach_room(9000,3),"local367: up to 3 detachments while 4,000 + 1,000 stay");
+        check(detach_room(5000,0) && !detach_room(4999,0) && !detach_room(9000,1) && !detach_room(200000,1),"sortie1228-2: one detachment, while 4,000 + 1,000 stay");
         check(detach_formation(0,false)==2 && detach_formation(1,false)==6 && detach_formation(2,false)==7 && detach_formation(3,false)==5 &&
               detach_formation(0,true)==6 && detach_formation(1,true)==2 && detach_formation(4,false)==0 && kDetachSoldiers==1000,
               "2026-12-07: 봉시·장사·추행·학익, 장사 first on a mountain base");
@@ -1445,7 +1468,7 @@ int main() {
           "synthetic population continuation page executable");
     // Original prologue writes saved RBP into the caller's shadow space.
     // The synthetic tail tests the fourth integer argument and restores RBP.
-    unsigned char build_tail[]={0x41,0x83,0xF9,7,0x0F,0x94,0xC0,0x48,0x8B,0x6C,0x24,0x10,0xC3};
+    unsigned char build_tail[]={0x41,0x83,0xF9,7,0x0F,0x94,0xC0,0x0F,0xB6,0xC0,0x48,0x8B,0x6C,0x24,0x10,0xC3};   // cmp r9d,7; sete al; movzx eax,al (the original fills EAX at both ends, 27AC23 / 27B352); mov rbp,[rsp+10h]; ret
     memcpy(image+0x27AAC5,build_tail,sizeof(build_tail));
     // The exact stolen store saves the third argument in the caller's shadow
     // space; synthetic native tail returns preview+11 and writes the output.

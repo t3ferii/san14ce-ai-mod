@@ -1,5 +1,5 @@
 {
- "schema": 2,
+ "schema": 3,
  "id": "path-fast",
  "title": "path-fast",
  "host": "convenience",
@@ -19,6 +19,7 @@
  ],
  "sources": [
   "src/native_path_fast.inl",
+  "src/form_stat_sites.h",
   "src/path_fast.h",
   "src/path_core.h",
   "src/base_ext_site.h",
@@ -27,7 +28,6 @@
   "src/patch_journal.h",
   "src/native_cost_profile.h",
   "src/service_contracts.h",
-  "src/move_days_core.inl",
   "src/native_adapter.cpp",
   "src/native_core.inl",
   "src/native_patch_core.inl",
@@ -115,7 +115,8 @@
    "owner": "path_fast",
    "len": 7,
    "policy": "refuse_if_changed",
-   "src": "src/native_path_fast.inl"
+   "src": "src/native_path_fast.inl",
+   "rva": "0x184D60"
   },
   {
    "key": "GA_1857B5",
@@ -125,7 +126,107 @@
    "owner": "path_fast",
    "len": 1,
    "policy": "refuse_if_changed",
-   "src": "src/native_path_fast.inl"
+   "src": "src/native_path_fast.inl",
+   "rva": "0x1857B5"
+  },
+  {
+   "key": "GA_2551D3",
+   "kind": "call",
+   "via": "direct",
+   "dll": "SAN14F_perf",
+   "owner": "path_fast",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_path_fast.inl",
+   "rva": "0x2551D3"
+  },
+  {
+   "key": "GA_2551E5",
+   "kind": "call",
+   "via": "direct",
+   "dll": "SAN14F_perf",
+   "owner": "path_fast",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_path_fast.inl",
+   "rva": "0x2551E5"
+  },
+  {
+   "key": "GA_26AB61",
+   "kind": "call",
+   "via": "direct",
+   "dll": "SAN14F_perf",
+   "owner": "path_fast",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_path_fast.inl",
+   "rva": "0x26AB61"
+  },
+  {
+   "key": "GA_2FF05A",
+   "kind": "call",
+   "via": "direct",
+   "dll": "SAN14F_perf",
+   "owner": "path_fast",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_path_fast.inl",
+   "rva": "0x2FF05A"
+  },
+  {
+   "key": "GA_AF70A",
+   "kind": "call",
+   "via": "direct",
+   "dll": "SAN14F_perf",
+   "owner": "path_fast",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_path_fast.inl",
+   "rva": "0xAF70A"
+  },
+  {
+   "key": "GA_AF7D5",
+   "kind": "call",
+   "via": "direct",
+   "dll": "SAN14F_perf",
+   "owner": "path_fast",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_path_fast.inl",
+   "rva": "0xAF7D5"
+  },
+  {
+   "key": "GA_AFA45",
+   "kind": "call",
+   "via": "direct",
+   "dll": "SAN14F_perf",
+   "owner": "path_fast",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_path_fast.inl",
+   "rva": "0xAFA45"
+  },
+  {
+   "key": "GA_AFB11",
+   "kind": "call",
+   "via": "direct",
+   "dll": "SAN14F_perf",
+   "owner": "path_fast",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_path_fast.inl",
+   "rva": "0xAFB11"
+  },
+  {
+   "key": "GA_B6D08",
+   "kind": "call",
+   "via": "direct",
+   "dll": "SAN14F_perf",
+   "owner": "path_fast",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_path_fast.inl",
+   "rva": "0xB6D08"
   }
  ],
  "registry": {
@@ -146,5 +247,6 @@
   "unity": [],
   "flags": []
  },
+ "address_build": "1a4a447d",
  "notes": ""
 }

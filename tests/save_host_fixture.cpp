@@ -58,6 +58,7 @@ template<unsigned I> static void fake_begin() {calls.push_back(std::string("begi
 #define FAKE(I,NAME,EXT) {NAME,EXT,1,"ok_" NAME,"fail_" NAME,&fake_active<I>,&fake_snapshot<I>,&fake_write<I>,&fake_begin<I>,&fake_restore<I>}
 static const SidecarPlugin plugin_a=FAKE(0,"a",L"aaa"),plugin_b=FAKE(1,"b",L"bbb"),plugin_c=FAKE(2,"c",L"ccc");
 static Plugins<4> list;
+static constexpr SidecarPlugin plugin_k={"b",L"bbb",1,"ok_b","fail_b",&fake_active<1>,&fake_snapshot<1>,&fake_write<1>,&fake_begin<1>,&fake_restore<1>,true};   // hands its file on
 static void reset_fakes() {
     for(auto &f:fakes) {f.live.clear();f.restored.clear();f.cache.clear();f.active=true;f.throws=false;f.fail=false;f.snap_throws=false;f.writes=0;f.restores=0;}
     fakes[0].label="a";fakes[0].ext=L"aaa";fakes[1].label="b";fakes[1].ext=L"bbb";fakes[2].label="c";fakes[2].ext=L"ccc";
@@ -288,6 +289,46 @@ int main() {
         check(has_event("sidecar_write:1,2,0") && fakes[1].writes==0,"an unbound package writes nothing (OFF)");
         package_save::ready=nullptr;
         remove_all(same);reset_fakes();
+    }
+    // audit1226-13 (S3): a save written with the switch off keeps the record of the feature. Built-in row and package entry alike.
+    for(const bool package:{false,true}) {
+        static const San14CoreSavePluginV1 entry_k=package_save::entry<&plugin_k>(20);
+        static const void *offered[1]={&entry_k};
+        San14HostApiV1 host={};host.size=sizeof(host);host.version=san14_host_abi;
+        host.svc_get=[](const char *,uint32_t,uint32_t *) -> const void * {return nullptr;};host.svc_generation=[]() -> uint32_t {return 1;};
+        host.ext_list=[](const char *point,uint32_t,const void **out,int max) -> int {if(strcmp(point,SAN14_EXT_CORE_SAVE_PLUGIN) || max<1)return 0;out[0]=offered[0];return 1;};
+        Plugins<4> p;check(p.add(&plugin_c,30) && p.add(&plugin_a,10),"list");
+        if(package)check(core_ext_save::take(&host,p).taken==1 && p.rows[1]->keep && !p.rows[0]->keep,"the entry's keep arrives");
+        else check(p.add(&plugin_k,20),"built-in keep");
+        const std::string tag=package?" (package)":" (built-in)";
+        const Job on{"kept.s14",binding_of(1)},off{"kept.s14",binding_of(3)},later{"kept2.s14",binding_of(2)};
+        for(const Job *j:{&on,&off,&later})remove_all(*j);
+        const auto text=[](const Job &j) {return "OK:12345"+std::string(j.binding.begin(),j.binding.end())+"record";};
+        const auto file=[](const Job &j) {wchar_t f[MAX_PATH];path(module(),j,L"bbb",f,MAX_PATH,false);const auto b=read_file(f);return std::string(b.begin(),b.end());};
+        const auto save=[&](const Job &j,bool active) {fakes[1].active=active;events.clear();snapshot_all(p);save_all(p,module(),j,&record);};
+        reset_fakes();begin_load_all(p);restore_all(p,module(),nullptr,&record);   // a new scenario
+        save(off,false);check(file(off).empty() && !has_event("sidecar_kept"),"nothing yet to hand on"+tag);
+        fakes[1].live=text(on);save(on,true);check(file(on)==text(on),"written while on"+tag);
+        save(off,false);check(file(off)==text(off) && file(on)==text(on) && has_event("sidecar_kept:1,"),"off: the last file goes on with the new save's hash"+tag);
+        {std::vector<Entry> e;check(read_manifest(module(),off,e) && e.size()==3 && e[1].state==kWritten && e[1].len==text(off).size(),"and the manifest knows it"+tag);}
+        save(later,false);check(file(later)==text(later),"off for another save: from the handed-on file"+tag);
+        // the game is started again with the switch off, saves twice, then on again
+        reset_fakes();fakes[1].active=false;begin_load_all(p);restore_all(p,module(),&off,&record);
+        remove_all(later);save(later,false);check(file(later)==text(later),"loaded and saved with the switch off"+tag);
+        events.clear();fakes[1].active=true;begin_load_all(p);restore_all(p,module(),&later,&record);
+        check(fakes[1].restored==text(later) && outcome(1)==kRestored,"on again: the record is back"+tag);
+        // another game: nothing of the one before
+        fakes[1].active=false;begin_load_all(p);restore_all(p,module(),nullptr,&record);remove_all(off);
+        save(off,false);check(file(off).empty() && !has_event("sidecar_kept"),"a new scenario gets nothing of the game before"+tag);
+        // a file without the hash in it goes on unchanged; a file that is gone or too long is not made up
+        reset_fakes();fakes[1].live="OK:plain";save(on,true);save(off,false);check(file(off)=="OK:plain","a format without the hash"+tag);
+        {wchar_t f[MAX_PATH];path(module(),off,L"bbb",f,MAX_PATH,false);DeleteFileW(f);}
+        remove_all(later);save(later,false);check(file(later).empty(),"the file is gone: OFF as before"+tag);
+        save(on,true);{wchar_t f[MAX_PATH];path(module(),on,L"bbb",f,MAX_PATH,false);const std::string big(kKeepMost+1,'x');write_atomic(f,big.data(),big.size());}
+        save(later,false);check(file(later).empty(),"too long: not handed on"+tag);
+        remove_all(later);fakes[0].active=false;save(later,true);{wchar_t f[MAX_PATH];path(module(),later,L"aaa",f,MAX_PATH,false);check(!exists(f),"a plugin without keep: not written while off"+tag);}
+        for(const Job *j:{&on,&off,&later})remove_all(*j);
+        begin_load_all(p);reset_fakes();
     }
     // classification table (pure)
     {

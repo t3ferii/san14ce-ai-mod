@@ -136,8 +136,8 @@ ai_trace의 `mod_module`과 path_fast 호출자 범위도 패키지 DLL을 받�
 
 ### 1.12 허브가 직접 준비·게시하는 기능: core.stage (2026-12-16, s57)
 
-- 능력치 200·콜라보 칸·명승 넘김(stage `modpack`)과 개성 9칸(stage `traits9`)에는 설치 줄이 없다. 설치 허브(`native_split_install.inl`)가 자기 준비 단계와 게시 단계 한가운데서 직접 불렀다. 옮긴 뒤에도 같은 자리에서 부른다: 패키지가 `core.stage`에 항목(`San14CoreStageV1`: prepare, publish)을 등록하고, 허브 쪽 `src/modpack_stage.h`의 네 함수(옛 이름·옛 결과)가 그것을 부른다. 그래서 등록 순서와 로그 줄 순서가 그대로다.
-- Convenience에 남는 것: 스위치, 다른 모드에 양보, 시작 바이트 검사(`modpack_guards_match`, `traits9_guards_match`와 자리 표), `feature_off` 번호, `modpack_installed` 로그. `native_modpack.inl`과 `native_traits9.inl`은 검사 부분만 Convenience에서 컴파일하고, 몸체는 `SPLIT_PACKAGE`와 주소 검사 픽스처(`SPLIT_FIXTURE_MODPACK`)에서만 컴파일한다.
+- 능력치 200·성장(stage `stats200`, 2026-12-28에 `modpack`에서 나눔), 콜라보 칸·명승 넘김(stage `modpack`), 개성 9칸(stage `traits9`)에는 설치 줄이 없다. 설치 허브(`native_split_install.inl`)가 자기 준비 단계와 게시 단계 한가운데서 직접 불렀다. 옮긴 뒤에도 같은 자리에서 부른다: 패키지가 `core.stage`에 항목(`San14CoreStageV1`: prepare, publish)을 등록하고, 허브 쪽 `src/modpack_stage.h`의 네 함수(옛 이름·옛 결과)가 그것을 부른다. 그래서 등록 순서와 로그 줄 순서가 그대로다.
+- Convenience에 남는 것: 스위치, 다른 모드에 양보, 시작 바이트 검사(`stats200_guards_match`, `modpack_guards_match`, `traits9_guards_match`와 자리 표), `feature_off` 번호, `modpack_installed` 로그. `native_modpack.inl`과 `native_traits9.inl`은 검사 부분만 Convenience에서 컴파일하고, 몸체는 `SPLIT_PACKAGE`와 주소 검사 픽스처(`SPLIT_FIXTURE_MODPACK`)에서만 컴파일한다.
 - 나눠 쓰는 칸은 Convenience의 것 하나를 `bridge_cell`로 빌린다(`src/modpack_bridge.h`, `src/person_list_tables.h`): 일기토 9칸 표식 연결(`duel_grid`), 개성 일람 표(`person_list_tables.traits9`, 무장 찾기가 읽음), 명승 보고 여부(`scenery_collect_live`, 군사보고가 씀), 콜라보 해금(`collab.bootstrap`, 개성 툴팁의 첫 틱이 부름). 안 붙은 칸은 조용히 틀리므로 진단판은 게시 때 `modpack_bridge`에 붙은 칸의 비트(63 = 모두)를 적는다.
 - 패키지 DLL이 없거나 `core.runtime`이 맞지 않으면: 능력치 200·성장·명승 넘김·개성 9칸 스위치를 검사 전에 끈다(`modpack_stage::switch_off_missing`). 그 자리는 원작 그대로다. 개성 툴팁은 Convenience의 것이라 남고, 콜라보 기록 칸과 해금만 빠진다. 로그는 `package_row_missing`(hex 1) 한 줄이고 `feature_off`는 쓰지 않는다. `tests/host_consumers_fixture.cpp`가 다섯 호출 자리 모두 고정한다.
 
@@ -146,7 +146,7 @@ ai_trace의 `mod_module`과 path_fast 호출자 범위도 패키지 DLL을 받�
 - army-label은 설치 줄이 없고 공용 구독(`map_tick`, `overlay`)만 있다. 이런 모듈은 `start`에서 `core.map_tick`·`core.overlay` 항목만 등록한다. 항목의 owner(모듈 id의 `-`를 `_`로 바꾼 것)·order·gate_order를 옛 생성 줄과 같게 두면 부르는 순서와 `svc_install` 해시가 그대로다. 설치 줄도 있는 모듈(route-display)은 둘 다 등록한다.
 - 항목은 Convenience의 준비 단계에서 목록에 들어가고 스위치가 꺼져 있어도 불린다(옛 줄과 같다). 설치 함수가 돈 적이 없을 수 있으므로 **모든 콜백은 먼저 `package_core::ensure_bound()`를 부른다.** `map_tick`은 UI 스레드, `overlay`는 Present 스레드라 동시에 처음 불릴 수 있다. `bind`는 빌린 칸을 다 채우고 release fence 뒤에 `image`를 쓰고, `ensure_bound`는 `image`를 보고 acquire fence를 지난다.
 - 다른 기능이 읽던 「이 자리의 CALL이 우리 것인가」는 표를 빌리지 않고 **함수 칸 하나**로 바꾼다. 군사 보고의 시작 검사가 `services::diplomacy_phase_link(phase_call)`로 묻고, 패키지는 설치 때 `FnCell`로 답 함수를 넣는다. 칸이 비었으면(패키지 없음, 스위치 꺼짐) 답은 「아니오」이고 옛 코드의 「게시한 연결 없음」과 같다.
-- 헤더의 `static` 변수는 DLL마다 따로 생긴다. `move_days_core.inl`의 `leg_sink`처럼 **한쪽이 쓰고 다른 쪽이 읽는 변수**는 빌린 칸을 거쳐 쓴다(패키지에서는 `LegSinkCell`). 그냥 두면 오류 없이 조용히 안 된다.
+- 헤더의 `static` 변수는 DLL마다 따로 생긴다. `move_days_core.inl`의 `leg_sink`처럼 **한쪽이 쓰고 다른 쪽이 읽는 변수**는 빌린 칸을 거쳐 쓴다(패키지에서는 `LegSinkCell`; `leg_sink` 자체는 2026-12-22 report1222-3에서 없앰, 예시로만 남김). 그냥 두면 오류 없이 조용히 안 된다.
 - `services::FnCell<F>`는 `package_core.h`에 있다(s60a에 `modpack_bridge.h`에서 옮김).
 - 도구: `runtime_table.py`는 설치 줄이 없는 옮긴 모듈을 `core.*` 항목의 owner로 인정한다. 패키지 DLL은 `gdi32.lib`도 링크한다.
 - 켜짐 스위치를 겸하는 공용 구동(예: `damage-preview`의 프레임 일이 army-label·route-display 스위치도 본다)은 `development/switch_links.json`에 `flag` 줄로 적는다.
@@ -224,8 +224,9 @@ ai_trace의 `mod_module`과 path_fast 호출자 범위도 패키지 DLL을 받�
 | `SAN14_CombatAI.dll` | ai, sortie, combat-rebuild, field-activity, small-army-campaign, campaign-revision, ambush-combat | 그대로 | 고정 |
 | `SAN14_CCZ.dll` | ccz-sprites | 그대로 | 고정 |
 | `SAN14_ScenarioEditor.dll` | scenario-editor | 1단계에 연결만 바꿈 | 고정 |
+| `SAN14F_adjacency.dll` | adjacency-ramp | 새 기능(2026-12-26) | 인접 지역 효과를 지역마다 천천히 채움. 숙련 설정 훅과는 칸 `adjacency_ramp.score` 하나로 잇는다 |
 | `SAN14F_caravan_stay.dll` | caravan-stay | 2단계 시범, 옮김(s51b) | 말단. 설치 줄은 Convenience 표에 남고 `core.module`로 부른다(1.6절) |
-| `SAN14F_encircle.dll` | encircle-helper | 새로 만듦(2026-12-18, encircle1218) | 포위점령 도우미. 자기 훅 없음: 지도 틱(`core.map_tick`), 덧그림·입력(`core.overlay`), 입력 막기(`package_ui_links.h`)만 쓴다. 포위 계산은 상태 없는 공용 헤더 `src/encircle_core.h`라서 다른 DLL은 이 DLL을 부르지 않고 헤더를 포함한다 |
+| `SAN14F_encircle.dll` | encircle-helper | 새로 만듦(2026-12-18, encircle1218) | 포위점령 도우미. 자기 훅 셋(Layout `encircle_button`: 오른쪽 위 버튼 줄의 만들기·없애기, 2026-12-24; `encircle_ground`: 매 프레임 지도 층 정하기 CALL `18D6E9`, 2026-12-26)과 지도 틱(`core.map_tick`), 덧그림·입력(`core.overlay`), 입력 막기(`package_ui_links.h`)만 쓴다. 포위 계산은 상태 없는 공용 헤더 `src/encircle_core.h`라서 다른 DLL은 이 DLL을 부르지 않고 헤더를 포함한다 |
 | `SAN14F_hire.dll` | hire-editor | 새로 만듦(2026-12-17, hire1217) | 고용무장 편집기. 규칙 훅 8자리(원작 호출 자리)는 이 DLL 소유. 시작 화면 줄은 Convenience(`native_ccz_title.inl`)가 만들고, 창은 이름 붙은 칸 `hire.title`(`hire_title_bridge.h`)로 부른다 |
 | `SAN14F_name_lookup.dll` | name-lookup | 2단계 시범, 옮김(s52b) | 말단. 설치 줄은 Convenience 표에 남고 `core.module`로 부른다(1.6절) |
 | `SAN14F_tactics.dll` | tactic-priority, trait-hover, drag_learn, ambush | 5단계, 옮김(s62c, 1.16절) | tactic-priority가 trait-hover(13곳)·drag_learn(6곳)을, ambush가 tactic-priority(4곳)를 부른다. ambush → advisor-briefing은 이름 붙은 칸으로 끊었다. trait-hover → modpack-v16은 s57에 끊었다(1.12절) |
@@ -233,8 +234,9 @@ ai_trace의 `mod_module`과 path_fast 호출자 범위도 패키지 DLL을 받�
 | `SAN14F_personnel.dll` | personnel, injury, corps-domestic, domestic, awards, recruitment | 5단계, 옮김(s62b, 1.15절) | personnel·injury·corps-domestic은 같은 vtable 칸을 나눠 써서 한 덩어리. 나머지는 personnel을 부른다. 도시 틱 훅은 모듈 domestic-tick으로 Convenience에 남음 |
 | `SAN14F_merit.dll` | merit | 5단계, 옮김(s61b, 1.14절) | 화이트리스트 입구(GA_1416690)는 Convenience의 중계 입구. 세이브 호스트는 모듈 save-host로 Convenience에 남음 |
 | `SAN14F_info.dll` | route-display, army-label, damage-preview, diplomacy-intel | 5단계, 옮김(s59a damage-preview, s60a 나머지 셋) | damage-preview·diplomacy-intel·route-display 줄은 `core.module`로, army-label·route-display의 구독은 `core.map_tick`·`core.overlay`로 부른다. diplomacy-intel의 시작 바이트 검사는 Convenience에 남는다(1.13절) |
+| `SAN14F_info.dll` (추가) | group-board | 새로 만듦(2026-12-24, groupmove1224) | 부대 배치판. 훅 7자리(원작 호출 자리)는 이 DLL 소유. 지도 틱은 `core.map_tick`, 창·초상화는 `core.overlay`(순서 47)로 부른다. route-display의 좌표 변환·카메라 읽기와 같은 DLL 안에서 이어진다. 덧그림 칸은 5칸으로 늘렸다 |
 | `SAN14F_perf.dll` | path-fast, path-count, appear-batch, rank-fast | 5단계 첫 묶음, 옮김(s54a rank-fast, s54b appear-batch, s54d path-fast·path-count) | path-fast·path-count는 같은 자리를 나눠 써서 한 덩어리. 모듈을 하나씩 옮기고, 옮긴 줄은 Convenience 표에 남아 `core.module`로 부른다(1.7절) |
-| `SAN14F_modpack.dll` | modpack-v16, traits9-captive | 5단계, 옮김(s57) | 2026-12-04 ModPack DLL 퇴역 뒤 Convenience 안에 있던 것. 준비·게시는 허브가 `core.stage`로 부르고 traits9_screens 줄만 `core.module`로 부른다(1.12절) |
+| `SAN14F_modpack.dll` | modpack-v16 (능력치 200과 개성 9칸은 2026-12-28에 `SAN14_ScenarioEditor.dll`로 옮김) | 5단계, 옮김(s57) | 2026-12-04 ModPack DLL 퇴역 뒤 Convenience 안에 있던 것. 준비·게시는 허브가 `core.stage`로 부르고 traits9_screens 줄만 `core.module`로 부른다(1.12절) |
 | `SAN14F_quick.dll` | auto-commands, speed-buttons, multiplay | 5단계, 옮김(s56b speed-buttons, s56d auto-commands·multiplay) | multiplay는 따로 만들려던 `SAN14F_multiplay.dll`을 이 묶음에 합친 것이다: 위임 훅이 2P 단추를 만들고 2P가 위임의 글자 함수를 불러서, 두 DLL로 나누면 연결만 늘고 얻는 것이 없다. speed-buttons의 화이트리스트 칸(GA_1476FE0)에는 Convenience의 중계 입구가 들어간다(1.9절). fast-menu는 Convenience에 남긴다: 훅 `busy`가 공용 `map_tick` 구동부이고(1.2절) 기능 부분은 그 안의 한 줄뿐이다(s56 결정) |
 | `SAN14F_duel.dll` | duel-relay | 추가 작업, 옮김(s64, 1.18절) | 릴레이 일기토. 설치기에서 따로 켜고 끄는 기능이라 자기 DLL로 둔다. 설치 줄은 `core.module`, 합 숫자·투지 바·명령 창 그림은 `core.overlay`로 부른다 |
 | `SAN14F_diag.dll` | progress-log(묶음 모듈: 구성 모듈 단위로 옮김) | 5단계 | 만들지 않음(2026-12-15): 옮길 설치 줄과 훅이 없음 |

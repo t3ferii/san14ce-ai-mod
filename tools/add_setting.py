@@ -35,6 +35,7 @@ GENERATORS = [
     ["tools/gen_module_table.py", "--apply"],
     ["tools/gen_installer_catalog.py", "--check"],
     ["tools/feature_deps.py", "--check"],
+    ["tools/check_switch_rules.py"],   # fails until the new key is live (LIVE_KEYS + kLive) and its dependencies are declared
 ]
 KEY_RX = re.compile(r"^[a-z][a-z0-9_]*$")
 

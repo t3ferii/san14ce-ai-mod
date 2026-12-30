@@ -1,5 +1,5 @@
 {
- "schema": 2,
+ "schema": 3,
  "id": "recruitment",
  "title": "recruitment",
  "host": "convenience",
@@ -78,7 +78,8 @@
    "owner": "recruit_ai",
    "len": 8,
    "policy": "refuse_if_changed",
-   "src": "src/native_recruit_links.inl"
+   "src": "src/native_recruit_links.inl",
+   "rva": "0x13493D8"
   },
   {
    "key": "GA_134FE18",
@@ -88,7 +89,8 @@
    "owner": "recruit_ai",
    "len": 8,
    "policy": "refuse_if_changed",
-   "src": "src/native_recruit_links.inl"
+   "src": "src/native_recruit_links.inl",
+   "rva": "0x134FE18"
   },
   {
    "key": "GA_13AF798",
@@ -98,7 +100,8 @@
    "owner": "recruit_ui",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13AF798"
   },
   {
    "key": "GA_13AF800",
@@ -108,7 +111,8 @@
    "owner": "recruit_ui",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13AF800"
   },
   {
    "key": "GA_1443E78",
@@ -118,7 +122,8 @@
    "owner": "recruit_ui",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x1443E78"
   },
   {
    "key": "GA_1444070",
@@ -128,7 +133,8 @@
    "owner": "recruit_ui",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x1444070"
   },
   {
    "key": "GA_2B5601",
@@ -138,7 +144,8 @@
    "owner": "recruit_alert",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_recruit_links.inl"
+   "src": "src/native_recruit_links.inl",
+   "rva": "0x2B5601"
   },
   {
    "key": "GA_2E12DB",
@@ -148,7 +155,8 @@
    "owner": "recruit_alert",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_recruit_links.inl"
+   "src": "src/native_recruit_links.inl",
+   "rva": "0x2E12DB"
   },
   {
    "key": "GA_2E1534",
@@ -158,7 +166,8 @@
    "owner": "recruit_alert",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_recruit_links.inl"
+   "src": "src/native_recruit_links.inl",
+   "rva": "0x2E1534"
   }
  ],
  "registry": {
@@ -167,5 +176,6 @@
   "unity": [],
   "flags": []
  },
+ "address_build": "1a4a447d",
  "notes": ""
 }

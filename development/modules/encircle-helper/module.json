@@ -1,5 +1,5 @@
 {
- "schema": 2,
+ "schema": 3,
  "id": "encircle-helper",
  "title": "encircle-helper",
  "host": "convenience",
@@ -12,6 +12,7 @@
  "owns": [
   "src/encircle_core.h",
   "src/encircle_outline.h",
+  "src/encircle_ground.h",
   "src/encircle_panel.h",
   "src/encircle_art.h",
   "src/encircle.hlsl",
@@ -20,26 +21,32 @@
   "src/package_encircle.cpp",
   "tests/encircle_core_fixture.cpp",
   "tests/encircle_outline_fixture.cpp",
+  "tests/encircle_ground_fixture.cpp",
   "tests/encircle_panel_fixture.cpp",
   "tools/build_encircle_core_fixture.ps1",
   "tools/build_encircle_outline_fixture.ps1",
+  "tools/build_encircle_ground_fixture.ps1",
+  "tools/encircle_ground_emu.py",
   "tools/build_encircle_panel_fixture.ps1",
   "tools/gen_encircle_art.py",
-  "tools/encircle_art/card.webp",
-  "tools/encircle_art/icon.webp"
+  "tools/encircle_art/card.webp"
  ],
  "sources": [
   "src/encircle_core.h",
   "src/encircle_outline.h",
+  "src/encircle_ground.h",
   "src/encircle_panel.h",
   "src/encircle_art.h",
   "src/native_encircle.inl",
   "src/build_retry.h",
   "src/fail_note.h",
+  "src/start_state.h",
   "src/package_encircle.cpp",
   "src/route_display_vs.h",
   "src/encircle_ps.h",
   "src/package_core.h",
+  "src/native_layout_client.inl",
+  "src/layout_api.h",
   "src/package_ui_links.h",
   "src/service_contracts.h",
   "src/native_core.inl",
@@ -49,7 +56,10 @@
   "encircle",
   "split-module"
  ],
- "hook_owners": [],
+ "hook_owners": [
+  "encircle_button",
+  "encircle_ground"
+ ],
  "checks": [
   "encircle",
   "split-module"
@@ -71,17 +81,51 @@
  "ui": [],
  "provides": [],
  "uses": [],
- "hooks": [],
+ "hooks": [
+  {
+   "key": "GA_1476A08",
+   "kind": "vt",
+   "via": "layout",
+   "dll": "layout",
+   "owner": "encircle_button",
+   "len": 8,
+   "policy": "chain",
+   "src": "src/layout_registry.h",
+   "rva": "0x1476A08"
+  },
+  {
+   "key": "GA_1476B90",
+   "kind": "vt",
+   "via": "layout",
+   "dll": "layout",
+   "owner": "encircle_button",
+   "len": 8,
+   "policy": "chain",
+   "src": "src/layout_registry.h",
+   "rva": "0x1476B90"
+  },
+  {
+   "key": "GA_18D6E9",
+   "kind": "call",
+   "via": "layout",
+   "dll": "layout",
+   "owner": "encircle_ground",
+   "len": 5,
+   "policy": "chain",
+   "src": "src/layout_registry.h",
+   "rva": "0x18D6E9"
+  }
+ ],
  "registry": {
   "rows": [
    {
     "name": "encircle",
     "module": "encircle-helper",
     "cond": "defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)",
-    "off_id": 0,
+    "off_id": 136,
     "wanted": "mod_features.encircle_helper",
-    "install": "(package_rows::install(\"encircle\"),unified_overlay::install(),true)",
-    "refused": "",
+    "install": "package_rows::install(\"encircle\") && (unified_overlay::install(),true)",
+    "refused": "split_feature_off(mod_features.encircle_helper,136,5)",
     "after": [],
     "seq": 169
    }
@@ -90,5 +134,6 @@
   "unity": [],
   "flags": []
  },
+ "address_build": "1a4a447d",
  "notes": ""
 }

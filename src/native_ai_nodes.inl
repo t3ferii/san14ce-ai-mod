@@ -1,5 +1,6 @@
 #pragma once
 #include "base_roster.h"
+#include "host_links.h"   // traits.extra (traits1227)
 #include "hire_settings.h"   // 고용무장 편집기 trait pool (trade_hire)
 // Combat AI: behaviour-tree node wrappers (apply_priority, bt_condition, cut/city/retreat nodes), moved verbatim out of native_adapter.cpp (W6-D).
 // army_watch (user 2026-11-10 "장료·전풍이 남피↔북평 왕복", diagnostic build only): armies whose commander is listed in
@@ -304,7 +305,15 @@ static void gate_intercept_tick(unsigned own) { COST_SCOPE("ai_nodes:gate_interc
 // out from the castle to paint that port region back, however far it is (local149, user 2026-11-14 "성 주변 몇칸 적군부대
 // 몇칸 이러면 안돼 ... 소속된 항구의 점령률을 체크하고 있다가 떨어지면 거리 상관없이 출진해서 색칠"), unless one is out for it.
 // local169: 강릉 (35) added (user 2026-11-15 "시상이나 강하 강릉에 있는 장수들도").
-static constexpr unsigned kHelmCities[7]={13,25,28,32,35,36,37};   // local184: 여강 13 (17 was 여남)
+// audit1226-24: which castles is river::now()'s answer (native_river_castles.inl): the seven on the original map, a rule or the scenario's own list on
+// another one. helm_mine = those of the force whose turn it is, by number; helped = the one the others sail for (시상 on the original map).
+static struct HelmMine {uint8_t id[river_castles::Bases];unsigned n,helped;} helm_mine;
+static void helm_take_mine(unsigned own) {
+    const river_castles::Chosen &all=river::now();
+    helm_mine.n=river_castles::of_force(all,[&](unsigned id){Obj city=campaign_goal(id);return city && intercept_base_owner(city)==own;},helm_mine.id);
+    helm_mine.helped=river_castles::helped_of(all,helm_mine.id,helm_mine.n);
+    std::sort(helm_mine.id,helm_mine.id+helm_mine.n);
+}
 static constexpr unsigned kHelmSoldiers=3000;
 static bool helm_unit_out(unsigned own,unsigned area) {
     for(unsigned i=1;i<=500;++i) {
@@ -333,7 +342,7 @@ static unsigned helm_ships_out(unsigned own,Obj city) {
     }
     return n;
 }
-// 0 = the castle may sail a ship; 1 a hostile army within 10 hexes, 2 one of its ships is out, 3 fewer than 3,000 + 10,000 soldiers.
+// 0 = the castle may sail a ship; 1 a hostile army within 10 hexes, 2 one of its ships is out, 3 fewer than 3,000 + 6,000 soldiers.
 static unsigned helm_hold(unsigned own,Obj city,unsigned castle) {
     unsigned foes[1];
     const bool foe_near=castle<48400 && intercept_attackers(own,castle,helm_policy::kFoeRange,foes,1)!=0;
@@ -361,11 +370,11 @@ static void helm_recall(unsigned own,unsigned id,Obj city,unsigned castle) { COS
 // (local185: for 시상 only, below). from = the castle that sailed; why = the last reason.
 // local185 (user "조타 지원은 시상만 지원을 받을수 있게하자 ... 건업에서 시상 지원하는거지 시상에서 건업은 안가고"): only 시상 (28)
 // receives this support; any other castle's why 2 stays a failure, so 시상 never sails for another castle.
-static constexpr unsigned kHelmSupported=28;
 static Obj helm_neighbour(unsigned own,unsigned skip,unsigned goal,unsigned &why,unsigned &from) {
-    if(skip!=kHelmSupported)return nullptr;
-    std::pair<int,unsigned> cand[7];unsigned n=0;
-    for(unsigned id:kHelmCities) {
+    if(skip!=helm_mine.helped)return nullptr;
+    std::pair<int,unsigned> cand[river_castles::Bases];unsigned n=0;
+    for(unsigned k=0;k<helm_mine.n;++k) {
+        const unsigned id=helm_mine.id[k];
         if(id==skip)continue;
         Obj city=campaign_goal(id);if(!city || intercept_base_owner(city)!=own || dword(city,0x3C)<kRetakeGarrison)continue;
         const unsigned castle=fn<unsigned(__fastcall *)(Obj)>(GA(GA_22F190))(city);if(castle>=48400)continue;
@@ -424,7 +433,9 @@ static void helm_intercept_tick(unsigned own) { COST_SCOPE("ai_nodes:helm_interc
         if(on)log_event("helm_on_river",on|(own<<16),first,at);
     }
 #endif
-    for(unsigned id:kHelmCities) {
+    helm_take_mine(own);
+    for(unsigned k=0;k<helm_mine.n;++k) {
+        const unsigned id=helm_mine.id[k];
         Obj city=campaign_goal(id);if(!city || intercept_base_owner(city)!=own)continue;
         const unsigned castle=fn<unsigned(__fastcall *)(Obj)>(GA(GA_22F190))(city);if(castle>=48400)continue;
         helm_recall(own,id,city,castle);   // local355: before the garrison check, so an emptied castle still calls its ships
@@ -566,7 +577,7 @@ static void companion_tick(unsigned own) { COST_SCOPE("ai_nodes:companion_tick")
 }
 // local367 [combat] siege_detachments (military_layer_policy kDetach*; user 「공성군세는 지금처럼 가고 추가로」): the military layer asks
 // once per new siege group (military_layer::run, new Mission: the representative's castle and the target castle); the force's daily
-// tick below sends up to kDetachUnits retake-style workers of kDetachSoldiers from that castle, each to a different open base next to
+// tick below sends up to kDetachUnits retake-style workers of kDetachSoldiers from that castle (one since sortie1228-2), to an open base next to
 // the target (detach_bases), while the castle keeps kDetachKeep + kDetachSoldiers. One try per request, kDetachDays at most after it.
 // Logs: army = force | source << 8 | target << 16; detach_departed value = army | unit << 16, hex = base; detach_failed value =
 // campaign_paid_single reason << 16, hex = base; detach_skipped value = 1 queue full, 2 castle gone, 3 castle not ours, 4 target not
@@ -709,6 +720,9 @@ static void retake_adjacent_tick(Obj context) { COST_SCOPE("ai_nodes:retake_adja
             // 2026-12-07: under a front alert (15,000+ on the enemy's front) the unit goes anyway
             if(!lost && !front && retake_hostile_near(own,base,2)) {log_event("retake_left_to_interception",id,0,base);continue;}
             if(retake_unit_heading(own,base)) {log_event("retake_already_sent",id,0,base);continue;}
+            // gamecheck1227-9: a base still ours goes on getting its unit before it falls (local86, the front alert of 2026-12-07); only one whose unit came home
+            // with nothing done rests: the threat stayed, so the next unit went out and came home the same way, turn after turn
+            if(!lost) {const int since=retake_rest::since(own,base);if(retake_policy::guard_rests(since,false) && retake_policy::guard_rests(since,retake_region_broken(own,base))) {log_event("retake_no_work",id,static_cast<unsigned>(since),base);continue;}}
             // local92 (user 2026-11-12 "성에 남은 병력 6000명 미만이면 출진 X"): no unit leaves a castle holding fewer than 6,000.
             if(dword(city,0x3C)<kRetakeGarrison || campaign::available(dword(city,0x3C))<1000) {log_event("retake_no_spare",id,dword(city,0x3C),base);break;}
             // local85: no way that stays clear of hostile armies = not sent (asked again next turn).
@@ -754,7 +768,7 @@ static constexpr unsigned kFrontTraits[4]={96,23,154,117};
 struct TradeCommand {Obj vtable;unsigned *handle;unsigned tribe,pad0;unsigned long long zero;unsigned gold,food,soldiers,pad1;};
 static_assert(sizeof(TradeCommand)==0x30,"trade command layout (54CE0 locals)");
 static bool has_trait(Obj p,unsigned t) {
-    for(unsigned s=0;s<9;++s)if(fn<unsigned(__fastcall *)(Obj,unsigned)>(GA(GA_232030))(p,s)==t)return true;
+    for(unsigned s=0;s<9;++s)if(host_links::trait_base(fn<unsigned(__fastcall *)(Obj,unsigned)>(GA(GA_232030))(p,s))==t)return true;
     return false;
 }
 static int stat(Obj p,unsigned i) {return fn<int(__fastcall *)(Obj,unsigned,unsigned)>(GA(GA_231770))(p,i,0xFFF);}

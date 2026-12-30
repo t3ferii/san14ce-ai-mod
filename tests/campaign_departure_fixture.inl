@@ -69,6 +69,82 @@ static void helm_way_tests() {
     free(ship);
     for(unsigned h:placed) {Obj t=table(0xE270,h,48399);slot(0xE270,h,nullptr);free(t);}
 }
+// gamecheck1227-9 (user 2026-12-27 「지역수복이 이상한곳에서 자꾸 나왔다가 들어갔다가 하네」)
+static void retake_errand_tests() {
+    namespace rp=retake_policy;
+    check(rp::order_stands(100,100,1,9,7000,6800,7000,0),"retake: today's move to the unit's base stands");
+    check(rp::order_stands(100,100,1,9,7300,6800,7000,7300),"retake: today's move stands when its chain ends beyond the base");
+    check(!rp::order_stands(110,100,1,9,7300,6800,7000,7300) && !rp::order_stands(100,100,1,9,7400,6800,7000,7300) &&
+          !rp::order_stands(100,100,1,9,7300,48400,7000,7300) && !rp::order_stands(100,100,3,9,7300,6800,7000,7300) && !rp::order_stands(100,100,1,9,0,6800,7000,0),
+          "retake: not one of another day, to another place, without a first hex, or of another kind");
+    check(rp::guard_rests(0,false) && rp::guard_rests(29,false) && !rp::guard_rests(30,false) && !rp::guard_rests(-1,false) && !rp::guard_rests(5000,false),"retake: a base rests thirty days after an empty trip");
+    check(rp::guard_rests(9,true) && !rp::guard_rests(10,true),"retake: ten when the enemy walks through its region");
+    std::vector<unsigned> placed;std::vector<std::pair<unsigned,Obj>> areas;
+    const unsigned base=60*220+60,other=60*220+80;
+    for(unsigned y=44;y<=76;++y)for(unsigned x=44;x<=96;++x) {
+        const unsigned h=y*220+x;if(valid(table(0xE270,h,48399)))continue;
+        Obj t=object(h);slot(0xE270,h,t);placed.push_back(h);t[0x10]=1;t[0x14]=2;put16(t,0x12,x<72?401:402);
+    }
+    for(const auto &one:{std::pair<unsigned,unsigned>{401,base},{402,other}}) {
+        areas.push_back({one.first,table(0x6CAF0,one.first,500)});Obj r=object(one.first);put16(r,0x3A,static_cast<unsigned short>(one.second));slot(0x6CAF0,one.first,r);
+    }
+    auto owner=[&](unsigned x,unsigned y,unsigned char f) {table(0xE270,y*220+x,48399)[0x14]=f;};
+    check(!retake_region_broken(2,base),"retake: nothing but our own tiles in the region");
+    owner(66,60,5);check(retake_region_broken(2,base),"retake: one hostile tile of the region ends the rest early");
+    Obj foe=object(480);army_ids[foe]=480;foe[0x150]=5;put16(foe,0x12,1);put16(foe,0x2A,static_cast<unsigned short>(60*220+67));Obj was=table(0x7E838,480,500);slot(0x7E838,480,foe);
+    check(!retake_region_broken(2,base),"retake: a tile beside a hostile army does not");
+    slot(0x7E838,480,valid(was)?was:nullptr);
+    owner(66,60,2);owner(74,60,5);check(!retake_region_broken(2,base),"retake: nor a hostile tile of another region");
+    owner(74,60,2);owner(60,76,5);check(!retake_region_broken(2,base),"retake: nor one farther than a tour goes");owner(60,76,2);
+    check(retake_rest::since(2,base)>=1000,"retake: a base no unit came home from does not rest");
+    retake_rest::note(2,base);check(retake_rest::since(2,base)==0 && retake_rest::since(3,base)>=1000 && retake_rest::since(2,other)>=1000,"retake: an empty trip is kept by force and region");
+    // gamecheck1227-10: a 조타 ship's goal as asked from a castle farther away than one sweep
+    {
+        const unsigned castle=60*220+46,near_foe=60*220+66,clear=66*220+70;
+        areas.push_back({403,table(0x6CAF0,403,500)});Obj r=object(403);put16(r,0x3A,static_cast<unsigned short>(60*220+72));slot(0x6CAF0,403,r);
+        for(unsigned y=44;y<=76;++y)for(unsigned x=64;x<=80;++x) {Obj t=table(0xE270,y*220+x,48399);put16(t,0x12,403);t[0x10]=14;t[0x14]=2;}
+        owner(66,60,5);owner(70,66,5);
+        check(helm_pick(2,403,castle,nullptr)==near_foe,"helm: from afar the nearest hostile hex is the goal");
+        put16(foe,0x2A,static_cast<unsigned short>(61*220+66));slot(0x7E838,480,foe);
+        check(helm_pick(2,403,castle,nullptr)==clear,"helm: not when a hostile army stands beside it, where no way ends");
+        const unsigned tried[1]={clear};const unsigned again=helm_pick(2,403,castle,nullptr,nullptr,nullptr,kHelmSweep,tried,1);
+        check(again!=clear && again!=near_foe,"helm: another try leaves the goal that failed out");
+        slot(0x7E838,480,valid(was)?was:nullptr);
+    }
+    // the first day: an order whose chain ends beyond the base is left as it is, and the unit is not sent home
+    Obj unit=object(481);army_ids[unit]=481;unit[0x150]=2;unit[0x37]=1;unit[0x38]=9;put16(unit,0x3A,static_cast<unsigned short>(base+5));put16(unit,0x48,static_cast<unsigned short>(base-3));put16(unit,0x2A,static_cast<unsigned short>(base-4));
+    Progress mine{};mine.retake=true;mine.region_target=mine.retake_base=static_cast<unsigned short>(base);mine.retake_goal=static_cast<unsigned short>(base+5);mine.retake_day=game_day();
+    std::vector<unsigned char> before(unit,unit+0x60);
+    check(retake_step(unit,mine) && !mine.returning && !memcmp(before.data(),unit,0x60),"retake: the unit that left today with a chain keeps its order");
+    const Progress fresh{};check(!fresh.retake_goal && !fresh.retake_worked,"retake: a new record has neither");
+    army_ids.erase(unit);army_ids.erase(foe);free(unit);free(foe);
+    for(auto &one:areas) {Obj r=table(0x6CAF0,one.first,500);slot(0x6CAF0,one.first,valid(one.second)?one.second:nullptr);free(r);}
+    for(unsigned h:placed) {Obj t=table(0xE270,h,48399);slot(0xE270,h,nullptr);free(t);}
+}
+// gamecheck1227-19·20: the crew of a 조타 ship comes from the ship's own threshold (cmd[4], here 11), not from the land formation's
+static unsigned helm_mock_ship=30,helm_mock_land=60,helm_mock_wide_asked;static int helm_mock_cut;
+static unsigned char __fastcall helm_mock_band(Obj f,int wide) {if(wide)++helm_mock_wide_asked;return static_cast<unsigned char>(word(f,0x10)==11?helm_mock_ship:helm_mock_land);}
+static int __fastcall helm_mock_trait(Obj,unsigned effect) {return effect==0xE?helm_mock_cut:0;}
+template<class Reset> static void helm_crew_tests(Obj officer,const Reset &reset) {
+    BIND(0x2B3860,helm_mock_band);BIND(0x2B5120,helm_mock_trait);
+    const unsigned short trait=word(officer,0x118);const unsigned forms=dword(officer,0x12C),lead=dword(officer,0x1D0);
+    put16(officer,0x118,kHelmTrait);*reinterpret_cast<unsigned *>(officer+0x12C)=(1u<<1)|(1u<<5);*reinterpret_cast<unsigned *>(officer+0x1D0)=20000;
+    unsigned why=0;
+    auto sail=[&](unsigned stock,unsigned ship,int cut) {
+        reset();*reinterpret_cast<unsigned *>(sortie_city+0x3C)=stock;helm_mock_ship=ship;helm_mock_cut=cut;why=0;
+        Obj a=campaign_paid_single(sortie_city,sortie_city,22054,kHelmSoldiers,true,false,0,true,true,&why);
+        return valid(a)?static_cast<unsigned>(word(a,0x16)):0u;
+    };
+    check(sail(13526,30,0)==4000 && dword(sortie_city,0x3C)==9526 && sortie_last_command[3]==5,"helm crew: 누선 takes its 3,000 and 1,000 more, 학익 on land");
+    check(sail(30000,80,0)==9000 && dword(sortie_city,0x3C)==21000,"helm crew: 몽충 takes its 8,000 and 1,000 more");
+    check(sail(13526,80,0)==3000 && dword(sortie_city,0x3C)==10526,"helm crew: 몽충 leaves with 3,000 when 8,000 cannot be spared");
+    check(sail(9000,30,0)==3000 && dword(sortie_city,0x3C)==6000,"helm crew: six thousand always stay");
+    check(sail(8999,30,0)==0 && why==1 && !sortie_issued,"helm crew: no ship under nine thousand");
+    check(sail(30000,80,30)==6600,"helm crew: 영명 lowers the ship's threshold by thirty percent");
+    check(!helm_mock_wide_asked,"helm crew: the widest band is not asked for");
+    *reinterpret_cast<unsigned *>(officer+0x1D0)=2000;check(sail(30000,30,0)==0 && why==6,"helm crew: an officer who leads fewer than 3,000 stays");
+    *reinterpret_cast<unsigned *>(officer+0x1D0)=lead;*reinterpret_cast<unsigned *>(officer+0x12C)=forms;put16(officer,0x118,trait);reset();
+}
 static void campaign_departure_tests() {
     check(!campaign::siege_departure(19999,0),"under twenty thousand available does not create a siege cohort");
     check(campaign::siege_departure(20000,25000),"twenty thousand can depart against exactly twenty-five thousand");
@@ -148,6 +224,8 @@ static void campaign_departure_tests() {
     }
     campaign_priority_tests(actor,home_area,neighbor,target_area);
     helm_way_tests();
+    retake_errand_tests();
+    helm_crew_tests(first,reset);
     auto saved_force=campaign_departure_force[2],saved_city=campaign_departure_city[2];
     campaign_departure_force[2]={};campaign_departure_city[2]={};first[0xA9]=0;
     *reinterpret_cast<unsigned *>(sortie_city+0x3C)=28000;*reinterpret_cast<unsigned *>(goal+0x3C)=9999;

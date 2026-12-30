@@ -15,7 +15,7 @@
   | `SAN14_Convenience.dll` | 공용 백엔드(지형 엔진, save_host, 오버레이·UI 대화상자, 내정 틱), 숙련 설정 화면과 계수, 설치 줄 표(패키지 기능의 설치 순서도 여기서 정함). 훅 가드·게시 조정. **새 기능의 기본 자리가 아니다** |
   | `SAN14_CCZ.dll` | 조조전 탭 기능(사용자 2026-11-01). 편의 DLL이 불러오고 훅 게시는 편의 DLL 소유 |
   | `SAN14_ScenarioEditor.dll` | 게임 안 시나리오·지도 편집기(사용자 2026-12-02 예외, `docs/SCENARIO_EDITOR.md`). AI 모드와 독립. 로더가 Host 다음에 직접 불러오고 자기 훅을 Layout `hook_call`로 직접 건다. Convenience와는 Host 서비스 창구로만 연결한다. 지도 편집 미리보기의 칸 지형·영역 직접 쓰기는 사용자 결정(2026-12-02 B)으로 이 DLL에만 허용 |
-  | `SAN14F_<id>.dll` | 기능 패키지 11개(2026-12-16). 패키지 하나 = DLL 하나 = `src/package_<id>.cpp` 하나 = `development/package_boundary.json`의 항목 하나. 만드는 법은 `docs/NEW_FEATURE_GUIDE.md`, 경계와 근거는 `docs/PACKAGE_RULES.md` |
+  | `SAN14F_<id>.dll` | 기능 패키지 14개(2026-12-28에 셈. 목록의 원본은 `development/package_boundary.json`). 패키지 하나 = DLL 하나 = `src/package_<id>.cpp` 하나 = `development/package_boundary.json`의 항목 하나. 만드는 법은 `docs/NEW_FEATURE_GUIDE.md`, 경계와 근거는 `docs/PACKAGE_RULES.md` |
   | `AI모드_설치관리자.exe` | 설정·설치·업데이트, `load_list.ini` 생성 |
   (퇴역 2026-12-04: `SAN14_ModPack.dll`·`SAN14_Multiplay.dll`. 옛 설명은 이 문서의 git 기록에 있다.)
 
@@ -50,6 +50,8 @@
 - 캐시(2026-11-16): 입력이 바뀌지 않고 이미 통과한 검사 경로·컴파일·로더 검사는 `[cached]`로 건너뛴다(입력 = 지난 실행이 읽은 파일 전체의 내용). `-NoCache`는 전부 다시 돌린다. 검사 경로의 키는 `build/` 아래 파일과 매크로 include를 보지 않으므로, 공개 배포 직전에는 `check_feature.ps1 -Feature dll-split -NoCache`와 `build_split.ps1 -Both -NoCache`로 돌린다. 리팩토링 동등성은 `docs/REFACTOR_EQUIVALENCE.md`의 기능 지문으로 증명한다.
 - 설치기 빌드 캐시(2026-12-08): `build_installer.ps1`도 입력(설치기·`src/`·`distribution/`·`tests/*.py|ps1`·installer_map·CREDITS 등) 해시가 지난 통과와 같고 exe가 그대로이면 `[cached]`로 건너뛴다. 공개 배포 직전에는 `-NoCache`.
 - 설치 시간 줄이기(2026-12-08, 설치 한 번 30분 초과 사고): ① 개발 중에는 바꾼 모듈만 `check_feature.ps1 -Feature <모듈>`. 공용 헤더(`module_flags.h`, `native_core.inl`)를 바꿔 `-Changed`가 모듈 수십 개로 퍼지면 `-Changed`를 쓰지 않는다(설치 전 `-CheckOnly`의 dll-split이 같은 범위를 돈다). ② 설치 직전 `local_install.ps1 -CheckOnly` 한 번, 곧바로 설치. `-Gui`는 `installer_map.json`·설치기를 바꾼 때만. ③ 빌드·설치는 PC 전체에서 한 번에 하나. 다른 세션이 설치 중이면 끝날 때까지 기다린다.
+- 스위치 규칙 관문(사용자 2026-12-22): `build_split.ps1`은 `tools/check_switch_rules.py`를 먼저 돌리고, 어기면 DLL을 만들지 않는다. 도구 안의 옛 항목 목록(`LEGACY` 등)을 늘려 통과시키지 않는다. 고치는 순서는 [NEW_FEATURE_GUIDE](NEW_FEATURE_GUIDE.md) 0-1절.
+- 훅 답 폭 관문(사용자 2026-12-25): `build_split.ps1`은 `tools/check_hook_returns.py`도 먼저 돌린다. 원작이 부르는 함수가 `bool`·`char`·`short`로 답하면 DLL을 만들지 않는다. 고치는 법: 답을 `int`(0/1)로 바꾼다([MOD_DEV_LESSONS](MOD_DEV_LESSONS.md) G19-1).
 - 새 동작에는 모의 검사를 추가한다. 검사가 실패하면 검사를 고치거나 모드를 고친다. "원래 실패하던 것"으로 넘기지 않는다.
 - 모의 검사 통과는 실게임 확인이 아니다. 보고할 때 구분한다.
 
@@ -61,7 +63,7 @@
   - 설치 기록이 `installed:false`(Steam 갱신 등으로 모드 DLL이 없음)이면 고정 DLL 7개와 기능 패키지를 모두 지정한다(이름은 `install_local.py`의 `NAMES`). 우리가 설치하지 않은 파일(version.dll 등)은 건드리지 않는다.
   - 편집기·편의 DLL 사이 서비스 연결을 바꾼 설치는 host도 함께 지정한다(옛 export 대체 경로는 s70에서 없앴으니 양쪽 DLL을 같은 빌드로 설치한다).
   - 화면 자료(`traits9_layout.bin/.json`)를 바꿀 때만 `--layout`(기존 기록을 모두 포함한 새 묶음)과 `ScreenLayout.rdb` 색인 변경을 허용한다.
-  - 일기토 동작 묶기(`duel_motion.bin/.json`, `tools/motion/duelbind.py`)는 `--motion`과 `0002\KIDSSystemResource.rdb`·`0002\RRPreview.rdb` 색인 항목(교체·추가)·새 뱅크 `bin30` 변경을 허용한다(사용자 2026-12-17 「고쳐봐 모드 해제할때 정상으로 되돌아가기만하면 되지뭐」). 원작 뱅크 파일은 고치지 않고, 해제하면 색인이 원본 바이트로 돌아간다.
+  - 일기토 동작 묶기(`duel_motion.bin/.json`, `tools/motion/duelbind.py`)는 `--motion`과 `0002\KIDSSystemResource.rdb`·`0002\RRPreview.rdb` 색인 항목(교체·추가)·새 뱅크 `bin30` 변경을 허용한다(사용자 2026-12-17 「고쳐봐 모드 해제할때 정상으로 되돌아가기만하면 되지뭐」). 원작 뱅크 파일은 고치지 않고, 해제하면 색인이 원본 바이트로 돌아간다. 같은 묶음에 새 배 모형(`0002\CharacterEditor.rdb`·`0002\MaterialEditor.rdb` 색인 항목 추가와 우리 뱅크 `bin30`)도 들어간다(사용자 2026-12-26 「추천안대로 진행」). 육지 부대 모형 29종은 같은 두 색인에 항목을 더하고 뱅크 `bin31`을 쓴다(사용자 2026-12-27 「그렇게 해」). 시험: `tests/verify_layout_restore.ps1`.
   - 버전 이름: 현재 계열 + `-localN`(예: `v1571-plus-local194`).
 - 설치 후 본 폴더에서 `python -X utf8 tools/generate_handoff.py`로 `development/CURRENT.md`를 갱신한다. 보고에 "미서명"과 실게임 확인 여부를 적는다.
 - 작업 트리에서는 위 순서를 한 번에: `powershell -File tools/local_install.ps1 -Version <버전> -Modules <바뀐 모듈 전부> [-Gui] -Note "무엇을"`(정합성 경로 → 빌드(캐시) → 본 폴더 동기화·빌드 복사 → `install_local.py prepare/install` → handoff → CURRENT.md 커밋 → 본 폴더 detach, 단계별 시간 출력). 검사는 먼저 돌린다.
@@ -82,6 +84,7 @@
 
 ## 6. 동시 작업
 
+- **일이 끝나면 자기 작업 폴더도 지운다**(사용자 2026-12-25). 조건: 커밋이 모두 메인에 있고, 고친 파일이 없고, 다른 세션이 쓰지 않는다. git에 없는 문서·영상·시나리오가 있으면 먼저 `C:\SAN14Dev\작업폴더_보관_<날짜>`로 복사한다. 그다음 `tools/worktree.ps1 -Remove <이름>`으로만 지운다. 폴더에 본 폴더와 게임 폴더로 가는 연결이 있어서 `rm -rf`와 `Remove-Item -Recurse`는 쓰지 않는다. 가지는 남는다.
 - 시작할 때 `development/CURRENT.md`의 설치 버전과 그 뒤 바뀐 소스를 확인한다. 다른 세션의 변경을 되돌리지 않는다.
 - 공용 파일(`src/native_core.inl`, `src/module_flags.h`, `development/module_registry.json`, `development/features.json`, `src/native_split_install.inl`, 설치기 카탈로그, `distribution/*.ps1`)은 최소 범위로 고친다. 다른 세션이 같은 곳을 고치는 중이면 사용자에게 순서를 묻고, 정해진 뒤 진행한다.
 - 원본 게임 EXE·사용자 세이브·기존 백업·참고 모드는 건드리지 않는다. Computer Use를 쓰지 않는다. 게임 실행·입력·화면 확인은 사용자가 한다.

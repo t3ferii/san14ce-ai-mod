@@ -1,5 +1,5 @@
 {
- "schema": 2,
+ "schema": 3,
  "id": "core",
  "title": "core",
  "host": "convenience",
@@ -14,6 +14,7 @@
   "src/log_append.h",
   "src/native_adapter.cpp",
   "src/native_core.inl",
+  "src/movement_sites.inl",
   "src/native_patch_core.inl",
   "src/native_cost_profile.h",
   "tools/cost_ledger_report.py",
@@ -31,8 +32,10 @@
   "src/compat_ijok.h",
   "src/hire_model.h",
   "src/hire_settings.h",
+  "src/adjacency_ramp_bridge.h",
   "src/hire_title_bridge.h",
   "src/ambush_shared.h",
+  "src/editor_save_mark.h",
   "src/wall_age_shared.h",
   "src/army_journal_shared.h",
   "src/stat_growth.h",
@@ -96,7 +99,8 @@
    "owner": "layout_residue",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13D9220"
   },
   {
    "key": "GA_1476F98",
@@ -106,7 +110,8 @@
    "owner": "layout_residue",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x1476F98"
   },
   {
    "key": "GA_14772C8",
@@ -116,7 +121,8 @@
    "owner": "layout_residue",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x14772C8"
   },
   {
    "key": "GA_D3510",
@@ -126,7 +132,8 @@
    "owner": "adapter",
    "len": 16,
    "policy": "refuse_if_changed",
-   "src": "src/native_patch_core.inl"
+   "src": "src/native_patch_core.inl",
+   "rva": "0xD3510"
   },
   {
    "key": "GA_D3510",
@@ -136,7 +143,128 @@
    "owner": "adapter",
    "len": 16,
    "policy": "refuse_if_changed",
-   "src": "src/native_patch_core.inl"
+   "src": "src/native_patch_core.inl",
+   "rva": "0xD3510"
+  },
+  {
+   "key": "com:ID3D11DeviceContext#12",
+   "kind": "com",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "gpu_profile",
+   "len": 8,
+   "policy": "chain",
+   "src": "src/gpu_profile.cpp"
+  },
+  {
+   "key": "com:ID3D11DeviceContext#13",
+   "kind": "com",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "gpu_profile",
+   "len": 8,
+   "policy": "chain",
+   "src": "src/gpu_profile.cpp"
+  },
+  {
+   "key": "com:ID3D11DeviceContext#20",
+   "kind": "com",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "gpu_profile",
+   "len": 8,
+   "policy": "chain",
+   "src": "src/gpu_profile.cpp"
+  },
+  {
+   "key": "com:ID3D11DeviceContext#21",
+   "kind": "com",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "gpu_profile",
+   "len": 8,
+   "policy": "chain",
+   "src": "src/gpu_profile.cpp"
+  },
+  {
+   "key": "com:ID3D11DeviceContext#33",
+   "kind": "com",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "gpu_profile",
+   "len": 8,
+   "policy": "chain",
+   "src": "src/gpu_profile.cpp"
+  },
+  {
+   "key": "com:ID3D11DeviceContext#34",
+   "kind": "com",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "gpu_profile",
+   "len": 8,
+   "policy": "chain",
+   "src": "src/gpu_profile.cpp"
+  },
+  {
+   "key": "com:ID3D11DeviceContext#38",
+   "kind": "com",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "gpu_profile",
+   "len": 8,
+   "policy": "chain",
+   "src": "src/gpu_profile.cpp"
+  },
+  {
+   "key": "com:ID3D11DeviceContext#39",
+   "kind": "com",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "gpu_profile",
+   "len": 8,
+   "policy": "chain",
+   "src": "src/gpu_profile.cpp"
+  },
+  {
+   "key": "com:ID3D11DeviceContext#40",
+   "kind": "com",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "gpu_profile",
+   "len": 8,
+   "policy": "chain",
+   "src": "src/gpu_profile.cpp"
+  },
+  {
+   "key": "com:ID3D11DeviceContext#41",
+   "kind": "com",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "gpu_profile",
+   "len": 8,
+   "policy": "chain",
+   "src": "src/gpu_profile.cpp"
+  },
+  {
+   "key": "com:ID3D11DeviceContext#42",
+   "kind": "com",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "gpu_profile",
+   "len": 8,
+   "policy": "chain",
+   "src": "src/gpu_profile.cpp"
+  },
+  {
+   "key": "com:ID3D11DeviceContext#58",
+   "kind": "com",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "gpu_profile",
+   "len": 8,
+   "policy": "chain",
+   "src": "src/gpu_profile.cpp"
   }
  ],
  "registry": {
@@ -157,5 +285,6 @@
   "unity": [],
   "flags": []
  },
+ "address_build": "1a4a447d",
  "notes": ""
 }

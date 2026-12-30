@@ -32,8 +32,8 @@ inline LateShot late_shot(const World &w) {
     for(unsigned b=1;b<=MaxBuilding;++b)add(building_slot(w,b),off::BuildingOwner,3);
     for(unsigned t=1;t<=MaxTreasure;++t)add(raw_entry(w,off::TreasureTable,t),off::TreasureOwner,off::TreasurePicture-off::TreasureOwner);
     for(unsigned a=1;a<=MaxArea;++a) {uint8_t *o=area_slot(w,a);add(o,off::AreaInitBase,4);add(o,off::AreaInitialForce,1);}
-    for(unsigned n=0;n<=MaxPerson;++n) {
-        uint8_t *p=raw_entry(w,off::PersonTable,n);
+    for(unsigned n=0;n<=person_room.last_slot;++n) {
+        uint8_t **at=person_place(w,n),*p=at?*at:nullptr;
         add(p,off::PersonSpouse,off::PersonLoyalty+1-off::PersonSpouse);add(p,off::PersonAppear,6);add(p,PersonTakenFrom,4);add(p,PersonFlags,1);
     }
     s.owners.resize(HexCount);for(unsigned h=0;h<HexCount;++h) {uint8_t *x=hex_at(w,h);s.owners[h]=x?field<uint8_t>(x,off::HexOwner):0;}
@@ -126,7 +126,7 @@ inline void late_made(const World &w,const LateState &s,size_t which,unsigned se
     std::vector<std::pair<uint8_t *,unsigned>> records;std::vector<uint8_t *> numbers;
     for(unsigned c=1;c<=MaxCorps;++c)if(uint8_t *o=corps_raw(w,c))records.push_back({o+off::CorpsForce,c});
     for(unsigned b=1;b<=LastCity;++b) {uint8_t *o=base_slot(w,b);if(!o)o=base_at(w,b);if(o)numbers.push_back(o+off::BaseCorps);}
-    for(unsigned n=0;n<=MaxPerson;++n)if(uint8_t *p=raw_entry(w,off::PersonTable,n))numbers.push_back(p+off::PersonCorps);
+    for(unsigned n=0;n<=person_room.last_slot;++n)if(uint8_t **at=person_place(w,n))if(uint8_t *p=*at)numbers.push_back(p+off::PersonCorps);
     std::sort(numbers.begin(),numbers.end());
     if(which<s.made.size()) {
         uint8_t *at=base_at(w,seat);unsigned got=0;for(const auto &b:s.made[which])if(at && b.first==at+off::BaseCorps)got=b.second;
@@ -186,7 +186,7 @@ inline LatePlan plan_late_void(const World &w,const std::vector<Op> &now,const s
         if(founded(home))home=late_near(w,gone,[&](unsigned b){return !founded(b);});
         Op f=o;f.b=home;front.push_back(f);ok=home && apply_structure_op(w,f);
     }
-    const unsigned tribe=front.empty() || front[0].kind!=OpKind::ForceExtinct?0u:front[0].a;
+    const unsigned tribe=front.empty() || (front[0].kind!=OpKind::ForceExtinct && front[0].kind!=OpKind::ForceDisband)?0u:front[0].a;   // or a force that falls with its last city (edui1228-30)
     if(ok && tribe)ok=apply_structure_op(w,front[0]);
     if(ok) {
         const unsigned f=base_force(w,gone);
@@ -201,6 +201,7 @@ inline LatePlan plan_late_void(const World &w,const std::vector<Op> &now,const s
     std::shared_ptr<LateState> next(new LateState(*early));next->before=late_shot(w);field<uint8_t>(slot,BaseDead)=1;
     std::vector<Op> list;nf=0;LateSlots born=late_slots();size_t news=0;next->made.clear();
     for(const Op &was:late) {
+        const auto waits_for=[&](unsigned b){for(const Op *n=&was+1;n!=late.data()+late.size();++n)if(n->kind==OpKind::BaseFound && n->a==b)return true;return false;};   // edui1228-30: a city the list builds further down stands nowhere yet
         Op o=was;uint32_t *place=late_place(o);
         if(o.kind==OpKind::CorpsMerge && o.a<born.size())o.a=born[o.a];
         if(o.kind==OpKind::NewForce) {if(!new_force_allowed(w,o.a,o.b))++r.refused;const LateShot then=late_shot(w);late_made(w,*early,nf++,o.b,gone,born);next->made.push_back(late_diff(w,then,late_shot(w)));list.push_back(o);continue;}
@@ -210,12 +211,12 @@ inline LatePlan plan_late_void(const World &w,const std::vector<Op> &now,const s
         if(!place || *place!=gone) {const bool done=apply_structure_op(w,o);if(done && o.kind==OpKind::CorpsNew && news<got.size())born[got[news]]=leads(o);
             news+=o.kind==OpKind::CorpsNew;if(done)list.push_back(o);continue;}   // one with nothing left to do (the corps it ends went with the city) goes
        
-        *place=heir;bool done=op_valid(o) && apply_structure_op(w,o);
+        *place=heir;bool done=!waits_for(heir) && op_valid(o) && apply_structure_op(w,o);
         if(!done) {const unsigned f=o.kind==OpKind::PersonMove?o.b:o.kind==OpKind::CorpsNew || o.kind==OpKind::RulerMove?o.a:0u;
-            if(f)if(uint8_t *ruler=force_ruler(w,f)) {*place=field<uint16_t>(ruler,off::PersonHome);done=op_valid(o) && apply_structure_op(w,o);}}
+            if(f)if(uint8_t *ruler=force_ruler(w,f)) {*place=field<uint16_t>(ruler,off::PersonHome);done=!waits_for(*place) && op_valid(o) && apply_structure_op(w,o);}}
         if(!done && o.kind==OpKind::BaseFound) {   // the city that takes over may be this very one: another of the same owner lends its name
             const unsigned f=want.corps[o.a]/16u;
-            for(const bool same:{true,false})if(!done)if((o.b=late_near(w,o.a,[&](unsigned b){return b!=gone && (!same || base_force(w,b)==f);}))!=0)done=op_valid(o) && apply_structure_op(w,o);
+            for(const bool same:{true,false})if(!done)if((o.b=late_near(w,o.a,[&](unsigned b){return b!=gone && !waits_for(b) && (!same || base_force(w,b)==f);}))!=0)done=op_valid(o) && apply_structure_op(w,o);
             if(!done)++r.refused;
         }
         if(o.kind==OpKind::CorpsNew) {if(done && news<got.size())born[got[news]]=leads(o);++news;}
@@ -262,13 +263,13 @@ inline LatePlan plan_late_void(const World &w,const std::vector<Op> &now,const s
     // the list: what named the base as the city of an area names the one that takes over on the screen
     EditSet s;s.ops.assign(now.begin(),now.begin()+static_cast<long long>(split));s.ops.insert(s.ops.end(),list.begin(),list.end());
     for(Op &o:s.ops)if(o.kind==OpKind::AreaBase && o.b==gone)o.b=heir;
-    for(const Op &o:front)if(o.kind==OpKind::BaseFound) {size_t at=0;while(s.ops[at].kind!=OpKind::NewForce)++at;s.ops.insert(s.ops.begin()+static_cast<long long>(at),o);}else if(!put_placed(s,o))return r;
+    for(const Op &o:front)if(o.kind==OpKind::BaseFound) {size_t at=0;while(s.ops[at].kind!=OpKind::NewForce)++at;s.ops.insert(s.ops.begin()+static_cast<long long>(at),o);}else if(o.kind==OpKind::ForceDisband?!put_first(s,o):!put_placed(s,o))return r;
     if(!put_placed(s,out))return r;
     r.why=PlaceOk;r.ops=std::move(s.ops);r.state=next;return r;
 }
 // One op of a place plan, just run, goes into the list. The void of a list with a newforce brings the whole list (p.list) and the world it makes.
 inline bool put_planned(const World &w,EditSet &s,const PlaceKindPlan &p,const Op &o) {
-    if(p.list.empty() || (o.kind!=OpKind::BaseVoid && o.kind!=OpKind::ForceExtinct))return put_placed(s,o);
+    if(p.list.empty() || (o.kind!=OpKind::BaseVoid && o.kind!=OpKind::ForceExtinct && o.kind!=OpKind::ForceDisband))return o.kind==OpKind::ForceDisband?put_first(s,o):put_placed(s,o);
     if(o.kind==OpKind::BaseVoid) {s.ops=p.list;late_state()=p.state;if(p.world)late_restore(w,*p.world);}
     return true;
 }

@@ -1,5 +1,5 @@
 {
- "schema": 2,
+ "schema": 3,
  "id": "caravan-stay",
  "title": "caravan-stay",
  "host": "convenience",
@@ -55,7 +55,8 @@
    "owner": "caravan_stay",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_caravan_stay.inl"
+   "src": "src/native_caravan_stay.inl",
+   "rva": "0x1DB8D2"
   },
   {
    "key": "GA_1F5B6E",
@@ -65,7 +66,8 @@
    "owner": "caravan_stay",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_caravan_stay.inl"
+   "src": "src/native_caravan_stay.inl",
+   "rva": "0x1F5B6E"
   },
   {
    "key": "GA_2950AE",
@@ -75,7 +77,8 @@
    "owner": "caravan_stay",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_caravan_stay.inl"
+   "src": "src/native_caravan_stay.inl",
+   "rva": "0x2950AE"
   }
  ],
  "registry": {
@@ -84,10 +87,10 @@
     "name": "caravan_stay",
     "module": "caravan-stay",
     "cond": "defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)",
-    "off_id": 0,
+    "off_id": 131,
     "wanted": "mod_features.caravan_stay",
-    "install": "(package_rows::install(\"caravan_stay\"),true)",
-    "refused": "",
+    "install": "package_rows::install(\"caravan_stay\")",
+    "refused": "split_feature_off(mod_features.caravan_stay,131,5)",
     "after": [],
     "seq": 120
    }
@@ -96,5 +99,6 @@
   "unity": [],
   "flags": []
  },
+ "address_build": "1a4a447d",
  "notes": ""
 }

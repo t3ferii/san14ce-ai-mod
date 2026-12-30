@@ -2,8 +2,10 @@
 // compiles this file without the body (as the fixtures do): its prepare and the mod window's live row check path_fast_guards_match().
 // Evidence/alias closure: tests/verify_path_fast.py; NATIVE_FUNCTIONS path_fast.
 #include "game_addresses.h"
+#include "host_links.h"   // traits.extra (traits1227)
 #include "path_fast.h"
 #include "path_core.h"   // 2026-12-08 path_alt: landmark lower bounds shared with San14Headless
+#include "form_stat_sites.h"   // ships1226-24: the scenario editor on 2B268F
 #include "base_ext_site.h"   // the scenario editor's entry patch on 233FF0 / 234570 (base number extension)
 #include "compat_gallery.h"   // compat1210: 계절 맵 detection and its route cost counter
 #include "compat_report.h"
@@ -74,13 +76,14 @@ static bool node_base_ok() {
 }
 static bool guards_match() {
     for(unsigned site:movement_calls)if(!movement_call_match(site))return false;
+    const form_stat_sites::Reader byte(image);   // ships1226-24: the scenario editor on 2B268F
     for(const auto &g:guards) {
         // Our own base number extension sits on two of these entries and runs the original instruction in its relay: read it back.
         const bool number_hook=(g.rva==GA(GA_233FF0) || g.rva==GA(GA_234570)) && base_ext_site::ours(image,g.rva);
         const bool base_hook=g.rva==GA(GA_32E3B0) && base_ext_site::ours(image,g.rva,base_ext_site::kBaseHead);
         unsigned long long h=0xcbf29ce484222325ull;
         for(unsigned i=0;i<g.size;++i) {
-            unsigned at=g.rva+i;unsigned char value=image[at];
+            unsigned at=g.rva+i;unsigned char value=byte(at);
             if(number_hook && i<base_ext_site::kHead)value=base_ext_site::original_byte(g.rva,GA(GA_2780F60),i);
             if(base_hook && i<base_ext_site::kBaseHead)value=base_ext_site::kBaseBytes[i];
             for(unsigned site:movement_calls)if(at>site && at<site+5) {
@@ -590,7 +593,7 @@ static void neighbour_fill() {
 // 187880 divides the step by the unit's mobility for the terrain kind when flags & 1 and a unit is set, so there the factor is
 // min over kinds of trunc(R/m)/R (m from 2B2550 through movement(), as the heuristic's own CALL); otherwise the factor is 1.
 // Routes may differ from the original (accepted by the user). The player force and its delegated corps keep the original.
-// Tables: two slots, rebuilt when the cost hash changes (checked on a new game day and every 512th eligible search, so a
+// Tables: two slots, rebuilt when the cost hash changes (checked on a new game day, a second after the last look and every 512th eligible search, so a
 // loaded save on the same day is noticed too); a slot is rebuilt only while no search holds it (readers).
 struct AltSlot {path_core::Landmarks lm;std::vector<std::uint32_t> cost;std::uint32_t kinds=0,kind_cost[0x1F]={};volatile LONG readers=0;};
 static AltSlot alt_slots[2];
@@ -612,9 +615,12 @@ static void alt_refresh() {
     if(!neighbour_ready)return;
     const LONG day=game_day();
     const LONG tick=InterlockedIncrement(&alt_tick);
-    if(alt_active>=0 && day==alt_day && (tick&511))return;
+    // te1222-45: a second since the last look counts too. An edited scenario started again on the same day has other terrain, and no game
+    // starts within a second, so its first search already asks.
+    static volatile LONG looked=0;const LONG now=static_cast<LONG>(GetTickCount());
+    if(alt_active>=0 && day==alt_day && (tick&511) && static_cast<DWORD>(now-looked)<1000)return;
     if(InterlockedCompareExchange(&alt_building,1,0)!=0)return;
-    InterlockedExchange(&alt_day,day);
+    InterlockedExchange(&alt_day,day);InterlockedExchange(&looked,now);
     try {
         std::vector<std::uint32_t> cost;std::uint32_t kind_cost[0x1F];std::uint32_t kind_mask=0;
         alt_costs(cost,kind_cost,kind_mask);
@@ -1019,7 +1025,7 @@ struct Native {
         }
         root=aux[0];*reinterpret_cast<Obj *>(root+8)=root;
         *reinterpret_cast<Obj *>(root)=root;*reinterpret_cast<Obj *>(root+0x10)=root;aux[1]=nullptr;
-        fn<void(__fastcall *)(Obj,int,unsigned)>(GA(GA_4EA20))(root,1,0x30);
+        fn<void(__fastcall *)(Obj,unsigned long long,unsigned long long)>(GA(GA_4EA20))(root,1,0x30);
         if(alt_slot>=0) {alt_release(alt_slot);alt_slot=-1;alt=nullptr;}
     }
 };
@@ -1415,7 +1421,8 @@ static bool fast(Obj army,Obj target,int &value,path_core::ZocTally *out,bool *w
     const auto officer=fn<Officer>(GA(GA_231FD0));
     for(unsigned i=0;i<9;++i) {   // 2B7BC0: an officer with trait 0x33 cancels the whole ZOC
         const int id=officer(army,i);
-        Obj o=*reinterpret_cast<Obj *>(base+0x7dd18+(id<0x164?static_cast<long long>(id)*8:0));
+        Obj o=id>355?host_links::extra_trait(static_cast<unsigned>(id)):nullptr;   // traits1227
+        if(!o)o=*reinterpret_cast<Obj *>(base+0x7dd18+(id<0x164?static_cast<long long>(id)*8:0));
         if(alive(o) && (o[0xb6]=='3' || o[0xba]=='3')) {value=0;return true;}
     }
     const unsigned cell=alive(target)?fn<Index>(GA(GA_22F830))(target):*reinterpret_cast<const unsigned short *>(army+0x2a);
@@ -1730,59 +1737,8 @@ __declspec(noinline) static const costprofile::Key &asker_key(bool unit) {
     return *found;
 }
 #endif
-// 2026-12-10 hl1210-12 (user 「중계점 찍을때마다 저렇게 번호가 1 2 3 4 5 나오는데 그 번호 옆에 같은 방식으로 N일이라고」): the route
-// editor 7C5000 searches each segment with one 185710 call (count 1, flags (param_3 != 0) + 1, slot 0, a stack copy of the army in
-// ctx+0). That CALL hands the fresh segment to move_days::leg_sink (route_display sets it while [officer_ui] route_display is on)
-// while the copy lives; the search itself is the usual one, and with no sink the site only forwards. Installed with path_fast. (local510-512 sent these searches to the original 184D60 and
-// compared both: 190 searches, no difference, so the straight lines on hover never came from the search; removed.)
-namespace ui_route {
-using Search=std::uint64_t(__fastcall *)(Obj,Obj,unsigned,Obj,int,unsigned,unsigned);
-static Search next;
-static CallLink link;
-#ifndef NO_RUNTIME_LOG
-// s66 (refactor1214-40): does a drawn segment still cross a castle the ring rule refuses? Reads only.
-// path_ui_city_cross: army = start, value = goal, hex = the crossed cell | (search flags & 0x7FFF) << 16 | 1 << 31 when the rule does
-// not apply to this search (no unit, or flags 4/8); at most 40 lines with the rule (none expected) and 10 without.
-// path_ui_city_check, when the number of requests is a power of two: army = segments looked at with the rule, value = without the rule,
-// hex = not looked at (no answer, several goals) | crossings with the rule << 16. No line = nothing was drawn, not "no crossing".
-static void city_check(Obj result,Obj ctx,unsigned start,Obj goals,int count,unsigned flags,bool found) {
-    static unsigned asked,looked,free_of_rule,other,crossed,crossed_free;
-    if(!active || !city_ring_enabled || !diagnostic_logging)return;
-    struct Tell {~Tell() {if(!(asked&(asked-1)))log_event("path_ui_city_check",looked,free_of_rule,(other<65535u?other:65535u)|(crossed<32767u?crossed:32767u)<<16);}} tell;
-    ++asked;
-    if(!found || count!=1 || !goals || !ctx || !result) {++other;return;}
-    const bool rule=pointer(ctx,0) && !(flags&0xC);const unsigned goal=dword(goals,0);
-    ++(rule?looked:free_of_rule);
-    const auto list=reinterpret_cast<const unsigned *>(pointer(result,0));const unsigned n=dword(result,8);Obj root=world();
-    if(!list || !root || n>0x14A0/4)return;
-    for(unsigned i=0;i<n;++i) {
-        const unsigned id=list[i];if(id>=path_fast_core::cells)return;
-        Obj cell=pointer(root,0xE270+id*8);if(!cell || cell[0x10]!=0x10)continue;
-        Obj city=fn<Obj(__fastcall *)(Obj)>(GA(GA_22C290))(cell);
-        if(!fn<int(__fastcall *)(Obj)>(GA(GA_331780))(city))continue;
-        if(!path_core::city_ring_refused(id,static_cast<unsigned>(fn<Unary>(GA(GA_22F190))(city)),goal,start))continue;
-        if(++(rule?crossed:crossed_free)<=(rule?40u:10u))log_event("path_ui_city_cross",start,goal,id|(flags&0x7FFF)<<16|(rule?0u:1u<<31));
-        return;
-    }
-}
-#endif
-static std::uint64_t __fastcall site(Obj result,Obj ctx,unsigned start,Obj goals,int count,unsigned flags,unsigned slot) {
-    const std::uint64_t r=next(result,ctx,start,goals,count,flags,slot);
-#ifndef NO_RUNTIME_LOG
-    city_check(result,ctx,start,goals,count,flags,r!=0);
-#endif
-    if(count==1 && ::move_days::leg_sink)::move_days::leg_sink(result,ctx,start,goals);
-    return r;
-}
-static void install() {
-    const unsigned at=GA(GA_7C5000)?GA(GA_7C5000)+0x1DE:0u;   // CALL 185710 inside 7C5000, checked before it is taken
-    if(!sort_cache::call_to(at,GA(GA_185710))) {log_event("path_ui_site_skip",at,0,0);return;}
-    next=reinterpret_cast<Search>(image+GA(GA_185710));
-    Obj relay=sort_cache::relay_to(at,reinterpret_cast<void *>(&site));
-    if(!relay || !prepare_call(link,at,relay) || !call_publish(link)) {call_restore(link);log_event("path_ui_site_skip",at,0,1);return;}
-    log_event("path_ui_installed",1,0,0);
-}
-}
+// The route editor's own CALL of 185710 (7C5000 +0x1DE) belongs to the route display since report1222-3 (native_route_display.inl); its searches
+// still come through the 184D60 entry here.
 static Node *__fastcall path(Obj ctx,unsigned start,const int *goals,int count,Node *buffer,int clear_bytes,unsigned flags) { COST_SCOPE_HOT("path");
     const DWORD error=GetLastError();
 #ifndef NO_RUNTIME_LOG
@@ -1955,7 +1911,6 @@ static bool install() {
     active=true;bounded_install();turn_reuse::install();   // local327: follows path_fast too
     sort_cache::install();   // 2026-12-08 [performance] sort_cache (child of path_fast)
     zoc_fast::install();   // 2026-12-10 ZOC in one walk at the daily-move call (local506: live, both builds)
-    ui_route::install();   // 2026-12-10 hl1210-12: route editor segments -> route_display (move_days::leg_sink)
 #ifndef NO_RUNTIME_LOG
     log_event("path_fast_installed",skip_clear?1:0,(focus_enabled?1u:0u)|(memo_enabled?2u:0u)|(bounded_enabled?4u:0u)|(trial_enabled?8u:0u)|
               (shadow_on?16u:0u)|(alt_enabled?32u:0u));

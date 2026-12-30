@@ -31,18 +31,25 @@ template<class Draw,class Take> static void on_canvas(Canvas &c,double dw,double
     c.swap();
     gfx::ox=ox;gfx::oy=oy;gfx::bottom=bottom;fresh.swap(keep);hover_now=hover_was;pad_at.on=pad_was;
 }
-static Canvas surface_canvas[SurfCount],chip_canvas[3];
+// edui1227 (scenario_editor_recent.inl): the find box and its answers, 최근 편집, the first screen
+constexpr double TopW=424,TopH=66;
+static void find_box(double x,double y,double w,double h);static void hits_surface(const sedit::World &w,int at,const std::wstring &comp);static void recent_surface(const sedit::World &w,int bw);static void home_surface(const sedit::World &w,int bw);
+static bool town_kind(unsigned kind);
+static Canvas surface_canvas[SurfCount];
 static uint64_t surface_key[SurfCount];
+static void bars_off(int surf) {for(Bar &b:bars)if(b.surf==surf)b.on=false;}   // edui1228: a bar goes with the picture it stands in
 static void hide_surface(unsigned id) {
     if(!surfaces[id].rev)return;
+    bars_off(static_cast<int>(id));
     AcquireSRWLockExclusive(&lock);surfaces[id].rev=0;surfaces[id].hots.clear();ReleaseSRWLockExclusive(&lock);
 }
 static uint64_t hover_on(LONG place) {return InterlockedCompareExchange(&over_surface,0,0)==place && !InterlockedCompareExchange(&over_menu,0,0)?static_cast<uint64_t>(InterlockedCompareExchange64(&hover_key,0,0)):0;}
-template<class Draw> static void put_surface(unsigned id,double dw,double dh,int x,int y,Hasher key,Draw draw) {
+template<class Draw> static void put_surface(unsigned id,double dw,double dh,int x,int y,Hasher key,Draw draw,uint32_t edge=tone::Gold) {   // edge 0: none
     const uint64_t hover=hover_on(static_cast<LONG>(id));
     key.add(hover).add(static_cast<uint64_t>(dw*16)).add(static_cast<uint64_t>(dh*16)).add(u64(static_cast<uint32_t>(x))).add(u64(static_cast<uint32_t>(y))).add(static_cast<uint64_t>(gfx::s*100000));
     if(surfaces[id].rev && surface_key[id]==key.h)return;
-    on_canvas(surface_canvas[id],dw,dh,hover,[&]{draw();gfx::frame(0,0,dw,dh,tone::Gold,2);},[&](const uint32_t *bits,int w,int h) {
+    const int drawn_was=surface_drawn;surface_drawn=static_cast<int>(id);bars_off(surface_drawn);
+    on_canvas(surface_canvas[id],dw,dh,hover,[&]{draw();if(edge)gfx::frame(0,0,dw,dh,edge,2);},[&](const uint32_t *bits,int w,int h) {
         AcquireSRWLockExclusive(&lock);
         Surface &s=surfaces[id];const size_t n=static_cast<size_t>(w)*static_cast<size_t>(h);
         s.px.resize(n);for(size_t i=0;i<n;++i)s.px[i]=bits[i]|(255u<<24);
@@ -51,6 +58,19 @@ template<class Draw> static void put_surface(unsigned id,double dw,double dh,int
         ReleaseSRWLockExclusive(&lock);
         surface_key[id]=key.h;
     });
+    surface_drawn=drawn_was;
+}
+// A picture that lies on the map at a place: drawn like a surface, its spots go with it.
+struct Pic {uint64_t key=0;map_draw::Chip chip;};
+static unsigned chip_serial,label_epoch;
+static bool make_pic(Pic &p,double dw,double dh,uint64_t hover,uint64_t key,const std::function<void()> &draw) {   // true = drawn anew
+    static std::map<std::pair<int,int>,Canvas> canvases;
+    if(p.chip.rev && p.key==key)return false;
+    on_canvas(canvases[{static_cast<int>(dw*4),static_cast<int>(dh*4)}],dw,dh,hover,draw,[&](const uint32_t *bits,int cw,int ch) {
+        auto px=std::make_shared<std::vector<uint32_t>>(bits,bits+static_cast<size_t>(cw)*static_cast<size_t>(ch));for(uint32_t &q:*px)q|=255u<<24;
+        p.chip.px=px;p.chip.hots=std::make_shared<const std::vector<HotRect>>(fresh);p.chip.w=cw;p.chip.h=ch;p.chip.rev=++chip_serial;if(!p.chip.rev)p.chip.rev=++chip_serial;p.key=key;
+    });
+    return true;
 }
 static void draw_icon(unsigned icon,double x,double y,double size,uint32_t c) {   // scenario_editor_icons.h: 56 x 56 alpha, averaged down
     const int x0=gfx::XP(x),y0=gfx::Y(y),n=gfx::X(size);if(n<=0 || icon>=editor_icons::Count)return;
@@ -66,18 +86,44 @@ static void draw_icon(unsigned icon,double x,double y,double size,uint32_t c) { 
     }
 }
 // ---- mode
-enum Mode:int {ModeOfficers=0,ModeArea,ModeGround,ModeData,ModeTable};
+enum Mode:int {ModeOfficers=0,ModeArea,ModeGround,ModeData,ModeTable,ModeForm};
 static int ui_mode() {
     if(m.table)return ModeTable;   // baseid-79 집중 편집
+    if(new_ui && m.tab==TabFormation)return ModeForm;   // edui1228: 진형
     if(m.tab==TabArea)return ModeArea;
     if(m.tab==TabTerrain)return ModeGround;
     return m.tab==TabBase && m.base_mode!=2?ModeOfficers:ModeData;
 }
-struct DataPage {int tab;const wchar_t *name;};
-static const DataPage data_pages[]={{TabForce,L"세력"},{TabPost,L"관직"},{TabTrait,L"개성"},{TabTactic,L"전법"},{TabTreasure,L"명품"},{TabFormation,L"진형"},
-    {TabGeo,L"지역이점"},{TabTrade,L"교역"},{TabBase,L"규모별 상한"},{TabInfo,L"시나리오 정보"},
-    {TabChanges,L"고친 곳"},{TabPreset,L"프리셋"},{TabFind,L"찾기"}};
-constexpr unsigned DataPages=sizeof(data_pages)/sizeof(data_pages[0])-1;   // 찾기 has its own button
+// What this PC remembers of the screen (edui1227-22): <game>\AI_TacticsMod\data\scenario_editor\view.txt, beside the other things of this PC. It is no setting of the
+// mod and never goes into a scenario or its bundle.
+namespace view {
+enum Nums:unsigned {NumsOff=0,NumsHave,NumsYield};
+static unsigned nums[2]={NumsHave,NumsOff};static bool loaded;   // [0] 무장·성 and 세력, [1] the pages that need the ground seen: 영역, 지형, the other lists
+static std::vector<std::string> other;   // lines of other parts (scenario_editor_recent.inl)
+static unsigned group() {return ui_mode()==ModeOfficers || (ui_mode()==ModeData && (m.tab==TabForce || m.tab==TabPolicy))?0u:1u;}
+static std::wstring path() {return data_folder(nullptr)+L"\\view.txt";}
+static void load() {
+    if(loaded)return;loaded=true;
+    std::string text;if(!read_file(path(),text))return;
+    std::istringstream in(text);std::string line;
+    while(std::getline(in,line)) {
+        while(!line.empty() && (line.back()=='\r' || line.back()==' '))line.pop_back();
+        unsigned a=0,b=0;if(sscanf_s(line.c_str(),"numbers %u %u",&a,&b)==2) {if(a<=NumsYield)nums[0]=a;if(b<=NumsYield)nums[1]=b;}
+        else if(!line.empty() && other.size()<400)other.push_back(line);
+    }
+}
+static void save() {
+    std::string text="numbers "+std::to_string(nums[0])+" "+std::to_string(nums[1])+"\r\n";for(const std::string &l:other)text+=l+"\r\n";
+    if(!write_file(path(),text))editor_log("scenario_editor_view_unsaved",GetLastError(),0);
+}
+static unsigned now() {load();return nums[group()];}
+static void choose(unsigned mode) {load();if(mode>NumsYield || nums[group()]==mode)return;nums[group()]=mode;save();}
+}
+struct DataPage {int tab;const wchar_t *name;const wchar_t *head=nullptr;};   // head: the bundle that begins here (map1225-2)
+static const DataPage data_pages[]={{TabTrait,L"개성",L"무장에게 주는 것"},{TabTactic,L"전법"},{TabTreasure,L"명품"},{TabSearch,L"보물·명승지"},{TabPost,L"관직"},
+    {TabPolicy,L"주의·정책",L"나라와 땅"},{TabGeo,L"지역이점"},{TabTrade,L"교역"},{TabFormation,L"진형"},{TabBase,L"규모별 상한"},
+    {TabInfo,L"시나리오 정보",L"시나리오"},{TabPreset,L"프리셋"},{TabChanges,L"고친 곳"}};
+constexpr unsigned DataPages=sizeof(data_pages)/sizeof(data_pages[0]);
 static const wchar_t *data_name() {for(const DataPage &p:data_pages)if(p.tab==m.tab)return p.name;return L"자료";}
 static unsigned base_area_of(const sedit::World &w,unsigned b) {   // the area a city or a gate stands on
     uint8_t *bd=b?sedit::building_at(w,b):nullptr;if(!bd || !sedit::base_at(w,b))return 0;
@@ -85,31 +131,36 @@ static unsigned base_area_of(const sedit::World &w,unsigned b) {   // the area a
     return sedit::area_at(w,a)?a:0u;
 }
 static unsigned area_centre(const sedit::World &w,unsigned a) {uint8_t *o=sedit::area_at(w,a);return o?sedit::field<uint16_t>(o,sedit::off::AreaCenter):sedit::HexCount;}
+#ifdef SEDIT_HARNESS
+static unsigned harness_looked;
+#endif
 static void look_at(unsigned hex) {   // the map moves there (453570, the call of the 군사 보고 and the 포위점령 helper)
 #ifndef SEDIT_HARNESS
     if(hex<sedit::HexCount && image && GA(GA_453570))fn<unsigned long long(__fastcall *)(unsigned,int,int,double,double,int)>(GA_453570)(hex,1,500,-1.0,-1.0,1);
 #else
-    (void)hex;
+    harness_looked=hex+1;
 #endif
 }
 static void choose_area(unsigned a) {
-    m.area=m.menu_area=m.base_area=a;m.cut=false;m.place_page=m.area_base_pick=m.siege_page=false;m.check_page=0;m.tool=ToolNone;scroll[LAreaNear]=0;
+    m.area=m.menu_area=m.base_area=a;m.cut=false;m.place_page=m.area_base_pick=m.siege_page=m.near_page=false;m.near_goal=m.near_way=m.near_sect=m.near_area=0;m.check_page=0;m.tool=ToolNone;scroll[LAreaNear]=0;
 }
 static void choose_base(unsigned b) {
-    m.base_detail=b;m.base_mode=1;m.put_pick=false;m.put_sel.clear();m.owner_target=0;m.people_all=false;m.tool=ToolNone;close_person();
+    m.base_detail=b;m.place_sel=0;m.base_mode=1;m.put_pick=false;m.put_sel.clear();m.owner_target=0;m.people_all=false;m.tool=ToolNone;close_person();
     scroll[LBaseOfficers]=scroll[LBaseAreas]=0;m.base_area=0;
 }
+static void form_leave();   // scenario_editor_form_screen.inl
 static void enter_tab(int tab) {   // set_tab of the new screen; what was chosen stays chosen across the three modes
     const sedit::World w=game_world();const int from=ui_mode();
-    if(m.table) {m.table=m.t_pages=m.t_filters=false;m.t_field=0;close_person();}
+    if(m.table) {m.table=m.t_filters=false;m.t_field=0;close_person();}
     if(tab==TabPerson) {tab=TabBase;m.people_all=true;}
-    if(tab==TabBase) {if(from==ModeArea && m.area)if(const unsigned b=area_place_base(w,m.area))m.base_detail=b;if(m.base_mode==2)m.base_mode=1;}
-    if(tab==TabArea && from==ModeOfficers)if(const unsigned a=base_area_of(w,m.base_detail))choose_area(a);
+    if(tab==TabBase) {if(from==ModeArea && m.area) {const unsigned b=area_place_base(w,m.area);m.base_detail=b;m.place_sel=b?0:m.area;}if(m.base_mode==2)m.base_mode=1;}
+    if(tab==TabArea && from==ModeOfficers)if(const unsigned a=m.place_sel?m.place_sel:base_area_of(w,m.base_detail))choose_area(a);
     if(tab==TabBase || tab==TabArea || tab==TabTerrain)m.back_tab=tab;
     if(ui_mode()!=from || m.tab!=tab)session::message.clear();   // what the last mode said is over
-    m.tab=m.prev_tab=tab;m.force_mode=0;m.ground_height=false;m.link_drag=false;
-    m.area_base_pick=m.put_pick=m.treasure_give=m.policy_pick=false;m.put_sel.clear();m.owner_target=0;m.tool_once=false;m.trait_pick_field=m.tactic_pick_field=-1;
+    m.tab=m.prev_tab=tab;m.force_mode=0;m.force_open=false;m.force_pick=0;m.force_back=0;ground_release();m.ground=0;m.link_drag=false;
+    m.area_base_pick=m.put_pick=m.treasure_give=m.policy_pick=false;m.put_sel.clear();m.owner_target=0;m.tool_once=false;m.match_open=false;m.trait_pick_field=m.tactic_pick_field=-1;m.copy_pick=m.card_pick=0;m.give=m.give_full=0;m.look_pick=m.face_pick=false;m.voice_pick=0;form_leave();
     m.tool=tab==TabTerrain && m.natural_mode?ToolNatural:ToolNone;
+    if(tab==TabSearch && from!=ModeData) {m.search_all=true;m.hide_all=false;m.scenic=m.hide=m.sbook=0;}m.hide_to=m.held_at=m.found_area=m.put_here=m.item_pick=m.land=0;m.carry=Model::Carry{};   // map1225-6
     ++map_rev;
 }
 // ---- 막다른 관문 (baseid-63 「맞닿는 지역이 적어도 2개 이상이어야한다는거지」, 「경고를 띄워주고 수정할 수 있게」)
@@ -139,40 +190,56 @@ static void made_place(const sedit::World &w,unsigned made) {   // a new place: 
     session::say(n<sedit::GateNeedAreas?L"관문을 세웠습니다. 지나갈 수 있는 이웃 지역이 "+std::to_wstring(n)+L"곳입니다. 주황 테두리를 끌어 2곳 이상 닿게 넓히세요.":
         L"관문을 세웠습니다. 지나갈 수 있는 이웃 지역이 "+std::to_wstring(n)+L"곳입니다."+news);
 }
+static void grid_button(unsigned n,unsigned i,double y,const std::wstring &t,unsigned act,bool enabled=true,bool on=false,unsigned style=SPlain,unsigned id=HAct,double h=32) {
+    button(grid_x(n,i),y,grid_w(n),h,t,id,act,enabled,on,style,n>1?gfx::FSmall:gfx::FBody);
+}
+static void person_card(const sedit::World &w);static void people_card(const sedit::World &w);static void make_page(const sedit::World &w);static unsigned order_traits(const std::vector<unsigned> &who);static void back_button_new(const sedit::World &w,double x,double y,double wide);static void trail_follow();   // scenario_editor_person_card.inl
 #include "scenario_editor_faces.inl"
 #include "scenario_editor_table.inl"
 #include "scenario_editor_presets.inl"
+#include "scenario_editor_people_pages.inl"
+#include "scenario_editor_form_screen.inl"   // edui1228: 진형
+static void body_search(const sedit::World &w);static std::wstring search_guide(const sedit::World &w);static bool search_escape();static unsigned search_press(const sedit::World &w,unsigned hex);static std::wstring found_short(const sedit::World &w,unsigned a);   // scenario_editor_scenery.inl
 static void find_first() {find_go(0);++rev;}
 // ---- the panel
+static double ground_height_of();   // scenario_editor_ground_page.inl
+constexpr double CardH=974,TownH=660;static void card_base(const sedit::World &w);static void card_town(const sedit::World &w);static bool card_shown(const sedit::World &w);static bool card_act(const sedit::World &w,unsigned code,unsigned about);   // scenario_editor_cards.inl
 static double screen_height() {
     switch(ui_mode()) {
-    case ModeTable:return 942;
-    case ModeOfficers:return m.person<0 && m.people_all?960:m.person>=0?820:m.base_mode==0 && m.owner_target?700:740+BaseMore;
+    case ModeTable:case ModeForm:return 960;
+    case ModeOfficers:return making() || m.people_all || m.person>=0?CardH:m.base_mode==0 && m.owner_target?700:!card_shown(game_world())?740+BaseMore:m.place_sel?TownH:CardH;
     case ModeArea:return 744;
-    case ModeGround:return m.natural_mode?480:m.ground_height?602:m.ground_copy?560:670;   // te1221 round 1: the 높낮이 brushes, the 경계 row
-    default:return 780;
+    case ModeGround:return ground_height_of();
+    default:return m.tab==TabTrait && wall_open()?CardH:780;
     }
 }
 static void body_owner(const sedit::World &w) {
     using namespace gfx;
     const About about(AbBase,m.owner_target);
-    text(24,106,340,30,L"「"+base_name(w,m.owner_target)+L"」의 새 주인",FHead,tone::Title);
+    text(24,106,340,30,m.table && m.t_count>1?L"고른 "+std::to_wstring(m.t_count)+L"곳의 새 주인":L"「"+base_name(w,m.owner_target)+L"」의 새 주인",FHead,tone::Title);
     button(376,106,80,30,L"닫기",HAct,ActOwnerClose);
     std::vector<Row> forces;const unsigned now=sedit::base_force(w,m.owner_target);
-    {Row r;r.text=L"공백 (빈 성으로)";r.key=L"공백 빈성";r.value=0;r.selected=!now;forces.push_back(r);}
+    {Row r;r.text=sedit::city_number(m.owner_target)?L"공백 (빈 성으로)":L"주인 없음 (빈 관문으로)";r.key=L"공백 빈성 주인 없음";r.value=0;r.selected=!now;forces.push_back(r);}
     for(unsigned f=1;f<=sedit::MaxForce;++f)if(sedit::force_alive(w,f)) {Row r=force_row(w,f);r.order=f;r.selected=now==f;forces.push_back(r);}
     search_box(LForces,24,144,432);
     filter_rows(LForces,forces);
     list_box(LForces,24,178,432,510,forces,L"맞는 세력이 없습니다.");
 }
+static void officers_page(const sedit::World &w);
 static void body_officers(const sedit::World &w) {
+    if(m.base_mode==0 && !m.owner_target)m.base_mode=1;
+    back_button_new(w,grid_x(3,0),64,grid_w(3));grid_button(3,1,64,L"성·관문",ActPeopleBases,true,!m.people_all && m.person<0);grid_button(3,2,64,L"모든 무장",ActPeopleAll,true,m.people_all && m.person<0);
+    officers_page(w);
+}
+static void officers_page(const sedit::World &w) {   // below the buttons: what is open (집중 편집 shows the card of a place with it)
     using namespace gfx;
     if(m.base_mode==0 && !m.owner_target)m.base_mode=1;
-    button(24,64,104,32,L"성·관문",HAct,ActPeopleBases,true,!m.people_all,SPlain,FSmall);
-    button(134,64,104,32,L"전체 무장",HAct,ActPeopleAll,true,m.people_all,SPlain,FSmall);
-    button(284,64,172,32,m.chips_on?L"이름 옆 숫자 끄기":L"이름 옆 숫자 켜기",HAct,ActChips,true,false,SPlain,FSmall);
     if(m.base_mode==0) {body_owner(w);return;}
-    if(m.person>=0 || m.people_all) {oy=-90;bottom=BodyBottom+BodyShift;if(m.person>=0)body_person_detail(w);else body_person_list(w);}
+    if(m.copy_pick==CopyNewPerson) {make_page(w);return;}   // edui1227-1
+    if(m.copy_pick==CopyGuests) {guest_page(w);return;}
+    if(m.person>=0 && !sedit::person_num(w,static_cast<unsigned>(m.person)))close_person();
+    if(m.person>=0)person_card(w);else if(m.people_all)people_card(w);
+    else if(card_shown(w)) {refresh_area_counts(w);if(m.place_sel)card_town(w);else card_base(w);}   // edui1227
     else {oy=-130;bottom=BodyBottom+BaseMore;body_base_detail(w);}
 }
 // The areas beside the chosen one: joined ones (an army marches there) and those that only touch it.
@@ -395,18 +462,232 @@ static void names_all() {
     session::say(n?L"거점 "+std::to_wstring(n)+L"곳의 이름에 번호를 붙였습니다.":L"번호를 붙일 거점이 없습니다.");
 }
 static void open_siege(unsigned a) {m.menu_on=false;set_tab(TabArea);choose_area(a);m.siege_page=true;m.siege_list=false;scroll[LSiege]=0;}
+// ---- te1222-32 성·관문의 이웃 표 (+0x58): the list the game itself goes by when it looks for what to attack. Set by hand on its third page (siegepath1224-9).
+static unsigned near_base(const sedit::World &w,unsigned area) {   // whose list: the city or gate that stands here, else the city the area belongs to
+    if(!area || !sedit::area_at(w,area))return 0;
+    const unsigned b=area_place_base(w,area);return sedit::land_base(b) || sedit::area_kind_now(w,area)==sedit::TerrainGate?b:area_home_base(w,area);
+}
+static unsigned near_count(const sedit::World &w,unsigned b) {unsigned n=0;for(uint8_t x:sedit::base_links_now(w,b).to)n+=x!=0;return n;}
+static void open_near(unsigned a) {m.menu_on=m.near_edit=false;set_tab(TabArea);choose_area(a);m.near_page=true;scroll[LBaseLinks]=0;}
+// te1222-37/41: the ways of the attack to every neighbour, a bundle a pair, as the neighbours stand in the game's list. ways empty = none:
+// `none` then tells why (through a city, too far, or empty = not joined).
+struct NearMarch {unsigned goal=0;std::vector<sedit::MarchWay> ways;sedit::MarchWay none;bool round=false;};   // round: `none` goes round the cities, only too far round
+static std::vector<NearMarch> near_marches(const sedit::World &w,unsigned b) {
+    std::vector<NearMarch> out;if(!b || !sedit::base_at(w,b))return out;
+    const unsigned from=base_area_of(w,b);sedit::MarchTree over,open;
+    for(const uint8_t x:sedit::base_links_now(w,b).to)if(x && (sedit::land_base(x) || sedit::base_at(w,x))) {
+        NearMarch n;n.goal=x;
+        if(const unsigned to=sedit::base_at(w,x)?base_area_of(w,x):0u) {
+            n.ways=sedit::march_ways(w,from,to);
+            if(n.ways.empty()) {
+                if(open.steps.empty()) {open=sedit::march_tree(w,from);over=sedit::march_tree(w,from,true);}
+                n.none=sedit::march_way(w,open,to);n.round=!n.none.areas.empty() && over.steps[to]<=sedit::MarchMost+1;if(n.none.areas.empty())n.none=sedit::march_way(w,over,to);
+            }
+        }
+        out.push_back(std::move(n));
+    }
+    return out;
+}
+constexpr double NearShort=216;constexpr int NearRows=static_cast<int>((NearShort-4)/RowH);   // the list while a bundle is open
+constexpr unsigned NearWay=1u<<16;   // a row's value: the goal + the way's number (1 the first) * NearWay
+static bool march_far(const sedit::MarchWay &way) {return way.areas.size()>sedit::MarchMost+1;}
+static std::wstring march_words(const sedit::World &w,const sedit::MarchWay &way) {   // 장안 → 남전 → 안양 → 한중
+    std::wstring t;
+    for(size_t i=0;i<way.areas.size();++i) {
+        const unsigned a=way.areas[i],b=area_place_base(w,a),k=sedit::area_kind_now(w,a);const bool end=!i || i+1==way.areas.size();
+        t+=(i?L" → ":L"")+(end && b && sedit::base_at(w,b)?base_name(w,b):area_label(w,a));
+        if(!end)t+=k==sedit::TerrainGate?L"(관문)":k==sedit::TerrainPort?L"(항구)":k==sedit::TerrainCity?L"(성)":L"";
+    }
+    return t;
+}
+static std::wstring march_middle(const sedit::World &w,const sedit::MarchWay &way) {   // 아양 → 오지: a row of the list
+    if(way.areas.size()<3)return L"바로 옆";
+    std::wstring t;for(size_t i=1;i+1<way.areas.size();++i)t+=(i>1?L" → ":L"")+area_label(w,way.areas[i]);
+    return t;
+}
+constexpr unsigned NearShut=0xFFFF;
+static std::vector<uint16_t> take_way(const sedit::World &w,unsigned b,unsigned a) {return sedit::march_way(w,sedit::march_tree(w,base_area_of(w,b),true),a).areas;}
+static void body_take(const sedit::World &w,unsigned b) {   // te1222-50: 거점 점령, a drop-down for the original's sorties and one for each city the mod's detachments go against
+    using namespace gfx;
+    para(24,110,432,84,L"컴퓨터가 거점을 차지하러 부대를 내보낼 수 있는 곳입니다. 세력과 상관없이 계산합니다. 실제로 나갈지는 그때의 주인, 병력, 군량, 가까운 적에 따라 다릅니다. 성과 관문은 빠집니다.",FSmall,tone::Muted);
+    fill(24,200,432,1,tone::GoldDim);
+    if(!b || !sedit::base_at(w,b)) {para(24,210,432,48,L"지도에서 성이나 관문을 누르세요.",FBody,tone::Text);list_box(LBaseLinks,24,300,432,372,{},L"고른 성이 없습니다.");return;}
+    const std::wstring here=base_name(w,b);std::vector<Row> rows;size_t all=0;
+    const auto part=[&](unsigned sect,const std::wstring &name,const std::vector<sedit::TakePlace> &places) {
+        const bool open=m.near_sect==sect && !places.empty();Row head;head.text=(places.empty()?L"     ":open?L"▼  ":L"▶  ")+name;head.right=std::to_wstring(places.size())+L"곳";
+        head.head=true;head.value=static_cast<int>(sect*NearWay);head.selected=open && !m.near_area;rows.push_back(head);
+        if(open)for(const sedit::TakePlace &t:places) {
+            Row r;r.text=L"          "+area_label(w,t.area)+L" ("+menu::kind_word(sedit::area_kind_now(w,t.area))+L")";if(!sect)r.right=t.steps==1?L"바로 옆":t.steps==2?L"두 지역":L"세 지역";
+            r.value=static_cast<int>(sect*NearWay+t.area);r.selected=m.near_area==t.area;rows.push_back(r);
+        }
+    };
+    const std::vector<sedit::TakePlace> own=sedit::sortie_places(w,b);all=own.size();part(0,L"원작 점령 출진",own);
+    if(sedit::city_number(b))for(const uint8_t x:sedit::base_links_now(w,b).to)if(x && sedit::city_number(x) && sedit::base_at(w,x))part(x,L"모드: "+base_name(w,x)+L" 공격 때",sedit::detachment_places(w,b,x));
+    text(24,208,300,32,L"「"+here+L"」",FHead,tone::Title);
+    text(304,208,152,32,L"원작 "+std::to_wstring(all)+L"곳",FBody,tone::AccentHi,DT_RIGHT);
+    para(24,244,432,48,!m.near_sect?std::wstring(L"원작은 성에서 세 지역 안의 거점으로 보냅니다. 지도에서 진할수록 가깝습니다. 더 가까운 아군 성이 있으면 그 성에서 나갑니다."):
+        m.near_sect==NearShut?std::wstring(L"줄을 누르면 거점이 펼쳐지고, 다시 누르면 닫힙니다."):
+        std::wstring(L"「공성 분견대」를 켰을 때, 그 성을 치러 가면서 바로 옆 거점에 1,000명 부대 하나를 보내 차례로 점령합니다."),FSmall,tone::Muted);
+    list_box(LBaseLinks,24,300,432,372,rows);
+    std::wstring t;if(m.near_area)for(const uint16_t a:take_way(w,b,m.near_area))t+=(t.empty()?L"":L" → ")+(a==base_area_of(w,b)?here:area_label(w,a));
+    para(24,682,432,48,!t.empty()?t:std::wstring(L"거점 줄을 누르면 지도에서 그곳이 금색으로 밝아집니다. 다른 성은 지도에서 누르세요."),FSmall,t.empty()?tone::Muted:tone::AccentHi);
+}
+// siegepath1224-9 이웃 고치기: the list itself, and what the edits put in it or took out. A row turns its pair over, as a press on the map does.
+static void turn_pair(const sedit::World &w,unsigned b,unsigned x) {
+    bool joined=false;if(!live_base_link(b,x,joined))return;
+    session::say(L"「"+base_name(w,b)+L"」과 「"+base_name(w,x)+(joined?L"」을 이웃으로 이었습니다.":L"」을 이웃에서 뺐습니다. 서로 바로 공격 목표로 삼지 않습니다."));
+}
+static void body_pairs(const sedit::World &w,unsigned b) {
+    using namespace gfx;
+    para(24,110,432,84,L"컴퓨터는 이웃인 성과 관문을 공격 목표로 고릅니다. 이웃은 전선을 판단할 때도 쓰이므로 병력과 무장의 배치도 달라질 수 있습니다. 관문도 성처럼 한 칸을 씁니다.",FSmall,tone::Muted);
+    fill(24,200,432,1,tone::GoldDim);
+    if(!b || !sedit::base_at(w,b)) {para(24,210,432,48,L"지도에서 성이나 관문을 누르세요.",FBody,tone::Text);list_box(LBaseLinks,24,300,432,372,{},L"고른 성이 없습니다.");return;}
+    const sedit::BaseLinks now=sedit::base_links_now(w,b),was=fixdefs::base_links_before(w,b);const unsigned n=near_count(w,b);std::vector<Row> rows;
+    const auto row=[&](unsigned x,bool in) {
+        if(!sedit::base_at(w,x))return;
+        Row r;r.text=base_name(w,x)+(sedit::city_number(x)?L" (성)":L" (관문)");r.right=in?was.has(x)?L"원래 이웃":L"새 이웃":L"뺀 이웃";r.value=static_cast<int>(x);r.dim=!in;
+        if(in && sedit::march_ways(w,base_area_of(w,b),base_area_of(w,x)).empty())r.right+=L" · 길 없음";
+        rows.push_back(r);
+    };
+    for(const uint8_t x:now.to)if(x)row(x,true);
+    for(const uint8_t x:was.to)if(x && !now.has(x))row(x,false);
+    text(24,208,300,32,L"「"+base_name(w,b)+L"」",FHead,tone::Title);
+    text(304,208,152,32,L"이웃 "+std::to_wstring(n)+L" / "+std::to_wstring(sedit::BaseLinkMax),FBody,n>=sedit::BaseLinkMax?tone::Danger:tone::AccentHi,DT_RIGHT);
+    para(24,244,432,48,L"지도에서 다른 성이나 관문을 누르면 이웃으로 잇고, 이미 이웃이면 뺍니다. 두 곳의 목록이 함께 바뀝니다.",FSmall,tone::AccentHi);
+    list_box(LBaseLinks,24,300,432,372,rows,L"이웃이 없습니다. 컴퓨터가 이곳을 공격 목표로 찾지 못합니다.");
+    para(24,682,432,48,L"줄을 누르면 그 이웃을 빼거나 되살립니다. 다른 성의 이웃을 고치려면 「진군로」로 돌아가 그 성을 누르세요.",FSmall,tone::Muted);
+}
+static void body_near(const sedit::World &w) {
+    using namespace gfx;
+    const About about(AbArea,m.area);const unsigned b=near_base(w,m.area);
+    button(24,72,104,32,L"◀ 뒤로",HAct,ActBaseLinksClose,true,false,SPlain,FSmall);
+    button(136,72,102,32,L"진군로",HAct,ActNearMarch,true,!m.near_take && !m.near_edit);button(245,72,102,32,L"거점 점령",HAct,ActNearTake,true,m.near_take);
+    button(354,72,102,32,L"이웃 고치기",HAct,ActNearEdit,true,m.near_edit);
+    if(m.near_edit) {body_pairs(w,b);return;}
+    if(m.near_take) {body_take(w,b);return;}
+    para(24,110,432,84,L"원작의 진군로에, 길 곁과 바로 다음 거점도 차지하게 하는 모드의 개선을 더했습니다. 세력과 상관없이 계산합니다. 길 자체는 직접 고칠 수 없습니다. 지형을 바꿔 지역을 잇거나 끊어서 조절하세요.",FSmall,tone::Muted);
+    fill(24,200,432,1,tone::GoldDim);
+    if(!b || !sedit::base_at(w,b)) {para(24,210,432,48,L"지도에서 성이나 관문을 누르세요.",FBody,tone::Text);list_box(LBaseLinks,24,300,432,328,{},L"고른 성이 없습니다.");return;}
+    const sedit::BaseLinks now=sedit::base_links_now(w,b),was=fixdefs::base_links_before(w,b);const std::vector<NearMarch> all=near_marches(w,b);
+    std::vector<Row> rows;unsigned cut=0;const NearMarch *chosen=nullptr;const std::wstring here=base_name(w,b);
+    const auto place=[&](unsigned x) {return sedit::base_at(w,x)?base_name(w,x):std::wstring(L"없어진 성");};
+    for(const NearMarch &n:all) {   // a bundle: its head, then its ways while it is the open one (te1222-47: a drop-down, one open at a time)
+        const bool open=n.goal==m.near_goal;Row head;head.text=(n.ways.empty()?L"     ":open?L"▼  ":L"▶  ")+here+L" → "+place(n.goal);if(!was.has(n.goal))head.text+=L"  ·  새 이웃";
+        head.right=!n.ways.empty()?L"진군로 "+std::to_wstring(n.ways.size())+L"개":n.none.areas.empty()?L"인접선으로 못 감":n.round?L"너무 돌아감":march_far(n.none)?L"너무 멂":L"성을 지나야 함";
+        cut+=n.ways.empty();head.head=true;head.value=static_cast<int>(n.goal);head.selected=n.goal==m.near_goal && !m.near_way;if(n.goal==m.near_goal)chosen=&n;rows.push_back(head);
+        if(open)for(size_t i=0;i<n.ways.size();++i) {
+            Row r;r.text=L"          "+std::to_wstring(i+1)+L".  "+march_middle(w,n.ways[i]);r.right=n.ways[i].gates?L"관문":L"";
+            r.value=static_cast<int>(n.goal+static_cast<unsigned>(i+1)*NearWay);r.selected=n.goal==m.near_goal && m.near_way==i+1;rows.push_back(r);
+        }
+    }
+    for(uint8_t x:was.to)if(x && !now.has(x) && (sedit::land_base(x) || sedit::base_at(w,x))) {Row r;r.text=place(x)+(sedit::city_number(x)?L" (성)":L" (관문)");r.right=L"편집으로 빠짐";r.value=static_cast<int>(x);r.dim=true;rows.push_back(r);}
+    const unsigned n=static_cast<unsigned>(all.size());
+    text(24,208,300,32,L"「"+here+L"」",FHead,tone::Title);
+    text(304,208,152,32,L"이웃 "+std::to_wstring(n)+L" / "+std::to_wstring(sedit::BaseLinkMax),FBody,n>=sedit::BaseLinkMax?tone::Danger:tone::AccentHi,DT_RIGHT);
+    para(24,244,432,48,cut?L"진군로가 없는 이웃이 "+std::to_wstring(cut)+L"곳 있습니다. 지도에 빨간 선으로 보입니다. 그 줄을 누르면 까닭이 나옵니다.":n>=sedit::BaseLinkMax?std::wstring(L"열 칸이 모두 찼습니다. 더 가까운 성이 생겨도 새로 들어가지 못할 수 있습니다."):
+        std::wstring(L"성 이름을 누르면 그 성으로 가는 길이 짧은 순서로 펼쳐집니다. 지도에서 북은 이 성, 깃발은 갈 수 있는 이웃입니다."),FSmall,cut || n>=sedit::BaseLinkMax?tone::Danger:tone::Muted);
+    list_box(LBaseLinks,24,300,432,chosen?NearShort:372.0,rows,L"이웃이 없습니다. 컴퓨터가 이곳을 공격 목표로 찾지 못합니다.");
+    if(!chosen) {para(24,682,432,48,L"펼친 성 이름을 다시 누르면 닫힙니다. 번호 줄은 그 길 하나만 밝힙니다. 다른 성은 지도에서 누르세요.",FSmall,tone::Muted);return;}
+    const sedit::MarchWay *way=m.near_way && m.near_way<=chosen->ways.size()?&chosen->ways[m.near_way-1]:nullptr;const bool bad=chosen->ways.empty();
+    text(24,524,270,32,way?L"진군로 "+std::to_wstring(m.near_way)+L" / "+std::to_wstring(chosen->ways.size()):bad?std::wstring(L"진군로 없음"):L"진군로 "+std::to_wstring(chosen->ways.size())+L"개",FHead,tone::Title);
+    button(304,524,152,32,L"이 성의 진군로",HAct,ActNearGo,sedit::base_at(w,chosen->goal)!=nullptr,false,SPlain,FSmall);
+    const sedit::MarchWay &none=chosen->none;
+    para(24,562,432,88,way?march_words(w,*way):!bad?here+L" → "+place(chosen->goal):none.areas.empty()?here+L" → ? → "+place(chosen->goal):march_words(w,none),FBody,bad?tone::Danger:tone::AccentHi);
+    para(24,654,432,80,bad?(none.areas.empty()?std::wstring(L"사이의 지역이 인접선으로 이어지지 않습니다. 4번 키 화면에서 길을 이으세요."):
+        chosen->round?std::wstring(L"성을 피하는 길은 너무 돌아가서 게임이 쓰지 않습니다. 더 가까운 지역끼리 이으면 길이 생깁니다."):
+        march_far(none)?L"지역을 "+std::to_wstring(none.areas.size()-1)+L"번 옮겨야 합니다. "+std::to_wstring(sedit::MarchMost)+L"번이 넘으면 게임이 진군로를 만들지 않습니다.":
+        L"「"+place(none.city)+L"」의 지역을 지나는 길뿐입니다. 진군로는 성을 지나가지 못합니다. 성을 돌아가는 지역을 이으면 길이 생깁니다."):
+        !way?std::wstring(L"가장 짧은 길과 한 지역 더 도는 길입니다. 게임이 이 가운데서 고릅니다. 사이에 있는 적의 지역이나 성에 따라 못 쓰는 길이 생깁니다."):
+        way->gates?std::wstring(L"관문이 있는 지역을 지납니다. 관문을 가진 세력만 지나갑니다."):
+        std::wstring(L"부대는 이 지역들을 차례로 차지하며 갑니다."),FSmall,bad?tone::Danger:tone::Muted);
+}
+static void near_lines(const sedit::World &w,map_draw::Scene &s,map_draw::Heights &heights) {
+    constexpr uint32_t Orange=rgb24(0xFF,0x8C,0x1E),Red=rgb24(0xE8,0x3A,0x2A),Pale=rgb24(0xFF,0xE2,0xB4),Gold=rgb24(0xFF,0xD2,0x3C);
+    const auto close=[&](map_draw::Line &l) {for(size_t i=l.p.size()-1;i>1;--i)l.p.push_back(l.p[i-1]);s.lines.push_back(std::move(l));};   // there and back: the drawn lines are closed
+    const auto line=[&](const std::vector<uint16_t> &areas,uint32_t colour,float half,float alpha) {   // centre to centre
+        map_draw::Line l;l.colour=colour;l.half=half;l.alpha=alpha;
+        for(size_t k=0;k+1<areas.size();++k) {
+            const unsigned from=area_centre(w,areas[k]),to=area_centre(w,areas[k+1]);if(from>=sedit::HexCount || to>=sedit::HexCount || from==to)continue;
+            float p[3],q[3];if(!map_draw::cell_world(from,p) || !map_draw::cell_world(to,q))return;
+            const std::vector<unsigned> under=sedit::hex_line(from,to);
+            constexpr int Steps=16;for(int i=l.p.empty()?0:1;i<=Steps;++i) {const float t=static_cast<float>(i)/Steps;const size_t c=std::min(under.size()-1,static_cast<size_t>(t*static_cast<float>(under.size()-1)+0.5f));
+                l.p.push_back(map_draw::P3{p[0]+(q[0]-p[0])*t,heights.at(static_cast<int>(under[c])),p[2]+(q[2]-p[2])*t});}
+        }
+        if(l.p.size()>1)close(l);
+    };
+    const auto pin=[&](unsigned area,unsigned kind) {   // te1222-46: a picture on the castle (it was the number of the bundle)
+        const unsigned at=area_centre(w,area);float o[3];if(at<sedit::HexCount && map_draw::cell_world(at,o))s.marks.push_back({map_draw::P3{o[0],heights.at(static_cast<int>(at)),o[2]},kind});
+    };
+    const unsigned chosen=near_base(w,m.area);const auto area=[&](unsigned x) {return static_cast<uint16_t>(base_area_of(w,x));};
+    const auto cells=[&](unsigned a,uint32_t colour,float alpha) {for(unsigned h=0;h<sedit::HexCount;++h)if(sedit::cell_area(w,h)==a)map_draw::fill(s,heights,static_cast<int>(h),colour,alpha);};
+    std::vector<std::pair<uint16_t,uint16_t>> legs;   // each piece of road once, however many ways use it
+    const auto leg_of=[&](const std::vector<uint16_t> &way) {for(size_t k=0;k+1<way.size();++k) {const std::pair<uint16_t,uint16_t> leg=std::minmax({way[k],way[k+1]});if(std::find(legs.begin(),legs.end(),leg)==legs.end())legs.push_back(leg);}};
+    if(m.near_take) {   // te1222-50: the places of the open list lit, the nearer the stronger
+        if(!chosen || !sedit::base_at(w,chosen))return;
+        const bool own=!m.near_sect;std::vector<sedit::TakePlace> places;if(own)places=sedit::sortie_places(w,chosen);else if(m.near_sect!=NearShut)places=sedit::detachment_places(w,chosen,m.near_sect);
+        const sedit::MarchTree tree=sedit::march_tree(w,area(chosen),true);
+        for(const sedit::TakePlace &t:places) {const bool on=t.area==m.near_area;cells(t.area,on?Gold:Orange,on?0.5f:!own || t.steps==1?0.42f:t.steps==2?0.27f:0.15f);if(own)leg_of(sedit::march_way(w,tree,t.area).areas);}
+        for(const auto &l:legs)line({l.first,l.second},0,3.4f,0.35f);
+        for(const auto &l:legs)line({l.first,l.second},Orange,1.8f,0.8f);
+        if(m.near_area) {const std::vector<uint16_t> way=sedit::march_way(w,tree,m.near_area).areas;line(way,0,8.0f,0.45f);line(way,Gold,5.0f,1.0f);pin(m.near_area,editor_pins::Chosen);}
+        if(!own && m.near_sect!=NearShut && sedit::base_at(w,m.near_sect))pin(area(m.near_sect),editor_pins::Goal);
+        pin(area(chosen),editor_pins::Start);return;
+    }
+    const std::vector<NearMarch> all=near_marches(w,chosen);
+    for(unsigned x=1;x<=sedit::LastCity;x=sedit::next_base(x))if(x!=chosen && sedit::base_at(w,x))for(uint8_t y:sedit::base_links_now(w,x).to)if(y && y!=chosen && sedit::base_at(w,y)) {
+        if(y<x && sedit::base_links_now(w,y).has(x))continue;   // a pair once
+        line({area(x),area(y)},Pale,1.0f,0.3f);
+    }
+    std::vector<uint16_t> beside;
+    const NearMarch *on=nullptr;
+    for(const NearMarch &n:all) {
+        if(n.goal==m.near_goal)on=&n;
+        if(!sedit::base_at(w,n.goal) || (m.near_goal && n.goal!=m.near_goal))continue;   // a chosen bundle stands alone
+        if(n.ways.empty()) {const std::vector<uint16_t> r=n.none.areas.empty()?std::vector<uint16_t>{area(chosen),area(n.goal)}:n.none.areas;line(r,0,5.5f,0.45f);line(r,Red,3.0f,1.0f);pin(area(n.goal),editor_pins::Blocked);continue;}
+        for(const sedit::MarchWay &r:n.ways)leg_of(r.areas);
+        for(const sedit::MarchWay &r:n.ways)for(size_t k=0;k+1<r.areas.size();++k) {
+            if(n.goal==m.near_goal && k && std::find(beside.begin(),beside.end(),r.areas[k])==beside.end())beside.push_back(r.areas[k]);
+        }
+        if(!m.near_way)pin(area(n.goal),editor_pins::Goal);
+    }
+    const sedit::MarchWay *way=on && m.near_way && m.near_way<=on->ways.size()?&on->ways[m.near_way-1]:nullptr;
+    for(const uint16_t a:beside) {const bool lit=way && std::find(way->areas.begin(),way->areas.end(),a)!=way->areas.end();cells(a,lit?Gold:Pale,lit?0.26f:0.12f);}
+    const float alpha=way?0.6f:1.0f;
+    for(const auto &l:legs)line({l.first,l.second},0,5.0f,0.45f*alpha);
+    for(const auto &l:legs)line({l.first,l.second},Orange,3.0f,alpha);
+    if(way) {line(way->areas,0,8.0f,0.45f);line(way->areas,Gold,5.0f,1.0f);pin(area(on->goal),editor_pins::Chosen);}
+    if(chosen && sedit::base_at(w,chosen))pin(area(chosen),editor_pins::Start);
+}
+// te1222-51 (user 「이 버튼이 지금 눈에 잘 띄지 않는데」): the way to 진군로 / 거점 점령, light and large with the banner of the map on it.
+static void march_button(double y,const std::wstring &right,unsigned act,bool enabled) {
+    using namespace gfx;
+    button(24,y,432,48,L"",HAct,act,enabled,false,SPrimary);
+    const int x0=XP(32),y0=Y(y+3),n=X(42),From=editor_pins::Side;
+    if(n>0)for(int j=0;j<n;++j)for(int i=0;i<n;++i) {
+        const int px=x0+i,py=y0+j;if(px<0 || py<0 || px>=width || py>=height)continue;
+        unsigned sum[4]={},k=0;for(int v=j*From/n;v<std::max(j*From/n+1,(j+1)*From/n);++v)for(int u=i*From/n;u<std::max(i*From/n+1,(i+1)*From/n);++u) {const unsigned p=editor_pins::px[editor_pins::Goal][v*From+u];for(int c=0;c<4;++c)sum[c]+=(p>>(c*8))&255u;++k;}
+        if(!sum[3])continue;
+        uint32_t &to=bits[static_cast<size_t>(py)*static_cast<size_t>(width)+static_cast<size_t>(px)],out=0;const unsigned a=sum[3]/k*(enabled?255u:90u)/255u;
+        for(int c=0;c<3;++c)out|=std::min(255u,sum[c]/k*(enabled?255u:90u)/255u+((to>>(c*8))&255u)*(255u-a)/255u)<<(c*8);
+        to=(to&(255u<<24))|out;
+    }
+    text(82,y,right.empty()?366:270,48,L"진군로 · 거점 점령 보기",FHead,enabled?tone::Ink:tone::Off);
+    if(!right.empty())text(356,y,92,48,right,FSmall,enabled?tone::Ink:tone::Off,DT_RIGHT);
+}
 static void body_area_mode(const sedit::World &w) {
     using namespace gfx;
     refresh_area_counts(w);
     if(m.area && !sedit::area_at(w,m.area))m.area=0;   // a new area that was undone
     if(m.siege_page) {body_siege(w);return;}
+    if(m.near_page) {body_near(w);return;}
     if(m.check_page) {if(m.check_page==1)body_homes(w);else body_names(w);return;}
     if(m.place_page || (m.area_base_pick && m.area)) {oy=-160;bottom=BodyBottom;m.area_mode=0;body_area_units(w);return;}
     if(!m.area) {
         para(24,72,432,44,L"지도에서 성·관문·항구·마을을 누르세요. 그 영역이 주황색 테두리로 보이고, 끌어서 넓힐 수 있습니다.",FSmall,tone::Muted);
-        button(24,122,264,36,L"새 성·관문·항구·마을 세우기",HAct,ActPlacePage,true,false,SPrimary);
-        button(296,122,160,36,L"포위점령 설정",HAct,ActSiege);
-        search_box(LAreas,24,168,432);
+        march_button(120,L"",ActNearPage,true);
+        button(24,178,264,36,L"새 성·관문·항구·마을 세우기",HAct,ActPlacePage,true,false,SPrimary);
+        button(296,178,160,36,L"포위점령 설정",HAct,ActSiege);
+        search_box(LAreas,24,224,432);
         std::vector<Row> rows;
         for(unsigned a=1;a<=sedit::MaxArea;++a) {
             if(!sedit::area_at(w,a))continue;
@@ -416,64 +697,74 @@ static void body_area_mode(const sedit::World &w) {
             rows.push_back(r);
         }
         sort_or_filter(LAreas,rows);
-        list_box(LAreas,24,202,432,530,rows,L"맞는 영역이 없습니다.");
+        list_box(LAreas,24,258,432,474,rows,L"맞는 영역이 없습니다.");
         return;
     }
     const unsigned a=m.area,kind=sedit::area_kind_now(w,a),home=area_home_base(w,a),b=area_place_base(w,a);const About about(AbArea,a);
-    const bool gate=kind==sedit::TerrainGate,made=sedit::place_is_new(edit::current.ops,a);const unsigned leads=gate?static_cast<unsigned>(sedit::gate_leads_to(w,a).size()):0u;
+    const bool gate=kind==sedit::TerrainGate;const unsigned leads=gate?static_cast<unsigned>(sedit::gate_leads_to(w,a).size()):0u;
     text_box(24,72,300,36,TfPlace,0,place_shown_name(w,a),L"이름 ("+std::to_wstring(place_name_limit(a))+L"자)");
     button(332,72,124,36,L"다른 영역",HAct,ActAreaNone);
     std::wstring line=std::wstring(menu::kind_word(kind));
     if(home && home!=b)line+=L"  ·  소속 "+base_name(w,home);
     const bool neutral=area_neutral_now(a) && sedit::area_can_be_neutral(w,a);   // 2026-12-21 무소속
-    if(neutral)line+=L"  ·  무소속(주인 없음)";
+    if(neutral || (gate && b && !sedit::base_force(w,b)))line+=L"  ·  무소속(주인 없음)";
     else if(home)line+=L"  ·  "+force_name(w,sedit::base_force(w,home));
     text(24,112,432,24,line+L"  ·  "+std::to_wstring(area_cell_count(a))+L"칸",FSmall,tone::AccentHi);
-    button(24,142,212,40,L"넓히기",HAct,ActAreaGrow,true,!m.cut);
-    button(244,142,212,40,L"떼어내기",HAct,ActAreaCut,true,m.cut);
-    radius_row(190);
-    para(24,230,432,44,m.cut?L"주황 테두리 안을 누른 채 끌면 그 칸을 이웃 영역에 돌려줍니다. 거점이 선 칸은 남습니다.":L"주황 테두리 안이나 바로 바깥을 누른 채 끌면 영역이 넓어집니다. 이웃 영역은 그만큼 줄어듭니다.",FSmall,tone::Muted);
+    {const unsigned nb=near_base(w,a);const Why why(L"소속 성이 없는 영역입니다.");march_button(142,nb?L"이웃 "+std::to_wstring(near_count(w,nb))+L" / "+std::to_wstring(sedit::BaseLinkMax):std::wstring(),ActBaseLinks,nb!=0);}   // te1222-32
+    button(24,198,212,40,L"넓히기",HAct,ActAreaGrow,true,!m.cut);
+    button(244,198,212,40,L"떼어내기",HAct,ActAreaCut,true,m.cut);
+    radius_row(242);
+    para(24,280,432,44,m.cut?L"주황 테두리 안을 누른 채 끌면 그 칸을 이웃 영역에 돌려줍니다. 거점이 선 칸은 남습니다.":L"주황 테두리 안이나 바로 바깥을 누른 채 끌면 영역이 넓어집니다. 이웃 영역은 그만큼 줄어듭니다.",FSmall,tone::Muted);
     const std::vector<Beside> beside=beside_areas(w,a);
     unsigned joined=0;for(const Beside &x:beside)joined+=x.joined;
-    text(24,280,220,28,L"맞닿은 지역 "+std::to_wstring(beside.size())+L"곳",FHead,tone::Title);
-    if(gate)text(244,280,212,28,leads<sedit::GateNeedAreas?L"지나갈 곳 "+std::to_wstring(leads)+L"곳 (2곳 필요)":L"지나갈 곳 "+std::to_wstring(leads)+L"곳",FSmall,leads<sedit::GateNeedAreas?tone::Danger:tone::AccentHi,DT_RIGHT);
-    else text(244,280,212,28,L"인접선 "+std::to_wstring(joined)+L"개 (4번 키 선)",FSmall,tone::Muted,DT_RIGHT);
+    button(24,326,132,28,L"맞닿은 지역 "+std::to_wstring(beside.size()),HMode,52,true,m.area_tab==0,SPlain,FSmall);
+    button(160,326,80,28,L"산출",HMode,53,true,m.area_tab==1,SPlain,FSmall);   // map1224-5: a town and a port bring in gold, food and troops of their own
+    if(gate)text(244,326,212,28,leads<sedit::GateNeedAreas?L"지나갈 곳 "+std::to_wstring(leads)+L"곳 (2곳 필요)":L"지나갈 곳 "+std::to_wstring(leads)+L"곳",FSmall,leads<sedit::GateNeedAreas?tone::Danger:tone::AccentHi,DT_RIGHT);
+    else text(244,326,212,28,L"인접선 "+std::to_wstring(joined)+L"개 (4번 키 선)",FSmall,tone::Muted,DT_RIGHT);
     std::vector<Row> rows;
     for(const Beside &x:beside) {
         Row r;r.text=area_label(w,x.area)+L" ("+menu::kind_word(sedit::area_kind_now(w,x.area))+L")";r.value=static_cast<int>(x.area);r.dim=!x.joined;
         r.right=x.joined?L"인접선 끊기":L"인접선 잇기";   // baseid-129: the game's own word for the line of key 4 (「길 끊기」 was not understood)
         r.cycle=true;rows.push_back(r);
     }
-    list_box(LAreaNear,24,312,432,124,rows,L"맞닿은 지역이 없습니다.");
-    num_stepper(24,446,L"인구",sedit::read_area_field(w,a,sedit::AreaFieldPopulation),0,sedit::PopulationMax,0x420,true,36);
-    num_stepper(244,446,L"치안",sedit::read_area_field(w,a,sedit::AreaFieldSecurity),0,sedit::SecurityMax,0x421,true,36);
-    {const Why why(L"거점이 없는 영역입니다.");button(24,484,212,34,L"중심 옮기기",HAct,ActMenuMove,kind!=0,m.tool==ToolAreaMove);}
-    {const Why why(L"성은 다른 성에 딸리지 않습니다.");button(244,484,212,34,L"소속 성 바꾸기",HAct,ActMenuHome,kind!=sedit::TerrainCity);}
-    {const Why why(L"거점이 없는 영역이거나, 이미 이 종류입니다.");button(24,524,104,34,L"마을로",HAct,ActKindTown,kind && kind!=sedit::TerrainTown,false,SPlain,FSmall);}
-    {const Why why(L"거점이 없는 영역이거나, 이미 이 종류입니다.");button(134,524,104,34,L"관문으로",HAct,ActKindGate,kind && !gate,false,SPlain,FSmall);}
-    {const Why why(L"거점이 없는 영역이거나, 이미 이 종류입니다.");button(244,524,102,34,L"항구로",HAct,ActKindPort,kind && kind!=sedit::TerrainPort,false,SPlain,FSmall);}
-    {const Why why(L"거점이 없는 영역이거나, 이미 이 종류입니다.");button(354,524,102,34,L"성으로",HAct,ActKindCity,kind && kind!=sedit::TerrainCity,false,SPlain,FSmall);}
+    if(m.area_tab==0)list_box(LAreaNear,24,356,432,124,rows,L"맞닿은 지역이 없습니다.");
+    else {
+        num_stepper(24,362,L"금 산출",sedit::read_area_field(w,a,sedit::AreaFieldCommerce),0,sedit::AreaBaseMax,0x423,true,64);
+        num_stepper(244,362,L"군량 산출",sedit::read_area_field(w,a,sedit::AreaFieldFarm),0,sedit::AreaBaseMax,0x424,true,64);
+        num_stepper(24,398,L"병사 산출",sedit::read_area_field(w,a,sedit::AreaFieldBarracks),0,sedit::AreaBaseMax,0x425,true,64);
+        num_stepper(244,398,L"시설 칸",sedit::read_area_field(w,a,sedit::AreaFieldBuildCap),0,sedit::BuildCapMax,0x422,true,64);
+        text(24,434,432,42,L"이 지역 하나의 값입니다. 성의 수입은 딸린 지역을 모두 더한 것입니다.",FTiny,tone::Muted);
+    }
+    num_stepper(24,486,L"인구",sedit::read_area_field(w,a,sedit::AreaFieldPopulation),0,sedit::PopulationMax,0x420,true,36);
+    num_stepper(244,486,L"치안",sedit::read_area_field(w,a,sedit::AreaFieldSecurity),0,sedit::SecurityMax,0x421,true,36);
+    {const Why why(L"거점이 없는 영역입니다.");button(24,524,212,34,L"중심 옮기기",HAct,ActMenuMove,kind!=0,m.tool==ToolAreaMove);}
+    {const Why why(L"성은 다른 성에 딸리지 않습니다.");button(244,524,212,34,L"소속 성 바꾸기",HAct,ActMenuHome,kind!=sedit::TerrainCity);}
+    {const Why why(L"거점이 없는 영역이거나, 이미 이 종류입니다.");button(24,562,102,34,L"마을로",HAct,ActKindTown,kind && kind!=sedit::TerrainTown,false,SPlain,FSmall);}
+    {const Why why(L"거점이 없는 영역이거나, 이미 이 종류입니다.");button(134,562,102,34,L"관문으로",HAct,ActKindGate,kind && !gate,false,SPlain,FSmall);}
+    {const Why why(L"거점이 없는 영역이거나, 이미 이 종류입니다.");button(244,562,102,34,L"항구로",HAct,ActKindPort,kind && kind!=sedit::TerrainPort,false,SPlain,FSmall);}
+    {const Why why(L"거점이 없는 영역이거나, 이미 이 종류입니다.");button(354,562,102,34,L"성으로",HAct,ActKindCity,kind && kind!=sedit::TerrainCity,false,SPlain,FSmall);}
     if(gate) {
-        button(24,564,104,34,L"왼쪽 60°",HAct,ActGateLeft,true,false,SPlain,FSmall);
-        button(134,564,104,34,L"오른쪽 60°",HAct,ActGateRight,true,false,SPlain,FSmall);
-        num_stepper(248,567,L"각도",sedit::gate_angle(w,a),0,359,0x305,true,36);
+        button(24,600,102,30,L"왼쪽 60°",HAct,ActGateLeft,true,false,SPlain,FSmall);
+        button(134,600,102,30,L"오른쪽 60°",HAct,ActGateRight,true,false,SPlain,FSmall);
+        num_stepper(244,601,L"각도",sedit::gate_angle(w,a),0,359,0x305,true,36);
     } else if(sedit::land_base(b)) {
-        button(24,564,212,34,L"주인 세력 바꾸기",HAct,ActMenuOwner);
+        button(24,600,212,34,L"주인 세력 바꾸기",HAct,ActMenuOwner);
         if(kind==sedit::TerrainCity) {   // 2026-12-21 무소속: this city's towns and ports at once
             const std::vector<unsigned> places=city_places(w,a);const bool all=city_places_neutral(places);
             const Why why(L"이 성에 딸린 마을·항구가 없습니다.");
-            button(244,564,212,34,all?L"마을·항구 모두 되돌리기":L"마을·항구 모두 무소속",HAct,ActCityNeutral,!places.empty(),all,SPlain,FSmall);
+            button(244,600,212,34,all?L"마을·항구 모두 되돌리기":L"마을·항구 모두 무소속",HAct,ActCityNeutral,!places.empty(),all,SPlain,FSmall);
         }
     }
     else if(sedit::area_can_be_neutral(w,a)) {   // 2026-12-21 무소속: a town, a port or plain land
-        button(24,564,212,34,neutral?L"성 소속으로 되돌리기":L"무소속으로 두기",HAct,ActAreaNeutral,true,neutral);
-        text(244,570,212,24,neutral?L"새 게임에서 주인 없이 시작":L"지금: 성을 따라 세력 땅",FSmall,tone::Muted,DT_RIGHT);
+        button(24,600,212,34,neutral?L"성 소속으로 되돌리기":L"무소속으로 두기",HAct,ActAreaNeutral,true,neutral);
+        text(244,606,212,24,neutral?L"새 게임에서 주인 없이 시작":L"지금: 성을 따라 세력 땅",FSmall,tone::Muted,DT_RIGHT);
     }
-    button(24,610,432,36,siege_out(w,a)?L"포위점령 설정 (지금: 예외)":L"포위점령 설정 (지금: 일어남)",HAct,ActSiege);   // baseid-98
-    button(24,660,212,36,L"새 거점 세우기",HAct,ActPlacePage);
-    const bool tribe=sedit::tribe_city(b) && sedit::tribe_force_number(sedit::base_force(w,b)),sure=tribe && compose_now<m.tribe_armed && m.tribe_armed_for==a;
-    {const Why why(L"원작에 있던 항구·마을은 지울 수 없습니다. 성·관문과 편집기로 세운 거점만 지웁니다.");button(244,660,212,36,sure?L"정말 지우기":L"이 거점 지우기",HAct,ActMenuRemove,made || sedit::land_base(b),false,SDanger);}
-    text(24,700,432,24,L"지도에서 우클릭해도 같은 일을 할 수 있습니다.",FTiny,tone::Muted);
+    button(24,638,gate?212:432,36,siege_out(w,a)?L"포위점령 (지금: 예외)":L"포위점령 (지금: 일어남)",HAct,ActSiege);   // baseid-98
+    if(gate && sedit::land_base(b)) {const unsigned f=sedit::base_force(w,b);button(244,638,212,36,f?L"주인: "+force_name(w,f)+L" ▼":std::wstring(L"주인 없음 ▼"),HAct,ActMenuOwner);}   // te1222
+    else if(gate) {const bool free=sedit::gate_free(edit::current.ops,b);button(244,638,212,36,free?L"성 소속으로 되돌리기":L"주인 없이 두기",HAct,ActGateFree,b!=0,free);}
+    button(24,678,212,36,L"새 거점 세우기",HAct,ActPlacePage);
+    const bool tribe=sedit::tribe_city(b) && sedit::tribe_force_number(sedit::base_force(w,b)),sure=(tribe || falls_with(w,b)) && compose_now<m.tribe_armed && m.tribe_armed_for==a;
+    {const Why why(L"거점이 없는 땅입니다.");button(244,678,212,36,sure?L"정말 지우기":L"이 거점 지우기",HAct,ActMenuRemove,kind!=0,false,SDanger);}   // edui1228-30
 }
 // The picture of a terrain (baseid-76, scenario_editor_terrain.h) as a flat-top hexagon like the cells of the map, w wide.
 static bool terrain_picture(unsigned id,double x,double y,double w,uint32_t edge,double line) {
@@ -507,7 +798,7 @@ static bool terrain_picture(unsigned id,double x,double y,double w,uint32_t edge
 static void icon_button(double x,double y,double w,double h,unsigned icon,const std::wstring &word,unsigned id,unsigned arg,bool enabled,bool selected,bool stacked) {
     using namespace gfx;
     button(x,y,w,h,L"",id,arg,enabled,selected);
-    const uint32_t ink=!enabled?tone::Off:selected?tone::Title:tone::Accent,ink_text=!enabled?tone::Off:selected?tone::Title:tone::Text;
+    const uint32_t ink=!enabled?tone::Off:selected?tone::OnInk:tone::Ink,ink_text=ink;
     if(stacked) {draw_icon(icon,x+(w-32)/2,y+5,32,ink);text(x,y+h-25,w,22,word,FSmall,ink_text,DT_CENTER);}
     else {draw_icon(icon,x+8,y+(h-26)/2,26,ink);text(x+38,y,w-42,h,word,FSmall,ink_text);}
 }
@@ -516,125 +807,43 @@ static void look_row(double y) {
     icon_button(24,y,212,40,editor_icons::RulesOnly,L"판정만 바꾸기",HAct,ActLookRules,true,m.look==1,false);
     icon_button(244,y,212,40,editor_icons::PaintOnly,L"그림만 바꾸기",HAct,ActLookPicture,true,m.look==2,false);
 }
-static std::wstring copy_hint() {   // what the 옮겨 오기 page does now, in one sentence
-    if(m.tool==ToolCopyPick)return L"지도에서 가져올 곳을 누르세요. 지금까지 편집한 것과 상관없이 처음 원작의 땅 모양을 가져옵니다.";
-    if(m.tool==ToolCopyPaste)return std::wstring(L"붙일 곳을 누르거나 끄세요. 처음 누른 칸에 가져온 칸이 오고, 둘레도 같은 모양으로 따라옵니다.")+
-        (m.look==1?L" 지금은 판정만 옮깁니다.":m.look==2?L" 지금은 그림만 옮깁니다.":L"");
-    return L"원작 지도의 땅 모양(높낮이와 바닥 무늬)과 지형을 다른 곳에 그대로 옮깁니다. 높이는 붙일 곳 땅에 맞추고 경계는 둘레와 이어집니다.";
-}
-static std::wstring shape_hint() {   // what the chosen 높낮이 brush does, in one sentence
-    if(m.tool==ToolHeight)return L"누른 채 끌면 칸 높이를 "+height_text(m.height)+L" 값으로 칠합니다. 0이면 원래 높이로 돌아갑니다.";
-    if(m.tool==ToolHeightPick)return L"높이를 가져올 칸을 누르세요.";
-    if(m.tool==ToolPadPick)return L"지도에서 마을·성·관문·항구를 누르면 그 거점이 선 자리를 평평하게 맞춥니다. 다 했으면 단추를 한 번 더 누르세요.";
-    if(m.tool!=ToolShape)return L"붓을 고르고 지도를 누른 채 끄세요. 칸 사이는 저절로 매끄럽게 이어집니다.";
-    static const wchar_t *const hints[6]={L"문지를 때마다 칸이 세기만큼 높아집니다.",L"문지를 때마다 칸이 세기만큼 낮아집니다.",
-        L"처음 누른 칸의 높이에 맞춰 평평하게 합니다.",L"둘레 칸과 높이를 고르게 해 계단진 곳을 완만하게 합니다.",
-        L"칸마다 조금씩 높낮이를 섞어 울퉁불퉁하게 합니다.",L"처음 누른 물 칸에 맞춰 물 바닥 깊이를 고르게 합니다."};
-    return hints[m.shape<6?m.shape:0];
-}
-static void body_ground() {
-    using namespace gfx;
-    // te1221 round 2: four pages (옮겨 오기 = 원작 지형 가져오기·붙이기 and 지도 전체 다시 다듬기)
-    icon_button(24,72,104,36,editor_icons::ChangeGround,L"땅 바꾸기",HAct,ActGroundTile,true,!m.natural_mode && !m.ground_height && !m.ground_copy,false);
-    button(132,72,104,36,L"어울림 땅",HAct,ActGroundNatural,true,m.natural_mode);
-    icon_button(240,72,104,36,editor_icons::Raise,L"높낮이",HAct,ActGroundHeight,true,m.ground_height,false);
-    icon_button(348,72,108,36,editor_icons::CopyRegion,L"옮겨 오기",HAct,ActGroundCopy,true,m.ground_copy,false);
-    if(m.natural_mode) {oy=-116;bottom=BodyBottom;body_natural();return;}
-    if(m.ground_copy) {   // te1221 round 2 (user 「진행해」): 원작 지형 가져오기 → 붙이기 (a clone brush), 판정만 / 그림만, 지도 전체 다시 다듬기
-        const bool have=copy_source<sedit::HexCount;
-        icon_button(24,120,212,64,editor_icons::CopyRegion,L"원작 지형 가져오기",HAct,ActCopyPickTool,true,m.tool==ToolCopyPick,true);
-        icon_button(244,120,212,64,editor_icons::PasteRegion,L"붙이기",HAct,ActCopyPasteTool,have,m.tool==ToolCopyPaste,true);
-        {
-            std::wstring where=L"아직 가져온 곳이 없습니다. 「원작 지형 가져오기」를 누르고 지도에서 가져올 곳을 누르세요.";
-            if(have) {
-                const sedit::World w=game_world();uint8_t *h=sedit::hex_at(w,copy_source);const unsigned a=h?sedit::field<uint16_t>(h,sedit::off::HexArea):0u;
-                where=a?L"가져온 곳: 「"+area_label(w,a)+L"」 땅의 원작 모양":std::wstring(L"가져온 곳: 지도에서 누른 칸의 원작 모양");
-            }
-            para(24,192,432,44,where,FSmall,have?tone::Text:tone::Muted);
-        }
-        radius_row(240);
-        look_row(286);
-        text(24,338,432,24,L"다듬기",FHead,tone::Title);
-        icon_button(24,368,432,40,editor_icons::RetouchAll,L"지도 전체 다시 다듬기",HAct,ActRetouch,true,false,false);
-        para(24,418,432,124,copy_hint()+L" 단추에 마우스를 올리면 자세한 설명이 아래에 나옵니다.",FSmall,tone::Muted);
-        return;
-    }
-    if(m.ground_height) {   // te1221 round 1: six brushes on whole cells, a value brush and the height pick; 세기; 성 터
-        static const struct {unsigned icon;const wchar_t *word;unsigned act;} brushes[8]={
-            {editor_icons::Raise,L"올리기",ActShapeRaise},{editor_icons::Lower,L"내리기",ActShapeLower},{editor_icons::Flatten,L"평평하게",ActShapeFlatten},
-            {editor_icons::Smooth,L"부드럽게",ActShapeSmooth},{editor_icons::Roughen,L"거칠게",ActShapeRough},{editor_icons::WaterLevel,L"수위 맞추기",ActShapeWater},
-            {editor_icons::HeightPick,L"높이 집기",ActHeightPickTool},{editor_icons::Flatten,L"값으로 칠하기",ActHeightValue}};
-        for(unsigned k=0;k<8;++k) {
-            const bool on=k<6?(m.tool==ToolShape && m.shape==k):k==6?m.tool==ToolHeightPick:m.tool==ToolHeight;
-            icon_button(24+(k%4)*108.0,120+(k/4)*70.0,104,64,brushes[k].icon,brushes[k].word,HAct,brushes[k].act,true,on,true);
-        }
-        if(m.tool==ToolHeight)num_stepper(24,262,L"높이 값",m.height,-sedit::HeightMax,sedit::HeightMax,0x304,true,70);
-        else num_stepper(24,262,L"세기",m.strength,1,5,0x307,m.tool==ToolShape && m.shape!=ShapeFlatten && m.shape!=ShapeWater,70);
-        {   // te1221 칸 안 (user 「1헥스 내에서 … 랜덤으로 준다거나 아예 flat하게」)
-            label(24,311,80,L"칸 안");
-            static const wchar_t *const names[3]={L"원래대로",L"평평",L"울퉁불퉁"};
-            static const unsigned acts[3]={ActInnerKeep,ActInnerFlat,ActInnerRough};
-            for(unsigned k=0;k<3;++k)button(108+k*118.0,304,112,34,names[k],HAct,acts[k],m.tool==ToolShape || m.tool==ToolHeight,m.inner==k);
-        }
-        radius_row(348);
-        text(24,394,432,24,L"거점 자리",FHead,tone::Title);
-        icon_button(24,424,432,40,editor_icons::CastlePad,pads_off()?L"옮긴 거점 자리 자동 평탄화: 끔":L"옮긴 거점 자리 자동 평탄화: 켬",HAct,ActPadsTurn,true,!pads_off(),false);
-        icon_button(24,470,432,40,editor_icons::CastleProtect,L"거점 골라 평평하게",HAct,ActPadPick,true,m.tool==ToolPadPick,false);
-        para(24,520,432,70,shape_hint()+L" 단추에 마우스를 올리면 자세한 설명이 아래에 나옵니다.",FSmall,tone::Muted);
-        return;
-    }
-    unsigned count=0;const sedit::BrushGroup *groups=sedit::brush_groups(count);unsigned i=0;
-    for(unsigned g=0;g<count;++g)for(unsigned k=0;k<3;++k)if(const unsigned id=groups[g].ids[k]) {
-        const double x=24+(i%6)*72.0,y0=120+(i/6)*86.0;const bool sel=m.terrain==id && m.tool==ToolTerrain,hv=hovering(HSwatch,id);++i;   // baseid-76: pictures, 6 in a row
-        if(sel)fill(x+1,y0-1,70,84,tone::RowSel);
-        if(!terrain_picture(id,x+4,y0+2,64,sel?tone::AccentHi:hv?tone::Gold:tone::GoldDim,sel?3:hv?2:1))fill(x+4,y0+2,64,55,sedit::terrain_info(id).rgb);
-        text(x,y0+59,72,22,sedit::terrain_info(id).name,FSmall,sel?tone::AccentHi:hv?tone::Title:tone::Text,DT_CENTER);
-        hot(x+1,y0-1,70,84,HSwatch,id);if(sel)chosen_spot(HSwatch,id);
-    }
-    const double y=120+((i+5)/6)*86.0+8;
-    radius_row(y);
-    {   // te1221 round 1 경계 부드러움: how far the painted ground blends into the cells around
-        draw_icon(editor_icons::EdgeSoft,24,y+44,30,tone::Accent);label(58,y+51,50,L"경계");
-        static const wchar_t *const names[3]={L"좁게",L"보통",L"넓게"};
-        static const unsigned acts[3]={ActEdgeNarrow,ActEdgeNormal,ActEdgeWide},edges[3]={San14MarkEdgeNarrow,0u,San14MarkEdgeWide};
-        for(unsigned k=0;k<3;++k)button(108+k*118.0,y+44,112,34,names[k],HAct,acts[k],true,m.edge==edges[k]);
-    }
-    look_row(y+88);   // te1221 round 2
-    {const Why why(L"들고 있는 붓이 없습니다. 위에서 지형을 고르면 붓을 듭니다.");button(24,y+134,432,34,L"붓 내려놓기",HTool,ToolNone,m.tool!=ToolNone);}
-    para(24,y+178,432,658-(y+178),L"지형을 고르고 지도를 누른 채 끌면 칠합니다. 산을 평지로 칠하면 둘레와 매끄럽게 이어지고, 통행불가 칸도 칠할 수 있습니다. Alt를 누른 채 칸을 누르면 그 칸의 지형을 가져옵니다.",FSmall,tone::Muted);
-}
+#include "scenario_editor_ground_page.inl"
 static void compose_screen(ULONGLONG now) {
     using namespace gfx;
     const sedit::World w=game_world();
-    compose_now=now;oy=ox=0;
-    for(Bar &x:bars)x.on=false;
+    compose_now=now;oy=ox=0;trail_follow();
+    bars_off(-1);
     pad_at.on=false;
     const int mode=ui_mode();const double h=screen_height();
     background();
     static const wchar_t *const names[3]={L"무장",L"영역",L"지형"};
-    text(24,12,220,44,mode==ModeData?data_name():mode==ModeTable?L"집중 편집":names[mode],FTitle,tone::Title);
-    button(mode==ModeData?250:332,18,124,32,panel_right?L"◀ 왼쪽":L"오른쪽 ▶",HAct,ActSide);
-    if(mode==ModeData)button(380,18,76,32,L"닫기",HAct,ActDataClose);
+    text(24,12,220,44,mode==ModeForm?L"진형":m.tab==TabForce && mode==ModeData?L"세력":mode==ModeData?data_name():mode==ModeTable?L"집중 편집":names[mode],FTitle,tone::Title);
+    const bool closes=mode==ModeData && m.tab!=TabForce && m.tab!=TabSearch;   // te1222: 세력 has its own button above
+    button(closes?248:332,18,124,32,panel_right?L"◀ 왼쪽":L"오른쪽 ▶",HAct,ActSide);
+    if(closes)button(380,18,76,32,L"닫기",HAct,ActDataClose);
     fill(24,58,432,1,tone::GoldDim);
     bottom=h-8;
-    if(session::blocked)para(24,80,432,120,L"영웅집결 시나리오는 편집할 수 없습니다. 끝내기를 누르세요.",FBody,tone::Text);
+    if(session::blocked)para(24,80,432,120,L"이 시나리오는 편집할 수 없습니다. 끝내기를 누르세요.",FBody,tone::Text);
+    else if((mode==ModeOfficers || mode==ModeTable) && body_make(w)) {}   // map1225-4
     else switch(mode) {
     case ModeOfficers:body_officers(w);break;
     case ModeArea:refresh_counts(w);body_area_mode(w);break;
     case ModeGround:body_ground();break;
     case ModeTable:body_table(w);break;
+    case ModeForm:form_panel(w);break;
     default:
         if(m.tab==TabPreset) {body_preset(w,now);break;}
         if(m.tab==TabChanges) {body_changes(w);break;}
-        if(m.tab==TabFind) {body_find(w);break;}
         oy=-116;bottom=BodyBottom;
         switch(m.tab) {
         case TabForce:body_force(w);break;
+        case TabPolicy:body_policy(w);break;
         case TabTrait:body_traits(w);break;
         case TabTactic:body_tactics(w);break;
         case TabTreasure:body_treasure(w);break;
         case TabFormation:body_formation(w);break;
         case TabGeo:body_geo(w);break;
+        case TabSearch:body_search(w);break;
         case TabTrade:body_trade(w);break;
         case TabPost:body_post_fx(w);break;
         case TabBase:body_caps();break;
@@ -651,50 +860,25 @@ static std::wstring cell_text(const sedit::World &w,unsigned hex) {
     uint8_t *h=sedit::hex_at(w,hex);if(!h)return L"W·A·S·D 화면 이동   ·   휠 확대·축소   ·   우클릭 메뉴   ·   Esc 그만두기";
     const unsigned area=sedit::field<uint16_t>(h,sedit::off::HexArea),b=base_pick(hex);
     std::wstring s=sedit::terrain_info(sedit::field<uint8_t>(h,sedit::off::HexTerrain)).name;
-    if(const int ht=cell_height(hex))s+=L" "+height_text(ht);
+    if(ui_mode()==ModeGround) {const float ht=ground_edit::height_of(hex);if(std::isfinite(ht))s+=L"  높이 "+height_text(static_cast<int>(std::lround(ht)));}   // te1222: over the water
     if(area)s+=L"   ·   "+area_label(w,area);
+    if(ui_mode()==ModeData && m.tab==TabSearch) {if(area) {const std::wstring all=found_short(w,area);if(!all.empty())s+=L"   ·   "+all;}}   // map1224-85
+    else if(const unsigned k=sedit::scenic_on(w,hex))s+=L"   ·   명승지 「"+sedit::scenic_name(w,k)+L"」";
     if(b)s+=L"   ·   "+base_name(w,b)+L" ("+force_name(w,sedit::base_force(w,b))+L")";
     return s+L"   ·   칸 "+std::to_wstring(hex%sedit::MapSide)+L","+std::to_wstring(hex/sedit::MapSide);
 }
-// te1221 (user 「설명이 좀 더 자세해야해 마우스 오버할때 나오는 설명이 부실해」): what a button of the terrain page does, shown in the guide
-// line at the bottom while the mouse is over it.
-static const wchar_t *ground_help(unsigned act) {
-    switch(act) {
-    case ActGroundTile:return L"땅 바꾸기: 고른 지형으로 칸을 칠합니다. 높이는 둘레 같은 땅에 맞춰 매끄럽게 이어지고, 산을 평지로 칠하면 판판하게 고릅니다.";
-    case ActGroundNatural:return L"어울림 땅: 칸을 누르면 둘레 땅에 어울리는 지형을 알아서 놓습니다.";
-    case ActGroundHeight:return L"높낮이: 땅 종류는 그대로 두고 높이만 바꾸는 붓 모음입니다. 붓을 고르고 지도를 누른 채 끄세요.";
-    case ActShapeRaise:return L"올리기: 문지를 때마다 칸을 세기만큼 높입니다(세기 1 = 25, 3 = 100, 5 = 400). 칸 사이는 매끄럽게 이어집니다.";
-    case ActShapeLower:return L"내리기: 문지를 때마다 칸을 세기만큼 낮춥니다(세기 1 = 25, 3 = 100, 5 = 400).";
-    case ActShapeFlatten:return L"평평하게: 처음 누른 칸의 높이로 문지른 칸들을 맞춥니다. 「칸 안: 평평」과 함께 쓰면 칸 안의 굴곡까지 없어집니다.";
-    case ActShapeSmooth:return L"부드럽게: 칸 높이를 둘레 여섯 칸의 평균 쪽으로 끌어 계단진 곳을 완만하게 합니다. 여러 번 문지를수록, 세기가 클수록 더 완만해집니다.";
-    case ActShapeRough:return L"거칠게: 칸마다 높이를 조금씩 다르게 올리고 내려 울퉁불퉁하게 합니다. 세기가 클수록 차이가 큽니다.";
-    case ActShapeWater:return L"수위 맞추기: 물 칸을 누르고 끌면, 처음 누른 물 칸과 같은 바닥 높이로 물 칸들을 고릅니다. 땅 칸은 건드리지 않습니다.";
-    case ActHeightPickTool:return L"높이 집기: 누른 칸을 원래보다 얼마나 올리거나 내렸는지(숫자 하나)를 가져와 「값으로 칠하기」에 넣습니다. 칸 안의 울퉁불퉁한 모양은 가져오지 않습니다. 손대지 않은 칸은 0입니다.";
-    case ActHeightValue:return L"값으로 칠하기: 위의 「높이 값」을 원래 높이에 더한 높이로 칸을 칠합니다. 0이면 원래 높이로 돌아갑니다. 여러 칸을 한 높이로 맞추려면 「평평하게」를 쓰세요.";
-    case ActInnerKeep:return L"칸 안 원래대로: 칸 안의 작은 굴곡은 원작 그대로 두고 칸 전체의 높이만 바꿉니다.";
-    case ActInnerFlat:return L"칸 안 평평: 붓이 지나간 칸 안의 굴곡을 없애 판판하게 합니다.";
-    case ActInnerRough:return L"칸 안 울퉁불퉁: 붓이 지나간 칸 안에 원작 굴곡을 그대로 두고 작은 굴곡을 더합니다.";
-    case ActEdgeNarrow:return L"경계 좁게: 칠한 땅이 둘레 칸과 짧은 거리에서 이어져 경계가 또렷합니다.";
-    case ActEdgeNormal:return L"경계 보통: 칠한 땅이 둘레 칸과 반 칸쯤에 걸쳐 이어집니다.";
-    case ActEdgeWide:return L"경계 넓게: 칠한 땅이 둘레 칸까지 넓게 번져 아주 완만하게 이어집니다.";
-    case ActPadsTurn:return L"옮긴 거점 자리 자동 평탄화: 켜 두면 새로 세우거나 옮긴 성·관문·마을·항구 자리를 평평하게 깎아 건물이 비탈에 묻히거나 뜨지 않게 합니다. 원래 있던 거점은 건드리지 않습니다. 누르면 켬과 끔이 바뀌고, 몇 곳이 바뀌었는지 아래에 알려 줍니다.";
-    case ActPadPick:return L"거점 골라 평평하게: 이 단추를 누른 뒤 지도에서 거점을 누르면, 원래 있던 거점이라도 그 자리를 평평하게 맞춥니다. 높낮이 차이가 얼마였는지 아래에 알려 줍니다.";
-    case ActLookRules:return L"판정만 바꾸기: 켜 두면 칠하거나 붙인 칸은 이동·전투에 쓰이는 지형 판정만 바뀌고 지도 그림은 지금 모습 그대로 남습니다. 예: 그림은 숲인데 평지처럼 지나가게 할 때. 다시 누르면 꺼집니다.";
-    case ActLookPicture:return L"그림만 바꾸기: 켜 두면 칠하거나 붙인 칸은 지도 그림만 바뀌고 지형 판정은 그대로입니다. 예: 지나갈 수 있는 평지에 경치용 산이나 호수를 그릴 때. 다시 누르면 꺼집니다.";
-    case ActGroundCopy:return L"옮겨 오기: 원작 지도의 한 곳을 가져와 다른 곳에 그대로 붙이는 단추와, 지도 전체를 다시 다듬는 단추가 있습니다.";
-    case ActCopyPickTool:return L"원작 지형 가져오기: 누른 뒤 지도에서 가져올 곳을 누릅니다. 지금까지 편집한 것과 상관없이 처음 원작의 높낮이·바닥 무늬·지형을 가져옵니다. 가져오면 바로 「붙이기」가 켜집니다.";
-    case ActCopyPasteTool:return L"붙이기: 붙일 곳을 누르거나 끕니다. 처음 누른 칸에 가져온 칸이 오고, 둘레 칸도 원작과 같은 모양으로 따라옵니다. 붓 크기만큼 한 번에 붙고, 높이는 처음 누른 곳 땅에 맞춥니다. 마을·성·관문·항구와 물 칸의 물가 모양은 옮기지 않습니다. 되돌리기 한 번으로 돌아갑니다.";
-    case ActRetouch:return L"지도 전체 다시 다듬기: 이번에 고친 칸을 모두 다시 계산해 높이·물가·거점 자리를 새로 맞추고, 건물이 새 땅 위에 앉게 합니다. 그림이 어긋나 보이거나 계단이 남았을 때 한 번 누르세요. 편집 내용은 바뀌지 않습니다.";
-    default:return nullptr;
-    }
-}
 static std::wstring guide_text(const sedit::World &w) {   // what a click on the map does now
     if(session::blocked)return L"편집할 수 없는 시나리오입니다. 「끝내기」를 누르세요.";
-    if(ui_mode()==ModeGround && (hover_now>>32)==HAct)if(const wchar_t *help=ground_help(static_cast<unsigned>(hover_now&0xFFFFFFFFu)))return help;
-    if(m.drag_on && !m.drag_shift)return L"지도의 성·관문에 놓으면 그 거점에 들어갑니다.";
+    if(m.home)return L"고칠 것을 고르세요. 지도의 성이나 관문을 바로 눌러도 됩니다.";   // edui1227
+    if(ui_mode()==ModeForm)return form_guide(w);   // edui1228
+    if(ui_mode()==ModeGround) {const std::wstring s=ground_guide();if(!s.empty())return s;}   // te1222
+    if(m.make.kind)return !m.make.id?L"비슷한 것을 고르거나 「빈 칸에서 시작」을 누르세요.":L"옆 패널에서 이름과 효과를 정하고 「완료」를 누르세요.";   // map1225-4
+    if((m.drag_on && !m.drag_shift) || m.grab.kind) {const std::wstring s=drag_words(w);if(!s.empty())return s+L"   ·   Esc를 누르면 그만둡니다";if(m.drag_on)return L"지도의 성·관문에 놓으면 그 거점에 들어갑니다.";}
     if(m.put_pick && ui_mode()==ModeOfficers)return L"무장을 끌어 지도의 성·관문에 하나씩 놓으세요. 목록은 닫히지 않습니다.";
     if(m.chip_edit)return L"숫자를 쓰고 Enter를 누르세요. Esc를 누르면 그만둡니다.";
-    if(ui_mode()==ModeTable && m.t_kind)return m.t_kind==1?L"개성을 고르고 옆 패널에서 고치세요. 제목을 누르면 그 순서로 정렬합니다.":L"명품을 고르고 옆 패널에서 고치세요. 능력값·가치·개성·주인은 표에서 바로 눌러 고칩니다.";
+    if(ui_mode()==ModeTable && m.land)return L"옆 패널에서 땅을 고르세요. 이름의 첫소리로도 찾을 수 있습니다.";
+    if(places_on())return m.text_field==TfPlace?std::wstring(L"이름을 쓰고 Enter를 누르세요. Tab은 다음 줄의 이름, Esc는 그만두기입니다."):m.t_cell?m.t_count>1?L"숫자를 쓰고 Enter를 누르면 고른 "+std::to_wstring(m.t_count)+L"곳이 모두 바뀝니다. +100, −100처럼 쓰면 더하고 뺍니다.":std::wstring(L"숫자를 쓰고 Enter를 누르면 아래 줄로 갑니다. Tab은 옆 칸, Esc는 그만두기입니다."):m.t_count>1?L"숫자 하나를 고치면 고른 "+std::to_wstring(m.t_count)+L"곳이 모두 바뀝니다.":std::wstring(L"이름이나 숫자를 누르면 그 자리에서 씁니다. 그림을 누르면 옆에 카드가 열립니다.");
+    if(ui_mode()==ModeTable && m.t_kind)return m.t_kind==TkTactics?L"전법을 고르고 옆 패널에서 고치세요. 그림을 누르면 컷인을 바꿉니다.":m.t_kind==TkScenic?L"명승지를 고르고 옆 패널에서 고치세요. 「지도에서 고르기」를 누르면 지도로 갑니다.":m.t_kind==TkBooks?L"숨긴 땅을 누르면 다른 땅을 고를 수 있습니다. 「지도에서」를 누르면 지도로 갑니다.":m.t_kind==TkTraits?L"개성을 고르고 옆 패널에서 고치세요. 제목을 누르면 그 순서로 정렬합니다.":L"명품을 고르세요. 능력값·가치·개성·주인은 표에서 바로 눌러 고칩니다.";
     if(ui_mode()==ModeTable) {
         if(m.t_cell)return m.t_count>1?L"숫자를 쓰고 Enter를 누르면 고른 "+std::to_wstring(m.t_count)+L"명이 모두 바뀝니다. +5, −5처럼 쓰면 더하고 뺍니다.":std::wstring(L"숫자를 쓰고 Enter를 누르면 아래 칸으로 갑니다. Tab은 옆 칸, Esc는 그만두기입니다.");
         if(!m.t_count)return L"표에서 무장을 고르세요. 제목을 누르면 그 순서로 정렬합니다.";
@@ -703,14 +887,11 @@ static std::wstring guide_text(const sedit::World &w) {   // what a click on the
     if(m.link_drag)return L"이웃 영역에 놓으면 인접선을 잇거나 끊고, 이 영역 안에 놓으면 중심이 옮겨집니다.";
     const std::wstring area=m.area?L"「"+area_label(w,m.area)+L"」":std::wstring(L"고른 영역");
     switch(m.tool) {
-    case ToolTerrain:return std::wstring(L"누른 채 끌면 「")+sedit::terrain_info(m.terrain).name+L"」 지형으로 칠합니다.";
-    case ToolHeight:return L"누른 채 끌면 높이를 "+height_text(m.height)+L" 값으로 칠합니다.";
-    case ToolShape:case ToolPadPick:return shape_hint();   // te1221
-    case ToolCopyPick:case ToolCopyPaste:return copy_hint();   // te1221 round 2
-    case ToolNatural:return L"칸을 누르면 그 둘레에 어울리는 땅을 놓습니다.";
     case ToolAreaMove:return area+L" 안에서 중심을 옮길 칸을 누르세요.";
     case ToolAreaHome:return area+L" 영역이 속할 성의 땅을 누르세요.";
     case ToolAreaLink:return area+L" 영역과 인접선을 잇거나 끊을 영역을 누르세요.";
+    case ToolTribe:return L"이민족의 성을 세울 땅을 누르세요.";
+    case ToolSearchPut:return search_guide(w);
     case ToolPlaceAdd:return std::wstring(L"새 ")+place_kind_name(m.place_kind)+L" 자리를 누르세요.";
     case ToolPersonDest:case ToolReviveBase:case ToolHomeBase:return L"무장을 둘 성·관문의 땅을 누르세요.";
     case ToolCreateBase:return L"새 세력이 시작할 성의 땅을 누르세요.";
@@ -718,14 +899,22 @@ static std::wstring guide_text(const sedit::World &w) {   // what a click on the
     }
     switch(ui_mode()) {
     case ModeOfficers:
+        if(m.copy_pick==CopyNewPerson)return L"새 무장이 있을 성을 지도에서 눌러도 됩니다.";
+        if(m.copy_pick==CopyGuests)return guest_city()?L"무장을 고르고 아래의 「데려오기」를 누르세요. 무장이 있을 성은 지도에서 눌러도 됩니다.":L"무장을 가져올 시나리오를 목록에서 고르세요.";
         if(m.put_mode)return L"무장을 여러 명 고른 뒤 지도의 성·관문으로 끌어 놓으세요.";
-        return m.chips_on?L"성·관문을 누르면 무장이 열립니다. 이름 옆 숫자는 눌러서 바로 고칩니다.":L"성·관문을 누르면 그곳의 무장과 수치가 열립니다.";
+        return view::now()?L"성·관문을 누르면 무장이 열립니다. 이름 옆 숫자는 눌러서 바로 고칩니다.":L"성·관문을 누르면 그곳의 무장과 수치가 열립니다.";
     case ModeArea:
         if(m.check_page)return m.check_page==1?L"빨간 테두리 지역을 누르고, 이어서 딸릴 성을 누르세요.":L"이름을 고칠 거점을 누르세요. 빨간 테두리가 이름이 같은 거점입니다.";
         if(m.siege_page)return L"지역을 누르면 고르고, 고른 지역을 한 번 더 누르면 포위점령 설정이 바뀝니다.";
+        if(m.near_page && m.near_take)return L"성이나 관문을 누르면 그곳에서 점령하러 갈 수 있는 거점이 보입니다.";
+        if(m.near_page && m.near_edit)return near_base(game_world(),m.area)?L"다른 성이나 관문을 누르면 이웃으로 잇고, 이미 이웃이면 뺍니다.":L"이웃을 고칠 성이나 관문을 먼저 누르세요.";
+        if(m.near_page)return L"성이나 관문을 누르면 그곳의 진군로가 모두 보입니다.";
         if(!m.area)return L"성·관문·항구·마을을 누르면 그 영역이 주황색으로 보입니다.";
         return m.cut?L"주황 테두리 안을 누른 채 끌면 영역에서 떼어냅니다.":L"테두리를 끌면 넓어지고, 한가운데 칸을 끌면 인접선을 잇거나 중심을 옮깁니다.";
     case ModeGround:return L"왼쪽에서 지형을 고르고 지도를 칠하세요. Alt+클릭은 그 칸의 지형을 가져옵니다.";
+    case ModeData:if(m.tab==TabSearch)return search_guide(w);
+        if(m.tab==TabGeo)return m.province_city?L"「"+base_name(w,m.province_city)+L"」을 옮길 주의 땅을 누르세요.":std::wstring(L"지도의 땅을 누르면 그 땅이 든 주를 엽니다. 같은 색이 한 주입니다.");   // map1224-31
+        [[fallthrough]];
     default:return L"성·관문을 누르면 무장 화면으로 갑니다. 「닫기」를 누르면 앞 화면으로 돌아갑니다.";
     }
 }
@@ -733,31 +922,33 @@ static std::wstring guide_text(const sedit::World &w) {   // what a click on the
 static void screen_faces(const sedit::World &w,int bw,int guide_y) {
     using namespace gfx;
     const unsigned b=m.base_detail;
-    if(ui_mode()!=ModeOfficers || session::blocked || !b || m.owner_target || m.people_all || !sedit::base_at(w,b)) {hide_surface(SurfFaces);m.face_top=0;return;}
+    if(ui_mode()!=ModeOfficers || session::blocked || !b || m.owner_target || m.people_all || !sedit::base_at(w,b)) {hide_surface(SurfFaces);bars[LFaces].on=false;scroll[LFaces]=0;return;}
     struct One {unsigned n,st,sum;};static std::vector<One> list;static uint64_t key;static unsigned listed;
     const uint64_t now=Hasher().add(u64(b)).add(u64(edit::current.ops.size())).add(u64(edit::undo.size())).add(u64(edit::dirty)).add(u64(people_epoch)).h;
     if(now!=key) {
-        key=now;list.clear();if(listed!=b) {listed=b;m.face_top=0;}
+        key=now;list.clear();if(listed!=b) {listed=b;scroll[LFaces]=0;}
         sedit::each_person(w,[&](unsigned n,uint8_t *p) {const unsigned st=sedit::field<uint8_t>(p,sedit::off::PersonStatus);if(st>=sedit::StRuler && st<=sedit::StCaptive && place_of(w,p)==b)list.push_back({n,st,stat_sum(p)});});
         std::stable_sort(list.begin(),list.end(),[](const One &a,const One &c) {return a.st!=c.st?a.st<c.st:a.sum>c.sum;});
     }
     if(list.empty()) {hide_surface(SurfFaces);return;}
-    constexpr unsigned Fit=10;const unsigned n=static_cast<unsigned>(list.size()),fits=std::min(Fit,n);const bool more=n>Fit;
-    m.face_top=more?std::min(m.face_top,n-Fit):0u;
-    const double cell=70,side=more?30:0,wide=std::max(470.0,16+fits*cell+side*2),high=122,left=(wide-fits*cell)/2;
-    Hasher k;k.add(now).add(u64(m.face_top)).add(u64(m.person>=0?static_cast<unsigned>(m.person):0u)).add(u64(m.drag_on?m.drag_person:0u));
-    for(unsigned i=0;i<fits;++i)if(uint8_t *p=sedit::person_num(w,list[m.face_top+i].n))k.add(u64(faces_read::get(face_of(p))!=nullptr));
+    // edui1227-31 「리스트가 많으면 화살표로 하는것보다 표를 한칸위로 확장해서 2줄로」: ten in a row, a second row above the first line's place when there are more. Only a place with
+    // more than twenty has the golden bar (wheel, drag), which goes row by row so that nobody changes his column.
+    constexpr unsigned Fit=10,Two=2;const unsigned n=static_cast<unsigned>(list.size()),per=std::min(Fit,n),lines=(n+Fit-1)/Fit,seen=std::min(lines,Two);const bool more=lines>Two;
+    scroll[LFaces]=std::max(0,std::min(scroll[LFaces],static_cast<int>(lines-seen)));const unsigned first=static_cast<unsigned>(scroll[LFaces])*Fit,fits=std::min(seen*Fit,n-first);
+    constexpr double cell=70,line_h=88;const double side=more?20:0,wide=std::max(470.0,16+per*cell+side),high=34+seen*line_h,left=seen>1?8.0:(wide-per*cell)/2;
+    Hasher k;k.add(now).add(u64(first)).add(u64(m.person>=0?static_cast<unsigned>(m.person):0u)).add(u64(m.drag_on?m.drag_person:0u));
+    for(unsigned i=0;i<fits;++i)if(uint8_t *p=sedit::person_num(w,list[first+i].n))k.add(u64(faces_read::get(face_of(p))!=nullptr));
     const int at=panel_right?std::max((bw-X(wide))/2,X(16+560+8)):std::min((bw-X(wide))/2,bw-X(16+560+8+wide));   // beside the save box
     put_surface(SurfFaces,wide,high,at,guide_y-X(high)-X(6),k,[&] {
-        unsigned over=0;
+        unsigned over=0;hot(0,34,wide,high-34,HList,LFaces);
         for(unsigned i=0;i<fits;++i) {
-            const One &o=list[m.face_top+i];uint8_t *p=sedit::person_num(w,o.n);if(!p)continue;
-            const double x=left+i*cell;const bool hv=hovering(HFace,o.n),open=m.person==static_cast<int>(o.n);if(hv)over=o.n;
-            draw_face(p,x+3,36,64,open || hv?tone::AccentHi:tone::GoldDim);
-            fit_text(x,100,cell,22,person_name_of(p),FSmall,o.st==sedit::StRuler?tone::AccentHi:o.st>=sedit::StFree?tone::Muted:tone::Text,DT_CENTER);
-            hot(x,34,cell,86,HFace,o.n);
+            const One &o=list[first+i];uint8_t *p=sedit::person_num(w,o.n);if(!p)continue;
+            const double x=left+(i%Fit)*cell,y=34+(i/Fit)*line_h;const bool hv=hovering(HFace,o.n),open=m.person==static_cast<int>(o.n);if(hv)over=o.n;
+            draw_face(p,x+3,y+2,64,open || hv?tone::AccentHi:tone::GoldDim);
+            fit_text(x,y+66,cell,22,person_name_of(p),FSmall,o.st==sedit::StRuler?tone::AccentHi:o.st>=sedit::StFree?tone::Muted:tone::Text,DT_CENTER);
+            hot(x,y,cell,line_h-2,HFace,o.n);
         }
-        if(more) {{const Why why(L"첫 무장입니다.");button(6,36,26,64,L"◀",HAct,ActFacesBack,m.face_top>0);}{const Why why(L"마지막 무장입니다.");button(wide-32,36,26,64,L"▶",HAct,ActFacesNext,m.face_top+Fit<n);}}
+        bars[LFaces].on=false;if(more)scroll_bar(LFaces,wide-14,38,high-46,scroll[LFaces],static_cast<int>(lines),static_cast<int>(seen));
         std::wstring line=L"「"+base_name(w,b)+L"」 무장 "+std::to_wstring(n)+L"명  ·  끌어서 다른 성에 놓으면 옮겨 갑니다";
         if(uint8_t *p=over?sedit::person_num(w,over):nullptr) {
             static const wchar_t *const names[5]={L"통",L"무",L"지",L"정",L"매"};
@@ -772,41 +963,57 @@ static void screen_surfaces(const sedit::World &w,unsigned hex,ULONGLONG now) {
     if(!faces[FSmall] || s<=0)return;   // the panel raster has not made the fonts yet
     int bw=0,bh=0;std::wstring comp;
     AcquireSRWLockShared(&lock);bw=buffer_w;bh=buffer_h;comp=ime_comp;ReleaseSRWLockShared(&lock);
-    const int edge=X(16),mode=ui_mode();InterlockedExchange(&arrows_on,mode==ModeTable && m.t_kind?1:0);
+    const int edge=X(16),mode=ui_mode();InterlockedExchange(&arrows_on,(mode==ModeTable && m.t_kind) || mode==ModeForm?1:0);
     static const wchar_t *const closed=L"지금은 편집할 수 없습니다. 아래 안내를 보세요.";
-    put_surface(SurfBar,644,66,(bw-X(644))/2,X(14),Hasher().add(u64(static_cast<unsigned>(mode))).add(u64(session::blocked)),[&] {
-        static const struct {int tab;unsigned icon;const wchar_t *name;} items[3]={{TabBase,editor_icons::Helmet,L"무장"},{TabArea,editor_icons::Hex,L"영역"},{TabTerrain,editor_icons::Mountain,L"지형"}};
-        for(int i=0;i<3;++i) {
-            const double x=8+i*149.0;const unsigned arg=static_cast<unsigned>(items[i].tab);const bool on=mode==i,hv=!on && hovering(HTab,arg);
-            fill(x,8,146,50,on?rgb24(0x7A,0x24,0x1D):hv?tone::RowSel:tone::Row);frame(x,8,146,50,on?tone::AccentHi:tone::GoldDim,on?2:1);
-            draw_icon(items[i].icon,x+20,15,36,on?tone::Title:tone::Accent);
-            text(x+66,8,72,50,items[i].name,FHead,on?tone::Title:tone::Text);
-            if(!session::blocked)hot(x,8,146,50,HTab,arg);else locked(x,8,146,50,closed);
+    const bool find=mode==ModeData && m.tab==TabSearch,force=mode==ModeData && (m.tab==TabForce || find);   // te1222 (user 「12시 패널에 세력버튼을 추가하고」)
+    put_surface(SurfLogo,480,66,edge,X(14),Hasher().add(u64(m.home)).add(u64(session::blocked)),[&] {   // edui1227
+        text(16,8,270,50,L"시나리오 편집기",FTitle,tone::Title);
+        const Why why(closed);button(340,12,132,42,L"처음 화면",HAct,ActFirst,!session::blocked,m.home);
+    });
+    put_surface(SurfBar,920,66,(bw-X(920))/2,X(14),Hasher().add(u64(static_cast<unsigned>(mode))).add(u64(m.home)).add(u64(force)).add(u64(find)).add(u64(session::blocked)),[&] {   // edui1228: 진형 stands among them
+        const auto mode_plate=[](double x,double wide,bool on,bool hv) {if(on) {plate(x,8,wide,50,tone::On,tone::On2,tone::OnEdge,2);}else {fill(x,8,wide,50,hv?tone::PlateHot:tone::Row);frame(x,8,wide,50,hv?tone::White:tone::GoldDim,hv?2:1);}};
+        static const struct {int tab;unsigned icon;const wchar_t *name;} items[6]={{TabBase,editor_icons::Helmet,L"무장"},{TabArea,editor_icons::Hex,L"영역"},{TabTerrain,editor_icons::Mountain,L"지형"},{TabForce,editor_icons::Banner,L"세력"},{TabFormation,editor_icons::Count,L"진형"},{TabSearch,editor_icons::Gem,L"보물"}};   // map1225-6
+        for(int i=0;i<6;++i) {
+            const double x=8+i*122.0;const unsigned arg=static_cast<unsigned>(items[i].tab);const bool on=m.home?false:i<3?mode==i:i==3?force && !find:i==4?mode==ModeForm:find,hv=!on && hovering(HTab,arg);const uint32_t ink=on?tone::OnInk:hv?tone::Ink:tone::Accent;
+            mode_plate(x,119,on,hv);if(i==4)troop_picture(x+12,16,34,ink);else draw_icon(items[i].icon,x+11,15,36,ink);
+            text(x+54,8,62,50,items[i].name,FHead,on?tone::OnInk:hv?tone::Ink:tone::Text);
+            if(!session::blocked)hot(x,8,119,50,HTab,arg);else locked(x,8,119,50,closed);
             if(on)chosen_spot(HTab,arg);
         }
         {   // baseid-79: the fourth one works without the map
-            const bool on=mode==ModeTable,hv=!on && hovering(HAct,ActTable);
-            fill(455,8,181,50,on?rgb24(0x7A,0x24,0x1D):hv?tone::RowSel:tone::Row);frame(455,8,181,50,on?tone::AccentHi:tone::GoldDim,on?2:1);
-            draw_icon(editor_icons::Scroll,467,15,36,on?tone::Title:tone::Accent);
-            text(511,8,121,50,L"집중 편집",FHead,on?tone::Title:tone::Text);
-            if(!session::blocked)hot(455,8,181,50,HAct,ActTable);else locked(455,8,181,50,closed);
+            const bool on=mode==ModeTable && !m.home,hv=!on && hovering(HAct,ActTable);
+            mode_plate(740,172,on,hv);draw_icon(editor_icons::Scroll,749,15,36,on?tone::OnInk:hv?tone::Ink:tone::Accent);
+            text(791,8,117,50,L"집중 편집",FHead,on?tone::OnInk:hv?tone::Ink:tone::Text);
+            if(!session::blocked)hot(740,8,172,50,HAct,ActTable);else locked(740,8,172,50,closed);
         }
     });
-    const int more_x=bw-edge-X(228);const bool finding=mode==ModeData && m.tab==TabFind;
-    put_surface(SurfMore,228,46,more_x,X(24),Hasher().add(u64(m.more_on)).add(u64(mode==ModeData)).add(u64(finding)).add(u64(session::blocked)),[&] {
-        const Why why(closed);button(4,4,104,38,L"찾기",HAct,ActFind,!session::blocked,finding);
-        button(112,4,112,38,m.more_on?L"자료 ▲":L"자료 ▼",HAct,ActMore,!session::blocked,mode==ModeData && !finding);
-    });
+    const int more_x=bw-edge-X(TopW);
+    {
+        const bool finding=editing_field(TfSearch,LFind);Hasher key;key.add(u64(m.more_on)).add(u64(mode==ModeData && !force)).add(u64(finding)).add(search[LFind]).add(u64(session::blocked));if(finding)key.add(m.text).add(u64(m.caret)).add(comp);
+        put_surface(SurfMore,TopW,TopH,more_x,X(14),key,[&] {
+            const Why why(closed);const std::wstring comp_was=comp_now;comp_now=comp;
+            if(session::blocked) {fill(8,12,288,42,tone::OffBg);frame(8,12,288,42,tone::GoldDim);text(16,12,272,42,L"찾기",FSmall,tone::Off);locked(8,12,288,42);}else find_box(8,12,288,42);
+            comp_now=comp_was;button(304,12,112,42,m.more_on?L"자료 ▲":L"자료 ▼",HAct,ActMore,!session::blocked,mode==ModeData && !force);
+        });
+    }
+    hits_surface(w,more_x,comp);recent_surface(w,bw);home_surface(w,bw);photo::view_surfaces(w,bw,bh);
+    if(mode!=ModeTable && mode!=ModeForm && !session::blocked) {   // edui1227-22 「그부분은 살리고싶어」: on every page where the map is seen
+        const unsigned on=view::now();
+        put_surface(SurfNums,424,50,panel_right?edge:bw-edge-X(424),X(86),Hasher().add(u64(on)),[&] {
+            text(12,0,112,50,L"이름 옆 숫자",FSmall,tone::Muted);
+            button(122,8,70,34,L"끄기",HAct,ActNumsOff,true,on==view::NumsOff,SPlain,FSmall);button(196,8,122,34,L"금·군량·병사",HAct,ActNumsHave,true,on==view::NumsHave,SPlain,FSmall);button(322,8,96,34,L"산출·인구",HAct,ActNumsYield,true,on==view::NumsYield,SPlain,FSmall);
+        });
+    } else hide_surface(SurfNums);
     if(m.more_on && !session::blocked) {
         const bool file=!session::file.empty();const unsigned n=DataPages+(file?1u:0u);
-        put_surface(SurfMoreList,200,12+n*38.0,panel_right?bw-edge-X(480+8+200):bw-edge-X(200),X(74),Hasher().add(u64(static_cast<unsigned>(m.tab))).add(u64(static_cast<unsigned>(mode))).add(u64(file)).add(u64(now<m.delete_armed)),[&] {
-            for(unsigned i=0;i<DataPages;++i)button(8,8+i*38.0,184,34,data_pages[i].name,HMore,i,true,mode==ModeData && data_pages[i].tab==m.tab);
-            if(file)button(8,8+DataPages*38.0,184,34,now<m.delete_armed?L"정말 삭제":L"이 시나리오 삭제",HDelete,0,true,false,SDanger);
+        put_surface(SurfMoreList,200,12+n*36.0+3*26,panel_right?bw-edge-X(480+8+200):bw-edge-X(200),X(84),Hasher().add(u64(static_cast<unsigned>(m.tab))).add(u64(static_cast<unsigned>(mode))).add(u64(file)).add(u64(now<m.delete_armed)),[&] {
+            double y=6;for(unsigned i=0;i<DataPages;++i) {if(data_pages[i].head) {text(10,y,180,24,data_pages[i].head,FTiny,tone::Accent);y+=26;}button(8,y,184,32,data_pages[i].name,HMore,i,true,(mode==ModeData || mode==ModeForm) && data_pages[i].tab==m.tab);y+=36;}
+            if(file)button(8,y,184,32,now<m.delete_armed?L"정말 삭제":L"이 시나리오 삭제",HDelete,0,true,false,SDanger);
         });
     } else hide_surface(SurfMoreList);
     int guide_y=bh;
     {
-        const std::wstring line=guide_text(w),cell=session::blocked?std::wstring():mode==ModeTable?std::wstring(L"Ctrl+Z 되돌리기   ·   Esc 고르기 풀기 · 지도로 돌아가기"):cell_text(w,hex),note=session::message;
+        const std::wstring line=guide_text(w),cell=session::blocked?std::wstring():mode==ModeTable?std::wstring(L"Ctrl+Z 되돌리기   ·   Esc 고르기 풀기 · 지도로 돌아가기"):mode==ModeForm?std::wstring(L"Ctrl+Z 되돌리기   ·   ↑ ↓ 다음 진형   ·   Esc 닫기 · 지도로 돌아가기"):cell_text(w,hex),note=session::message;
         const double lh=std::max(22.0,static_cast<double>(para_height(612,line,FBody))+2),nh=note.empty()?0.0:static_cast<double>(para_height(612,note,FSmall))+10,h=14+lh+nh+30;
         guide_y=bh-edge-X(h);
         put_surface(SurfGuide,640,h,(bw-X(640))/2,guide_y,Hasher().add(line).add(cell).add(note),[&] {
@@ -817,11 +1024,12 @@ static void screen_surfaces(const sedit::World &w,unsigned hex,ULONGLONG now) {
             text(14,y+4,612,22,cell,FTiny,tone::Muted);
         });
     }
-    screen_faces(w,bw,guide_y);table_surface(w,bw,bh,comp);
+    screen_faces(w,bw,guide_y);table_surface(w,bw,bh,comp);form_surfaces(w,bw,bh,comp);
     const double save_h=98;const int save_x=panel_right?edge:bw-edge-X(560),save_y=bh-edge-X(save_h);
     {
         const bool naming=m.text_field==TfName,file=!session::file.empty(),undo=!session::blocked && !edit::undo.empty(),leave=now<m.exit_armed,gates=home_list.empty() && name_list.empty();const unsigned bad=static_cast<unsigned>(to_check());
         Hasher key;key.add(shown_name()).add(base_title).add(u64(edit::dirty)).add(u64(undo)).add(u64(file)).add(u64(session::blocked)).add(u64(leave)).add(u64(bad)).add(u64(gates)).add(u64(naming));
+        const bool quick=file && session::quick_file==session::file;key.add(u64(quick));
         if(naming)key.add(m.text).add(u64(m.caret)).add(comp);
         put_surface(SurfSave,560,save_h,save_x,save_y,key,[&] {
             const std::wstring comp_was=comp_now;comp_now=comp;
@@ -829,13 +1037,13 @@ static void screen_surfaces(const sedit::World &w,unsigned hex,ULONGLONG now) {
             comp_now=comp_was;
             if(naming)text(282,10,52,34,std::to_wstring(m.text.size())+L"/"+std::to_wstring(sedit::NameChars),FTiny,tone::Muted,DT_RIGHT);
             const bool unsaved=edit::dirty!=0;
-            text(352,8,196,20,session::blocked?std::wstring(L"편집할 수 없음"):unsaved?std::to_wstring(edit::dirty)+L"건 저장 안 함":file?std::wstring(L"저장됨"):std::wstring(L"아직 저장 안 함"),FTiny,unsaved?tone::Accent:tone::Muted,DT_RIGHT);
+            text(352,8,196,20,session::blocked?std::wstring(L"편집할 수 없음"):unsaved?std::to_wstring(edit::dirty)+L"건 저장 안 함":file?std::wstring(quick?L"저장됨 · 빠른 지도 만듦":L"저장됨"):std::wstring(L"아직 저장 안 함"),FTiny,unsaved?tone::Accent:tone::Muted,DT_RIGHT);
             text(352,27,196,20,base_title.empty()?std::wstring():L"원본 「"+base_title+L"」",FTiny,tone::Muted,DT_RIGHT);
-            {const Why why(session::blocked?closed:L"되돌릴 편집이 없습니다.");button(12,52,98,36,L"되돌리기",HUndo,0,undo,false,SPlain,FSmall);}
+            {const Why why(session::blocked?closed:L"되돌릴 편집이 없습니다.");button(12,52,96,36,L"되돌리기",HUndo,0,undo,false,SPlain,FSmall);}
             const Why why(closed);
-            button(116,52,file?90:196,36,file?L"저장":L"시나리오로 저장",HSave,0,!session::blocked,false,SPrimary);
-            if(file)button(212,52,100,36,L"새로 저장",HSave,1,!session::blocked,false,SPlain,FSmall);
-            if(bad)button(318,52,134,36,(gates?L"막다른 관문 ":L"확인할 것 ")+std::to_wstring(bad),HAct,ActIssues,true,false,SDanger,FSmall);
+            button(116,52,file?88:196,36,file?L"저장":L"시나리오로 저장",HSave,0,!session::blocked,false,SPrimary);
+            if(file)button(212,52,98,36,L"새로 저장",HSave,1,!session::blocked,false,SPlain,FSmall);
+            if(bad)button(318,52,132,36,(gates?L"막다른 관문 ":L"확인할 것 ")+std::to_wstring(bad),HAct,ActIssues,true,false,SDanger,FSmall);
             button(458,52,90,36,leave?L"정말 끝내기":L"끝내기",HExit,0,true,false,SPlain,FSmall);
         });
     }
@@ -864,185 +1072,111 @@ static void screen_surfaces(const sedit::World &w,unsigned hex,ULONGLONG now) {
             if(m.issues_save)button(16,h-44,428,36,L"고치지 않고 그대로 저장",HAct,ActIssuesSave);
         });
     } else hide_surface(SurfIssues);
-}
-// ---- 이름 옆 숫자 (baseid-66 「금 군량 병력은 성이나 관문 이름 우측에 바로 떠서 마우스나 숫자편집기로 바로 눌러서 편집」)
-struct ChipState {bool placed=false,wide=false;float seen[2]={};ULONGLONG seen_at=0;unsigned cell=sedit::HexCount;uint64_t key=0;map_draw::Chip chip;bool measured=false;unsigned asked=0;};
-static std::map<unsigned,ChipState> chip_states;
-static unsigned chip_serial;static bool chips_shown;
-// baseid-84, 120: 16 + area field = the ground the city itself stands on (금 산출·군량 산출·병사 산출·인구), the second column. It was the sum over all its
-// areas until 2026-12-19 (user 「본성 인구수를 따로 조절해야지 본성이 갖고 있는 거점 인구수 합계를 조절하면 안되지~」).
-constexpr unsigned ChipSum=16;
-static unsigned chip_fields(unsigned b,unsigned out[8]) {   // 성 = 금·군량·병사·사기 (baseid-80, the order the user gave), 관문 = 병사·사기·내구
-    if(sedit::city_number(b)) {out[0]=sedit::BaseFieldGold;out[1]=sedit::BaseFieldFood;out[2]=sedit::BaseFieldTroops;out[3]=sedit::BaseFieldMorale;
-        out[4]=ChipSum+sedit::AreaFieldCommerce;out[5]=ChipSum+sedit::AreaFieldFarm;out[6]=ChipSum+sedit::AreaFieldBarracks;out[7]=ChipSum+sedit::AreaFieldPopulation;return 4u;}
-    out[0]=sedit::BaseFieldTroops;out[1]=sedit::BaseFieldMorale;out[2]=out[3]=sedit::BaseFieldDurability;return 3u;
-}
-static const wchar_t *sum_name(unsigned f) {return f==sedit::AreaFieldCommerce?L"금 산출":f==sedit::AreaFieldFarm?L"군량 산출":f==sedit::AreaFieldBarracks?L"병사 산출":L"인구";}
-static bool chip_on(const sedit::World &w,unsigned b,unsigned f) {return sedit::base_at(w,b) && (f>=ChipSum?f<ChipSum+sedit::AreaFields && sedit::city_number(b) && base_area_of(w,b):f<sedit::BaseFields && sedit::base_field_on(b,f));}
-static long long chip_value(const sedit::World &w,unsigned b,unsigned f) {return f>=ChipSum?sedit::read_area_field(w,base_area_of(w,b),f-ChipSum):sedit::read_base_field(w,b,f);}
-static long long chip_limit(const sedit::World &w,unsigned b,unsigned f) {
-    return static_cast<long long>(f>=ChipSum?sedit::area_field_max(f-ChipSum):sedit::base_field_limit(w,b,f));
-}
-static unsigned chip_about(const sedit::World &w,unsigned b,unsigned f) {return f>=ChipSum?about_of(AbArea,base_area_of(w,b)):about_of(AbBase,b);}   // baseid-125
-static const wchar_t *chip_name(unsigned f) {return f>=ChipSum?sum_name(f-ChipSum):f==sedit::BaseFieldTroops?L"병사":f==sedit::BaseFieldGold?L"금":f==sedit::BaseFieldFood?L"군량":f==sedit::BaseFieldMorale?L"사기":L"내구";}
-static bool chip_chosen(unsigned b) {return std::find(m.chip_sel.begin(),m.chip_sel.end(),b)!=m.chip_sel.end();}
-constexpr double ChipW=146,ChipW2=172,ChipRow=28,PlateMiddle=-84;   // baseid-74 「금 군량 병사가 조금 작은거같아 키워야할거같아」 (108 x 21 before); the name plate stands that far above the base's point
-static void draw_chip(const sedit::World &w,unsigned b,const unsigned *f,unsigned rows,bool wide,bool chosen) {
-    using namespace gfx;
-    for(unsigned k=0;k<(wide?2u:1u);++k)for(unsigned i=0;i<rows;++i) {
-        const unsigned id=f[k*4+i],arg=(b<<8)|id;const bool editing=m.chip_edit==arg+1 && m.text_field==TfNum,hv=hovering(HChip,arg);
-        const double x=k?ChipW:0,y=i*ChipRow,wide_by=k?ChipW2:ChipW,lw=k?68:36;
-        fill(x,y,wide_by,ChipRow,editing?tone::Field:hv?tone::RowSel:tone::Paper);
-        text(x+8,y,lw,ChipRow,chip_name(id),FSmall,tone::Accent);
-        const std::wstring v=grouped(static_cast<unsigned long long>(chip_value(w,b,id)));const double vx=x+8+lw,vw=wide_by-lw-16;
-        if(editing)text(vx,y,vw,ChipRow,(m.text.empty()?v:m.text+comp_now)+L"|",FNum,m.text.empty()?tone::Off:tone::Text,DT_RIGHT);
-        else text(vx,y,vw,ChipRow,v,FNum,hv?tone::AccentHi:tone::Text,DT_RIGHT);
-        if(i)fill(x+4,y,wide_by-8,1,tone::GoldDim);
-    }
-    if(wide)fill(ChipW,3,1,rows*ChipRow-6,tone::GoldDim);
-    frame(0,0,wide?ChipW+ChipW2:ChipW,rows*ChipRow,chosen?tone::AccentHi:tone::GoldDim,chosen?2:1);
-}
-#ifndef SEDIT_HARNESS
-// Where the game's own name plate of a base ends on the screen (the label object's place and size, +0x20..+0x2C). Only a measure: anything
-// that is not where a plate can be leaves the usual place beside it.
-static bool label_box(Obj base,uint32_t out[4]) {
-    __try {
-        Obj l=models::label_found(base);if(!l || l==base)return false;
-        memcpy(out,l+0x20,16);return true;
-    } __except(EXCEPTION_EXECUTE_HANDLER) {return false;}
-}
-static void measure_label(const sedit::World &w,unsigned b,ChipState &c,const float m16[16],float W,float H) {
-    ++c.asked;uint32_t raw[4]={};
-    const map_draw::P2 p=map_draw::project(m16,c.chip.at,W,H);if(!p.ok || p.x<0 || p.y<0 || p.x>W || p.y>H)return;
-    const bool got=label_box(sedit::base_at(w,b),raw);float v[4];memcpy(v,raw,sizeof(v));
-    const auto sane=[](float f) {return std::isfinite(f) && f>0.5f && f<8000;};
-    if(!(sane(v[0]) && sane(v[1]) && sane(v[2]) && sane(v[3])))for(int i=0;i<4;++i)v[i]=static_cast<float>(static_cast<int32_t>(raw[i]));
-    const float k=static_cast<float>(gfx::s);bool ok=false;
-    for(const float scale:{1.0f,W/1920.0f}) {   // screen pixels, or the 1920 wide design
-        // (v[0], v[1]) is the middle of the plate, not its corner: in the user's picture of 2026-12-19 (1280 x 720) the numbers stood 35 pixels right of the
-        // plate's end. 20 = that picture's plate end, measured from the middle, and a small gap.
-        const float right=(v[0]+v[2]*0.5f)*scale-p.x,middle=v[1]*scale-p.y;
-        // 75: the plate's end is never nearer than that. baseid-87: right after the map stops the label still has its old place, so a place counts only
-        // when it is the same one a moment later (27..39 pixels instead of 62 put the numbers over 「장사」).
-        if(got && !ok && right>75*k && right<260*k && middle>-200*k && middle<20*k) {
-            if(std::fabs(c.seen[0]-right)>1.5f || std::fabs(c.seen[1]-middle)>1.5f) {c.seen[0]=right;c.seen[1]=middle;return;}
-            c.chip.dx=right+20*k;c.chip.dy=middle-static_cast<float>(c.chip.rows*ChipRow/2)*k;ok=c.placed=true;}
-        if(ok) {v[0]=right;v[1]=middle;break;}
-    }
-    c.measured=ok;
-    static unsigned logged;if(logged<12) {++logged;const auto clip=[](float f) {return static_cast<uint32_t>(static_cast<int>(std::max(-30000.0f,std::min(30000.0f,f))))&65535u;};
-        editor_log("scenario_editor_chip_label",b|(got?256u:0u)|(ok?512u:0u)|((clip(v[2])&4095u)<<16),clip(ok?v[0]:v[0]-p.x)|(clip(ok?v[1]:v[1]-p.y)<<16));}   // ok: where the plate ends and its middle, from the base's point
-}
-#endif
-static void chip_pad(const map_draw::ChipRect *at,int bw,int bh) {   // the number pad beside the number being typed
-    using namespace gfx;
-    if(!m.chip_edit || m.text_field!=TfNum || !at) {hide_surface(SurfPad);return;}
-    int x=at->x+at->w+X(8),y=at->y-X(40);if(x+X(172)>bw)x=at->x-X(180);
-    x=std::max(0,x);y=std::max(0,std::min(y,bh-X(210)));
-    put_surface(SurfPad,172,210,x,y,Hasher(),[&] {
-        static const wchar_t *const pad_faces[12]={L"7",L"8",L"9",L"4",L"5",L"6",L"1",L"2",L"3",L"−",L"0",L"←"};
-        static const unsigned keys[12]={'7','8','9','4','5','6','1','2','3','-','0',8};
-        for(unsigned i=0;i<12;++i)button(6+(i%3)*54.0,6+(i/3)*40.0,52,36,pad_faces[i],HKey,keys[i]);
-        button(6,166,79,36,L"지움",HKey,1,true,false,SPlain,FSmall);
-        button(87,166,79,36,L"확인",HKey,13,true,false,SPrimary,FSmall);
-    });
-}
-static void update_chips(const sedit::World &w,unsigned hex) {
-    const bool on=ui_mode()==ModeOfficers && m.chips_on && !session::blocked && gfx::faces[gfx::FSmall] && map_draw::grid().ok;
-    if(!on) {
-        if(chips_shown) {chips_shown=false;chip_states.clear();AcquireSRWLockExclusive(&lock);map_draw::chips.clear();++map_draw::chips_rev;map_draw::chip_rects.clear();ReleaseSRWLockExclusive(&lock);}
-        hide_surface(SurfPad);return;
-    }
-    std::vector<unsigned> need;std::vector<map_draw::ChipRect> rects;int bw=0,bh=0;
-    AcquireSRWLockShared(&lock);need=map_draw::chips_wanted;rects=map_draw::chip_rects;bw=buffer_w;bh=buffer_h;ReleaseSRWLockShared(&lock);
-    for(const map_draw::ChipRect &r:rects)need.push_back(r.base);
-    const uint64_t hover=hover_on(OverChip);const bool on_chip=static_cast<unsigned>(hover>>32)==HChip;
-    const unsigned under=on_chip?static_cast<unsigned>(hover&0xFFFFFFFFu)>>8:hex<sedit::HexCount?base_pick(hex):0u;
-    const unsigned typing=m.chip_edit?(m.chip_edit-1)>>8:0u;const float k=static_cast<float>(gfx::s);
-    static uint64_t ground;const uint64_t ground_now=Hasher().add(u64(edit::current.ops.size())).add(u64(edit::undo.size())).add(u64(map_rev)).add(static_cast<uint64_t>(gfx::s*100000)).h;
-    const bool moved=ground!=ground_now || !chips_shown;bool changed=!chips_shown;ground=ground_now;chips_shown=true;
-#ifndef SEDIT_HARNESS
-    static float last_camera[16];float camera[16];const bool seen=map_draw::read_camera(camera),still=seen && !memcmp(camera,last_camera,sizeof(camera));
-    if(seen)memcpy(last_camera,camera,sizeof(camera));
-    static float zoom,measure_size;const float zoom_now=map_draw::cell_px;   // another zoom or screen size: the plates are measured again
-    if(still && (std::fabs(zoom_now-zoom)>zoom*0.06f || measure_size!=k)) {const bool size=measure_size!=k;zoom=zoom_now;measure_size=k;for(auto &c:chip_states) {c.second.measured=false;c.second.asked=0;if(size) {c.second.placed=false;c.second.cell=sedit::HexCount;}}}
-#endif
-    const bool near_by=map_draw::cell_px*1080.0f>=44.0f*static_cast<float>(bh);   // the second column stands there from this zoom on; before it, for the base pointed at or chosen
-    std::vector<unsigned> gone;for(const auto &c:chip_states)gone.push_back(c.first);
-    for(unsigned b=1;b<=sedit::LastCity;b=sedit::next_base(b)) {
-        uint8_t *bd=sedit::base_at(w,b)?sedit::building_at(w,b):nullptr;const unsigned cell=bd?sedit::field<uint16_t>(bd,sedit::off::BuildingCell):sedit::HexCount;
-        if(cell>=sedit::HexCount || !cell)continue;
-        gone.erase(std::remove(gone.begin(),gone.end(),b),gone.end());
-        ChipState &c=chip_states[b];float at[3];
-        if((moved || c.cell!=cell) && map_draw::cell_world(cell,at)) {
-            c.cell=cell;c.chip.base=b;c.chip.at={at[0],at[1],at[2]};c.chip.rows=static_cast<int>(chip_fields(b,c.chip.field));
-            c.chip.first=gfx::X(ChipW);
-            if(!c.placed) {c.chip.dy=static_cast<float>(PlateMiddle-c.chip.rows*ChipRow/2)*k;c.chip.dx=130*k;}
-            changed=true;
-        }
-        const bool strong=b==m.base_detail || b==under || b==typing || chip_chosen(b);
-        if(strong!=c.chip.strong) {c.chip.strong=strong;changed=true;}
-        c.wide=c.chip.rows==4 && (strong || near_by);
-    }
-    for(unsigned b:gone) {chip_states.erase(b);changed=true;}
-    unsigned budget=12;
-    for(unsigned b:need) {
-        const auto it=chip_states.find(b);if(it==chip_states.end() || it->second.cell>=sedit::HexCount)continue;
-        ChipState &c=it->second;const unsigned rows=static_cast<unsigned>(c.chip.rows);const bool chosen=chip_chosen(b) || b==m.base_detail;
-        const uint64_t over=on_chip && under==b?hover:0;
-        Hasher key;key.add(over).add(u64(chosen)).add(static_cast<uint64_t>(gfx::s*100000));
-        key.add(u64(c.wide));for(unsigned i=0;i<(c.wide?8u:rows);++i)key.add(static_cast<uint64_t>(chip_value(w,b,c.chip.field[i])));
-        if(typing==b)key.add(u64(m.chip_edit)).add(m.text).add(comp_now).add(u64(static_cast<unsigned>(m.text_field)));
-#ifndef SEDIT_HARNESS
-        if(still && !c.measured && c.asked<24 && now_ms()>=c.seen_at+140) {c.seen_at=now_ms();measure_label(w,b,c,camera,static_cast<float>(bw),static_cast<float>(bh));changed|=c.measured;}
-#endif
-        if((c.chip.rev && c.key==key.h) || !budget)continue;
-        --budget;
-        on_canvas(chip_canvas[c.wide?2:rows==4?0:1],c.wide?ChipW+ChipW2:ChipW,rows*ChipRow,over,[&]{draw_chip(w,b,c.chip.field,rows,c.wide,chosen);},[&](const uint32_t *bits,int cw,int ch) {
-            auto px=std::make_shared<std::vector<uint32_t>>(bits,bits+static_cast<size_t>(cw)*static_cast<size_t>(ch));
-            for(uint32_t &p:*px)p|=255u<<24;
-            c.chip.px=px;c.chip.w=cw;c.chip.h=ch;c.chip.rev=++chip_serial;if(!c.chip.rev)c.chip.rev=++chip_serial;
-            c.key=key.h;changed=true;
+    if(m.year_ask && !session::blocked && session::base_year) {   // map1224-18: in the middle of the screen
+        const unsigned want=m.year_ask,was=year_now()+sedit::shown_add_now();const YearAlone just=year_alone(want);const bool alone=just.year!=0;
+        const YearDead n=year_dead(w,alone?just.year:want);
+        const std::wstring head=L"시작 연도를 "+std::to_wstring(was)+L"년에서 "+std::to_wstring(want)+L"년으로 옮깁니다",
+            line=n.dead?L"무장의 생년·졸년이 그대로면, 살아 있는 무장 "+std::to_wstring(n.living)+L"명 가운데 "+std::to_wstring(n.dead)+L"명은 이미 졸년이 지나 사망합니다.":std::wstring(L"무장의 생년·졸년도 함께 옮길 수 있습니다. 나이와 남은 수명은 지금과 같습니다.");
+        const double h=310;
+        put_surface(SurfAsk,560,h,(bw-X(560))/2,std::max(0,(bh-X(h))/2),Hasher().add(head).add(line).add(u64(alone)),[&] {
+            text(20,14,520,36,head,FHead,tone::Title);fill(20,54,520,1,tone::GoldDim);
+            para(20,64,520,52,line,FBody,n.dead?tone::AccentHi:tone::Text);
+            button(20,124,520,44,L"무장의 생년·졸년도 함께 옮기기",HAct,ActYearAll,true,false,SPrimary);
+            para(20,170,520,24,L"나이와 남은 수명이 지금과 같습니다. (권장)",FSmall,tone::Muted);
+            {const Why why(L"원작 달력은 350년에 끝나, 이 연도는 무장과 함께만 옮길 수 있습니다.");button(20,200,520,40,L"시작 연도만 옮기기",HAct,ActYearStart,alone,false,SPlain);}
+            button(20,254,520,40,L"그만두기",HAct,ActYearKeep,true,false,SPlain);
         });
+    } else {m.year_ask=0;hide_surface(SurfAsk);}
+}
+// map1224-31 (user 2026-12-24 「주의 이점으로 묶이는 성을 시각적으로 표시해주는 기능」): on the 지역이점 page every 주 has a colour on the map and a label at its middle
+// city: its name, the cities it asks for of the cities it has, its 지역이점. The labels go through the pictures of the numbers beside a name (the pages differ).
+constexpr double ProvinceW=164,ProvinceH=54;
+static bool provinces_on() {return ui_mode()==ModeData && m.tab==TabGeo && !session::blocked;}
+static unsigned province_city_at(const sedit::World &w,const std::vector<unsigned> &cities) {   // the city nearest to the middle of them
+    long long x=0,z=0;std::vector<std::array<int,3>> at;
+    for(unsigned b:cities)if(const unsigned c=area_centre(w,base_area_of(w,b));c && c<sedit::HexCount) {const int cx=static_cast<int>(c%sedit::MapSide),cz=static_cast<int>(c/sedit::MapSide);at.push_back({static_cast<int>(b),cx,cz});x+=cx;z+=cz;}
+    const long long n=static_cast<long long>(at.size());unsigned best=0;long long least=0;
+    for(const auto &p:at) {const long long dx=p[1]*n-x,dz=p[2]*n-z,d=dx*dx+dz*dz;if(!best || d<least) {best=static_cast<unsigned>(p[0]);least=d;}}
+    return best;
+}
+static void draw_province(const sedit::World &w,unsigned st,bool chosen,bool hv) {
+    using namespace gfx;
+    uint8_t *g=sedit::geo_at(w,sedit::state_geo(w,st));const std::wstring n=std::to_wstring(g?geo::read(g,0):0u)+L"/"+std::to_wstring(sedit::state_cities(w,st).size())+L"성";
+    fill(0,0,ProvinceW,ProvinceH,hv?tone::RowSel:tone::Paper);fill(0,0,8,ProvinceH,province_colour(st));
+    fit_text(16,2,86,26,sedit::state_name(w,st),FBody,tone::Text,DT_LEFT);text(100,2,ProvinceW-108,26,n,FSmall,tone::Accent,DT_RIGHT);
+    fit_text(16,27,ProvinceW-24,24,sedit::geo_name(w,sedit::state_geo(w,st)),FSmall,tone::Muted,DT_LEFT);
+    frame(0,0,ProvinceW,ProvinceH,chosen?tone::AccentHi:tone::GoldDim,chosen?2:1);
+}
+constexpr unsigned PlProvince=1u<<16,PlSpot=2u<<16;   // keys of the pictures of the 주 and of the marks of 보물
+static void update_provinces(const sedit::World &w,std::vector<map_draw::Chip> &out) {
+    static Pic labels[sedit::MaxGeo+1];static unsigned epoch;static uint64_t ground;
+    const uint64_t hover=hover_on(OverChip);const unsigned under=static_cast<unsigned>(hover>>32)==HLabel?static_cast<unsigned>(hover&0xFFFFFFFFu)>>8:0u;
+    const float k=static_cast<float>(gfx::s);
+    const uint64_t now=Hasher().add(u64(edit::current.ops.size())).add(u64(edit::undo.size())).add(u64(edit::dirty)).add(u64(map_rev)).add(static_cast<uint64_t>(gfx::s*100000)).add(u64(m.geo)).add(u64(under)).h;
+    if(epoch!=label_epoch) {epoch=label_epoch;for(Pic &l:labels)l=Pic();}else if(now==ground)return;
+    ground=now;out.clear();
+    for(unsigned pass=0;pass<2;++pass)for(unsigned st=1;st<=sedit::MaxGeo;++st) {   // the open one first: another that would lie over it stays away
+        const unsigned id=sedit::state_geo(w,st);const bool chosen=m.geo && id==m.geo;if(chosen!=(pass==0))continue;
+        Pic &l=labels[st];const std::vector<unsigned> cities=id?sedit::state_cities(w,st):std::vector<unsigned>();
+        const unsigned b=province_city_at(w,cities);uint8_t *bd=b?sedit::building_at(w,b):nullptr;const unsigned cell=bd?sedit::field<uint16_t>(bd,sedit::off::BuildingCell):0u;float at[3];
+        if(!b || !cell || cell>=sedit::HexCount || !map_draw::cell_world(cell,at)) {l=Pic();continue;}
+        const uint8_t *g=sedit::geo_at(w,id);
+        const uint64_t key=Hasher().add(sedit::state_name(w,st)).add(sedit::geo_name(w,id)).add(u64(geo::read(const_cast<uint8_t *>(g),0))).add(u64(cities.size())).add(u64(chosen)).add(u64(under==st)).add(static_cast<uint64_t>(gfx::s*100000)).h;
+        make_pic(l,ProvinceW,ProvinceH,0,key,[&]{draw_province(w,st,chosen,under==st);hot(0,0,ProvinceW,ProvinceH,HLabel,st<<8);});
+        l.chip.key=PlProvince|st;l.chip.at={at[0],at[1],at[2]};l.chip.dx=static_cast<float>(-ProvinceW/2)*k;l.chip.dy=22*k;l.chip.strong=true;l.chip.layer=chosen?0u:4u;
+        out.push_back(l.chip);
     }
-    if(changed) {
-        std::vector<map_draw::Chip> list;list.reserve(chip_states.size());for(const auto &c:chip_states)if(c.second.cell<sedit::HexCount)list.push_back(c.second.chip);
-        AcquireSRWLockExclusive(&lock);map_draw::chips.swap(list);++map_draw::chips_rev;ReleaseSRWLockExclusive(&lock);
+}
+static void open_province(const sedit::World &w,unsigned st) {
+    const unsigned id=sedit::state_geo(w,st);if(!id)return;
+    m.geo=id;m.geo_pick=false;m.province_city=0;scroll[LProvinceCity]=0;
+}
+// Rim and cities of every 주. Not every cell is filled: the whole map at once would cost the frame.
+static void province_land(const sedit::World &w,map_draw::Scene &s,map_draw::Heights &heights) {
+    std::vector<uint8_t> of(sedit::HexCount,static_cast<uint8_t>(0)),area(sedit::MaxArea+1,static_cast<uint8_t>(0));
+    for(unsigned a=1;a<=sedit::MaxArea;++a)if(sedit::area_at(w,a)) {const unsigned b=area_home_base(w,a);if(b && sedit::city_number(b)) {const unsigned st=sedit::state_of(w,b);if(st<=sedit::MaxGeo && sedit::state_geo(w,st))area[a]=static_cast<uint8_t>(st);}}
+    for(unsigned h=0;h<sedit::HexCount;++h) {const unsigned a=sedit::cell_area(w,h);of[h]=a<=sedit::MaxArea?area[a]:static_cast<uint8_t>(0);}
+    for(unsigned st=1;st<=sedit::MaxGeo;++st) {
+        const bool chosen=m.geo && sedit::state_geo(w,st)==m.geo;const uint32_t c=province_colour(st);std::vector<int> mine;std::vector<uint8_t> in(sedit::HexCount,static_cast<uint8_t>(0));
+        for(unsigned h=0;h<sedit::HexCount;++h)if(of[h]==st) {mine.push_back(static_cast<int>(h));in[h]=1;}
+        if(mine.empty())continue;
+        for(int x:mine) {
+            bool rim=chosen;for(int k=0;!rim && k<6;++k) {const int y=encircle_outline::across(x,k,map_draw::grid().even_down);rim=y<0 || of[static_cast<size_t>(y)]!=st;}
+            if(rim)map_draw::fill(s,heights,x,c,chosen?0.34f:0.55f);
+        }
+        map_draw::outline(s,heights,mine,[&](int x) {return in[static_cast<size_t>(x)]!=0;},chosen?rgb24(255,240,200):0u,chosen?3.0f:1.2f,chosen?1.0f:0.7f);
+        for(unsigned b:sedit::state_cities(w,st))for(unsigned h:sedit::hex_disc(area_centre(w,base_area_of(w,b)),2))map_draw::fill(s,heights,static_cast<int>(h),c,0.6f);
     }
-    const map_draw::ChipRect *at=nullptr;for(const map_draw::ChipRect &r:rects)if(r.base==typing)at=&r;
-    chip_pad(at,bw,bh);
 }
-static void choose_chip(unsigned b) {const auto it=std::find(m.chip_sel.begin(),m.chip_sel.end(),b);if(it!=m.chip_sel.end())m.chip_sel.erase(it);else m.chip_sel.push_back(b);}
-// One value for every chosen base (each within its own cap), one 되돌리기.
-static void chip_apply(unsigned f,long long v) {
-    const sedit::World w=game_world();unsigned done=0;
-    for(unsigned b:m.chip_sel) {
-        if(!chip_on(w,b,f))continue;
-        const long long to=std::max(0ll,std::min<long long>(chip_limit(w,b,f),v));if(to==chip_value(w,b,f))continue;
-        const size_t before=edit::undo.size();const unsigned dirty=edit::dirty;
-        if(!(f>=ChipSum?set_area_field(base_area_of(w,b),f-ChipSum,static_cast<uint32_t>(to)):live_tail(sedit::Op{sedit::OpKind::BaseFieldSet,b,f,static_cast<uint32_t>(to)})))continue;
-        if(done && (edit::dirty!=dirty || edit::undo.size()!=before) && !edit::undo.empty())edit::undo.back().joined=true;
-        ++done;
+#include "scenario_editor_scenery.inl"   // map1224-85
+static void update_spots(const sedit::World &w,std::vector<map_draw::Chip> &out) {   // map1225-6: one mark for each place, a line with a picture for each thing there
+    static std::map<unsigned,Pic> labels;static unsigned epoch;static uint64_t last;
+    const uint64_t hover=hover_on(OverChip);const unsigned under=static_cast<unsigned>(hover>>32)==HLabel?static_cast<unsigned>(hover&0xFFFFFFFFu)+1:0u;
+    const uint64_t now=Hasher().add(search_key(w)).add(u64(map_rev)).add(static_cast<uint64_t>(gfx::s*100000)).add(u64(m.search|(m.search_all?16u:0u))).add(u64(m.scenic|m.hide<<8|m.sbook<<20)).add(u64(under)).add(u64(faces_read::arrived)).add(u64(m.carry.on?m.carry.kind<<24|m.carry.id:0u)).h;
+    if(epoch!=label_epoch) {epoch=label_epoch;labels.clear();}else if(now==last)return;
+    last=now;out.clear();const float k=static_cast<float>(gfx::s);std::map<unsigned,Pic> next;
+    for(const Spot &p:search_spots(w)) {
+        float at[3];if(p.cell>=sedit::HexCount || !map_draw::cell_world(p.cell,at))continue;
+        Pic l;if(const auto it=labels.find(p.id);it!=labels.end())l=it->second;const int n=static_cast<int>(p.rows.size());
+        Hasher key;key.add(static_cast<uint64_t>(gfx::s*100000)).add(u64(p.chosen));
+        for(int i=0;i<n;++i) {const Found &f=p.rows[static_cast<size_t>(i)];key.add(spot_word(w,f)).add(u64(f.kind)).add(u64(spot_open(f))).add(u64(under==((p.id<<8)|static_cast<unsigned>(i))+1)).add(u64(f.kind==SkItem && spot_picture(w,f)));}
+        make_pic(l,SpotW,SpotH*n,0,key.h,[&]{
+            for(int i=0;i<n;++i) {const unsigned arg=(p.id<<8)|static_cast<unsigned>(i);draw_spot_row(w,p.rows[static_cast<size_t>(i)],i*SpotH,under==arg+1);hot(0,i*SpotH,SpotW,SpotH,HLabel,arg);}
+            gfx::frame(0,0,SpotW,SpotH*n,p.chosen?tone::OnEdge:tone::GoldDim,p.chosen?2:1);
+        });
+        l.chip.key=PlSpot|p.id;l.chip.at={at[0],at[1],at[2]};l.chip.dx=static_cast<float>(-SpotW/2)*k;l.chip.dy=(m.search_all && p.id<AreaSpot?-14-static_cast<float>(SpotH):14)*k;l.chip.strong=true;l.chip.layer=p.chosen?0u:4u;   // the open one first
+        next[p.id]=l;if(l.chip.rev)out.push_back(l.chip);
     }
-    session::say(L"거점 "+std::to_wstring(done)+L"곳의 "+chip_name(f)+L" 수치를 함께 바꿨습니다.");
-    editor_log("scenario_editor_chip_many",f|(done<<8),static_cast<unsigned>(v));
+    labels.swap(next);
 }
-static void chip_press(unsigned arg,bool shift) {
-    const sedit::World w=game_world();const unsigned b=arg>>8,f=arg&255u;
-    if(m.text_field)end_text(true);
-    if(!chip_on(w,b,f)) {drop_focus();return;}
-    if(shift) {choose_chip(b);drop_focus();session::say(m.chip_sel.empty()?std::wstring(L"고른 거점이 없습니다."):L"거점 "+std::to_wstring(m.chip_sel.size())+L"곳을 골랐습니다. 숫자를 눌러 값을 쓰면 모두 바뀝니다.");return;}
-    if(!m.chip_sel.empty() && !chip_chosen(b))m.chip_sel.clear();
-    if(m.base_detail!=b || m.people_all || m.person>=0)choose_base(b);
-    m.num_arg=(f>=ChipSum?0x420-ChipSum:0x400)+f;m.num_about=chip_about(w,b,f);num_meta[num_key(m.num_about,m.num_arg)]=NumMeta{chip_value(w,b,f),0,chip_limit(w,b,f)};
-    start_text(TfNum,0,m.num_about);
-    if(m.text_field==TfNum)m.chip_edit=arg+1;else drop_focus();
-}
-static void chip_wheel(unsigned arg,int dir,bool shift) {
-    const unsigned b=arg>>8,f=arg&255u;const sedit::World w=game_world();
-    if(m.text_field==TfNum) {end_text(true);drop_focus();}
-    if(chip_on(w,b,f))step((f>=ChipSum?0x420-ChipSum:0x400)+f,dir,shift,chip_about(w,b,f));
-}
+static void map_faces(const sedit::World &w,std::vector<map_draw::Chip> &list);static uint64_t bonds_key(const sedit::World &w);   // scenario_editor_drag.inl
+#include "scenario_editor_plates.inl"   // edui1227
+#include "scenario_editor_cards.inl"
+#include "scenario_editor_places_table.inl"   // edui1227-5, 11
+#include "scenario_editor_person_card.inl"   // edui1227-1
+#include "scenario_editor_guest_page.inl"   // edui1227-34
+#include "scenario_editor_recent.inl"
+#include "scenario_editor_drag.inl"
 // ---- 영역 테두리
 // What the open 자료 page is about, on the map (baseid-69): the land of the force, of the bases where the holders of the trait or the owner of the
 // treasure are, of the cities with the 지역이점.
@@ -1052,6 +1186,11 @@ static void data_land(const sedit::World &w,std::vector<uint8_t> &in) {
     if(m.tab==TabForce && m.force_a>0) {for(unsigned b=1;b<=sedit::LastCity;b=sedit::next_base(b))if(sedit::base_at(w,b) && sedit::base_force(w,b)==static_cast<unsigned>(m.force_a))base[b]=1;}
     else if(m.tab==TabTrait && m.trait) {for(unsigned n:sedit::trait_holders(w,m.trait))here(n);}
     else if(m.tab==TabGeo && m.geo) {for(unsigned b=1;b<=sedit::LastCity;b=sedit::next_city(b))if(uint8_t *o=sedit::base_at(w,b)) {uint8_t *s=sedit::state_at(w,sedit::field<uint8_t>(o,sedit::CityState));if(s && sedit::field<uint8_t>(s,sedit::StateGeo)==m.geo)base[b]=1;}}
+    else if(m.tab==TabSearch) {   // map1224-85: the area of what is open
+        const auto on=[&](unsigned a) {if(a && a<=sedit::MaxArea)area[a]=1;};
+        on(m.found_area);if(m.held_at || m.hide_to)on(base_area_of(w,m.held_at?m.held_at:m.hide_to));
+        if(m.search==SkScenic)on(m.scenic?sedit::scenic_area(w,m.scenic):0u);else if(m.search==SkItem)on(m.hide?item_area(w,m.hide):0u);else for(unsigned i=0;m.sbook && i<sedit::BookPlaces;++i)on(sedit::book_area(w,m.sbook,i));
+    }
     else if(m.tab==TabTreasure && m.treasure)if(uint8_t *t=sedit::treasure_at(w,m.treasure)) {
         const unsigned st=sedit::field<uint8_t>(t,sedit::off::TreasureState);
         if(st==1)here(sedit::field<uint16_t>(t,sedit::off::TreasureOwner));
@@ -1067,9 +1206,9 @@ static void update_overlay(const sedit::World &w,unsigned hex) {
     const int mode=ui_mode();
     const uint64_t ground=Hasher().add(u64(edit::current.ops.size())).add(u64(edit::undo.size())).add(u64(edit::dirty)).add(u64(map_rev)).add(u64(m.stroke_cells)).add(u64(reinterpret_cast<uintptr_t>(w.root))).h;
     const unsigned under=hex<sedit::HexCount?sedit::cell_area(w,hex):0u,city=mode==ModeOfficers?m.base_detail:0u;
-    const uint64_t base_now=Hasher().add(ground).add(u64(static_cast<unsigned>(mode))).add(u64(m.area)).add(u64(city)).add(dead_key).add(u64(m.place_page)).add(u64(m.siege_page)).add(u64(m.check_page)).add(u64(mode!=ModeData?0u:static_cast<unsigned>(m.tab)<<24|(m.tab==TabForce?static_cast<unsigned>(m.force_a):m.tab==TabTrait?m.trait:m.tab==TabTreasure?m.treasure:m.tab==TabGeo?m.geo:0u))).h;
-    const bool drop=m.drag_on && !m.drag_shift;const unsigned into=drop && hex<sedit::HexCount?base_pick(hex):0u;
-    const uint64_t now=Hasher().add(base_now).add(u64(mode==ModeOfficers?into:hex)).add(u64(m.radius)).add(u64(m.natural_radius)).add(u64(m.terrain)).add(u64(static_cast<unsigned>(m.tool))).add(u64(m.cut)).add(u64(m.place_kind)).add(u64(m.place_radius)).add(u64(m.link_drag)).add(u64(mode==ModeData && m.tab==TabTactic?m.tactic:0u)).h;
+    const uint64_t base_now=Hasher().add(ground).add(bonds_key(w)).add(u64(m.search_all)).add(u64(m.found_area|m.held_at<<16)).add(u64(m.hide_to|m.hide<<16)).add(u64(static_cast<unsigned>(mode))).add(u64(m.area)).add(u64(city)).add(dead_key).add(u64(m.place_page)).add(u64(m.siege_page)).add(u64(m.near_page)).add(u64(m.near_goal|m.near_way<<16)).add(u64(m.near_take)).add(u64(m.near_edit?edit::dirty+1u:0u)).add(u64(m.near_sect|m.near_area<<16)).add(u64(m.check_page)).add(u64(mode!=ModeData?0u:static_cast<unsigned>(m.tab)<<24|(m.tab==TabForce?static_cast<unsigned>(m.force_a):m.tab==TabTrait?m.trait:m.tab==TabTreasure?m.treasure:m.tab==TabGeo?m.geo:m.tab==TabSearch?(m.search+1)<<20|search_open():0u))).h;
+    const bool drop=m.drag_on && !m.drag_shift;const unsigned into=drag_into(w),lit=drop || into?0u:pointed_area(w);   // lit (edui1227): the place of the tile or the row under the cursor
+    const uint64_t now=Hasher().add(base_now).add(u64(lit)).add(u64(m.carry.on)).add(u64(m.carry.kind<<24|m.carry.at<<16|m.carry.id)).add(u64(mode==ModeOfficers?into:hex)).add(u64(into)).add(u64(m.radius)).add(u64(m.natural_radius)).add(u64(m.terrain)).add(u64(static_cast<unsigned>(m.tool))).add(u64(m.cut)).add(u64(m.place_kind)).add(u64(m.place_radius)).add(u64(m.link_drag)).add(u64(mode==ModeData && m.tab==TabTactic?m.tactic:0u)).h;
     if(now==key || !map_draw::grid().ok)return;
     key=now;
     const auto cells_of=[&](const std::vector<uint8_t> &in) {std::vector<int> out;for(unsigned h=0;h<sedit::HexCount;++h)if(in[h])out.push_back(static_cast<int>(h));return out;};
@@ -1081,7 +1220,10 @@ static void update_overlay(const sedit::World &w,unsigned hex) {
     if(base_now!=base_key) {
         base_key=base_now;base=map_draw::Scene();heights=map_draw::Heights();
         if(city && sedit::base_at(w,city)) {if(sedit::city_number(city))land_in(city);else area_in(base_area_of(w,city));border(base,in,0,4.5f,0.35f);border(base,in,Pale,1.6f,0.9f);}
-        if(mode==ModeData) {data_land(w,in);if(std::find(in.begin(),in.end(),static_cast<uint8_t>(1))!=in.end()) {for(int x:cells_of(in))map_draw::fill(base,heights,x,Orange,0.14f);border(base,in,0,6,0.4f);border(base,in,Orange,2.6f,1);}}
+        if(mode==ModeOfficers)bond_lines(w,base,heights);   // edui1227: whom the open officer is bound to
+        if(provinces_on())province_land(w,base,heights);
+        else if(mode==ModeData) {data_land(w,in);if(std::find(in.begin(),in.end(),static_cast<uint8_t>(1))!=in.end()) {for(int x:cells_of(in))map_draw::fill(base,heights,x,Orange,0.14f);border(base,in,0,6,0.4f);border(base,in,Orange,2.6f,1);}
+            if(m.tab==TabSearch)search_marks(w,base,heights);}
         if(mode==ModeArea && m.siege_page) {   // baseid-98: every area 포위점령 leaves out
             for(unsigned h=0;h<sedit::HexCount;++h) {const unsigned a=sedit::cell_area(w,h);in[h]=a && siege_out(w,a);}
             for(int c:cells_of(in))map_draw::fill(base,heights,c,Violet,0.3f);
@@ -1097,16 +1239,18 @@ static void update_overlay(const sedit::World &w,unsigned hex) {
                 }
                 for(const sedit::HomeDoubt &d:home_list)warned(d.area);
             } else if(m.check_page==2) {for(const sedit::NameClash &c:name_list)warned(c.area);}
-            else if(!m.siege_page)for(const sedit::DeadGate &d:dead_list)warned(d.area);
+            else if(!m.siege_page && !m.near_page)for(const sedit::DeadGate &d:dead_list)warned(d.area);
             if(m.area && sedit::area_at(w,m.area)) {
                 if(const unsigned b=area_place_base(w,m.area))if(sedit::city_number(b)) {land_in(b);border(base,in,Pale,1.2f,0.7f);}
                 area_in(m.area);
                 for(int c:cells_of(in))map_draw::fill(base,heights,c,Orange,0.16f);
                 border(base,in,0,7,0.45f);border(base,in,Orange,3.2f,1);
             }
+            if(m.near_page)near_lines(w,base,heights);
         }
     }
     map_draw::Scene s=base;
+    if(lit) {area_in(lit);border(s,in,0,6,0.4f);border(s,in,Pale,2.6f,1);}
     if(into)if(const unsigned a=base_area_of(w,into)) {
         std::fill(in.begin(),in.end(),static_cast<uint8_t>(0));
         for(unsigned h:sedit::hex_disc(area_centre(w,a),1)) {in[h]=1;map_draw::fill(s,heights,static_cast<int>(h),Orange,0.45f);}
@@ -1118,18 +1262,19 @@ static void update_overlay(const sedit::World &w,unsigned hex) {
             if(!own && under) {area_in(under);border(s,in,0,6,0.4f);border(s,in,joined?Red:Orange,3,1);}
             for(unsigned h:own?std::vector<unsigned>{hex}:sedit::hex_line(area_centre(w,m.area),hex))map_draw::fill(s,heights,static_cast<int>(h),own?Orange:joined?Red:Pale,0.7f);
         }
-        std::vector<sedit::Op> plan;if(m.tool==ToolNone && !m.place_page && !m.siege_page && !m.check_page && m.area && !m.link_drag)plan=m.cut?sedit::plan_area_cut(w,m.area,hex,m.radius):sedit::plan_area_grow(w,m.area,hex,m.radius);
+        std::vector<sedit::Op> plan;if(m.tool==ToolNone && !m.place_page && !m.siege_page && !m.near_page && !m.check_page && m.area && !m.link_drag)plan=m.cut?sedit::plan_area_cut(w,m.area,hex,m.radius):sedit::plan_area_grow(w,m.area,hex,m.radius);
         for(const sedit::Op &o:plan)map_draw::fill(s,heights,static_cast<int>(o.a),m.cut?Red:Pale,0.5f);
         if(under && under!=m.area && plan.empty() && m.tool!=ToolPlaceAdd && !m.link_drag) {area_in(under);border(s,in,0,4,0.3f);border(s,in,Pale,1.6f,0.95f);}
         if(m.tool==ToolPlaceAdd)for(unsigned h:sedit::hex_disc(hex,m.place_radius))map_draw::fill(s,heights,static_cast<int>(h),h==hex?Orange:Pale,h==hex?0.6f:0.3f);
         if(m.tool==ToolAreaMove)map_draw::fill(s,heights,static_cast<int>(hex),under==m.area?Orange:Red,0.6f);
     }
-    if(hex<sedit::HexCount && mode==ModeGround && (m.tool==ToolTerrain || m.tool==ToolHeight || m.tool==ToolShape || m.tool==ToolNatural || m.tool==ToolCopyPaste)) {
-        unsigned kinds=0;const sedit::NaturalKind *nk=sedit::natural_kinds(kinds);
-        const uint32_t colour=m.tool==ToolTerrain?sedit::terrain_info(m.terrain).rgb:m.tool==ToolNatural && m.natural<kinds?sedit::terrain_info(nk[m.natural].ids[0]).rgb:Pale;
-        std::fill(in.begin(),in.end(),static_cast<uint8_t>(0));
-        for(unsigned h:sedit::hex_disc(hex,m.tool==ToolNatural?m.natural_radius:m.radius)) {in[h]=1;map_draw::fill(s,heights,static_cast<int>(h),colour,m.tool==ToolNatural?0.3f:0.5f);}
-        border(s,in,0,4,0.4f);border(s,in,rgb24(255,255,255),1.6f,0.95f);
+    if(mode==ModeGround)ground_overlay(s,heights,hex);   // te1222
+    if(hex<sedit::HexCount && mode==ModeData && (m.tool==ToolSearchPut || (m.carry.on && m.carry.kind<SearchKinds))) {   // map1224-85: the land it would go to
+        const unsigned kind=m.carry.on?m.carry.kind:m.search,to=m.carry.on && kind==SkItem?give_base(w,carry_land(w,kind,hover_on(OverChip))):0u;
+        const bool ok=to || put_refusal(w,hex,kind,m.carry.on?m.carry.id:search_open(),m.carry.on?m.carry.at:m.sbook_at).empty();
+        if(to) {std::fill(in.begin(),in.end(),static_cast<uint8_t>(0));for(unsigned h:sedit::hex_disc(area_centre(w,base_area_of(w,to)),1)) {in[h]=1;map_draw::fill(s,heights,static_cast<int>(h),Violet,0.45f);}border(s,in,Violet,3,1);}   // onto a castle: to its officers
+        else if(kind!=SkScenic && under && ok) {area_in(under);border(s,in,0,4,0.3f);border(s,in,Orange,2,1);}
+        map_draw::fill(s,heights,static_cast<int>(hex),ok?Orange:Red,0.7f);
     }
     if(hex<sedit::HexCount && mode==ModeData && m.tab==TabTactic && m.tactic)if(uint8_t *t=sedit::tactic_at(w,m.tactic))for(int col=1;col>=0;--col) {   // how far the tactic reaches
         if(!sedit::read_tactic_field(t,static_cast<unsigned>(col)))continue;
@@ -1159,6 +1304,11 @@ static bool area_near(const sedit::World &w,unsigned hex) {   // the brush here 
 static unsigned area_press(const sedit::World &w,unsigned hex) {
     const unsigned a=sedit::cell_area(w,hex);
     if(!sedit::area_at(w,a)) {session::say(L"영역이 없는 칸입니다.");return 3;}
+    if(m.near_page && m.near_edit) {   // siegepath1224-9: the pair of the chosen one and this one; without a chosen one this is it
+        const unsigned b=near_base(w,m.area),x=near_base(w,a);
+        if(b && sedit::base_at(w,b)) {if(x==b)session::say(L"「"+base_name(w,b)+L"」과 이을 다른 성이나 관문을 누르세요.");else if(x)turn_pair(w,b,x);return 4;}
+    }
+    if(m.near_page) {choose_area(a);m.near_page=true;scroll[LBaseLinks]=0;return 4;}   // te1222-32
     if(m.siege_page) {   // baseid-98: choose it, and pressed again turn it over
         if(a==m.area)siege_turn(a);else {const bool list=m.siege_list;choose_area(a);m.siege_page=true;m.siege_list=list;reveal[LSiege]=static_cast<int>(a);}
         return 4;
@@ -1187,19 +1337,22 @@ static void area_drop(bool over) {   // the middle cell let go: on a neighbour =
 }
 static unsigned screen_map_press(unsigned hex) {   // 0 = the old path (a tool)
     const sedit::World w=game_world();uint8_t *h=sedit::hex_at(w,hex);if(!h)return 8;
-    const int mode=ui_mode();m.grow_stroke=false;if(mode==ModeTable)return 3;
-    if(mode==ModeGround) {
-        if(key_down(VK_MENU)) {   // 스포이트
-            if(m.ground_height)m.tool=ToolHeightPick;else {m.natural_mode=false;m.tool=ToolTerrainPick;}
-            click_tool(hex);if(m.tool==ToolTerrainPick)m.tool=ToolNone;
-            else if(m.tool==ToolTerrain)session::say(std::wstring(L"「")+sedit::terrain_info(m.terrain).name+L"」 지형을 가져왔습니다.");
-            return 2;
-        }
-        if(m.tool==ToolNone) {session::say(L"왼쪽에서 지형을 먼저 고르세요.");return 3;}
-        return 0;
-    }
+    const int mode=ui_mode();m.grow_stroke=false;if(mode==ModeTable || mode==ModeForm)return 3;
+    if(mode==ModeGround)return ground_map_press(hex);   // te1222
     if(m.tool!=ToolNone && m.tool!=ToolBaseDetail && m.tool!=ToolPersonBase)return 0;
     if(mode==ModeArea)return m.place_page || m.area_base_pick?3:area_press(w,hex);
+    if(mode==ModeData && m.tab==TabSearch)return search_press(w,hex);   // map1224-85
+    if(provinces_on()) {   // map1224-31: the 주 of the land pressed, or the 주 the asked city goes to
+        const unsigned a=sedit::cell_area(w,hex),home=a?area_home_base(w,a):0u,st=home && sedit::city_number(home)?sedit::state_of(w,home):0u;
+        if(!st || !sedit::state_geo(w,st))return 3;
+        if(const unsigned city=m.province_city) {
+            if(sedit::state_of(w,city)==st) {session::say(L"「"+base_name(w,city)+L"」은 이미 「"+sedit::state_name(w,st)+L"」에 있습니다. 옮길 주의 땅을 누르세요.");return 4;}
+            province_move(w,city,st);return 4;
+        }
+        open_province(w,st);session::say(L"「"+sedit::state_name(w,st)+L"」 — 성 "+std::to_wstring(sedit::state_cities(w,st).size())+L"곳");return 4;
+    }
+    if(mode==ModeOfficers && (m.copy_pick==CopyNewPerson || (m.copy_pick==CopyGuests && guest_city()))) {make_place(w,base_pick(hex));return 4;}   // edui1227-1: the city of the officer who is being made
+    if(mode==ModeOfficers)if(const unsigned a=town_at(w,hex)) {m.chip_sel.clear();choose_town(a);return 4;}   // edui1227: a town or a port has a card of its own
     const unsigned b=mode==ModeOfficers?base_pick(hex):own_base_cell(hex);
     if(!b)return 3;
     if(mode!=ModeOfficers)set_tab(TabBase);
@@ -1210,6 +1363,22 @@ static void screen_row(unsigned lid,unsigned index) {   // a place chosen in a l
     const unsigned v=static_cast<unsigned>(row_values[lid][index]);
     if(lid==LSiege) {choose_area(v);m.siege_page=m.siege_list=true;look_at(area_centre(w,v));return;}
     if(lid==LCheck) {check_choose(v,true);return;}
+    if(lid==LBaseLinks) {   // te1222-47: the head opens and shuts its bundle; a number chooses that way, pressed again the whole bundle
+        if(m.near_edit) {if(const unsigned b=near_base(w,m.area))turn_pair(w,b,v);return;}   // siegepath1224-9
+        if(m.near_take) {   // te1222-50: a head opens and shuts its places, a place is lit
+            const unsigned sect=v/NearWay,a=v%NearWay;
+            if(a) {m.near_area=m.near_area==a?0u:a;if(m.near_area)look_at(area_centre(w,a));}
+            else {const bool shut=m.near_sect==sect;m.near_area=0;m.near_sect=shut?NearShut:sect;if(!shut) {int at=0;for(const int x:row_values[LBaseLinks]) {if(x==static_cast<int>(v))break;at+=static_cast<unsigned>(x)%NearWay==0;}scroll[LBaseLinks]=at;if(sect)look_at(area_centre(w,base_area_of(w,sect)));}}
+            return;
+        }
+        const unsigned goal=v%NearWay,way=v/NearWay;if(!sedit::base_at(w,goal) || !sedit::base_links_now(w,near_base(w,m.area)).has(goal))return;
+        const bool same=m.near_goal==goal;
+        if(way && same) {m.near_way=m.near_way==way?0u:way;return;}
+        m.near_way=0;m.near_goal=same?0u:goal;if(same)return;
+        const std::vector<NearMarch> all=near_marches(w,near_base(w,m.area));   // as many of its ways as the list holds; the others shut, so a head stands at its own number
+        for(size_t i=0;i<all.size();++i)if(all[i].goal==goal) {const int head=static_cast<int>(i),room=NearRows-1;int &top=scroll[LBaseLinks];top=std::min(head,std::max(top,head+std::min(room,static_cast<int>(all[i].ways.size()))-room));}
+        look_at(area_centre(w,base_area_of(w,goal)));return;
+    }
     if(lid==LAreas || lid==LAreaNear) {choose_area(v);look_at(area_centre(w,v));}
     else if(lid==LBaseDetail)look_at(area_centre(w,base_area_of(w,v)));
 }
@@ -1225,11 +1394,20 @@ static bool save_held(bool as_new) {   // 저장: the dead end gates first
     session::say(home_list.empty() && name_list.empty()?L"지나갈 수 없는 관문이 있습니다. 고치거나 그대로 저장하세요.":L"확인할 것이 있습니다. 고치거나 그대로 저장하세요.");return true;
 }
 static bool screen_press(const Event &e) {   // true = done here
-    if(table_press(e,now_ms()) || preset_press(e,now_ms()))return true;
+    if(form_press(e) || table_press(e,now_ms()) || preset_press(e,now_ms()) || (ui_mode()==ModeGround && ground_press(e)))return true;
     switch(e.id) {
     case HFace:m.drag_on=true;m.drag_shift=e.shift;m.drag_person=e.arg;m.drag_sel.clear();return true;   // a portrait: let go here = open, on the map = move
     case HChip:chip_press(e.arg,e.shift);return true;
-    case HMore:if(e.arg<DataPages) {const int tab=data_pages[e.arg].tab,back=m.back_tab;set_tab(tab);if(tab==TabBase) {m.base_mode=2;m.back_tab=back;}}return true;
+    case HRecent:   // edui1227: go on there; an officer can be dragged onto a city as well
+        if(e.arg>=recent::Tiles) {if(m.tab==TabChanges && ui_mode()==ModeData)set_tab(m.back_tab);else set_tab(TabChanges);m.home=false;return true;}
+        if(e.arg<recent::list.size() && recent::list[e.arg].about>>24==AbPerson) {m.drag_on=true;m.drag_shift=false;m.drag_person=recent::list[e.arg].about&0xFFFFFFu;m.drag_sel.clear();m.drag_from=e.arg+1;return true;}
+        recent::go(e.arg);return true;
+    case HHomeCard:home_go(e.arg);return true;
+    case HWall:if(wall_track.base==e.arg) {m.slide=SlideWall;slide_follow();}return true;   // edui1227-5
+    case HPenta:case HYear:return card_slide(e);
+    case HLabel: {const sedit::World w=game_world();if(provinces_on())open_province(w,e.arg>>8);else if(search_on())spot_press(w,e.arg);return true;}   // map1224-31, map1224-85
+    case HMore:if(e.arg<DataPages) {const int tab=data_pages[e.arg].tab,back=m.back_tab;set_tab(tab);if(tab==TabFormation)m.more_on=false;   // edui1228: its screen fills the place the list opens over
+        if(tab==TabBase) {m.base_mode=2;m.back_tab=back;}}return true;
     case HIssue:
         if(sedit::area_at(game_world(),e.arg)) {
             set_tab(TabArea);choose_area(e.arg);m.issues_on=false;look_at(area_centre(game_world(),e.arg));
@@ -1249,8 +1427,9 @@ static bool screen_press(const Event &e) {   // true = done here
         if((e.arg>>16)==LPutPick && (e.arg&65535u)<row_values[LPutPick].size()) {   // baseid-82
             m.drag_on=m.drag_put=true;m.drag_shift=false;m.drag_person=static_cast<unsigned>(row_values[LPutPick][e.arg&65535u]);return true;
         }
+        if(search_carry(e.arg))return true;   // map1225-6: a row of what can be found can be dragged onto the map
         if((e.arg>>16)==LAreas || (e.arg>>16)==LAreaNear) {if(ui_mode()==ModeArea && !m.place_page) {screen_row(e.arg>>16,e.arg&65535u);return true;}return false;}
-        if((e.arg>>16)==LSiege || (e.arg>>16)==LCheck) {screen_row(e.arg>>16,e.arg&65535u);return true;}
+        if((e.arg>>16)==LSiege || (e.arg>>16)==LCheck || (e.arg>>16)==LBaseLinks) {screen_row(e.arg>>16,e.arg&65535u);return true;}
         if((e.arg>>16)==LBaseDetail)screen_row(LBaseDetail,e.arg&65535u);
         return false;
     case HAct:break;
@@ -1259,22 +1438,30 @@ static bool screen_press(const Event &e) {   // true = done here
     const sedit::World w=game_world();
     switch(e.arg) {
     case ActMore:m.more_on=!m.more_on;return true;
+    case ActFirst:if(m.home)m.home=false;else home_open();return true;   // edui1227
     case ActTable:if(m.table)set_tab(TabBase);else enter_table();return true;
     case ActTableBase: {const unsigned b=target(e.about,AbBase);enter_table();m.t_base=b;m.pfilter=0;m.pforce=-1;m.t_trait=0;return true;}
     case ActTableTrait: {const unsigned t=target(e.about,AbTrait);enter_table();m.t_trait=t;m.t_base=0;m.pfilter=0;m.pforce=-1;m.t_view=1;return true;}
     case ActTableForce: {const int f=static_cast<int>(target(e.about,AbForce));enter_table();m.pforce=f;m.pfilter=0;m.t_base=m.t_trait=0;return true;}
-    case ActFacesBack:m.face_top=m.face_top>6?m.face_top-6:0;return true;
-    case ActFacesNext:m.face_top+=6;return true;
+
     case ActDataClose:m.base_mode=1;set_tab(m.back_tab);return true;
     case ActPeopleBases:m.people_all=false;m.owner_target=0;m.base_mode=1;close_person();return true;
     case ActPeopleAll:m.people_all=true;m.owner_target=0;m.base_mode=1;close_person();return true;
-    case ActChips:m.chips_on=!m.chips_on;m.chip_sel.clear();return true;
+    case ActNumsOff:case ActNumsHave:case ActNumsYield:view::choose(e.arg-ActNumsOff);m.chip_sel.clear();return true;
+    case ActWallFull:case ActWallBySize:case ActPlateOpen:case ActPlateSiege:return card_act(game_world(),e.arg,e.about);
+    case ActPlatePeople:if(const unsigned b=target(e.about,AbBase))choose_base(b);return true;
+    case ActPlateLand:if(const unsigned a=e.about>>24==AbArea?e.about&0xFFFFFFu:base_area_of(w,target(e.about,AbBase))) {set_tab(TabArea);choose_area(a);}return true;
     case ActOwnerPick:if(const unsigned b=target(e.about,AbBase)) {m.owner_target=b;m.base_mode=0;scroll[LForces]=0;}return true;
     case ActOwnerClose:m.owner_target=0;m.base_mode=1;return true;
     case ActAreaNone:choose_area(0);return true;
     case ActSiege:open_siege(e.about>>24==AbArea?e.about&0xFFFFFFu:0u);return true;   // with no area chosen: the page's own words
     case ActSiegeBase:open_siege(target(e.about,AbArea));return true;
     case ActSiegeClose:m.siege_page=false;return true;
+    case ActBaseLinks:if(const unsigned a=target(e.about,AbArea))open_near(a);return true;
+    case ActNearPage:choose_area(0);m.near_page=true;m.near_edit=false;scroll[LBaseLinks]=0;return true;
+    case ActNearMarch:case ActNearTake:case ActNearEdit:m.near_take=e.arg==ActNearTake;m.near_edit=e.arg==ActNearEdit;m.near_goal=m.near_way=m.near_sect=m.near_area=0;scroll[LBaseLinks]=0;return true;
+    case ActBaseLinksClose:m.near_page=m.near_edit=false;m.near_goal=m.near_way=0;return true;
+    case ActNearGo:if(sedit::base_at(w,m.near_goal)) {const unsigned a=base_area_of(w,m.near_goal);choose_area(a);m.near_page=true;scroll[LBaseLinks]=0;look_at(area_centre(w,a));}return true;
     case ActSiegeText:m.siege_list=false;return true;
     case ActSiegeList:m.siege_list=true;return true;
     case ActSiegeOn:case ActSiegeOff:if(const unsigned a=target(e.about,AbArea))if(siege_out(w,a)!=(e.arg==ActSiegeOn))siege_turn(a);return true;
@@ -1288,10 +1475,6 @@ static bool screen_press(const Event &e) {   // true = done here
     case ActCityNeutral:if(const unsigned a=target(e.about,AbArea))city_neutral_turn(a);return true;   // 2026-12-21 무소속
     case ActAreaGrow:m.cut=false;m.tool=ToolNone;return true;
     case ActAreaCut:m.cut=true;m.tool=ToolNone;return true;
-    case ActGroundTile:m.natural_mode=m.ground_height=m.ground_copy=false;m.tool=ToolNone;return true;
-    case ActGroundNatural:m.natural_mode=true;m.ground_height=m.ground_copy=false;m.tool=ToolNatural;return true;
-    case ActGroundHeight:m.natural_mode=m.ground_copy=false;m.ground_height=true;m.tool=ToolShape;return true;
-    case ActGroundCopy:m.natural_mode=m.ground_height=false;m.ground_copy=true;m.tool=copy_source<sedit::HexCount?ToolCopyPaste:ToolCopyPick;return true;   // te1221 round 2   // te1221: the 높낮이 page opens on its brush (올리기 first)
     case ActIssues:m.issues_on=!m.issues_on;m.issues_save=false;return true;
     case ActIssuesClose:m.issues_on=false;return true;
     case ActIssuesSave:asked_key=ask_key();m.issues_on=false;save_scenario(m.issues_new);return true;
@@ -1319,17 +1502,23 @@ static bool screen_press(const Event &e) {   // true = done here
     }
 }
 static bool escape_screen() {   // true = something closed
+    if(m.carry.on) {m.carry.on=false;return true;}   // map1225-6
+    if(m.land) {m.land=0;return true;}
+    if(m.year_ask) {m.year_ask=0;return true;}   // map1224-18
+    if(m.slide || m.turning) {ground_release();return true;}   // te1222
     if(m.more_on) {m.more_on=false;return true;}
+    if(m.hits) {m.hits=false;return true;}
+    if(m.home) {m.home=false;return true;}   // edui1227
     if(m.issues_on) {m.issues_on=false;return true;}
     if(!m.chip_sel.empty()) {m.chip_sel.clear();return true;}
-    const int mode=ui_mode();if(mode==ModeTable)return table_escape();
-    if(m.put_mode || m.picker || m.rel_slot>=0 || m.dest || m.revive || m.home_pick || m.put_pick || m.policy_pick || m.post_pick)return false;   // the old order first
+    const int mode=ui_mode();if(mode==ModeTable)return table_escape();if(mode==ModeForm)return form_escape();
+    if(m.put_mode || m.picker || m.rel_slot>=0 || m.dest || m.revive || m.home_pick || m.hold || m.put_pick || m.policy_pick || m.post_pick)return false;   // the old order first
     if(mode==ModeOfficers) {
         if(m.owner_target) {m.owner_target=0;m.base_mode=1;return true;}
-        if(m.person>=0) {close_person();return true;}
+        if(m.person>=0) {if(m.page!=CardMain)m.page=CardMain;else close_person();return true;}
         if(m.tool!=ToolNone && m.tool!=ToolBaseDetail && m.tool!=ToolPersonBase) {m.tool=ToolNone;return true;}
         if(m.people_all) {m.people_all=false;return true;}
-        if(m.base_detail) {m.base_detail=0;m.tool=ToolNone;return true;}
+        if(m.base_detail || m.place_sel) {m.base_detail=m.place_sel=0;m.tool=ToolNone;return true;}
         m.tool=ToolNone;return false;
     }
     if(mode==ModeArea) {
@@ -1337,25 +1526,30 @@ static bool escape_screen() {   // true = something closed
         if(m.tool!=ToolNone) {m.tool=ToolNone;m.tool_once=false;return true;}
         if(m.place_page) {m.place_page=false;return true;}
         if(m.siege_page) {m.siege_page=false;return true;}
+        if(m.near_page) {if(m.near_area)m.near_area=0;else if(m.near_way)m.near_way=0;else if(m.near_goal)m.near_goal=0;else if(m.near_edit)m.near_edit=false;else m.near_page=false;return true;}
         if(m.check_page) {choose_area(0);return true;}
         if(m.cut) {m.cut=false;return true;}
         if(m.area) {choose_area(0);return true;}
         return false;
     }
-    if(mode==ModeGround) {if(m.tool!=ToolNone) {m.tool=ToolNone;return true;}return false;}
+    if(mode==ModeGround) {if(m.tool!=ToolNone) {m.tool=ToolNone;return true;}if(!ground_edit::picked.cells.empty()) {ground_edit::unpick();++map_rev;return true;}return false;}
+    if(m.tab==TabSearch && search_escape())return true;   // map1224-85
     if(m.tab==TabPreset && (m.p_report || m.p_other || !m.p_file.empty())) {if(m.p_report)m.p_report=false;else if(m.p_other)m.p_other=false;else m.p_file.clear();return true;}
-    if(m.force_mode || m.treasure_give || m.treasure_trait || m.trait || m.tactic || m.treasure || m.geo || m.province_city || m.post_fx_trait || m.post_fx_post || m.face_slot)return false;
+    if((m.tab==TabForce && (m.force_mode || m.force_open)) || (m.tab==TabPolicy && (m.policy || m.policy_fx || m.force_pick)) || m.treasure_give || m.treasure_trait || m.trait || m.tactic || m.treasure || m.geo || m.province_city || m.post_fx_trait || m.post_fx_post || m.face_slot)return false;
     m.base_mode=1;set_tab(m.back_tab);return true;
 }
 static void hide_screen() {   // the session ends, or the old panel is on
     for(unsigned i=0;i<SurfCount;++i)hide_surface(i);
-    map_draw::clear();chip_states.clear();chips_shown=false;dead_list.clear();home_list.clear();name_list.clear();dead_key=asked_key=0;
+    scenery::forget();map_draw::clear();place_states.clear();dead_list.clear();home_list.clear();name_list.clear();dead_key=asked_key=0;
+    InterlockedExchange(&panel_off,0);recent::list.clear();recent::seen.clear();recent::primed=false;made_now.clear();
 }
 static void screen_frame(const sedit::World &w,unsigned hex,ULONGLONG now) {
     if(m.chip_edit && m.text_field!=TfNum)m.chip_edit=0;
     if(!have_raster)return;
-    faces_read::collect();table_dragging();
-    check_places(w);
+    const unsigned faces_had=faces_read::arrived;faces_read::collect();table_dragging();places_leave();
+    if(m.page==5 && m.person>=0 && faces_had!=faces_read::arrived)++rev;   // te1223: 인물 shows faces in the panel itself
+    InterlockedExchange(&panel_off,(m.home && !session::blocked) || fit_view_on()?1:0);recent::follow(w,now);
+    check_places(w);scenery::follow(w);
     screen_surfaces(w,hex,now);
     update_overlay(w,hex);
     update_chips(w,hex);

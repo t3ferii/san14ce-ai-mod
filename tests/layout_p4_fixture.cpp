@@ -137,6 +137,7 @@ static void __fastcall f_pane_dtor(Bytes *o,int) {
 }
 static void __fastcall f_label_dtor(Bytes *,int) {++label_dtors;}
 static void __fastcall foreign_build(Bytes *,Bytes *) {++foreign_calls;}
+static Bytes *__fastcall f_84CE80(Bytes *);static Bytes *__fastcall f_84D9D0(Bytes *);static void __fastcall f_85D290(Bytes *,Bytes *,int);
 static void *resolver(unsigned rva) {
     switch(rva) {
     case 0x3F90E0:return reinterpret_cast<void *>(&f_alloc);
@@ -151,6 +152,9 @@ static void *resolver(unsigned rva) {
     case 0x84D4B0:return reinterpret_cast<void *>(&f_84B150);
     case 0x85ED10:return reinterpret_cast<void *>(&f_85C9E0);
     case 0x876580:return reinterpret_cast<void *>(&f_8741D0);
+    case 0x84CE80:return reinterpret_cast<void *>(&f_84CE80);
+    case 0x84D9D0:return reinterpret_cast<void *>(&f_84D9D0);
+    case 0x85D290:return reinterpret_cast<void *>(&f_85D290);
     case 0x1A4FB0:return reinterpret_cast<void *>(&f_1A3CB0);
     default:return nullptr;
     }
@@ -270,6 +274,31 @@ static void cb_owner(void *layout,void *) {
 }
 static void release_draw(void *,void *) {}
 static void present_stub() {}
+// ui_icon_toggle / ui_icon_mark (encirclebtn1224): the original's own order of calls, an empty node only, its golden rim, forgotten with the owner.
+static std::string icon_calls;static int icon_number,icon_rim;static Bytes *icon_parent;
+static Bytes *__fastcall f_84CE80(Bytes *s) {icon_calls+='s';*reinterpret_cast<Bytes **>(s)=image+kPlainVt;return s;}
+static Bytes *__fastcall f_84D9D0(Bytes *b) {icon_calls+='b';*reinterpret_cast<Bytes **>(b)=image+kBtnVt;return b;}
+static void __fastcall f_icon_init(Bytes *b,int x,int y,Bytes *parent,Bytes *skin,unsigned long long e,unsigned long long f) {
+    icon_calls+=x || y || e || f?'?':'i';icon_parent=parent;*reinterpret_cast<Bytes **>(b+0x188)=skin;
+}
+static void __fastcall f_icon_set(Bytes *,int n) {icon_calls+='n';icon_number=n;}
+static void __fastcall f_85D290(Bytes *skin,Bytes *b,int on) {icon_rim=*reinterpret_cast<Bytes **>(b+0x188)==skin?on:-1;}
+static void icon_main() {
+    fresh_world();
+    set_slot(kBtnVt,0x1A0/8,reinterpret_cast<void *>(&f_icon_init));set_slot(kBtnVt,0x200/8,reinterpret_cast<void *>(&f_icon_set));
+    Bytes *row=make_game_layout(kPlainVt),*other=make_game_layout(kPlainVt);
+    check(!api.ui_icon_toggle(row,3,0x2C9) && icon_calls.empty(),"icon button: none outside a scope");
+    strcpy_s(scope_owner,"encircle_button");scope_depth=1;
+    check(!api.ui_icon_toggle(row,kNodes,0x2C9) && !api.ui_icon_toggle(row,-1,0x2C9) && icon_calls.empty(),"icon button: no such node, nothing made");
+    nodes_of(row+0x130)[4]=nullptr;check(!api.ui_icon_toggle(row,4,0x2C9) && icon_calls.empty(),"icon button: a taken node, nothing made");
+    void *b=api.ui_icon_toggle(row,3,0x2C9);
+    check(b && icon_calls=="sbin" && icon_parent==row && icon_number==0x2C9 && ctrls_of(row+0x130)[3]==b && attach_kind==4,"icon button: made and hung as the original does");
+    check(!api.ui_icon_mark(b,1) && icon_rim==1 && !api.ui_icon_mark(b,0) && icon_rim==0,"icon button: the golden rim on and off");
+    check(api.bind_click(b,&click_cb,reinterpret_cast<void *>(9))==0 && api.set_visible(b,0)==0,"icon button: click and visibility as any button of ours");
+    void *plain=api.clone_control(other,5,2,0);icon_rim=7;check(plain && api.ui_icon_mark(plain,1)==-1 && icon_rim==7,"icon button: another kind has no rim");
+    api.ui_release("encircle_button",nullptr);check(api.ui_icon_mark(b,1)==-1 && icon_rim==7,"icon button: forgotten with its owner");
+    scope_depth=0;scope_owner[0]=0;
+}
 // The conditions of a public build: no log, no probe.
 static int release_main() {
     fresh_world();
@@ -323,6 +352,15 @@ static int release_main() {
     text=read();check(text.find("cap n=11\r\n")!=std::string::npos && text.find("cap n=12\r\n")==std::string::npos,"note: 12 lines a run");
     {HANDLE f=CreateFileW(file,GENERIC_WRITE,0,nullptr,CREATE_ALWAYS,0,nullptr);std::string fill(17*1024,'x');DWORD n=0;WriteFile(f,fill.data(),static_cast<DWORD>(fill.size()),&n,nullptr);CloseHandle(f);}
     fail_note::state.said=0;fail_note::add("after","big=%d",1);check(read().size()<100,"note: a file above 16 KB starts over");
+    {   // report1222-10: the start record is written over by every run, its lines follow, at most kLines for each DLL
+        swprintf_s(file,L"%s\\start_state.txt",fail_note::state.folder);DeleteFileW(file);start_state::written=0;
+        start_state::begin();start_state::add("layout loaded=%d ready=%d",1,1);start_state::begin();start_state::add("title mod_button=%d nodes=%u",1,33u);
+        text=read();
+        check(text.find("layout loaded")==std::string::npos && text.find(" start\r\ntitle mod_button=1 nodes=33\r\n")==19,"start record: a new run starts it over");
+        for(unsigned i=0;i<80;++i)start_state::add("cap n=%u",i);
+        text=read();check(text.find("cap n=45\r\n")!=std::string::npos && text.find("cap n=46\r\n")==std::string::npos,"start record: 48 lines a DLL");
+        DeleteFileW(file);swprintf_s(file,L"%s\\fail_notes.txt",fail_note::state.folder);
+    }
     DeleteFileW(file);RemoveDirectoryW(fail_note::state.folder);
     printf("{\"status\":\"layout_release_fixture_passed\",\"checks\":%u,\"synthetic_image\":true,\"gameplay_verified\":false}\n",checks);
     return 0;
@@ -330,6 +368,7 @@ static int release_main() {
 int main() {
     region=static_cast<Bytes *>(VirtualAlloc(nullptr,kRegion,MEM_COMMIT|MEM_RESERVE,PAGE_EXECUTE_READWRITE));
     check(region!=nullptr,"synthetic image allocated");
+    icon_main();
 #ifdef NO_RUNTIME_LOG
     return release_main();
 #else

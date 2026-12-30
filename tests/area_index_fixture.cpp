@@ -161,6 +161,11 @@ int main(int argc,char **argv) {
     expect(area_index::check(areas[1].data)==full_scan(areas[1].data) && original_calls==before+2,"stale region returns native result for this call");
     expect(area_index::dirty==1 && rebuilds==want,"stale list is invalidated without rebuilding inside shared read");
     compare_all();expect(rebuilds==want+1 && !area_index::dirty,"next use rebuilds once and restores all region results");
+    // te1222-29: a cell that joined an area (the map editor) is seen by the area's own cell count.
+    {Obj joined=nullptr;for(auto &c:cells)if(!word(c.data,0x12)) {joined=c.data;break;}
+     expect(joined!=nullptr,"a cell without an area");putword(joined,0x12,2);putword(areas[2].data,0x76,word(areas[2].data,0x76)+1);want=rebuilds;
+     expect(area_index::check(areas[2].data)==full_scan(areas[2].data) && area_index::dirty==1,"a grown area is answered by the original");
+     compare_all();expect(rebuilds==want+1 && !area_index::dirty,"and the lists are made once more");}
     // Count/limit boundaries and unsigned class arithmetic; facility counts are never cached.
     for(auto &c:cells)putword(c.data,0x1A,0);
     buildings[0].data[8]=0;buildings[1].data[8]=1;buildings[1].data[0x12]=1;

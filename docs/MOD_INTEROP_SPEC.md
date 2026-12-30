@@ -14,6 +14,10 @@
 | refuse_if_changed | 원래 바이트·슬롯 값이 그대로일 때만 직접 패치 | 가드 해시 검사 자리 |
 | exclusive | 체인·양보·거절 표시가 없는 Layout 행 | 단독 소유 자리 |
 
+매니페스트 schema 3(2026-12-23)의 `hooks[]` 추가 항목: `rva`(최상위 `address_build` 판의 주소), `diagnostic: true`(진단판에만 있음), `dynamic: true`(주소가 실행 중에 정해져 비교할 수 없음). `tools/mod_compat.py`는 `rva`와 `len`으로 바이트 범위를 비교한다. 주소를 읽을 수 없는 훅은 통과가 아니라 오류다.
+
+이 형식은 우리 내부용이다. 다른 모더에게는 대도서관의 공통 양식(`MOD_MANIFEST.md`, schema 2)만 안내한다. 생성기가 우리 선언을 그 양식으로도 내보낸다: `development/t3ferii.ai-mod.san14mod.json`. 정책은 `chain`만 `chain`이고 나머지는 모두 `yield`다(원래 값이 아니면 걸지 않음). 진단판에만 있는 훅은 뺀다.
+
 새 훅을 추가할 때:
 1. vtable 슬롯은 `layout_registry.h`에 행을 두고 `ROUTE_VT(slot, original, repl, &next)`로 건다. 대체 함수는 원작 주소(`GA(...)`)가 아니라 `next`를 부른다.
 2. 설치 전이거나 `next`가 아직 원작이면 `fn<T>(rva)`로 부른다(게임에서는 같은 주소, 모의 검사에서는 목 함수). 예: `native_advisor_briefing.inl`의 `slot_ptr`.

@@ -1,5 +1,5 @@
 {
- "schema": 2,
+ "schema": 3,
  "id": "expert-combat",
  "title": "expert-combat",
  "host": "convenience",
@@ -14,10 +14,12 @@
   "src/native_adjacency.inl",
   "src/native_expert_links.inl",
   "src/native_expert_settings.inl",
+  "src/attack_reach.h",
   "tests/expert_settings_fixture.inl"
  ],
  "sources": [
   "src/expert_combat_settings.h",
+  "src/attack_reach.h",
   "src/native_expert_settings.inl",
   "src/native_expert_links.inl",
   "research/expert_settings/build_preset_layout.py",
@@ -83,7 +85,8 @@
    "owner": "expert_links",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x141EAD8"
   },
   {
    "key": "GA_141ED58",
@@ -93,7 +96,8 @@
    "owner": "expert_links",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x141ED58"
   },
   {
    "key": "GA_141ED88",
@@ -103,7 +107,8 @@
    "owner": "expert_links",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x141ED88"
   },
   {
    "key": "GA_141EDB0",
@@ -113,7 +118,8 @@
    "owner": "expert_links",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x141EDB0"
   },
   {
    "key": "GA_141EF18",
@@ -123,7 +129,8 @@
    "owner": "expert_links",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x141EF18"
   },
   {
    "key": "GA_141F250",
@@ -133,7 +140,8 @@
    "owner": "expert_links",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x141F250"
   },
   {
    "key": "GA_141F270",
@@ -143,7 +151,8 @@
    "owner": "expert_links",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x141F270"
   },
   {
    "key": "GA_142C748",
@@ -153,7 +162,8 @@
    "owner": "expert_links",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x142C748"
   },
   {
    "key": "GA_142C780",
@@ -163,7 +173,8 @@
    "owner": "expert_links",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x142C780"
   },
   {
    "key": "GA_142C7B8",
@@ -173,7 +184,8 @@
    "owner": "expert_links",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x142C7B8"
   },
   {
    "key": "GA_142C828",
@@ -183,7 +195,41 @@
    "owner": "expert_links",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x142C828"
+  },
+  {
+   "key": "GA_16DCE8",
+   "kind": "call",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "expert",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_expert_links.inl",
+   "rva": "0x16DCE8"
+  },
+  {
+   "key": "GA_16DD0F",
+   "kind": "call",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "expert",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_expert_links.inl",
+   "rva": "0x16DD0F"
+  },
+  {
+   "key": "GA_170331",
+   "kind": "call",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "expert",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_expert_links.inl",
+   "rva": "0x170331"
   },
   {
    "key": "GA_174AF4",
@@ -193,7 +239,19 @@
    "owner": "expert",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_expert_links.inl"
+   "src": "src/native_expert_links.inl",
+   "rva": "0x174AF4"
+  },
+  {
+   "key": "GA_1F8B7",
+   "kind": "call",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "expert",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_expert_links.inl",
+   "rva": "0x1F8B7"
   },
   {
    "key": "GA_2AAF30",
@@ -203,7 +261,8 @@
    "owner": "expert",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_expert_links.inl"
+   "src": "src/native_expert_links.inl",
+   "rva": "0x2AAF30"
   },
   {
    "key": "GA_2B1C3E",
@@ -213,7 +272,8 @@
    "owner": "expert",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_expert_links.inl"
+   "src": "src/native_expert_links.inl",
+   "rva": "0x2B1C3E"
   },
   {
    "key": "GA_2B2E28",
@@ -223,7 +283,30 @@
    "owner": "expert",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_expert_links.inl"
+   "src": "src/native_expert_links.inl",
+   "rva": "0x2B2E28"
+  },
+  {
+   "key": "GA_2CB971",
+   "kind": "call",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "expert",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_expert_links.inl",
+   "rva": "0x2CB971"
+  },
+  {
+   "key": "GA_2CCACC",
+   "kind": "call",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "expert",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_expert_links.inl",
+   "rva": "0x2CCACC"
   },
   {
    "key": "GA_5F3957",
@@ -233,7 +316,8 @@
    "owner": "expert_links",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x5F3957"
   },
   {
    "key": "GA_5F3D3A",
@@ -243,7 +327,8 @@
    "owner": "expert_links",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x5F3D3A"
   },
   {
    "key": "GA_5F8357",
@@ -253,7 +338,8 @@
    "owner": "expert_links",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x5F8357"
   },
   {
    "key": "GA_5F841A",
@@ -263,7 +349,8 @@
    "owner": "expert_links",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x5F841A"
   },
   {
    "key": "GA_609543",
@@ -273,7 +360,8 @@
    "owner": "expert_links",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x609543"
   },
   {
    "key": "GA_609980",
@@ -283,7 +371,8 @@
    "owner": "expert_links",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x609980"
   },
   {
    "key": "GA_609A18",
@@ -293,7 +382,8 @@
    "owner": "expert_links",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x609A18"
   },
   {
    "key": "GA_609CC5",
@@ -303,7 +393,8 @@
    "owner": "expert_links",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x609CC5"
   },
   {
    "key": "GA_60F2E8",
@@ -313,7 +404,8 @@
    "owner": "expert_links",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x60F2E8"
   },
   {
    "key": "GA_60F333",
@@ -323,7 +415,8 @@
    "owner": "expert_links",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x60F333"
   },
   {
    "key": "GA_60F365",
@@ -333,7 +426,8 @@
    "owner": "expert_links",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x60F365"
   },
   {
    "key": "GA_638B8B",
@@ -343,7 +437,8 @@
    "owner": "expert_links",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x638B8B"
   },
   {
    "key": "GA_64477C",
@@ -353,7 +448,8 @@
    "owner": "expert_links",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x64477C"
   },
   {
    "key": "GA_6447A7",
@@ -363,7 +459,8 @@
    "owner": "expert_links",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x6447A7"
   },
   {
    "key": "GA_6447D8",
@@ -373,7 +470,8 @@
    "owner": "expert_links",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x6447D8"
   },
   {
    "key": "GA_644816",
@@ -383,7 +481,8 @@
    "owner": "expert_links",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x644816"
   },
   {
    "key": "GA_6610BD",
@@ -393,7 +492,19 @@
    "owner": "expert_links",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x6610BD"
+  },
+  {
+   "key": "GA_88CFF4",
+   "kind": "call",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "expert",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_expert_links.inl",
+   "rva": "0x88CFF4"
   }
  ],
  "registry": {
@@ -402,5 +513,6 @@
   "unity": [],
   "flags": []
  },
+ "address_build": "1a4a447d",
  "notes": ""
 }

@@ -76,8 +76,10 @@ def cpp_tokens(text):
 # doc or catalog cannot silently go missing from the public source.
 # Kept out: the public repository's own workflow/site/ignore files and public
 # CURRENT.md, the reference-mod inventory (research), and backups.
-EXCLUDE_PREFIX = ('.github/', 'site/', 'tools/report_server/')   # report server: private repository and intake limits (user 2026-12-19)
-EXCLUDE_FILES = {'docs/INSTALLER.md', 'docs/REPORTS.md', 'docs/INSTALLER_SKIN.md', '.gitignore', '.gitattributes', 'development/CURRENT.md', 'development/reference_inventory.json', 'development/USER_REQUESTS.md', 'development/archive/USER_REQUESTS_2026-10_12.md', 'development/LOCAL_BUILDS.md',
+EXCLUDE_PREFIX = ('.github/', 'site/', 'tools/report_server/', 'tools/ui_explorer/',
+                  'development/proposals/editor_ux_1227/', 'development/proposals/form_rules_title/', 'development/proposals/march1227/', 'development/audit_20261226/', 'development/te1223_probe/', 'development/gamecheck/')   # report server: private repository and intake limits (user 2026-12-19); ui_explorer: local viewer of the original's UI files (user 2026-12-25)
+EXCLUDE_FILES = {'docs/NEW_MAPS_HANDOFF_1229.md', 'docs/PRESET1227_HANDOFF.md', 'docs/VOICE_DUB_HANDOFF.md', 'docs/UI_VIEWER_PROPOSAL.md',   # v20.2: in-house notes (accounts, keys' places, pictures of the original's screens)
+                 'docs/INSTALLER.md', 'docs/REPORTS.md', 'docs/INSTALLER_SKIN.md', '.gitignore', '.gitattributes', 'development/CURRENT.md', 'development/reference_inventory.json', 'development/USER_REQUESTS.md', 'development/archive/USER_REQUESTS_2026-10_12.md', 'development/LOCAL_BUILDS.md',
                  # Stale pre-v16 package list (still names the .cmd launchers); build_share.py writes the real one into the ZIP.
                  'package_files.txt'}
 # Untracked (gitignored) text that the published source references. Binary

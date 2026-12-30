@@ -3,6 +3,7 @@
 // Hashes are the FNV-1a values of the reference build 1a4a447d (src/game_addresses.h GH()).
 #include "game_addresses.h"
 
+#include "extra_trait_seen.h"   // review1228: the package of the new traits stands in 232030
 struct TraitHoverGuard {unsigned rva,size;unsigned long long hash;};
 static const TraitHoverGuard trait_hover_guards[]={
     {GA(GA_10F20),0x40,GH(0x69D10CB45918726Aull)},
@@ -53,9 +54,13 @@ static const unsigned trait_hover_tactic_columns_rva=GA(GA_1A3D680);   // CTacti
 // ---------------------------------------------------------------------------------------------------------------------------
 namespace thp {
 static const int kTraitMax=0x163;           // trait ids 1..0x163, table world+0x7DD18+id*8
+static const int kExtraFirst=356,kExtraLast=1355;   // traits1227: the package's own numbers (service traits.extra)
+static const uint64_t kExtraFlag=0x1000;   // their key: the numbers themselves run over the keys of the tactics
 static const int kDuelTraitMax=0x162;       // duel label capture only scans 1..0x162 (blob FUN_2AA0)
 static const int kTacticCount=201;          // tactic index 0..200, table world+0x774D0+i*8
 static const uint64_t kTacticFlag=0x200;
+static const int kOurTacticFirst=256,kOurTacticLast=1255;   // traits1227-9: the package's own tactics (service tactics.extra)
+static const uint64_t kOurTacticFlag=0x2000;
 static const uint64_t kEditRowMin=0x10000;  // key >= this is a pointer to an edit row
 static const unsigned kHeaderTemplateSize=44;
 static const unsigned kRecordCap=128;
@@ -64,18 +69,24 @@ static const unsigned kChainMax=30;         // widget chain length limit of cont
 
 // ---- key space (1.3) ----
 enum KeyClass {KC_NONE=0,KC_TRAIT=1,KC_TACTIC=2,KC_EDIT=3,KC_INVALID=4};
-inline uint64_t tactic_key(int i) {return (i>=0 && i<kTacticCount)?(kTacticFlag|(uint64_t)i):0;}
+inline bool our_tactic(int i) {return i>=kOurTacticFirst && i<=kOurTacticLast;}
+inline uint64_t tactic_key(int i) {return our_tactic(i)?kOurTacticFlag+(uint64_t)i:(i>=0 && i<kTacticCount)?(kTacticFlag|(uint64_t)i):0;}
 inline KeyClass key_class(uint64_t key) {
     if(key==0)return KC_NONE;
     if(key>=kEditRowMin)return KC_EDIT;
     if(key>=1 && key<=(uint64_t)kTraitMax)return KC_TRAIT;
+    if(key>=kExtraFlag+kExtraFirst && key<=kExtraFlag+kExtraLast)return KC_TRAIT;
     if(key>=kTacticFlag && key<=(kTacticFlag|(uint64_t)(kTacticCount-1)))return KC_TACTIC;
+    if(key>=kOurTacticFlag+kOurTacticFirst && key<=kOurTacticFlag+kOurTacticLast)return KC_TACTIC;
     return KC_INVALID;
 }
-inline int tactic_index(uint64_t key) {return key_class(key)==KC_TACTIC?(int)(key&0xFF):-1;}
+inline int tactic_index(uint64_t key) {return key_class(key)!=KC_TACTIC?-1:key>=kOurTacticFlag?(int)(key-kOurTacticFlag):(int)(key&0xFF);}
 // A key that came out of a resolver must be one of the three real classes, else it is dropped to 0.
 inline uint64_t sanitize_key(uint64_t key) {const KeyClass c=key_class(key);return (c==KC_TRAIT||c==KC_TACTIC||c==KC_EDIT)?key:0;}
 inline bool trait_id_ok(int id) {return id>=1 && id<=kTraitMax;}
+inline bool trait_number_ok(int id) {return trait_id_ok(id) || (id>=kExtraFirst && id<=kExtraLast);}
+inline uint64_t trait_key(int id) {return trait_id_ok(id)?(uint64_t)id:trait_number_ok(id)?kExtraFlag+(uint64_t)id:0;}
+inline int trait_of(uint64_t key) {return (int)(key>=kExtraFlag?key-kExtraFlag:key);}
 
 // ---- hover state machine (1.1 / 1.9): text is reset only when the key changes, show runs every frame while key!=0 ----
 struct HoverAction {bool hide,set_text,show;};
@@ -186,8 +197,8 @@ inline bool header_hit(bool cell_mode,bool target_is_header,bool xonly_hit,bool 
 // name -> key (blob FUN_15F0): edit row first, then trait (pointer-identical name AND valid), then tactic (needs game text)
 inline uint64_t name_key_decide(bool edit_row,uint64_t row,int trait_id,bool trait_valid,int tactic_i,bool tactic_has_text) {
     if(edit_row)return row;
-    if(trait_id_ok(trait_id) && trait_valid)return (uint64_t)trait_id;
-    if(tactic_i>=0 && tactic_i<kTacticCount && tactic_has_text)return tactic_key(tactic_i);
+    if(trait_number_ok(trait_id) && trait_valid)return trait_key(trait_id);
+    if(tactic_has_text)return tactic_key(tactic_i);   // 0 for no number
     return 0;
 }
 // first id in [first,last] whose name pointer equals name (nameof(id) -> uintptr_t of id's name, 0 when none); 0 if absent
@@ -199,7 +210,7 @@ template<class NameOf> inline int find_name_id(uintptr_t name,int first,int last
 
 // ---- summary path (1.4, blob FUN_23C0) ----
 inline bool summary_slot_ok(unsigned slot) {return slot<=8;}
-inline uint64_t summary_key(int trait_id) {return trait_id_ok(trait_id)?(uint64_t)trait_id:0;}
+inline uint64_t summary_key(int trait_id) {return trait_key(trait_id);}
 inline bool summary_button_hit(bool button_nonnull,bool button_hit,bool target_in_button) {return button_nonnull && button_hit && target_in_button;}
 
 // ---- edit path (1.4, blob FUN_2790) ----
@@ -226,10 +237,10 @@ inline int duel_label_index(bool vt_info,bool vt_gauge,int id) {
 }
 static const int kDuelLabels=18;
 // captured trait id: pointer-identical name found in 1..0x162 and valid, else 0
-inline int duel_capture_id(int found_id,bool valid) {return (found_id>=1 && found_id<=kDuelTraitMax && valid)?found_id:0;}
+inline int duel_capture_id(int found_id,bool valid) {return ((found_id>=1 && found_id<=kDuelTraitMax) || (found_id>=kExtraFirst && found_id<=kExtraLast)) && valid?found_id:0;}
 // tick: first label equal to target that contains the point -> its captured id (1..0x163 else 0)
-template<class Hit> inline int duel_tick_key(const uintptr_t *labels,const int *ids,size_t n,uintptr_t target,Hit hit) {
-    for(size_t i=0;i<n;++i)if(target && labels[i]==target && hit(i))return trait_id_ok(ids[i])?ids[i]:0;
+template<class Hit> inline uint64_t duel_tick_key(const uintptr_t *labels,const int *ids,size_t n,uintptr_t target,Hit hit) {
+    for(size_t i=0;i<n;++i)if(target && labels[i]==target && hit(i))return trait_key(ids[i]);
     return 0;
 }
 
@@ -319,6 +330,13 @@ inline std::wstring compose_tactic_text(const wchar_t *const *caption,const wcha
     for(unsigned k=3;k<5;++k)if(has(k)) {out+=L'\n';out+=piece(k);}
     out.resize(cut_wide(out.c_str(),out.size(),kTextMax));
     return out;
+}
+
+// te1223: the text the scenario's author wrote for a tactic goes above the original lines (alone when the original has none).
+inline std::wstring with_written(const wchar_t *written,std::wstring text) {
+    if(!written || !*written)return text;
+    std::wstring out=written;if(!text.empty()) {out+=L'\n';out+=text;}
+    out.resize(cut_wide(out.c_str(),out.size(),kTextMax));return out;
 }
 
 // ---- balloon records (1.9): {owner,tip,labels[18],ids[18],registered,failed,last_key}, 0xF8 bytes, 128 of them ----

@@ -356,6 +356,8 @@ function Get-TraitLayoutPlan($State,$Patch,[bool]$Install,$FeatureValues=$null) 
 # and deletes our bank files, with no install record. accept_entries / accept_bank_sha256 = an older bind of ours, replaced on
 # install and removed on removal. An entry or bank that is none of these (a game update, another mod) stops the whole bind on
 # install (the duel DLL then keeps to the motions every set has) and is left alone on removal. Nothing is written here.
+# 2026-12-26 (ships1226): the bind also holds the new ships' models and textures (CharacterEditor, MaterialEditor). Those groups are
+# optional: when one of them does not fit, the ship groups are skipped (the editor DLL then shows the original ship) and the rest goes in.
 function Get-MotionBindPlan([bool]$Install) {
     $taskPlan=@{Writes=@{};Deletes=@();Messages=@()}
     $taskJson=Join-Path $taskPayload 'duel_motion.json'
@@ -364,55 +366,72 @@ function Get-MotionBindPlan([bool]$Install) {
     if($taskBind.format -eq 1){$taskGroups=@([pscustomobject]@{index=$taskBind.index;file='duel_motion.bin';bank=$taskBind.bank;bank_sha256=$taskBind.bank_sha256;records=$taskBind.records})}
     elseif($taskBind.format -eq 2){$taskGroups=@($taskBind.indexes)}
     else{throw '일기토 동작 자료의 형식을 모릅니다.'}
-    $taskWork=@();$taskForeign=$false;$taskChanged=$false
+    # Two passes: the first only looks, so a part that has to stay out ("part": ships, troops; docs/MANUAL_DUEL.md 10-28) leaves nothing half done;
+    # the second changes. Groups of one index file (ships in bank 30, troops in bank 31) share the one read of it.
+    $taskChanged=$false;$taskForeign=$false;$taskOut=@{};$taskOff=@{};$taskIndexes=@{};$taskWork=@()
     foreach($taskGroup in $taskGroups) {
         if($taskGroup.index -cnotmatch '^[A-Za-z0-9]+$'){throw '일기토 동작 자료의 색인 이름이 올바르지 않습니다.'}
+        $taskOptional=[bool]$taskGroup.optional;$taskPart=if($taskGroup.part){[string]$taskGroup.part}else{'ships'}
         $taskFile=Join-Path $taskPayload $taskGroup.file
-        if((Get-Digest $taskFile) -ne $taskGroup.bank_sha256){throw '일기토 동작 자료의 검사가 실패했습니다.'}
+        if($taskPart -ceq 'troops' -and -not [IO.File]::Exists($taskFile)){$taskOff[$taskPart]=$true}   # not downloaded: like a removal of this part
+        elseif((Get-Digest $taskFile) -ne $taskGroup.bank_sha256){throw '일기토 동작 자료의 검사가 실패했습니다.'}
         $taskIndexPath=Join-Path $taskGame ('0002\'+$taskGroup.index+'.rdb')
         $taskBankPath=Join-Path $taskGame ('0002\'+$taskGroup.index+'.rdb.bin'+[long]$taskGroup.bank)
-        if(-not [IO.File]::Exists($taskIndexPath)){if($Install){$taskForeign=$true};continue}
-        $taskIndex=Read-LayoutIndex ([IO.File]::ReadAllBytes($taskIndexPath))
+        if(-not [IO.File]::Exists($taskIndexPath)){if($Install){if($taskOptional){$taskOut[$taskPart]=$true}else{$taskForeign=$true}};continue}
+        if(-not $taskIndexes.ContainsKey($taskIndexPath)){$taskIndexes[$taskIndexPath]=@{Index=(Read-LayoutIndex ([IO.File]::ReadAllBytes($taskIndexPath)));Touched=$false;Remove=@()}}
         $taskBankHash=Get-Digest $taskBankPath
         $taskBankOurs=($taskBankHash -eq $taskGroup.bank_sha256) -or ($null -ne $taskBankHash -and @($taskGroup.accept_bank_sha256) -contains $taskBankHash)
-        if($Install -and $null -ne $taskBankHash -and -not $taskBankOurs){$taskForeign=$true}
-        $taskTouched=$false
+        $taskStrange=$Install -and $null -ne $taskBankHash -and -not $taskBankOurs
+        $taskIndex=$taskIndexes[$taskIndexPath].Index;$taskRows=@()
         foreach($taskRecord in $taskGroup.records) {
             $taskKtid=[uint32]$taskRecord.ktid
             $taskPatched=[Convert]::FromBase64String($taskRecord.patched_entry)
             $taskOriginal=if($taskRecord.original_entry){[Convert]::FromBase64String($taskRecord.original_entry)}else{$null}
-            $taskAt=-1;$taskCount=0
-            for($taskI=0;$taskI -lt $taskIndex.Entries.Count;$taskI++){if((Get-LayoutKtid $taskIndex.Entries[$taskI]) -eq $taskKtid){$taskAt=$taskI;$taskCount++}}
-            if($taskCount -gt 1){if($Install){$taskForeign=$true};continue}
+            # The index knows the place of each key (-1 = more than one). A walk over all entries for each record took 19 s here (2026-12-26).
+            $taskAt=-1;$taskTwice=$false
+            if($taskIndex.ByKtid.ContainsKey($taskKtid)){$taskAt=$taskIndex.ByKtid[$taskKtid];$taskTwice=$taskAt -lt 0}
+            if($taskTwice){if($Install){$taskStrange=$true};continue}
             $taskNow=if($taskAt -ge 0){$taskIndex.Entries[$taskAt]}else{$null}
             $taskIsPatched=$null -ne $taskNow -and (Test-SameBytes $taskNow $taskPatched)
             $taskIsOld=$false
             if($null -ne $taskNow -and -not $taskIsPatched){foreach($taskText in @($taskRecord.accept_entries)){if($taskText -and (Test-SameBytes $taskNow ([Convert]::FromBase64String($taskText)))){$taskIsOld=$true}}}
             $taskIsOriginal=if($null -eq $taskOriginal){$null -eq $taskNow}else{$null -ne $taskNow -and (Test-SameBytes $taskNow $taskOriginal)}
-            if($Install) {
-                if($taskIsPatched){continue}
-                if(-not $taskIsOld -and -not $taskIsOriginal){$taskForeign=$true;continue}
-                if($null -eq $taskNow){$taskIndex.Entries.Add($taskPatched)}else{$taskIndex.Entries[$taskAt]=$taskPatched}
-                $taskTouched=$true
-            } elseif($taskIsPatched -or $taskIsOld) {
-                if($null -eq $taskOriginal){$taskIndex.Entries.RemoveAt($taskAt)}else{$taskIndex.Entries[$taskAt]=$taskOriginal}
-                $taskTouched=$true
-            }
+            if($Install -and -not $taskIsPatched -and -not $taskIsOld -and -not $taskIsOriginal){$taskStrange=$true}
+            $taskRows+=@{Ktid=$taskKtid;At=$taskAt;Patched=$taskPatched;Original=$taskOriginal;IsPatched=$taskIsPatched;IsOld=$taskIsOld}
         }
-        $taskWork+=@{IndexPath=$taskIndexPath;BankPath=$taskBankPath;File=$taskFile;Index=$taskIndex;Touched=$taskTouched;BankHash=$taskBankHash;BankOurs=$taskBankOurs;Group=$taskGroup}
+        if($taskStrange -and -not $taskOff.ContainsKey($taskPart)){if($taskOptional){$taskOut[$taskPart]=$true}else{$taskForeign=$true}}
+        $taskWork+=@{IndexPath=$taskIndexPath;BankPath=$taskBankPath;File=$taskFile;BankHash=$taskBankHash;BankOurs=$taskBankOurs;Group=$taskGroup;Optional=$taskOptional;Part=$taskPart;Rows=$taskRows}
     }
     if($Install -and $taskForeign) {
         $taskPlan.Messages+='일기토 동작 자료(0002의 색인 또는 bin30)가 알려진 원본과 달라 동작 묶기를 건너뜁니다.'
         return $taskPlan
     }
+    if($taskOut.ContainsKey('ships')){$taskPlan.Messages+='새 배 모형 자료(0002의 색인 또는 bin30)가 알려진 원본과 달라 새 배의 모형을 건너뜁니다. 새 배는 원작 배 모습으로 나옵니다.'}
+    if($taskOut.ContainsKey('troops')){$taskPlan.Messages+='새 부대 모형 자료(0002의 색인 또는 bin31)가 알려진 원본과 달라 새 부대의 모형을 건너뜁니다. 모양을 정한 부대는 원작 병사 모습으로 나옵니다.'}
     foreach($taskItem in $taskWork) {
-        if($taskItem.Touched){$taskPlan.Writes[$taskItem.IndexPath]=Build-LayoutIndex $taskItem.Index;$taskChanged=$true}
-        if($Install){if($taskItem.BankHash -ne $taskItem.Group.bank_sha256){$taskPlan.Writes[$taskItem.BankPath]=[IO.File]::ReadAllBytes($taskItem.File);$taskChanged=$true}}
+        if($taskItem.Optional -and $taskOut.ContainsKey($taskItem.Part)){continue}
+        $taskAdd=$Install -and -not ($taskItem.Optional -and $taskOff.ContainsKey($taskItem.Part));$taskHeld=$taskIndexes[$taskItem.IndexPath];$taskIndex=$taskHeld.Index
+        foreach($taskRow in $taskItem.Rows) {
+            if($taskAdd) {
+                if($taskRow.IsPatched){continue}
+                if($taskRow.At -lt 0){$taskIndex.ByKtid[$taskRow.Ktid]=$taskIndex.Entries.Count;$taskIndex.Entries.Add($taskRow.Patched)}else{$taskIndex.Entries[$taskRow.At]=$taskRow.Patched}
+                $taskHeld.Touched=$true
+            } elseif($taskRow.IsPatched -or $taskRow.IsOld) {
+                if($null -eq $taskRow.Original){$taskHeld.Remove+=$taskRow.At}else{$taskIndex.Entries[$taskRow.At]=$taskRow.Original}
+                $taskHeld.Touched=$true
+            }
+        }
+        if($taskAdd){if($taskItem.BankHash -ne $taskItem.Group.bank_sha256){$taskPlan.Writes[$taskItem.BankPath]=[IO.File]::ReadAllBytes($taskItem.File);$taskChanged=$true}}
         elseif($taskItem.BankOurs){$taskPlan.Deletes+=$taskItem.BankPath;$taskChanged=$true}
     }
+    foreach($taskPath in @($taskIndexes.Keys)) {   # places are taken out last, from the end, so the others stay right
+        $taskHeld=$taskIndexes[$taskPath];if(-not $taskHeld.Touched){continue}
+        foreach($taskAt in @($taskHeld.Remove | Sort-Object -Descending)){$taskHeld.Index.Entries.RemoveAt($taskAt)}
+        $taskPlan.Writes[$taskPath]=Build-LayoutIndex $taskHeld.Index;$taskChanged=$true
+    }
     if($taskChanged) {
-        if($Install){$taskPlan.Messages+='일기토 동작을 모든 무장에게 묶었습니다(0002의 색인 2개와 bin30, 해제하면 원본으로 돌아갑니다).'}
-        else{$taskPlan.Messages+='일기토 동작 자료(0002의 색인)를 원본으로 되돌렸습니다.'}
+        if($Install){$taskPlan.Messages+='일기토 동작과 새 배·부대 모형을 게임 자료에 더했습니다(0002의 색인과 bin30·bin31, 해제하면 원본으로 돌아갑니다).'}
+        else{$taskPlan.Messages+='일기토 동작과 새 배·부대 모형 자료(0002의 색인)를 원본으로 되돌렸습니다.'}
     }
     return $taskPlan
 }
@@ -479,7 +498,9 @@ function New-ManagerBackup([string]$Prefix,$Files) {
 # 리팩토링 2단계 (2026-12-14): feature packages SAN14F_<id>.dll (src/package_api.h) are optional modules like SAN14_Host.dll, and
 # AI_TacticsMod\load_list.ini ([packages] name=1/0, src/load_list.h) names the installed ones for the loader. Apply writes it from the
 # package's SAN14F_ files, keeping a 0 (switched off) that the file already holds; Restore deletes it. No package = no file.
-$taskPackageModules=@('SAN14F_advisor.dll','SAN14F_caravan_stay.dll','SAN14F_duel.dll','SAN14F_encircle.dll','SAN14F_hire.dll','SAN14F_info.dll','SAN14F_merit.dll','SAN14F_name_lookup.dll','SAN14F_modpack.dll','SAN14F_perf.dll','SAN14F_personnel.dll','SAN14F_quick.dll','SAN14F_tactics.dll')
+$taskPackageModules=@('SAN14F_adjacency.dll','SAN14F_advisor.dll','SAN14F_caravan_stay.dll','SAN14F_duel.dll','SAN14F_encircle.dll','SAN14F_hire.dll','SAN14F_info.dll','SAN14F_merit.dll','SAN14F_name_lookup.dll','SAN14F_modpack.dll','SAN14F_perf.dll','SAN14F_personnel.dll','SAN14F_quick.dll','SAN14F_tactics.dll')
+# 2026-12-28 edui1228-17: packages whose code went into another DLL (SAN14F_facing -> SAN14_ScenarioEditor). Never in a new package; an update takes the owned copy out.
+$taskRetiredPackages=@('SAN14F_facing.dll','SAN14F_extra_traits.dll')
 $taskLoadList=Join-Path $taskProject 'load_list.ini'
 function Get-LoadListBytes([string[]]$Names) {
     $packages=@($taskPackageModules | Where-Object { $Names -contains $_ })
@@ -504,15 +525,15 @@ function Test-SameBytes([byte[]]$A,[byte[]]$B) {
 }
 function Invoke-SplitPackage {
     Assert-GameClosed
-    $taskAllowed=@('SAN14_CombatAI.dll','SAN14_Convenience.dll','SAN14_CCZ.dll','SAN14_Layout.dll','SAN14_ModPack.dll','SAN14_Multiplay.dll','SAN14_ScenarioEditor.dll','SAN14_Host.dll','SAN14_전법설명.txt')+$taskLegacyLayout+$taskPackageModules
+    $taskAllowed=@('SAN14_CombatAI.dll','SAN14_Convenience.dll','SAN14_CCZ.dll','SAN14_Layout.dll','SAN14_ModPack.dll','SAN14_Multiplay.dll','SAN14_ScenarioEditor.dll','SAN14_Host.dll','SAN14_전법설명.txt')+$taskLegacyLayout+$taskPackageModules+$taskRetiredPackages
     # 2026-11-01 user: 조조전 탭 = SAN14_CCZ.dll (v15+). Optional in a package; older packages do not know the
     # name, so a restore drops it from the record it leaves (the file itself is deleted) for an older Apply.
     # 2026-11-05 user exception: SAN14_Layout.dll (5th DLL, loaded first by dinput8) is listed the same way, so packages from before
     # it existed still apply; a package that carries it is hash-checked, installed and restored like every other module.
-    $taskOptionalModules=@('SAN14_CCZ.dll','SAN14_Layout.dll','SAN14_ModPack.dll','SAN14_Multiplay.dll','SAN14_ScenarioEditor.dll','SAN14_Host.dll')+$taskPackageModules   # 2026-11-13 user: SAN14_ModPack.dll = other authors' patches
+    $taskOptionalModules=@('SAN14_CCZ.dll','SAN14_Layout.dll','SAN14_ModPack.dll','SAN14_Multiplay.dll','SAN14_ScenarioEditor.dll','SAN14_Host.dll')+$taskPackageModules+$taskRetiredPackages   # 2026-11-13 user: SAN14_ModPack.dll = other authors' patches
     # 2026-12-04 user (멀티플레이·180 모드팩 탭 퇴역): SAN14_ModPack.dll / SAN14_Multiplay.dll are no longer shipped. An update whose
     # package omits one removes the owned copy (hash-checked, backed up, put back on failure); any other omitted module still blocks it.
-    $taskRetiredModules=@('SAN14_ModPack.dll','SAN14_Multiplay.dll')
+    $taskRetiredModules=@('SAN14_ModPack.dll','SAN14_Multiplay.dll')+$taskRetiredPackages
     $taskDropModules=@()
     # Reference text only; no DLL reads it. A same-named file from another mod or an
     # older copy never blocks install/update/restore: it is left as it is, not owned.

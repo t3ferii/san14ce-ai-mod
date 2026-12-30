@@ -240,7 +240,12 @@ static void ic_late_publish(unsigned how,unsigned ms) {
         if(!combat_installed)api->rollback();
         else api->activate();
         log_event("combat_installed",combat_installed?1:0,1);   // second word 1 = published by the IC late worker
+        InterlockedExchange(&combat_standin::owner,combat_installed?combat_standin::kCombat:combat_standin::kOurs);
+#if !defined(SPLIT_MODULE_FIXTURE)
+        if(!combat_installed)split_combat_disconnect();
+#endif
     }
+    if(split_install.published) {split_intercept_publish();if(combat_standin::owned_by()==combat_standin::kOurs)combat_standin::start();}
 #if !defined(SPLIT_MODULE_FIXTURE)
     split_merit_publish_late();   // compat1210c: 1ED8F0 / 6C6810 lie in IC 2번·3번 check ranges
     split_run_late_modules();
@@ -268,7 +273,7 @@ static bool install() {
 #if !defined(SPLIT_MODULE_FIXTURE)
     const bool ic_late=ic_gate::installed();
 #else
-    const bool ic_late=false;
+    const bool ic_late=(split_fixture_disabled&32)!=0;   // fixture: the publish that waits; SAN14SplitFixtureLate plays the worker
 #endif
     if(ic_late)InterlockedExchange(&ic_gate::late,1);
     // Prepare both owners before either publishes; failures belong to one owner.
@@ -279,11 +284,14 @@ static bool install() {
         combat_installed=api->publish();
         if(!combat_installed)api->rollback();
     } else if(combat && !combat_prepared)api->rollback();
+    // indep1222-3: who has the combat module's places that other tabs use. Waiting for 통합패치's check = nobody yet.
+    InterlockedExchange(&combat_standin::owner,combat_installed?combat_standin::kCombat:ic_late && combat_prepared?combat_standin::kPending:combat_standin::kOurs);
     if(convenience_prepared) {
         convenience_installed=split_publish();
         if(!convenience_installed)split_rollback();
     } else split_rollback();
     if(combat_installed)api->activate();
+    if(convenience_installed && !ic_late && combat_standin::owned_by()==combat_standin::kOurs)combat_standin::start();
     if(convenience_installed)split_activate();
     if(!(ic_late && combat_prepared))log_event("combat_installed",combat_installed?1:0);
     log_event("convenience_installed",convenience_installed?1:0);
@@ -291,9 +299,11 @@ static bool install() {
     if(ic_late) {
         ic_late_combat=combat_prepared?api:nullptr;
         log_event("ic_gate_wait",combat_prepared?1u:0u,convenience_installed?1u:0u,0);
+#ifndef SPLIT_MODULE_FIXTURE
         HANDLE worker=CreateThread(nullptr,0,ic_late_worker,nullptr,0,nullptr);
         if(worker)CloseHandle(worker);
         else ic_late_publish(5,GetLastError());
+#endif
         return combat_prepared || convenience_installed;
     }
     return combat_installed || convenience_installed;
@@ -364,11 +374,11 @@ static const San14CombatLinksV1 table={sizeof(San14CombatLinksV1),
 #endif
     &SAN14CombatAmbush,&SAN14CombatDescribeArmy,
 #if defined(SORTIE_FORMATION)
-    &SAN14CombatSeasonMobility,&SAN14CombatRoutePanel,
+    &SAN14CombatSeasonMobility,nullptr,
 #else
     nullptr,nullptr,
 #endif
-    &SAN14CombatWallAge,&SAN14CombatLive};
+    &SAN14CombatWallAge,&SAN14CombatLive,&SAN14CombatMarchRelays};
 static void provide() {
     static bool offered;
     if(offered)return;
@@ -496,8 +506,24 @@ extern "C" __declspec(dllexport) unsigned __cdecl SAN14SplitFixtureFeatures() {
     return (mod_features.merit?2u:0u)|(mod_features.domestic?4u:0u)|
         (mod_features.population?8u:0u)|(mod_features.battle_rules?16u:0u)|(mod_features.advisor_briefing?32u:0u)|
         (mod_features.recruit?64u:0u)|(mod_features.injury?128u:0u)|(mod_features.loyalty?256u:0u)|(mod_features.awards?512u:0u)|
-        (mod_features.recruit_ai?1024u:0u);   // local3: optional features whose own publication failure is tested separately
+        (mod_features.recruit_ai?1024u:0u)|(mod_features.domestic_free?2048u:0u)|(mod_features.ccz_sprites?4096u:0u)|
+        (mod_features.ai_max_aggression?1u<<13:0u)|(mod_features.attack_recheck_fix?1u<<14:0u)|(mod_features.no_tribe_target?1u<<15:0u)|
+        (mod_features.attack_eval70 && mod_features.retreat_eval60?1u<<16:0u)|(mod_features.front_hire?1u<<17:0u)|(mod_features.computer_trade?1u<<18:0u)|
+        (mod_features.ai_build_control?1u<<19:0u)|(mod_features.hit_response?1u<<20:0u);   // local3: optional features whose own publication failure is tested separately
 }
+#ifdef SPLIT_BASE
+extern "C" __declspec(dllexport) void __cdecl SAN14SplitFixtureLate() {ic_late_publish(1,0);}
+// The table the ambush module writes, as its install hands it over; returns whether the stand-in applies the march. read = what the stand-in's hooks see.
+extern "C" __declspec(dllexport) bool __cdecl SAN14SplitFixtureAmbush(AmbushTable *table,bool *read) {
+    ambush_standin::table=table;*read=&ambush_hook::shared_table()==table;return ambush_standin::march && ambush_standin::march();
+}
+#else
+// The mod window switches 컴퓨터 공격성 and 이민족 성 공격 금지 on after they were off at start.
+extern "C" __declspec(dllexport) void __cdecl SAN14SplitFixtureLiveOn() {
+    auto &f=mod_features;InterlockedExchange(&enabled,1);combat_live_connect();
+    f.ai_max_aggression=f.attack_recheck_fix=f.no_tribe_target=f.attack_eval70=f.retreat_eval60=true;combat_live_sync("combat");
+}
+#endif
 extern "C" __declspec(dllexport) const SplitFixtureApi *__cdecl SAN14SplitFixtureGetApi() {
     static const SplitFixtureApi api={split_fixture_prepare,split_publish,split_rollback,split_activate,
         split_fixture_scope,split_fixture_departure,split_fixture_failure};return &api;

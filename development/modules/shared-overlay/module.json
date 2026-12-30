@@ -1,5 +1,5 @@
 {
- "schema": 2,
+ "schema": 3,
  "id": "shared-overlay",
  "title": "shared-overlay",
  "host": "layout",
@@ -89,12 +89,34 @@
  "ui": [],
  "provides": [],
  "uses": [],
- "hooks": [],
+ "hooks": [
+  {
+   "key": "com:IDirectInputDevice8#10",
+   "kind": "com",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "advisor_overlay",
+   "len": 8,
+   "policy": "chain",
+   "src": "src/native_advisor_overlay.inl"
+  },
+  {
+   "key": "com:IDirectInputDevice8#9",
+   "kind": "com",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "advisor_overlay",
+   "len": 8,
+   "policy": "chain",
+   "src": "src/native_advisor_overlay.inl"
+  }
+ ],
  "registry": {
   "rows": [],
   "subscriptions": [],
   "unity": [],
   "flags": []
  },
+ "address_build": "1a4a447d",
  "notes": ""
 }

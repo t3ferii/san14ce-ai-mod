@@ -12,6 +12,7 @@
 #include <initializer_list>
 #include "game_addresses.h"
 #include "fail_note.h"   // why something of ours failed, kept in the release build (report1220-13)
+#include "start_state.h"   // how far the mod came up in this run, for a report (report1222-10)
 #include "game_view.h"   // generated read-only views of officer/city/world fields (docs/GAME_VIEW.md)
 #include <stdint.h>
 #include <stdio.h>
@@ -197,6 +198,9 @@ unsigned merit_troops_level = 4;                                       // [perso
     // [scenario_editor] enabled with SAN14_ScenarioEditor.dll loaded (2026-12-04 standalone editor): a terrain engine user, not under the
     // convenience group. Not read under ai_trace_original (no mod hook at all).
     bool scenario_editor = false;
+    bool extra_traits = false;    // [scenario_editor] traits1227: traits 356..1355 (SAN14_ScenarioEditor.dll, scenario_editor_rows.cpp); the editor asks its service, not this flag
+    bool extra_tactics = false;   // [scenario_editor] traits1227-6: tactics 256..1255 (the same); asked through its service too
+    bool pack_seungrii = false;   // [scenario_editor] map1224-57: 승리이 님의 시나리오 묶음. No hook: the editor DLL reads the key at every scenario list; the flag is for the mod window
     bool scenario_editor_verify = false;   // [diagnostics] local377: scenario editor verify (SAN14_ScenarioEditor.dll reads the key itself; this flag only mirrors it for the module table)
     bool army_mod_label = false;   // [diagnostics] 2026-12-07: the mod journal beside the hovered army's flag (native_army_journal / native_army_label)
     bool ai_trace = false, trace_original = false, ai_trace_capture = false;                         // [diagnostics] native AI trace (v12.12)                                            // [domestic] v12.10: ruler's 1st corps too (dependent, default off)
@@ -228,6 +232,7 @@ unsigned merit_troops_level = 4;                                       // [perso
     bool sort_cache = false;  // [performance] 2026-12-08 one commander-leadership value per 24D230 unit sort (child of path_fast)
     bool path_city_ring = false;   // [performance] 2026-12-09 castle 7 cells refused at any distance, own castles too since hl1210-21 (child of path_fast)
     bool encircle_helper = false;   // [officer_ui] 2026-12-18 포위점령 도우미 (SAN14F_encircle.dll)
+    bool group_board = false, board_routes = false;   // [officer_ui] 2026-12-24 부대 배치판, its automatic order and ways (SAN14F_info.dll)
     bool rank_fast = false;   // [performance] local382: officer-move rank comparator 97700 without its no-op relation blocks
     bool strategy_chain = false;   // [performance] 2026-12-09: a computer force's strategy hand-over in one frame (native_progress.inl)
     bool stat_exp = false, dispatch_days = false, mediation_plus = false, drag_learn = false, lord_change = false; // [officer_ui] 2026-10-23
@@ -244,8 +249,8 @@ unsigned merit_troops_level = 4;                                       // [perso
     // [combat] military_layer (local351, docs/COMBAT_REDESIGN.md 10): a computer combat group attacking a hostile city/gate is
     // driven by the mod layer instead of the original group tree D4E20 (march along the work list, fort judgment, assault).
     bool military_layer = false;
-    // [combat] siege_detachments (local367, child of military_layer): a new layer siege group's castle sends up to 3 units of 1,000
-    // (lowest 통솔, 추행·봉시·장사) to different open bases next to the target castle's region (siege_detach, detach_step).
+    // [combat] siege_detachments (local367, child of military_layer): a new layer siege group's castle sends one unit of 1,000 (sortie1228-2)
+    // (lowest 통솔, 추행·봉시·장사) to an open base next to the target castle's region (siege_detach, detach_step).
     bool siege_detachments = false;
     // [combat] saturated_departures (local351): a computer city with 70,000+ soldiers sends all but 4,000 to the nearest hostile
     // city within 100 hexes (once per 30 days per city).
@@ -295,6 +300,8 @@ unsigned merit_troops_level = 4;                                       // [perso
     bool merit_bond16 = false;                                              // [personnel] under merit
     bool briefing16 = false;                                                // [game_flow] under advisor_briefing
     bool expert_ingame = false;                                             // [battle_rules] under battle_rules
+    bool adjacency_ramp = false;            // [battle_rules] adjramp1226: an army's regional bonus fills region by region (native_adjacency_ramp.inl); not under battle_rules
+    unsigned adjacency_ramp_choice = 0;     // key value: 1 = 30 days, 2 = 20, 3 = 10, 4 = 40 (0 = off)
     bool drag_learn_multi = false;                                          // [officer_ui] under drag_learn
     bool auto_search = false, auto_reward = false;                          // [game_flow] main-screen toggles (local17, default off)
     bool hotseat = false;                                                   // [multiplay] hotseat: a second human faction (SAN14_Multiplay.dll, 2026-11-24)
@@ -312,8 +319,8 @@ inline ModFeatures *package_features;   // the convenience module's (package_cor
 inline ModFeatures mod_features;
 #endif
 // s53e (2026-12-15, refactor1214-11, switch independence): backends that serve switches of other modules ask the hub, not the other
-// module's flag (feature_deps D1/D5). The sortie days walk (combat DLL, native_sortie_links.inl) fills the screen's days for
-// [officer_ui] move_estimate and the route panel for [officer_ui] route_display (convenience DLL, through combat.links route_panel).
+// module's flag (feature_deps D1/D5). The sortie days walk (SAN14F_info.dll, native_sortie_days.inl; report1222-3) fills the screen's
+// days for [officer_ui] move_estimate and the route panel for [officer_ui] route_display.
 // Read live (both keys switch in the mod window), so no derived field rides in settings_live.
 inline bool sortie_days_wanted() {return mod_features.move_estimate || mod_features.route_display;}
 #if !defined(SPLIT_COMBAT) && !defined(SPLIT_PACKAGE)   // 2026-11-16: the terrain engine and the season rules are convenience-DLL units only (feature_deps D3)
@@ -327,6 +334,8 @@ inline bool season_tiles_runnable;
 #define SAN14_TERRAIN_CORE_USERS (mod_features.terrain_edit || (mod_features.season_tiles && season_tiles_runnable) || mod_features.scenario_editor)   // src/terrain_core.h
 #define SAN14_TERRAIN_CORE_GROUP (mod_features.convenience || mod_features.scenario_editor)
 #include "terrain_core.h"
+// edui1228-17: abilities and their growth past 100 live in SAN14_ScenarioEditor.dll; what else shows a growth asks this, not the feature.
+#define SAN14_ABILITY_PAST_100 (mod_features.stats200_growth)
 #endif
 inline bool feature_key(const wchar_t *config, const wchar_t *section, const wchar_t *key, bool fallback)
 {
@@ -370,6 +379,9 @@ inline void load_mod_features_into(ModFeatures &f)
     // read before the editor could register anything on the broker; no call goes through it.
     f.scenario_editor = !f.trace_original && GetPrivateProfileIntW(L"scenario_editor", L"enabled", 0, config) != 0 &&
         GetModuleHandleW(L"SAN14_ScenarioEditor.dll") != nullptr;
+    f.extra_traits = f.scenario_editor;   // mapfix1230-11 (user 2026-12-30 「기능은 그냥 시나리오 편집기 스위치 하나로만 있어야해」): the editor's, its own key retired and not read
+    f.extra_tactics = f.scenario_editor;   // the same
+    f.pack_seungrii = f.scenario_editor && feature_key(config, L"scenario_editor", L"pack_seungrii", false);
     f.performance = GetPrivateProfileIntW(L"groups", L"performance", 1, config) != 0;
     const bool on = f.convenience, fast = f.performance;
     // 2026-12-07 (user 「무공 1·2단계 병력 은 그 설치키 스위치에서 선택하게」, 「인구증가배율도 1개키로 합쳐서 거기서 고르면」, 「난입확률도 그
@@ -392,7 +404,8 @@ inline void load_mod_features_into(ModFeatures &f)
     f.awards_ai = on && feature_key(config, L"personnel", L"awards_ai", true);
     f.injury_herbal = f.injury;   // 2026-12-07 (user 「그거 두개 합쳐서」): part of 부상 무장 보호 (key retired)
     // s65 (refactor1214-35/36, user 「모드 전투지휘 dll에 합치고 스위치 없애야함」): both run with the mod command [groups] combat; their own keys are retired, not read.
-    f.ai_search2 = on && group_value(group_pin_combat, L"combat", config) != 0;
+    // audit1226-12: with that switch alone (편의·게임성 off too), as the installer says.
+    f.ai_search2 = group_value(group_pin_combat, L"combat", config) != 0;
     f.ai_learn = f.ai_search2;   // local150; 2026-12-07 folded into ai_search2 (key retired)
     f.officer_first = f.ai_search2;
     // 2026-12-06 combat unification stage 3 (COMBAT_REDESIGN 10.9): moved to the combat DLL as [combat] officer_rotation ([personnel] retired).
@@ -408,9 +421,11 @@ inline void load_mod_features_into(ModFeatures &f)
     // retired region_officer_traits as 0 into every settings file; a missing key keeps the text on like v18 did.
     f.region_officer_trait_text = f.region_officers && feature_key(config, L"domestic", L"region_officer_trait_text", true);
     f.region_officer_traits = f.region_officer_trait_text;
-    f.area_direct = on && feature_key(config, L"domestic", L"area_direct", false);       // ui1213-1 거점 → 지역내정 바로 열기
     f.officer_quick = on && feature_key(config, L"domestic", L"officer_quick", false);   // ui1213-2 모병·훈련담당 바로 임명·해임
+    f.area_direct = f.officer_quick;   // march1227-1 (user 2026-12-27): folded into officer_quick, only the camera of 거점 → 지역내정 is left (key retired, not read)
     f.battle_rules = on && feature_key(config, L"battle_rules", L"battle_rules", true);
+    f.adjacency_ramp = on && feature_key(config, L"battle_rules", L"adjacency_ramp", false);
+    f.adjacency_ramp_choice = f.adjacency_ramp ? (std::min)(4u, GetPrivateProfileIntW(L"battle_rules", L"adjacency_ramp", 0, config)) : 0u;
     f.loyalty = on && feature_key(config, L"officer_ui", L"loyalty", true);
     const int terrain_diag = dev_group() ? mod_setting(L"diagnostics", L"terrain_diag_mode", 0) : 0;
     f.terrain_diag_mode = terrain_diag >= 0 && terrain_diag <= 3 ? static_cast<unsigned>(terrain_diag) : 0u;
@@ -450,7 +465,7 @@ inline void load_mod_features_into(ModFeatures &f)
     f.traits9 = f.scenario_editor;
     f.tooltip_collab = on && feature_key(config, L"extensions", L"tooltip_collab", true);
     f.stats200 = f.scenario_editor;   // local400: the editor's (key retired)
-    f.stats200_growth = f.stats200 && on;   // 2026-12-07 (user 「시나리오 에디터에 … 거기로 설명을 옮기고 여기선 퇴역」): part of the editor, key retired
+    f.stats200_growth = f.stats200;   // indep1222-8: with every AI group off too. 2026-12-07 (user 「시나리오 에디터에 … 거기로 설명을 옮기고 여기선 퇴역」): part of the editor, key retired
     f.battle_deaths = on && feature_key(config, L"extensions", L"battle_deaths", true);
     f.speed_buttons = on && feature_key(config, L"game_flow", L"speed_buttons", true);
     f.occupy_fast = on && feature_key(config, L"game_flow", L"occupy_fast", true);
@@ -485,6 +500,8 @@ inline void load_mod_features_into(ModFeatures &f)
     f.dispatch_days = on && feature_key(config, L"officer_ui", L"dispatch_days", false);
     f.move_estimate = on && feature_key(config, L"officer_ui", L"move_estimate", false);
     f.encircle_helper = on && feature_key(config, L"officer_ui", L"encircle_helper", false);
+    f.group_board = on && feature_key(config, L"officer_ui", L"group_board", false);
+    f.board_routes = f.group_board && feature_key(config, L"officer_ui", L"board_routes", false);
     f.route_display = on && feature_key(config, L"officer_ui", L"route_display", false);
     f.mediation_plus = on && feature_key(config, L"officer_ui", L"mediation_plus", false);
     f.drag_learn = on && feature_key(config, L"officer_ui", L"drag_learn", false);

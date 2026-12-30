@@ -1,5 +1,5 @@
 {
- "schema": 2,
+ "schema": 3,
  "id": "lord-change",
  "title": "lord-change",
  "host": "convenience",
@@ -79,7 +79,8 @@
    "owner": "lord_change",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13E8118"
   },
   {
    "key": "GA_2C2CA2",
@@ -89,7 +90,8 @@
    "owner": "officer_filter",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x2C2CA2"
   },
   {
    "key": "GA_2C37B1",
@@ -99,7 +101,8 @@
    "owner": "officer_filter",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x2C37B1"
   },
   {
    "key": "GA_2FD856",
@@ -109,7 +112,8 @@
    "owner": "officer_filter",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x2FD856"
   },
   {
    "key": "GA_5064FC",
@@ -119,7 +123,8 @@
    "owner": "lord_change",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x5064FC"
   }
  ],
  "registry": {
@@ -151,5 +156,6 @@
   "unity": [],
   "flags": []
  },
+ "address_build": "1a4a447d",
  "notes": ""
 }

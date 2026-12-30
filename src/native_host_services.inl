@@ -4,7 +4,7 @@
 // The table is append-only (kMaxServices rows, a withdrawn row is not reused) like the hook table: enough while the modules are pinned.
 // Reusing rows comes with reloadable packages (a handle then needs a serial so a stale handle cannot withdraw a newer row).
 namespace host {
-static const unsigned kMaxServices=64,kServiceName=32;
+static const unsigned kMaxServices=128,kServiceName=32;
 enum ServiceKind : uint8_t {kServiceNone=0,kServiceOne=1,kServiceExtension=2};
 struct Service {char name[kServiceName],owner[kServiceName];uint32_t version,size;const void *table;ServiceKind kind;bool live;};
 static Service services[kMaxServices];

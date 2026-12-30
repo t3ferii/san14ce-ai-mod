@@ -678,7 +678,7 @@ static bool range_write(Bytes *at,const Bytes *expected,const Bytes *put,unsigne
 // ---- relay pool near the image (E8 sites reach +-2 GB) ----
 static Bytes *pool;
 static unsigned pool_used;
-static const unsigned kPoolSize=0x1000,kRelay=16;
+static const unsigned kPoolSize=17*4096,kRelay=16;   // gamecheck1227-6: 256 cells ran out (the 250th call hook of a run) and every later hook was refused; now one for each entry of the hook table (assert below)
 static Bytes *allocate_near(Bytes *anchor,unsigned bytes) {
     SYSTEM_INFO info;GetSystemInfo(&info);
     uintptr_t start=reinterpret_cast<uintptr_t>(anchor)&~(uintptr_t(info.dwAllocationGranularity)-1);
@@ -778,6 +778,7 @@ struct Hook {
 // all-screens rows (owner traits9_screens, about 70 including the 34 info-panel call sites and 2 unit-tab spans) would pass 384.
 static const unsigned kMaxHooks=4096;   // baseid-42: the scenario editor's base numbers are about 1,150 places (native_base_wide.inl)
 static Hook hooks[kMaxHooks];
+static_assert(kPoolSize>=kMaxHooks*kRelay+80,"a relay for every hook of the table, and the save-write stub");
 static unsigned hook_total;
 static const char *state_event(LONG state) {
     switch(state) {

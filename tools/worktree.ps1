@@ -17,6 +17,8 @@ $taskShared=@('assets','data','legacy','research','backup','updates','readme_scr
 # Read-only reference inputs under build/ (installed package, unpacked EXEs for static guards).
 $taskBuildRefs=@('input_package','ui_native_analysis')
 $taskRootFiles=@('기능설정.ini','diagnostics.ini','progress_native.ini','release_features.json')
+# every link under a folder, found without entering one (Get-ChildItem -Recurse may walk through a junction into the shared folder; 2026-12-25)
+function Links-Of([string]$top){ $wait=New-Object System.Collections.Stack;$wait.Push($top);while($wait.Count){foreach($i in (New-Object IO.DirectoryInfo ([string]$wait.Pop())).GetFileSystemInfos()){if($i.Attributes -band [IO.FileAttributes]::ReparsePoint){$i.FullName}elseif($i -is [IO.DirectoryInfo]){$wait.Push($i.FullName)}}} }
 function Path-Of([string]$n){ if($n -notmatch '^[a-z0-9][a-z0-9-]{0,30}$'){throw 'name: lowercase letters, digits, dash'}; Join-Path $taskGame ('AI_TacticsMod_wt_'+$n) }
 if($List){ git -C $taskMain worktree list; return }
 if($New){
@@ -41,13 +43,14 @@ if($Remove){
     if(Test-Path -LiteralPath $taskPath){
         # Remove every junction first, non-recursively, and refuse to continue while any remains: a forced
         # worktree removal must never be able to reach the shared folders behind them.
-        foreach($j in Get-ChildItem -LiteralPath $taskPath -Recurse -Force -Attributes ReparsePoint -ErrorAction SilentlyContinue){ [IO.Directory]::Delete($j.FullName,$false) }
-        if(Get-ChildItem -LiteralPath $taskPath -Recurse -Force -Attributes ReparsePoint -ErrorAction SilentlyContinue){throw 'junction still present; not removing'}
+        if(git -C $taskPath status --porcelain --untracked-files=no){throw 'uncommitted changes; commit them first'}
+        foreach($j in @(Links-Of $taskPath)){ if([IO.Directory]::Exists($j)){[IO.Directory]::Delete($j,$false)}else{[IO.File]::Delete($j)} }
+        if(@(Links-Of $taskPath).Count){throw 'junction still present; not removing'}
         git -C $taskMain worktree remove --force $taskPath
         # git leaves untracked content (build/, dist/, copied ini files) behind: delete the leftover folder too. Safe here: every junction
         # was unlinked above and the re-check proved none remains, so nothing can reach a shared folder.
         if(Test-Path -LiteralPath $taskPath){
-            if(Get-ChildItem -LiteralPath $taskPath -Recurse -Force -Attributes ReparsePoint -ErrorAction SilentlyContinue){throw 'junction still present; not deleting the leftover folder'}
+            if(@(Links-Of $taskPath).Count){throw 'junction still present; not deleting the leftover folder'}
             Remove-Item -LiteralPath $taskPath -Recurse -Force
         }
     }

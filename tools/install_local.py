@@ -22,7 +22,9 @@ P=Path(__file__).resolve().parents[1]
 # G = the game folder (tools/san14_paths.py), RT = G/AI_TacticsMod = the installed runtime folder (기능설정.ini, backup/, build/input_package,
 # 관리.ps1). In the old layout (checkout inside the game folder) RT is P itself.
 from san14_paths import GAME as G, RUNTIME as RT
-NAMES={'loader':'dinput8.dll','combat':'SAN14_CombatAI.dll','convenience':'SAN14_Convenience.dll','ccz':'SAN14_CCZ.dll','layout':'SAN14_Layout.dll','retired-modpack':'SAN14_ModPack.dll','retired-multiplay':'SAN14_Multiplay.dll','editor':'SAN14_ScenarioEditor.dll','host':'SAN14_Host.dll'}
+def scenario_assets():
+    import scenario_packs;return scenario_packs.shipped()
+NAMES={'loader':'dinput8.dll','combat':'SAN14_CombatAI.dll','convenience':'SAN14_Convenience.dll','ccz':'SAN14_CCZ.dll','layout':'SAN14_Layout.dll','retired-modpack':'SAN14_ModPack.dll','retired-multiplay':'SAN14_Multiplay.dll','editor':'SAN14_ScenarioEditor.dll','host':'SAN14_Host.dll','retired-facing':'SAN14F_facing.dll','retired-extra-traits':'SAN14F_extra_traits.dll'}
 # 2026-12-12: SAN14_Host.dll = service broker between our DLLs (no hooks), loaded by the loader right after Layout.
 # 2026-12-02 user exception: SAN14_ScenarioEditor.dll (8th DLL) = in-game scenario editor, loaded by the loader after Layout.
 # 2026-11-24 user: SAN14_Multiplay.dll (7th DLL) = 2P / network play state, loaded by the convenience module.
@@ -32,7 +34,7 @@ NAMES={'loader':'dinput8.dll','combat':'SAN14_CombatAI.dll','convenience':'SAN14
 # s70 (refactor stage 3): only the loader's entries. What our DLLs give each other goes through SAN14_Host.dll (src/service_contracts.h).
 EXPORTS={'loader':['DirectInput8Create'],'layout':['SAN14LayoutGetApi','SAN14LayoutInitialize','SAN14LayoutPublish'],
          'combat':['AIInitialize','SAN14CombatGetApi'],
-         'convenience':['AIInitialize','SAN14ConvenienceInitialize'],'ccz':['SAN14CczGetApi'],'retired-modpack':['SAN14ModPackGetApi'],'retired-multiplay':['SAN14MultiplayGetApi'],'editor':['SAN14EditorInitialize'],'host':['SAN14HostGetApi','SAN14HostInitialize']}
+         'convenience':['AIInitialize','SAN14ConvenienceInitialize'],'ccz':['SAN14CczGetApi'],'retired-modpack':['SAN14ModPackGetApi'],'retired-multiplay':['SAN14MultiplayGetApi'],'retired-facing':['SAN14FeatureDescribe'],'retired-extra-traits':['SAN14FeatureDescribe'],'editor':['SAN14EditorAlone','SAN14EditorInitialize'],'host':['SAN14HostGetApi','SAN14HostInitialize']}
 # 리팩토링 2단계 (2026-12-14): feature packages SAN14F_<id>.dll (src/package_<id>.cpp, src/package_api.h) are modules too, named
 # by feature id (--modules ...,caravan-stay). The guarded Apply writes AI_TacticsMod/load_list.ini for them (SplitManage.ps1).
 PACKAGES={q.stem[len('package_'):].replace('_','-'):'SAN14F_'+q.stem[len('package_'):]+'.dll' for q in sorted((P/'src').glob('package_*.cpp'))}
@@ -44,7 +46,8 @@ LOAD_LIST='AI_TacticsMod/load_list.ini'
 DIAG_EXPORTS={'ccz':['SAN14CczDiagCrumbs']}   # diagnostic-only crash breadcrumb export (2026-11-04)
 # 2026-12-04 user (멀티플레이·180 모드팩 탭 퇴역, 「그 둘은 코드로 남겨서 나중에 업그레이드」): still built, no longer staged or installed.
 # install leaves them out of the package; the guarded Apply removes the owned copies; rollback puts the backed-up copies back.
-RETIRED={'retired-modpack','retired-multiplay'}
+# 2026-12-28 edui1228-17: SAN14F_facing.dll went into SAN14_ScenarioEditor.dll; same removal and rollback.
+RETIRED={'retired-modpack','retired-multiplay','retired-facing','retired-extra-traits'}
 RETIRED_NAMES={NAMES[k] for k in RETIRED}
 def exports_ok(found,key): return found==EXPORTS[key] or sorted(found)==sorted(EXPORTS[key]+DIAG_EXPORTS.get(key,[]))
 DIAG=P/'build/development/loader_split_diagnostic'; RELEASE=P/'build/development/loader_split'; GUI_BUILD=P/'build/development/installer'
@@ -115,6 +118,22 @@ def rdb_entries(data):
         size=struct.unpack_from('<I',data,at+8)[0]
         out[struct.unpack_from('<I',data,at+36)[0]]=bytes(data[at:at+size]); at+=(size+3)&~3
     return out
+def motion_groups(folder):
+    """The index files a staged motion bind changes (tools/motion/duelbind.py): [{index,bank,bank_sha256,records}], [] without a bind."""
+    q=folder/'duel_motion.json'
+    if not q.is_file(): return []
+    j=read(q); return j['indexes'] if j.get('format')==2 else [j]
+def motion_files(groups):
+    return sorted({n for g in groups for n in ('0002/%s.rdb'%g['index'],'0002/%s.rdb.bin%d'%(g['index'],g['bank']))})
+def motion_state(root,groups):
+    """2026-12-26: Apply never fails for a bind it had to leave out, so say what is really in the game: per index, true = our bank and every entry."""
+    import base64
+    out={}
+    for g in groups:
+        index=root/('0002/%s.rdb'%g['index']); bank=root/('0002/%s.rdb.bin%d'%(g['index'],g['bank']))
+        now=rdb_entries(index.read_bytes()) if index.is_file() else {}
+        out[g['index']]=out.get(g['index'],True) and bank.is_file() and sha(bank)==g['bank_sha256'] and all(now.get(int(r['ktid']))==base64.b64decode(r['patched_entry']) for r in g['records'])
+    return out
 def layout_index_change(before,after,records):
     """2026-11-05 local3: the guarded Apply may change the ScreenLayout index when a feature that is off in the running EXE build
     (traits9 on 1a4a447d, distribution/SplitManage.ps1 Get-GameBuildLayoutOff) gives its records back. Returns the changed KTIDs;
@@ -129,6 +148,7 @@ def unchanged(p):
     no_game(); assert sha(G/'SAN14CE_KO.exe')==ORIGINAL_SHA
     assert sources()==p['sources'],'Source changed after preparation; rebuild and prepare again'
     for name,h in p['before_hashes'].items(): assert sha(G/name)==h,'Concurrent update detected: '+name
+    for name,h in p.get('motion_before',{}).items(): assert (sha(G/name) if (G/name).is_file() else None)==h,'Concurrent update detected: '+name
     if p.get('fresh'): assert not any((G/n).exists() for n in NAMES.values() if n not in p['before_hashes']),'Concurrent update detected: mod DLL appeared'
 # 2026-12-11 user (wiped the game folder and reinstalled it from Steam): RT can be empty. bootstrap_runtime() refills it from the
 # dev checkout's copy (DEV/AI_TacticsMod, else P): the Apply package, the user's ini files, the runtime assets the DLLs read
@@ -161,7 +181,7 @@ def prepare(a):
     assert not proof.exists() or read(proof)['status']!='installed_and_verified','Version already installed'
     modules=[m for m in a.modules.split(',') if m]; assert modules or a.gui or a.layout,'Nothing to install'
     assert all(m in EXPORTS for m in modules),'Modules: loader, layout, host, combat, convenience, ccz, editor, '+', '.join(PACKAGES)
-    assert not set(modules)&RETIRED,'Retired modules (SAN14_ModPack.dll, SAN14_Multiplay.dll) are no longer installed'
+    assert not set(modules)&RETIRED,'Retired modules ('+', '.join(sorted(RETIRED_NAMES))+') are no longer installed'
     assert sha(G/'SAN14CE_KO.exe')==ORIGINAL_SHA
     state=read(RT/'backup/input_state.json'); manifest=read(RT/'build/input_package/manifest.json')
     # 2026-11-05 user: a fresh install over a NOT installed baseline (a Steam update removed the mod DLLs; the install record says
@@ -219,7 +239,13 @@ def prepare(a):
         # applied and removed by distribution/SplitManage.ps1 Get-MotionBindPlan; the files stay in the staged package from then on
         src=P/a.motion; j=read(src/'duel_motion.json'); assert j['format']==2 and all(sha(src/g['file'])==g['bank_sha256'] for g in j['indexes']),'Motion bank hash mismatch'
         for n in ['duel_motion.json']+[g['file'] for g in j['indexes']]: shutil.copyfile(src/n,stage/n)
-    save(proof,dict(status='prepared',version=a.version,baseline_version=manifest['release_version'],state_version=state['release_version'],modules=modules,
+    # 2026-12-26 (ships1226): the bind changes index files of 0002 and adds banks. An older package cannot take a newer bind's entries out,
+    # so a rollback needs these files too. None = not there before.
+    motion_before={}
+    for rel in (motion_files(motion_groups(RT/'build/input_package')+motion_groups(stage)) if a.motion or fresh else []):
+        q=G/rel; motion_before[rel]=sha(q) if q.is_file() else None
+        if q.is_file(): dst=backup/'files'/rel; dst.parent.mkdir(parents=True,exist_ok=True); shutil.copyfile(q,dst); assert sha(dst)==motion_before[rel]
+    save(proof,dict(status='prepared',version=a.version,motion_before=motion_before,baseline_version=manifest['release_version'],state_version=state['release_version'],modules=modules,
         gui=a.gui,release=a.release,fresh=fresh,diagnostics_on=a.diagnostics_on,note=a.note,layout=layout,stage=str(stage),stage_backup=str(backup),before_hashes=hashes,sources=sources(),
         settings_before=settings(),preexisting_selected_overrides=selected_overrides,
         installed=False,code_signed=False,gameplay_verified=False))
@@ -279,6 +305,8 @@ def install(a):
         skins=read(P/'assets/advisor/skins.json')
         assert sha(P/'assets/advisor/skins.bin')==skins['sha256'],'advisor skins asset hash mismatch'
         manifest['advisor_assets']={'assets/advisor/skins.bin':skins['sha256']}
+    # 2026-12-24 scenarios that come with the mod (SAN14_ScenarioEditor.dll reads assets/scenarios; tools/scenario_packs.py).
+    if 'editor' in p['modules'] and (P/'assets/scenarios').exists(): manifest['scenario_assets']=scenario_assets()
     manifest.setdefault('local_changes',[]).append(dict(version=a.version,modules=p['modules'],gui=p['gui'],note=p['note'],
         date=datetime.now(timezone.utc).isoformat()))
     manifest['region_officers']['release_proof']=proof.relative_to(P).as_posix()
@@ -288,9 +316,12 @@ def install(a):
         for q in stage.iterdir():
             if q.is_file(): atomic_write(RT/'build/input_package'/q.name,q.read_bytes())
         # The runtime folder's assets are its own copy. Inert pictures: an older DLL does not read them, so a rollback leaves them.
-        for name,digest in manifest.get('advisor_assets',{}).items():
+        for name,digest in {**manifest.get('advisor_assets',{}),**manifest.get('scenario_assets',{})}.items():
             if (RT/name).exists() and sha(RT/name)==digest: continue
             (RT/name).parent.mkdir(parents=True,exist_ok=True); atomic_write(RT/name,(P/name).read_bytes())
+        # 2026-12-26 자료실: the installer knows by this list what is received. The pictures here are the ones it names, or a later 「설치 / 적용」 would put back the served ones.
+        if (P/'build/library/library.json').exists():
+            import library_build; atomic_write(RT/'library.json',library_build.fits(scenarios=False).read_bytes())
         for name in RETIRED_NAMES:   # backed up at prepare (input_package files) and put back by rollback
             if (RT/'build/input_package'/name).exists(): (RT/'build/input_package'/name).unlink()
         for target,source in (('관리.ps1','Manage.ps1'),('SplitManage.ps1','SplitManage.ps1'),('FeatureSelect.ps1','FeatureSelect.ps1')):
@@ -331,8 +362,15 @@ def install(a):
                 # records may differ from the backup; the change is recorded so that rollback restores the index.
                 changed=layout_index_change((backup/'files'/n).read_bytes(),(G/n).read_bytes(),read(RT/'build/input_package/traits9_layout.json')['records'])
                 p['layout_index_changed']=sorted(changed)
+        p['motion_bind']=motion_state(G,motion_groups(RT/'build/input_package'))
+        # 2026-12-28 local778: an old bind was staged, Apply left it out, and the install still said it was verified
+        assert not p.get('motion_before') or all(p['motion_bind'].values()),'The motion bind is not in the game: %s'%p['motion_bind']
     except BaseException:
         no_game()
+        for name,h in p.get('motion_before',{}).items():
+            if h is None:
+                if (G/name).exists(): (G/name).unlink()
+            elif not (G/name).exists() or sha(G/name)!=h: atomic_write(G/name,(backup/'files'/name).read_bytes())
         if p.get('fresh'):   # created mod files only (never any a file this installer does not own, e.g. the San14Sim session's version.dll)
             for n,h2 in hashes.items():
                 if n not in p['before_hashes'] and (G/n).exists() and sha(G/n)==h2: (G/n).unlink()
@@ -345,7 +383,7 @@ def install(a):
     p.update(status='installed_and_verified',installed=True,files=hashes,install_backup=current['install_backup'],
         installed_at=datetime.now(timezone.utc).isoformat(),settings_preserved=True,original_exe_unchanged=True,
         local_only=True,shared_zip_created=False,installed_apply_match=True)
-    save(proof,p); print(json.dumps({k:p[k] for k in ('status','version','modules','gui','settings_preserved')},ensure_ascii=False))
+    save(proof,p); print(json.dumps({k:p[k] for k in ('status','version','modules','gui','settings_preserved','motion_bind')},ensure_ascii=False))
     try: prune_backups(RT/'backup',apply=True)   # the install stands whatever happens here
     except Exception as e: print('old install backups not pruned: '+repr(e))
 
@@ -468,10 +506,12 @@ def rollback(a):
     restore+=sorted(n for n in RETIRED_NAMES if n in p['before_hashes'] and n not in p['files'])   # 2026-12-04: removed by this install's Apply
     if p.get('layout') or p.get('layout_index_changed'): restore+=['0002/ScreenLayout.rdb']   # local3: also when Apply gave records back
     if p.get('gui'): restore+=[current['gui_installer']['file']]
+    motion=p.get('motion_before',{}); known={**p['before_hashes'],**motion}
+    restore+=sorted(n for n,h in motion.items() if h); added+=sorted(n for n,h in motion.items() if h is None and (G/n).exists())
     contents={}
     for name in restore:
         source=backup/'files'/name
-        assert sha(source)==p['before_hashes'][name],'Backup hash mismatch: '+name
+        assert sha(source)==known[name],'Backup hash mismatch: '+name
         contents[name]=source.read_bytes()
     settings_before=settings()
     protected={n:sha(G/n) for n in NAMES.values() if n not in owned and (G/n).exists()}

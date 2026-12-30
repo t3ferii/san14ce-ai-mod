@@ -68,6 +68,23 @@ struct Landmarks {
         from.assign(static_cast<std::size_t>(want)*n,kInf);to.assign(static_cast<std::size_t>(want)*n,kInf);
         std::vector<std::uint32_t> scratch(n),closest(n,kInf);
         dijkstra(cost,nb,n,first,false,scratch.data());
+        // te1222-29: an edited map can close a pocket around the first cell. Landmarks inside it would know nothing of the rest (the routes stay
+        // right, only slower), so the start moves to a part of the map that holds at least half of the enterable cells, else the largest part.
+        {
+            std::size_t all=0,part=0;for(unsigned i=0;i<n;++i)if(cost[i]) {++all;part+=scratch[i]!=kInf;}
+            if(part*2<all) {
+                std::vector<std::uint8_t> seen(n,0);std::vector<unsigned> stack;std::size_t most=0;
+                for(unsigned i=0;i<n;++i)if(cost[i] && !seen[i]) {
+                    std::size_t size=0;stack.assign(1,i);seen[i]=1;
+                    while(!stack.empty()) {
+                        const unsigned u=stack.back();stack.pop_back();++size;
+                        for(unsigned k=0;k<6;++k) {const unsigned v=nb[static_cast<std::size_t>(u)*6+k];if(v<n && cost[v] && !seen[v]) {seen[v]=1;stack.push_back(v);}}
+                    }
+                    if(size>most) {most=size;first=i;}
+                }
+                dijkstra(cost,nb,n,first,false,scratch.data());
+            }
+        }
         unsigned pick=first;std::uint32_t best=0;
         for(unsigned i=0;i<n;++i)if(cost[i] && scratch[i]!=kInf && scratch[i]>best) {best=scratch[i];pick=i;}
         for(unsigned l=0;l<want;++l) {

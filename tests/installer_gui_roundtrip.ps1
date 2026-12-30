@@ -126,7 +126,7 @@ foreach($taskFarValue in @(0,1)){
 }
 # 2026-12-07 (user 「인구증가배율도 1개키로 합쳐서 거기서 고르면」, 「무공 1·2단계 병력 은 그 설치키 스위치에서 선택하게」): the switch and
 # its choice in one key - [domestic] population 0..3 (off/x4/x3/x2), [personnel] merit 0..4 (off/3000/2500/2000/1500).
-foreach($taskCase in @(@{Id='domestic.population';Section='domestic';Key='population';Max=3;Default=1},@{Id='personnel.merit';Section='personnel';Key='merit';Max=4;Default=1},@{Id='combat.ai_tactic_rate';Section='combat';Key='ai_tactic_rate';Max=2;Default=0},@{Id='extensions.duel_relay';Section='extensions';Key='duel_relay';Max=12;Default=0})){
+foreach($taskCase in @(@{Id='domestic.population';Section='domestic';Key='population';Max=3;Default=1},@{Id='personnel.merit';Section='personnel';Key='merit';Max=4;Default=1},@{Id='combat.ai_tactic_rate';Section='combat';Key='ai_tactic_rate';Max=2;Default=0},@{Id='battle_rules.adjacency_ramp';Section='battle_rules';Key='adjacency_ramp';Max=4;Default=0},@{Id='extensions.duel_relay';Section='extensions';Key='duel_relay';Max=12;Default=0})){
     $taskChoice=@($taskItems|Where-Object {$_.Id -eq $taskCase.Id})[0]
     foreach($taskChoiceInput in @(0,1,2,3,4,9)){
         $taskChoiceExpected=[Math]::Max(0,[Math]::Min($taskCase.Max,$taskChoiceInput))
@@ -156,7 +156,7 @@ Check (-not $taskEffective.Invoke($taskForm.psobject.BaseObject,[object[]]@($tas
 $taskShow=$taskForm.GetType().GetMethod('ShowTab',$taskFlags)
 $taskForm.GetType().GetMethod('LoadValues',$taskFlags).Invoke($taskForm.psobject.BaseObject,$null)
 $taskIndex=0
-foreach($tab in @('게임렉제거(성능)','전투','편의성','게임성','조조전','기타(개발용)','출처','업데이트','작업 기록')){
+foreach($tab in @('게임렉제거(성능)','전투','편의성','게임성','조조전','기타(개발용)','자료실','출처','업데이트','작업 기록')){
     $taskShow.Invoke($taskForm.psobject.BaseObject,[object[]]@($tab.psobject.BaseObject));[Windows.Forms.Application]::DoEvents()
     $taskBitmap=New-Object Drawing.Bitmap $taskForm.Width,$taskForm.Height
     $taskForm.DrawToBitmap($taskBitmap,(New-Object Drawing.Rectangle 0,0,$taskForm.Width,$taskForm.Height))
@@ -232,6 +232,16 @@ foreach($label in @('모두 켜기','배포 기본값')){
         Check ($taskState[$f.Id] -eq $taskExpected) ('GUI bulk action preserves other feature: '+$f.Id)
     }
 }
+# audit1226-2 「편집기만 쓰기」: every group off, the editor on, the choices of the single features kept.
+$taskBefore=@{};foreach($f in $taskItems){$taskBefore[$f.Id]=$taskState[$f.Id]}
+$taskAction=@($taskActions | Where-Object {$_.Text -eq '편집기만 쓰기'})[0]
+$taskAction.GetType().GetMethod('OnClick',$taskFlags).Invoke($taskAction.psobject.BaseObject,[object[]]@([EventArgs]::Empty))
+foreach($f in $taskItems | Where-Object {$_.Id -notin $taskRetired}){
+    $taskExpected=if($f.Id -eq 'scenario_editor.enabled'){1}elseif($f.IsMaster){0}else{$taskBefore[$f.Id]}
+    Check ($taskState[$f.Id] -eq $taskExpected) ('editor only: '+$f.Id)
+    if($f.Tab -ne '맵에디터'){Check (-not $taskEffective.Invoke($taskForm.psobject.BaseObject,[object[]]@($f.psobject.BaseObject))) ('editor only leaves nothing else on: '+$f.Id)}
+}
+Check ($taskTabs['맵에디터'].Checked) 'editor only shows the tab of the editor'
 $taskForm.GetType().GetMethod('LoadValues',$taskFlags).Invoke($taskForm.psobject.BaseObject,$null)
 $taskShow.Invoke($taskForm.psobject.BaseObject,[object[]]@('편의성'))
 $taskPreview=@($taskRows | Where-Object {$_.Item.Id -eq 'officer_ui.damage_preview'})

@@ -1,5 +1,5 @@
 {
- "schema": 2,
+ "schema": 3,
  "id": "campaign-revision",
  "title": "campaign-revision",
  "host": "combat",
@@ -46,5 +46,6 @@
   "unity": [],
   "flags": []
  },
+ "address_build": "1a4a447d",
  "notes": ""
 }

@@ -10,9 +10,10 @@
 //    나머지 화면 9칸은 native_traits9_screens.inl(owner traits9_screens).
 //  - 5→9 값 패치 5곳(traits9_sites.h traits9_core).
 // 무장 저장 레코드 모양은 그대로다(+0x118 u16[9]는 원작에 있음). 자리 표: traits9_sites.h.
-// s57 (2026-12-15): 몸체는 SAN14F_modpack.dll에서 돈다(src/package_modpack.cpp, core.stage "traits9"). Convenience는 자리 표와
+// s57 (2026-12-15): 몸체는 SAN14_ScenarioEditor.dll에서 돈다(src/scenario_editor_rows.cpp, edui1228-16; 그 전에는 SAN14F_modpack.dll, core.stage "traits9"). Convenience는 자리 표와
 // traits9_guards_match만 컴파일하고 준비·게시는 src/modpack_stage.h로 패키지를 부른다. 주소 가드 검사는 전부 컴파일한다.
 #include "person_list_tables.h"
+#include "host_links.h"   // traits.extra (traits1227)
 #include "traits9_sites.h"
 #if defined(SPLIT_PACKAGE) || defined(SPLIT_FIXTURE_MODPACK)
 struct Trait9Patch {unsigned rva,size;unsigned char before[32];};
@@ -115,8 +116,8 @@ using T9TraitSort=intptr_t(*)(void *a,void *b,int slot,int zero,int ascending); 
 template<int K> static void *traits9_list_value(void *officer) {
     Obj root=pointer(image,GA(GA_2780F60));
     const int id=reinterpret_cast<T9TraitAt>(image+GA(GA_232030))(officer,K);
-    // 개성 객체 표(232B×356), 0x163 넘는 번호는 0번. asm처럼 부호 있는 비교(번호는 u16이라 음수는 없음).
-    Obj trait=pointer(root,0x7DD18+(id>0x163?0u:static_cast<unsigned>(id)*8u));
+    // 개성 객체 표(232B×356), 0x163 넘는 번호는 0번. asm처럼 부호 있는 비교(번호는 u16이라 음수는 없음). traits1227: 우리 번호는 패키지의 표
+    Obj trait=host_links::trait_record(root,static_cast<unsigned>(id));if(!trait)trait=pointer(root,0x7DD18);
     if(reinterpret_cast<T9TraitValid>(image+GA(GA_331780))(trait))return trait+0x10;   // 개성 이름
     return *reinterpret_cast<void **>(image+GA(GA_1A4AB88));       // 이름 없음 문자열
 }

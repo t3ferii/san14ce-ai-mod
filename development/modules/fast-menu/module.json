@@ -1,5 +1,5 @@
 {
- "schema": 2,
+ "schema": 3,
  "id": "fast-menu",
  "title": "fast-menu",
  "host": "convenience",
@@ -64,7 +64,8 @@
    "owner": "fast_menu",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13D9460"
   },
   {
    "key": "GA_143F550",
@@ -74,7 +75,8 @@
    "owner": "fast_menu",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x143F550"
   },
   {
    "key": "GA_145A2C8",
@@ -84,7 +86,8 @@
    "owner": "fast_menu",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x145A2C8"
   }
  ],
  "registry": {
@@ -105,5 +108,6 @@
   "unity": [],
   "flags": []
  },
+ "address_build": "1a4a447d",
  "notes": ""
 }

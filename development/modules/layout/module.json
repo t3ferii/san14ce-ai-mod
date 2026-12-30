@@ -1,5 +1,5 @@
 {
- "schema": 2,
+ "schema": 3,
  "id": "layout",
  "title": "layout",
  "host": "layout",
@@ -12,8 +12,10 @@
  ],
  "conflicts": [],
  "owns": [
+  "tests/layout_rollback_fixture.cpp",
   "src/layout_api.h",
   "src/fail_note.h",
+  "src/start_state.h",
   "src/layout_main.cpp",
   "src/native_layout_client.inl",
   "src/native_layout_core.inl",
@@ -29,6 +31,7 @@
  "sources": [
   "src/layout_api.h",
   "src/fail_note.h",
+  "src/start_state.h",
   "src/layout_registry.h",
   "src/native_layout_client.inl",
   "src/layout_main.cpp",
@@ -82,7 +85,8 @@
    "owner": "layout_input_pressed",
    "len": 8,
    "policy": "refuse_if_changed",
-   "src": "src/native_layout_input.inl"
+   "src": "src/native_layout_input.inl",
+   "rva": "0x3F62D0"
   },
   {
    "key": "GA_3F6704",
@@ -92,7 +96,8 @@
    "owner": "layout_input",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_layout_input.inl"
+   "src": "src/native_layout_input.inl",
+   "rva": "0x3F6704"
   },
   {
    "key": "GA_8678B0",
@@ -102,7 +107,8 @@
    "owner": "layout_events_destroy",
    "len": 6,
    "policy": "refuse_if_changed",
-   "src": "src/native_layout_ui.inl"
+   "src": "src/native_layout_ui.inl",
+   "rva": "0x8678B0"
   },
   {
    "key": "GA_8706E8",
@@ -112,7 +118,8 @@
    "owner": "layout_events",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_layout_ui.inl"
+   "src": "src/native_layout_ui.inl",
+   "rva": "0x8706E8"
   },
   {
    "key": "com:IDXGISwapChain#22",
@@ -151,5 +158,6 @@
   "unity": [],
   "flags": []
  },
+ "address_build": "1a4a447d",
  "notes": ""
 }

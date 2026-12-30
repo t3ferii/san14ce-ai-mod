@@ -3,6 +3,7 @@
 terrain_profile_init
 terrain_render_early
 terrain_foam
+terrain_rocks
 terrain_height_link
 terrain_diag_log
 progress_native
@@ -13,7 +14,10 @@ gpu_profile
 fast_save
 occupy_fast
 caravan_stay
+adjacency_ramp
 hire
+extra_traits
+extra_tactics
 stat_exp
 dispatch_days
 fast_menu
@@ -37,6 +41,7 @@ region_officers
 ccz_sprites
 ccz_title
 layout_wait
+save_limits
 ccz_combat
 building_destruction
 damage_preview
@@ -51,4 +56,5 @@ season_rules
 duel_multi
 ccz_bands
 multiplay
+group_board
 ai_trace

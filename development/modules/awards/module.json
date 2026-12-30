@@ -1,5 +1,5 @@
 {
- "schema": 2,
+ "schema": 3,
  "id": "awards",
  "title": "awards",
  "host": "convenience",
@@ -110,7 +110,8 @@
    "owner": "awards",
    "len": 8,
    "policy": "refuse_if_changed",
-   "src": "src/native_awards_links.inl"
+   "src": "src/native_awards_links.inl",
+   "rva": "0x134C1D0"
   },
   {
    "key": "GA_1447270",
@@ -120,7 +121,8 @@
    "owner": "award_board",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x1447270"
   },
   {
    "key": "GA_1447278",
@@ -130,7 +132,8 @@
    "owner": "award_board",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x1447278"
   },
   {
    "key": "GA_1EEEF0",
@@ -140,7 +143,8 @@
    "owner": "awards",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_awards_links.inl"
+   "src": "src/native_awards_links.inl",
+   "rva": "0x1EEEF0"
   },
   {
    "key": "GA_1F16B0",
@@ -150,7 +154,8 @@
    "owner": "awards",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_awards_links.inl"
+   "src": "src/native_awards_links.inl",
+   "rva": "0x1F16B0"
   },
   {
    "key": "GA_1F2B10",
@@ -160,7 +165,8 @@
    "owner": "awards",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_awards_links.inl"
+   "src": "src/native_awards_links.inl",
+   "rva": "0x1F2B10"
   },
   {
    "key": "GA_360930",
@@ -170,7 +176,8 @@
    "owner": "awards",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_awards_links.inl"
+   "src": "src/native_awards_links.inl",
+   "rva": "0x360930"
   },
   {
    "key": "GA_6CF900",
@@ -180,7 +187,8 @@
    "owner": "awards",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_awards_links.inl"
+   "src": "src/native_awards_links.inl",
+   "rva": "0x6CF900"
   },
   {
    "key": "GA_6D8C30",
@@ -190,7 +198,8 @@
    "owner": "awards",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_awards_links.inl"
+   "src": "src/native_awards_links.inl",
+   "rva": "0x6D8C30"
   },
   {
    "key": "GA_6D9DB0",
@@ -200,7 +209,8 @@
    "owner": "awards",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_awards_links.inl"
+   "src": "src/native_awards_links.inl",
+   "rva": "0x6D9DB0"
   },
   {
    "key": "GA_6E3730",
@@ -210,7 +220,8 @@
    "owner": "awards",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_awards_links.inl"
+   "src": "src/native_awards_links.inl",
+   "rva": "0x6E3730"
   },
   {
    "key": "GA_736FB0",
@@ -220,7 +231,8 @@
    "owner": "awards",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_awards_links.inl"
+   "src": "src/native_awards_links.inl",
+   "rva": "0x736FB0"
   },
   {
    "key": "GA_74D3D0",
@@ -230,7 +242,8 @@
    "owner": "awards",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_awards_links.inl"
+   "src": "src/native_awards_links.inl",
+   "rva": "0x74D3D0"
   },
   {
    "key": "GA_756280",
@@ -240,7 +253,8 @@
    "owner": "awards",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_awards_links.inl"
+   "src": "src/native_awards_links.inl",
+   "rva": "0x756280"
   },
   {
    "key": "GA_93650",
@@ -250,7 +264,8 @@
    "owner": "awards",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_awards_links.inl"
+   "src": "src/native_awards_links.inl",
+   "rva": "0x93650"
   }
  ],
  "registry": {
@@ -287,5 +302,6 @@
   "unity": [],
   "flags": []
  },
+ "address_build": "1a4a447d",
  "notes": ""
 }

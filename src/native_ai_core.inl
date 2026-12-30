@@ -404,6 +404,8 @@ struct Progress {
     int retake_day;
     // local355: the base the retake unit was sent for (retake_unit_heading); its tour moves region_target off that base.
     unsigned short retake_base;
+    // gamecheck1227-9: the last goal of the order as written (a chain ends beyond region_target), and whether the unit has had anything to turn since it left
+    unsigned short retake_goal; bool retake_worked;
     // local367 [combat] siege_detachments: the siege target castle a detachment (a retake unit) takes adjacent bases for; 0 = none.
     unsigned short detach_city;
     // gate_intercept (user 2026-11-13): a 안행 unit that stands behind an attacked gate of its force; mod steered only.

@@ -546,6 +546,25 @@ int main() {
         check(count_events("layout_published")==2 && last_event("layout_published")->a==1 && last_event("layout_published")->b==0 && *slot_at(0x1500)==R(rep_a),"publish installs registrations, repeated publish is harmless");
         check(count_events("layout_installed")==1,"a second publish does not reinstall");
     }
+    // ===== report1222-10: the start record names the owner whose place another mod has, why and where =====
+    fresh();
+    {
+        void *next=nullptr,*other=nullptr;static unsigned char foreign[16];
+        *slot_at(0x1500)=image+0x2500;*slot_at(0x1510)=foreign;
+        api.hook_vtable("good",0x1500,0x2500,R(rep_a),&next,0);api.hook_vtable("bad",0x1510,0x2510,R(rep_a),&other,0);
+        layout::publish();
+        layout::HookSum sums[4],all;const unsigned n=layout::hook_sums(sums,4,all);
+        check(n==2 && all.in==1 && all.refused==1 && !strcmp(sums[1].owner,"bad") && sums[1].refused==1 && sums[1].reason!=LAYOUT_WHY_NONE && sums[1].at==0x1510 && !sums[0].refused,"refused hook is counted with its reason and place");
+        check(layout::hook_sums(sums,1,all)==1 && all.refused==1,"a full table still counts all");
+    }
+    {   // gamecheck1227-6: a run with the scenario editor's ships asks for more call hooks than the 256 relays there were
+        fresh_published();static void *nexts[1000];unsigned laid=0;
+        for(unsigned i=0;i<1000;++i) {
+            set_call(0x10000+i*16,0x4000);const int h=api.hook_call("many",0x10000+i*16,0x4000,R(rep_a),&nexts[i],0);
+            laid+=state_of(h)==LAYOUT_STATE_INSTALLED && in_pool(call_target(0x10000+i*16)) && relay_target(call_target(0x10000+i*16))==R(rep_a) && nexts[i]==image+0x4000;
+        }
+        check(laid==1000 && count_events("layout_refused")==0,"a thousand call hooks: every one has its relay");
+    }
     printf("{\"status\":\"layout_fixture_passed\",\"checks\":%u,\"synthetic_image\":true,\"gameplay_verified\":false}\n",checks);
     return 0;
 }

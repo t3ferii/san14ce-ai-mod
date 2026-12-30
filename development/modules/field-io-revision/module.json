@@ -1,5 +1,5 @@
 {
- "schema": 2,
+ "schema": 3,
  "id": "field-io-revision",
  "title": "field-io-revision",
  "host": "convenience",
@@ -68,5 +68,6 @@
   "unity": [],
   "flags": []
  },
+ "address_build": "1a4a447d",
  "notes": ""
 }

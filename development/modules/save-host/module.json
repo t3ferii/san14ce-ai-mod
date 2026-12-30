@@ -1,5 +1,5 @@
 {
- "schema": 2,
+ "schema": 3,
  "id": "save-host",
  "title": "save-host",
  "host": "convenience",
@@ -50,7 +50,8 @@
    "owner": "merit_save",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13E9188"
   },
   {
    "key": "GA_13E9A30",
@@ -60,7 +61,8 @@
    "owner": "merit_save",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13E9A30"
   },
   {
    "key": "GA_13EA960",
@@ -70,7 +72,8 @@
    "owner": "start_guard",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13EA960"
   },
   {
    "key": "GA_3FA342",
@@ -80,7 +83,8 @@
    "owner": "save_host",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_save_host_links.inl"
+   "src": "src/native_save_host_links.inl",
+   "rva": "0x3FA342"
   },
   {
    "key": "GA_3FCAC4",
@@ -90,7 +94,19 @@
    "owner": "save_host",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_save_host_links.inl"
+   "src": "src/native_save_host_links.inl",
+   "rva": "0x3FCAC4"
+  },
+  {
+   "key": "dyn:sam14.save_write_slot",
+   "kind": "vt",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "save_host",
+   "len": 8,
+   "policy": "refuse_if_changed",
+   "src": "src/native_save_host_links.inl",
+   "dynamic": "save cell that SAN14_Layout.dll offers when the 갤 모드 sam14 already took the CALL at 3FA342"
   }
  ],
  "registry": {
@@ -99,5 +115,6 @@
   "unity": [],
   "flags": []
  },
+ "address_build": "1a4a447d",
  "notes": ""
 }

@@ -24,8 +24,14 @@ try:
     # Layout publishes once when the editor is ready even if the AI modules are off or absent.
     # (name, layout dll, convenience present, expected convenience calls, expected order, ini text, editor dll)
     editor_cases=[('editor_with_ai','LayoutMock.dll',True,1,['layout_init','editor_init','convenience','layout_publish'],'[groups]\r\ncombat=0\r\n'+EDITOR_ON,'EditorMock.dll'),
-           ('editor_alone_ai_off','LayoutMock.dll',False,0,['layout_init','editor_init','layout_publish'],AI_OFF+EDITOR_ON,'EditorMock.dll'),
-           ('editor_without_convenience','LayoutMock.dll',False,0,['layout_init','editor_init','layout_publish'],'[groups]\r\ncombat=0\r\n'+EDITOR_ON,'EditorMock.dll'),
+           ('editor_alone_ai_off','LayoutMock.dll',False,0,['layout_init','editor_init','editor_alone','layout_publish'],AI_OFF+EDITOR_ON,'EditorMock.dll'),
+           ('editor_without_convenience','LayoutMock.dll',False,0,['layout_init','editor_init','editor_alone','layout_publish'],'[groups]\r\ncombat=0\r\n'+EDITOR_ON,'EditorMock.dll'),
+           # edui1228-16: the editor stands in only when nobody started the convenience module; one that started and failed may have hooks, an old editor has no such export
+           ('convenience_without_start','LayoutMock.dll','LayoutMockConvenienceNoStart.dll',0,['layout_init','editor_init','editor_alone','layout_publish'],'[groups]\r\ncombat=0\r\n'+EDITOR_ON,'EditorMock.dll'),
+           ('convenience_start_fails','LayoutMock.dll','LayoutMockConvenienceFail.dll',1,['layout_init','editor_init','convenience','layout_publish'],'[groups]\r\ncombat=0\r\n'+EDITOR_ON,'EditorMock.dll'),
+           ('old_editor_without_convenience','LayoutMock.dll',False,0,['layout_init','editor_init','layout_publish'],'[groups]\r\ncombat=0\r\n'+EDITOR_ON,'EditorMockOld.dll'),
+           ('no_editor_convenience_without_start','LayoutMock.dll','LayoutMockConvenienceNoStart.dll',0,['layout_init'],'[groups]\r\ncombat=0\r\n','EditorMock.dll'),
+           ('failed_editor_without_convenience','LayoutMock.dll',False,0,['layout_init','editor_init'],'[groups]\r\ncombat=0\r\n'+EDITOR_ON,'EditorMockFail.dll'),
            ('editor_key_missing','LayoutMock.dll',True,1,['layout_init','convenience','layout_publish'],'[groups]\r\ncombat=0\r\n','EditorMock.dll'),
            ('editor_init_fails','LayoutMock.dll',False,0,['layout_init','editor_init'],AI_OFF+EDITOR_ON,'EditorMockFail.dll'),
            ('editor_without_layout',None,False,0,[],AI_OFF+EDITOR_ON,'EditorMock.dll'),
@@ -40,7 +46,7 @@ try:
     # (name, layout dll, convenience present, expected convenience calls, expected order, ini text, editor dll, host dll)
     host_cases=[('host_after_layout','LayoutMock.dll',True,1,['layout_init','host_init','convenience','layout_publish'],'[groups]\r\ncombat=0\r\n',None,'HostMock.dll'),
            ('host_before_editor','LayoutMock.dll',True,1,['layout_init','host_init','editor_init','convenience','layout_publish'],'[groups]\r\ncombat=0\r\n'+EDITOR_ON,'EditorMock.dll','HostMock.dll'),
-           ('host_fails_editor_continues','LayoutMock.dll',False,0,['layout_init','host_init','editor_init','layout_publish'],AI_OFF+EDITOR_ON,'EditorMock.dll','HostMockFail.dll'),
+           ('host_fails_editor_continues','LayoutMock.dll',False,0,['layout_init','host_init','editor_init','editor_alone','layout_publish'],AI_OFF+EDITOR_ON,'EditorMock.dll','HostMockFail.dll'),
            ('host_without_layout','LayoutMockFail.dll',True,1,['layout_init','convenience'],'[groups]\r\ncombat=0\r\n',None,'HostMock.dll'),
            ('host_ai_and_editor_off','LayoutMock.dll',False,0,[],AI_OFF,None,'HostMock.dll')]
     for name,layout,convenience,expected,order,text,editor,host in [c+('[groups]\r\ncombat=0\r\n',None,None) for c in cases]+[c+(None,) for c in editor_cases]+host_cases:
@@ -49,7 +55,7 @@ try:
         if layout:shutil.copy2(binary/layout,case/'SAN14_Layout.dll')
         if editor:shutil.copy2(binary/editor,case/'SAN14_ScenarioEditor.dll')
         if host:shutil.copy2(binary/host,case/'SAN14_Host.dll')
-        if convenience:shutil.copy2(binary/'LayoutMockConvenience.dll',case/'SAN14_Convenience.dll')
+        if convenience:shutil.copy2(binary/(convenience if isinstance(convenience,str) else 'LayoutMockConvenience.dll'),case/'SAN14_Convenience.dll')
         run=subprocess.run([str(binary/'loader_fixture.exe'),str(case/'dinput8.dll'),str(expected)],cwd=case,capture_output=True,timeout=20)
         assert run.returncode==0,(name,run.stdout.decode('utf-8',errors='replace'),run.stderr.decode('utf-8',errors='replace'))
         checks+=json.loads(run.stdout)['checks']

@@ -12,6 +12,13 @@ duel_motion.json = the index entry before and after (distribution/SplitManage.ps
 0002/KIDSSystemResource.rdb.bin30 + that one index entry; removal puts the original entry bytes back and deletes the bank file).
 The game folder is only read.
 
+2026-12-26 (ships1226): the same bind also carries the four new ships of the scenario editor (tools/ships/shipbind.py: new objects and
+files, no original one changes). They share KIDSSystemResource file 2082ad97 with the duel sets, so there is one bind: its records in
+CharacterEditor.rdb (models) and MaterialEditor.rdb (textures) are optional groups - an index another mod changed skips only the ships.
+2026-12-27 (troops1227): and the 32 land units (tools/troops/troopbind.py). Their models and textures are groups of their own, in bank 31 of
+the same two indexes ("part": "troops"), so a package without those two files still binds everything else.
+Needs numpy and pillow: uv run --no-project --with numpy --with pillow python -X utf8 tools/motion/duelbind.py
+
   python -X utf8 tools/motion/duelbind.py [--out build/duel_motion] [--check]
 """
 from __future__ import annotations
@@ -26,7 +33,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'ships'))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'troops'))
 import rdbpatch  # noqa: E402
+import shipbind  # noqa: E402
+import troopbind  # noqa: E402
 
 SET_KTID, NODE_KTID = 0x2082AD97, 0x285CB0C3
 NODE_FILES = (0xF589E402, 0x285CB0C3, 0xD14D76EF)   # the same 867 nodes in three files; the motion entries are in the last two
@@ -225,15 +236,16 @@ def original_index(path: Path, known):
     idx.by_ktid = {}
     for i, e in enumerate(idx.entries):
         idx.by_ktid.setdefault(struct.unpack_from('<I', e, 0x24)[0], []).append(i)
-    assert BANK not in idx.used_banks(), '%s: bank %d is in use (bound by an unknown build, or another mod)' % (idx.name, BANK)
+    assert not {BANK, troopbind.BANK} & set(idx.used_banks()), '%s: bank %d or %d is in use (bound by an unknown build, or another mod)' % (idx.name, BANK, troopbind.BANK)
     return idx
 
 
-def make(game: Path, known=()):
+def make(game: Path, known=(), cache='build/troop_cache'):
     import g2a
     import ops
     kidx = original_index(game / '0002' / 'KIDSSystemResource.rdb', known)
     ridx = original_index(game / '0002' / 'RRPreview.rdb', known)
+    cidx, midx = (original_index(game / '0002' / (n + '.rdb'), known) for n in ('CharacterEditor', 'MaterialEditor'))
     files = {kt: rdbpatch.decompress(kidx.raw(kt)) for kt in NODE_FILES}
     sets_raw = kidx.raw(SET_KTID)
     sd = rdbpatch.decompress(sets_raw)
@@ -362,6 +374,33 @@ def make(game: Path, known=()):
         for pid in (44, 45):
             lst.append(node(donor[48], pid, 'focus%d' % pid, {P_FX: fx_copies(aura_fx, 'focus', lambda f, i, c: FOCUS_FX[i % 2])}))
         add[set_oid] = lst
+    ship = shipbind.make({SET_KTID: sd, NODE_KTID: main}, rdbpatch.decompress(kidx.raw(shipbind.DS_FILE)), cidx, midx, ridx, objects, tag_id, used,
+                         NODE_KTID, (P_NODES, P_ENTRY, P_CLIP))
+    troop = troopbind.make({SET_KTID: sd, NODE_KTID: main}, rdbpatch.decompress(kidx.raw(shipbind.DS_FILE)), cidx, midx, objects, tag_id, used,
+                           NODE_KTID, (P_NODES, P_ENTRY, P_CLIP), cache)
+
+    def new_file(idx, src: int, ktid: int, body: bytes, blob: bytearray, records: list, to=BANK):
+        """A new index entry ktid (a copy of the entry src) whose data goes to our bank."""
+        rec = rdbpatch.idrk_entry(idx.raw(src), body)
+        e = bytearray(idx.entries[idx.entry_index(src)])
+        struct.pack_into('<I', e, 0x24, ktid)
+        patched = rdbpatch.repoint(bytes(e), len(blob), len(rec), to, len(body))
+        records.append(dict(ktid=ktid, offset=len(blob), size=len(rec), data_size=len(body), source='%08x' % src,
+                            original_entry=None, patched_entry=base64.b64encode(patched).decode()))
+        blob.extend(rec)
+
+    for src, ktid, body in ship['clips'] + troop['clips']:
+        new_file(ridx, src, ktid, body, bank, rr_records)
+    cbank, mbank, c_records, m_records = bytearray(), bytearray(), [], []
+    for src, ktid, body in ship['models']:
+        new_file(cidx, src, ktid, body, cbank, c_records)
+    for src, ktid, body in ship['textures']:
+        new_file(midx, src, ktid, body, mbank, m_records)
+    tcbank, tmbank, tc_records, tm_records = bytearray(), bytearray(), [], []
+    for src, ktid, body in troop['models']:
+        new_file(cidx, src, ktid, body, tcbank, tc_records, troopbind.BANK)
+    for src, ktid, body in troop['textures']:
+        new_file(midx, src, ktid, body, tmbank, tm_records, troopbind.BANK)
     # the set lists
     out = bytearray(sd[:struct.unpack_from('<I', sd, 8)[0]])
     for o in objects(sd):
@@ -380,13 +419,18 @@ def make(game: Path, known=()):
         b = build_object(oid, typ, pr)
         out += b + bytes((-len(b)) % 4)
     struct.pack_into('<I', out, 0x18, len(out))
-    bodies = {SET_KTID: bytes(out)}
+    bodies = {SET_KTID: add_objects(bytes(out), {**ship['sets'], **troop['sets']})}
     for kt in NODE_FILES:
         new = dict(new_nodes)
+        new.update(ship['nodes'])
+        new.update(troop['nodes'])
         if kt in fx_files:
             new.update(new_entries)
+            new.update(ship['entries'])
+            new.update(troop['entries'])
             new.update({oid: b for oid, b in new_fx.values()})
         bodies[kt] = add_objects(files[kt], new)
+    bodies[shipbind.DS_FILE] = add_objects(rdbpatch.decompress(kidx.raw(shipbind.DS_FILE)), {**ship['ds'], **troop['ds']})
     kbank = bytearray()
     k_records = []
     for kt, body in bodies.items():
@@ -410,11 +454,21 @@ def make(game: Path, known=()):
         assert all(now[k] == v for k, v in old.items()) and len(now) > len(old), 'an original object changed'
     info = dict(format=2, bank=BANK, want=list(WANT), new=list(NEW), sets=len(after), nodes_added=len(new_nodes),
                 entries_added=len(new_entries), effects_added=len(new_fx), clips=clips, set_record=k_records[0]['size'],
+                ships=ship['notes'], troops=troop['notes'],
                 indexes=[dict(index='KIDSSystemResource', file='duel_motion.bin', bank=BANK,
                               bank_sha256=hashlib.sha256(kbank).hexdigest(), records=k_records),
                          dict(index='RRPreview', file='duel_motion_rr.bin', bank=BANK,
-                              bank_sha256=hashlib.sha256(bank).hexdigest(), records=rr_records)])
-    return {'duel_motion.bin': bytes(kbank), 'duel_motion_rr.bin': bytes(bank)}, info
+                              bank_sha256=hashlib.sha256(bank).hexdigest(), records=rr_records),
+                         dict(index='CharacterEditor', file='ship_models.bin', bank=BANK, optional=True, part='ships',
+                              bank_sha256=hashlib.sha256(cbank).hexdigest(), records=c_records),
+                         dict(index='MaterialEditor', file='ship_textures.bin', bank=BANK, optional=True, part='ships',
+                              bank_sha256=hashlib.sha256(mbank).hexdigest(), records=m_records),
+                         dict(index='CharacterEditor', file='troop_models.bin', bank=troopbind.BANK, optional=True, part='troops',
+                              bank_sha256=hashlib.sha256(tcbank).hexdigest(), records=tc_records),
+                         dict(index='MaterialEditor', file='troop_textures.bin', bank=troopbind.BANK, optional=True, part='troops',
+                              bank_sha256=hashlib.sha256(tmbank).hexdigest(), records=tm_records)])
+    return {'duel_motion.bin': bytes(kbank), 'duel_motion_rr.bin': bytes(bank), 'ship_models.bin': bytes(cbank), 'ship_textures.bin': bytes(mbank),
+            'troop_models.bin': bytes(tcbank), 'troop_textures.bin': bytes(tmbank)}, info
 
 
 def header_same(info) -> bool:
@@ -425,6 +479,22 @@ def header_same(info) -> bool:
     num = re.search(r'kBindKtid=0x([0-9A-Fa-f]+)u,kBindBank=(\d+),kBindRecord=(\d+);', h)
     return bool(ids and num and tuple(int(x) for x in ids[1].split(',')) == WANT + NEW and int(num[1], 16) == SET_KTID
                 and int(num[2]) == BANK and int(num[3]) == info['set_record'])
+
+
+def troops_differ(info) -> str:
+    """src/scenario_troop_rules.h and src/scenario_ship_rules.h name the same record size, bank, sets and models; '' = the same, else what they should say."""
+    import re
+    src = Path(__file__).resolve().parents[2] / 'src'
+    ship = re.search(r'ShipSetsRecord=(\d+)', (src / 'scenario_ship_rules.h').read_text(encoding='utf-8'))
+    f = src / 'scenario_troop_rules.h'
+    t = f.read_text(encoding='utf-8') if f.is_file() else ''
+    num = r'(0x[0-9A-F]+|\d+)u'                      # some are written in decimal (check_addresses reads small hex numbers as addresses)
+    rows = [(int(a, 0), int(b, 0)) for a, b in re.findall(r'\{L"[^"]*",L"[^"]*",[01],' + num + ',' + num, re.sub(r'\s*/\*.*?\*/', '', t))]
+    want = [(int(x['set'], 16), int(x['g1m'], 16)) for x in info['troops']]
+    bank = re.search(r'TroopBank=(\d+)', t)
+    if ship and int(ship[1]) == info['set_record'] and rows == want and bank and int(bank[1]) == troopbind.BANK:
+        return ''
+    return 'ShipSetsRecord=%d TroopBank=%d rows: %s' % (info['set_record'], troopbind.BANK, ' '.join('%s 0x%08Xu,0x%08Xu' % (x['unit'], a, b) for x, (a, b) in zip(info['troops'], want)))
 
 
 def lengths_differ(game: Path, known) -> list:
@@ -462,6 +532,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--out', default='build/duel_motion')
     ap.add_argument('--check', action='store_true', help='compare with the files already in --out, write nothing')
+    ap.add_argument('--force', action='store_true', help='write the files even when the source header still names the older record')
     ap.add_argument('--previous', default='', help='an older bind json whose entries and bank hashes the installer may replace')
     a = ap.parse_args()
     out = Path(a.out)
@@ -475,7 +546,7 @@ def main():
         j = json.loads(f.read_text(encoding='utf-8'))
         groups = j['indexes'] if j.get('format') == 2 else [dict(index=j['index'], bank_sha256=j['bank_sha256'], records=j['records'])]
         for g in groups:
-            mine = next(x for x in info['indexes'] if x['index'] == g['index'])
+            mine = next(x for x in info['indexes'] if (x['index'], x['bank']) == (g['index'], g.get('bank', BANK)))
             acc = set(mine.setdefault('accept_bank_sha256', [])) | set(g.get('accept_bank_sha256', [])) | {g['bank_sha256']}
             mine['accept_bank_sha256'] = sorted(acc - {mine['bank_sha256']})
             for r in g['records']:
@@ -487,8 +558,13 @@ def main():
     text = json.dumps(info, ensure_ascii=False, indent=1) + '\n'
     if not header_same(info):
         print(json.dumps(dict(status='duel_motion_header_differs', file='src/duel_manual_script.h',
-                              ids=list(WANT + NEW), ktid='%08X' % SET_KTID, bank=BANK, record=info['set_record'])))
-        sys.exit(1)
+                              ids=list(WANT + NEW), ktid='%08X' % SET_KTID, bank=BANK, record=info['set_record'], ships=info['ships'])))
+        if not a.force:
+            sys.exit(1)
+    if troops_differ(info):
+        print(json.dumps(dict(status='troop_header_differs', want=troops_differ(info))))
+        if not a.force:
+            sys.exit(1)
     bad = lengths_differ(game, (out / 'duel_motion.json', staged))
     if bad:
         print(json.dumps(dict(status='duel_motion_lengths_differ', file='src/duel_manual_script.h pose_len', ids=bad)))

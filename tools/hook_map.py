@@ -172,6 +172,12 @@ def run_rules(mp, foreign, policy_unused, reader, addr_kinds, nexe):
                     groups[(s['kind'] if s['kind'] != 'vt' else 'vt', k)].append(s)
         for (kind, k), ss in groups.items():
             bad = [(x, y) for i, x in enumerate(ss) for y in ss[i + 1:] if x['owner'] != y['owner'] and not cross_dll_shared(x, y)]
+            # a raw writer judged "the function found in the slot is called on" (raw_writes chain) stands over any other owner of the slot
+            over = [pr for pr in bad if any(z['method'] == 'raw_write' and 'CHAIN_OK' in z['flags'] for z in pr)]
+            bad = [pr for pr in bad if pr not in over]
+            if over:
+                F.add('R1', 'info', '%s %s is chained by a raw writer: %s' % (kind, k if kind != 'vt' else '%X' % k, sorted({z['owner'] for pr in over for z in pr})),
+                      [z['key'] for pr in over for z in pr], {z['owner'] for pr in over for z in pr}, [z['id'] for pr in over for z in pr], b)
             if bad:
                 ow = {z['owner'] for pr in bad for z in pr}
                 F.add('R1', 'error', '%s %s owned by %s' % (kind, k if kind != 'vt' else '%X' % k, sorted(ow)), [z['key'] for pr in bad for z in pr],
@@ -420,13 +426,13 @@ def run_rules(mp, foreign, policy_unused, reader, addr_kinds, nexe):
     for owner, rows in reg_owner_rows.items():
         files = set()
         for s in rows:
-            fl = {r['file'] for r in regs_by_ga.get(s['key'], [])}
+            fl = {r['file'] for r in regs_by_ga.get(s['key'], []) if r.get('owner_lit') in (None, owner)}       # vt_for: another owner's slot
             if not fl:
                 fl = {f for f in loop_owner_files.get(owner, [])} | {r['file'] for r in mp.registrations if r.get('owner_lit') == owner}
             files |= fl
             if not fl:
                 F.add('R9', 'error', 'registry row %s (%s) has no registering code' % (s['key'], owner), [s['key']], [owner], [s['id']])
-            elif len({r['file'] for r in regs_by_ga.get(s['key'], [])}) > 1:
+            elif len(fl) > 1:
                 F.add('R9', 'error', 'registry row %s (%s) is registered from %d files: %s' % (s['key'], owner, len(fl), sorted(fl)), [s['key']], [owner], [s['id']])
         if not files:
             F.add('R9', 'error', 'Layout owner %s has no registering file' % owner, [], [owner])
@@ -445,7 +451,7 @@ def run_rules(mp, foreign, policy_unused, reader, addr_kinds, nexe):
     # ---- R11
     nreg = len(layout_sites) + sum(1 for s in act if s['via'] == 'layout_self') + sum(1 for s in act if s['via'] == 'direct' and s['dll'] == 'layout' and s['kind'] != 'wndproc')
     for what, n, cap in (('Layout hook table (kMaxHooks)', nreg, mp.meta.get('max_hooks')),
-                         ('client handles (kMaxHandles)', len(layout_sites), mp.meta.get('max_handles'))):
+                         ('client handles (kMaxHandles)', sum(1 for s in layout_sites if s['method'] != 'layout_api'), mp.meta.get('max_handles'))):
         if cap:
             if n > cap:
                 F.add('R11', 'error', '%s: %d registrations exceed capacity %d' % (what, n, cap), [], [])
@@ -505,12 +511,15 @@ def run_rules(mp, foreign, policy_unused, reader, addr_kinds, nexe):
                         tgt = (r + 5 + int.from_bytes(raw[1:5], 'little', signed=True)) & 0xFFFFFFFF
                         if tgt != o:
                             F.add('R13', 'error', 'site %X (%s): target %X, expected original %X (%s)' % (r, s['owner'], tgt, o, s['original']['ga']), [s['key']], [s['owner']], [s['id']], b)
-                elif s['kind'] == 'call' and s.get('method') == 'call_prepare':
-                    raw = reader.raw(b, r, 1)
+                elif s['kind'] == 'call' and s.get('method') != 'prepare_link':        # prepare_link may write its CALL over other instructions
+                    raw = reader.raw(b, r, 5)
                     notes['r13_verified'] += 1 if raw is not None else 0
+                    o = s['original']['rva'].get(b) if s.get('original') else None
                     if raw is not None and raw[0] != 0xE8:
                         F.add('R13', 'error', 'site %X (%s): not a CALL (%02X)' % (r, s['owner'], raw[0]), [s['key']], [s['owner']], [s['id']], b)
-                elif s['kind'] in ('block', 'span') and s.get('expect'):
+                    elif raw is not None and o is not None and (r + 5 + int.from_bytes(raw[1:5], 'little', signed=True)) & 0xFFFFFFFF != o:
+                        F.add('R13', 'error', 'site %X (%s): CALL does not lead to %X (%s)' % (r, s['owner'], o, s['original']['ga']), [s['key']], [s['owner']], [s['id']], b)
+                elif s['kind'] in ('block', 'span', 'bytes') and s.get('expect'):
                     raw = reader.raw(b, r, len(s['expect']))
                     notes['r13_verified'] += 1 if raw is not None else 0
                     if raw is not None and list(raw) != s['expect']:
@@ -577,21 +586,45 @@ def analyse(root, nexe=True, reader=None, tree=None):
             reader = ExeReader()
         except Exception:
             reader = None
+    exe_read = reader is not None
     F, notes = run_rules(mp, foreign, None, reader, addr_kinds, nexe)
     for st in mp.sites:                                    # feature = features.json module that lists the owner in hook_owners (empty until package B)
         st['feature'] = mp.hook_owner_map.get(st['owner'], ('',))[0]
     # hook_sites / foreign / policy staleness
     hs = mp.hook_sites
     extra = []
-    for key in ('bindings', 'ignore_calls', 'com_sites', 'len_overrides'):
+    if not nexe and not exe_read:
+        extra.append({'rule': 'R13', 'severity': 'warn', 'msg': 'the unpacked EXE is not here (build/ui_native_analysis): no address was compared with the game', 'keys': [],
+                      'owners': [], 'sites': [], 'build': None, 'policy': None})
+    err = lambda msg: extra.append({'rule': 'sites', 'severity': 'error', 'msg': msg, 'keys': [], 'owners': [], 'sites': [], 'build': None, 'policy': None})
+    reg_owners = {r['owner'] for r in mp.reg['rows'] + mp.reg['patch_rows'] + mp.reg['traits9']}
+    followed = set(X.PATCH_CALLS) | {w['name'] for w in hs.get('wrappers', [])}
+    for e in hs.get('ignore_calls', []):
+        # an ignored call must say where its sites come from: a call this tool follows, the registry rows of an owner, or a table
+        ok = e.get('body_of') and set(e['body_of']) <= followed or e.get('loop_owner') in reg_owners or e.get('table') == 'split_pointers' or \
+            e.get('same_as_binding') in {b.get('arg') for b in hs.get('bindings', []) if b.get('file') == e.get('file')}
+        if not ok:
+            err('hook_sites.json ignore_calls %s %s(%s) needs body_of (followed calls), loop_owner (registry owner), same_as_binding or table' % (e.get('file'), e.get('call'), e.get('arg')))
+        if e.get('_hit') and e['_hit'] != e.get('count', 1):
+            err('hook_sites.json ignore_calls %s %s(%s) matches %d calls, judged for %d' % (e.get('file'), e.get('call'), e.get('arg'), e['_hit'], e.get('count', 1)))
+    for key in ('dynamic_sites', 'raw_writes'):
+        for e in hs.get(key, []):
+            if not e.get('reason'):
+                err('hook_sites.json %s entry of %s without a reason' % (key, e.get('file')))
+    for b in hs.get('bindings', []):
+        if (b.get('rows') is not None or b.get('addresses')) and not b.get('why'):
+            err('hook_sites.json binding %s %s takes only some rows / fixed addresses without a why' % (b.get('file'), b.get('table')))
+    for text in mp.problems:
+        err(text)
+    for key in ('bindings', 'ignore_calls', 'com_sites', 'len_overrides', 'dynamic_sites', 'raw_writes'):
         for e in hs.get(key, []):
             if not e.get('_hit'):
-                extra.append({'rule': 'sites', 'severity': 'warn', 'msg': 'hook_sites.json %s entry matched nothing (stale): %s' % (key, json.dumps({k: v for k, v in e.items() if not k.startswith('_')}, ensure_ascii=False)[:160]),
+                extra.append({'rule': 'sites', 'severity': 'error', 'msg': 'hook_sites.json %s entry matched nothing (stale): %s' % (key, json.dumps({k: v for k, v in e.items() if not k.startswith('_')}, ensure_ascii=False)[:160]),
                               'keys': [], 'owners': [], 'sites': [], 'build': None, 'policy': None})
             if key == 'ignore_calls' and not e.get('reason'):
                 extra.append({'rule': 'sites', 'severity': 'error', 'msg': 'hook_sites.json ignore_calls entry without a reason', 'keys': [], 'owners': [], 'sites': [], 'build': None, 'policy': None})
     for u in mp.unresolved:
-        extra.append({'rule': 'sites', 'severity': 'warn', 'msg': 'address argument not resolvable (add a hook_sites.json binding): %s:%d %s(%s)' % (u['file'], u['line'], u['call'], u['arg']),
+        extra.append({'rule': 'sites', 'severity': 'error', 'msg': 'address argument not resolvable (add a hook_sites.json binding): %s:%d %s(%s)' % (u['file'], u['line'], u['call'], u['arg']),
                       'keys': [], 'owners': [], 'sites': [], 'build': None, 'policy': None})
     for p in policy:
         for fld in ('reason', 'decided', 'evidence'):
@@ -647,7 +680,7 @@ def summarize(res, args):
         'policy_entries': len(res['policy']), 'stale_policy_entries': len(res['stale']),
         'foreign_sites': len(res['foreign']['sites']), 'foreign_relations': len(res['foreign']['relations']),
         'foreign_unresolved': sum(1 for s in res['foreign']['sites'] if s.get('unresolved')),
-        'exe_checked': not args.no_exe, 'r12_compared': res['notes'].get('r12_compared'), 'r13_verified': res['notes'].get('r13_verified'),
+        'exe_checked': bool(res['notes'].get('r13_verified')), 'r12_compared': res['notes'].get('r12_compared'), 'r13_verified': res['notes'].get('r13_verified'),
         'elapsed_ms': res['elapsed_ms'],
         'rules': {r: dict(c) for r, c in sorted(byrule.items())},
     }

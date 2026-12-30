@@ -34,7 +34,7 @@ const HubFlag trait_hover_yield{"trait_hover.yield"},modpack_yield_collab{"colla
 #include "native_tactic_priority.inl"
 #include "native_ambush.inl"
 namespace {
-bool drag_row() {drag_learn::install();return true;}   // the convenience row ignored its result the same way
+bool drag_row() {return drag_learn::install();}   // audit1226-13 (S6): a refusal switches the feature off
 uint32_t hover_prepare(uint32_t parts) {return parts && !trait_hover_guards_ok()?parts:0;}
 uint32_t hover_publish(uint32_t parts) {return parts;}   // nothing to publish: the hooks go in with the row
 const San14CoreSavePluginV1 saves[]={package_save::entry<&tactic_memory_sidecar_plugin>(20),package_save::entry<&ambush::sidecar_plugin>(60)};

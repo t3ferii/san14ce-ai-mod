@@ -32,6 +32,7 @@ struct SidecarPlugin {
     bool (*write)(const Job &,Written &);   // save phase 3
     void (*begin_load)();              // load phase 1 boundary: caches and per-world state
     bool (*restore)(const Job *);      // load phase 3 (null = no matching save); true = a sidecar was restored
+    bool keep=false;                   // switched off while saving: the file this game had last goes on to the new save as it was (audit1226-13, S3)
 };
 template<unsigned N=8> struct Plugins {
     const SidecarPlugin *rows[N]={};unsigned order[N]={};unsigned count=0;
@@ -214,7 +215,39 @@ template<unsigned N> inline unsigned snapshot_all(const Plugins<N> &plugins) {
     }
     snapshot_failed=failed;return failed;
 }
+// audit1226-13 (user-approved proposal, S3): a save written while a switch is off used to be without that feature's file, so the record was gone for
+// good once the switch came back. A plugin with keep hands its last file on: read again from the disk (files of other archive versions are never
+// touched), the archive hash behind the head (bytes 8..39, where the plugin's format has one) replaced by the new one. Nothing is kept over a load:
+// a load names its own save, a new scenario none (CLoadState runs for both, so begin_load_all is always between two games).
+struct Last {bool has=false;Job job;};
+inline Last last_file[32];             // by place in the list: the save whose file this game had last
+constexpr size_t kKeepMost=1024*1024;
+inline bool read_whole(const wchar_t *file,std::vector<uint8_t> &out) {
+    out.clear();
+    HANDLE h=CreateFileW(file,GENERIC_READ,FILE_SHARE_READ,nullptr,OPEN_EXISTING,FILE_ATTRIBUTE_NORMAL,nullptr);
+    if(h==INVALID_HANDLE_VALUE)return false;
+    LARGE_INTEGER n={};DWORD got=0;bool ok=GetFileSizeEx(h,&n) && n.QuadPart>0 && n.QuadPart<=static_cast<LONGLONG>(kKeepMost);
+    if(ok) {out.resize(static_cast<size_t>(n.QuadPart));ok=ReadFile(h,out.data(),static_cast<DWORD>(out.size()),&got,nullptr) && got==out.size();}
+    CloseHandle(h);if(!ok)out.clear();return ok;
+}
+inline void had_file(unsigned i,HMODULE module,const SidecarPlugin &p,const Job &job) {
+    if(!p.keep || i>=32)return;
+    wchar_t file[MAX_PATH];
+    if(!path(module,job,p.ext,file,MAX_PATH,false) || !exists(file))return;
+    last_file[i].job=Job{job.name,job.binding};last_file[i].has=true;
+}
+inline bool hand_on(unsigned i,HMODULE module,const SidecarPlugin &p,const Job &job,Written &out) {
+    if(!p.keep || i>=32 || !last_file[i].has)return false;
+    const Job &from=last_file[i].job;
+    wchar_t file[MAX_PATH];std::vector<uint8_t> bytes;
+    if(!path(module,from,p.ext,file,MAX_PATH,false) || !read_whole(file,bytes))return false;
+    if(bytes.size()>=40 && !memcmp(bytes.data()+8,from.binding.data(),32))memcpy(bytes.data()+8,job.binding.data(),32);
+    if(!path(module,job,p.ext,file,MAX_PATH,true) || !sha256(bytes.data(),bytes.size(),out.hash) || !write_atomic(file,bytes.data(),bytes.size()))return false;
+    out.len=static_cast<uint32_t>(bytes.size());out.state=kWritten;return true;
+}
 template<unsigned N> inline void begin_load_all(const Plugins<N> &plugins) {
+    static_assert(N<=32,"last_file");
+    for(Last &l:last_file)l=Last{};
     for(unsigned i=0;i<plugins.count;++i)if(plugins.rows[i]->begin_load)plugins.rows[i]->begin_load();
 }
 inline void ext_label(const SidecarPlugin &p,char (&label)[12]) {
@@ -232,12 +265,12 @@ template<unsigned N> inline void save_all(const Plugins<N> &plugins,HMODULE modu
     for(unsigned i=0;i<plugins.count;++i) {
         const SidecarPlugin &p=*plugins.rows[i];
         Written w;
-        if(p.active && !p.active())w.state=kOff;
+        if(p.active && !p.active()) {w.state=kOff;Written kept;if(hand_on(i,module,p,job,kept)) {w=kept;had_file(i,module,p,job);if(log)log("sidecar_kept",i,w.len,0);}}
         else if(snapshot_failed&(1u<<i)) {w.state=kFailed;if(p.log_fail && log)log(p.log_fail,0,0,0);if(log)log("sidecar_snapshot_failed",i,0,0);}
         else {
             bool ok=false;
             try {ok=p.write(job,w);} catch(...) {ok=false;}
-            if(!ok)w.state=kFailed;
+            if(!ok)w.state=kFailed;else had_file(i,module,p,job);
             const char *event=ok?p.log_ok:p.log_fail;
             if(event && log)log(event,0,0,0);
         }
@@ -286,6 +319,7 @@ template<unsigned N> inline void restore_all(const Plugins<N> &plugins,HMODULE m
         const SidecarPlugin &p=*plugins.rows[i];
         bool ok=false;
         try {ok=p.restore(job);} catch(...) {ok=false;try {p.restore(nullptr);} catch(...) {}}
+        if(job)had_file(i,module,p,*job);
 #ifndef NO_RUNTIME_LOG
         if(job && log) {
             wchar_t file[MAX_PATH];

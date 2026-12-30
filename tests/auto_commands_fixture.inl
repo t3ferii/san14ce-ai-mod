@@ -64,6 +64,15 @@ static void auto_commands_policy_tests() {
     check(reward_eligible(85,2,true,rule) && !reward_eligible(86,2,true,rule),"delegate: 태수 기준 이하만");
     RewardRule all;all.common=100;all.governor=100;
     check(!reward_eligible(100,1,false,all) && !reward_eligible(100,1,true,all) && reward_eligible(99,1,false,all),"delegate: 충성 100은 포상 안 함");
+    // user 2026-12-25: 태수 기본 기준 99, 금은 태수 먼저.
+    const RewardRule fresh;
+    check(fresh.common==97 && fresh.governor==99,"delegate: 기본 기준 공통 97, 태수 99");
+    check(reward_eligible(98,5,true,fresh) && reward_eligible(99,5,true,fresh) && !reward_eligible(98,1,false,fresh),"delegate: 기본값이면 98·99는 태수만 포상");
+    const std::vector<RewardCandidate> mixed{{1,40},{2,99,true},{3,60},{4,98,true}};
+    check(reward_pick(mixed,200,1)==std::vector<unsigned short>{4,2},"reward: 금이 모자라면 충성이 높아도 태수가 먼저");
+    check(reward_pick(mixed,100,1)==std::vector<unsigned short>{4},"reward: 태수끼리는 충성이 낮은 쪽이 먼저");
+    check(reward_pick(mixed,399,1)==std::vector<unsigned short>{4,2,1},"reward: 남은 금은 충성이 낮은 장수부터");
+    check(reward_pick(mixed,1000,1).size()==4 && reward_pick(mixed,99,1).empty() && reward_pick(mixed,1000,0).empty(),"reward: 금이 넉넉하면 모두, 금이나 명령서가 없으면 없음");
     check(clamp_rule_value(kInputCommon)==kCommon && clamp_rule_value(kCommon)==kCommon && clamp_rule_value(120)==100 && clamp_rule_value(40)==40,
           "delegate: 숫자 입력기 「공통」(101)은 입력 없음");
     const std::vector<unsigned short> officers{5,9};const std::vector<unsigned char> bases{17};
@@ -91,4 +100,13 @@ static void auto_commands_policy_tests() {
     std::vector<unsigned char> bad=bytes;bad[9]^=1;
     check(!side_decode(bad.data(),bad.size(),binding,old),"delegate: other save binding rejected");
     check(!side_decode(bytes.data(),bytes.size()-1,binding,old),"delegate: short v3 rejected");
+    // audit1226: 99 for governors reaches a save whose limits nobody touched, once; a 97 chosen since then stays
+    SideState plain;plain.rule.governor=97;std::vector<unsigned char> was=side_encode(plain,binding);
+    check(was[4]==3 && was[51]==1 && side_decode(was.data(),was.size(),binding,old) && old.rule.governor==97,"delegate: a 97 saved by this version stays");
+    was[51]=0;check(side_decode(was.data(),was.size(),binding,old) && old.rule.governor==99 && old.rule.common==97 && old.rule.stars[0]==kCommon,"delegate: an older save with every old default: governors 99");
+    was[45]=90;check(side_decode(was.data(),was.size(),binding,old) && old.rule.governor==97 && old.rule.stars[2]==90,"delegate: an older save with a limit of its own stays as it is");
+    was[45]=kCommon;was[42]=95;check(side_decode(was.data(),was.size(),binding,old) && old.rule.governor==97 && old.rule.common==95,"delegate: another common limit: stays");
+    was[42]=97;was[48]=88;check(side_decode(was.data(),was.size(),binding,old) && old.rule.governor==88,"delegate: a governor limit of its own stays");
+    v1[42]=97;check(side_decode(v1.data(),v1.size(),binding,old) && old.rule.governor==99 && old.rule.common==97,"delegate: v1 with the default");
+    v2[42]=97;check(side_decode(v2.data(),v2.size(),binding,old) && old.rule.governor==99,"delegate: v2 with the default");
 }

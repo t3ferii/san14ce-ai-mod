@@ -39,47 +39,13 @@ namespace damage_forecast {
 #include "../src/native_hire.inl"
 #endif
 
-static unsigned char *map_exe(const char *path) {
-    FILE *f=nullptr;
-    if(fopen_s(&f,path,"rb")||!f)return nullptr;
-    fseek(f,0,SEEK_END);long n=ftell(f);fseek(f,0,SEEK_SET);
-    std::vector<unsigned char> file(static_cast<size_t>(n));
-    if(fread(file.data(),1,file.size(),f)!=file.size()) {fclose(f);return nullptr;}
-    fclose(f);
-    auto dos=reinterpret_cast<IMAGE_DOS_HEADER *>(file.data());
-    auto nt=reinterpret_cast<IMAGE_NT_HEADERS64 *>(file.data()+dos->e_lfanew);
-    unsigned size=nt->OptionalHeader.SizeOfImage;
-    auto mapped=static_cast<unsigned char *>(VirtualAlloc(nullptr,size,MEM_COMMIT|MEM_RESERVE,PAGE_READWRITE));
-    if(!mapped)return nullptr;
-    memcpy(mapped,file.data(),nt->OptionalHeader.SizeOfHeaders);
-    auto sec=IMAGE_FIRST_SECTION(nt);
-    for(unsigned i=0;i<nt->FileHeader.NumberOfSections;++i)
-        if(sec[i].SizeOfRawData)memcpy(mapped+sec[i].VirtualAddress,file.data()+sec[i].PointerToRawData,sec[i].SizeOfRawData);
-    // rebase the absolute pointers (the guards compare slots with mapped+rva)
-    long long delta=static_cast<long long>(reinterpret_cast<uintptr_t>(mapped))-static_cast<long long>(nt->OptionalHeader.ImageBase);
-    auto dir=nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_BASERELOC];
-    unsigned pos=0;
-    while(dir.VirtualAddress && pos+8<=dir.Size) {
-        auto block=reinterpret_cast<IMAGE_BASE_RELOCATION *>(mapped+dir.VirtualAddress+pos);
-        if(block->SizeOfBlock<8)break;
-        unsigned count=(block->SizeOfBlock-8)/2;
-        auto entries=reinterpret_cast<unsigned short *>(block+1);
-        for(unsigned i=0;i<count;++i) {
-            unsigned type=entries[i]>>12,off=entries[i]&0xFFF;
-            unsigned char *p=mapped+block->VirtualAddress+off;
-            if(type==IMAGE_REL_BASED_DIR64)*reinterpret_cast<long long *>(p)+=delta;
-            else if(type==IMAGE_REL_BASED_HIGHLOW)*reinterpret_cast<int *>(p)+=static_cast<int>(delta);
-        }
-        pos+=block->SizeOfBlock;
-    }
-    return mapped;
-}
+#include "map_exe.h"
 #define FLAGS(X) X(merit) X(awards) X(recruit) X(injury) X(recruit_ai) X(awards_ai) X(injury_herbal) X(domestic) X(population) \
     X(region_officers) X(domestic_free) X(region_officer_traits) X(battle_rules) X(loyalty) X(terrain_edit) \
     X(building_destruction_all) X(building_destruction_boost) X(diplomacy_counterturn) X(damage_preview) X(traits9) X(tooltip_collab) \
     X(stats200) X(battle_deaths) X(scenery_skip) X(stats200_growth) X(speed_buttons) X(occupy_fast) X(fast_save) \
     X(caravan_stay) X(hire_editor) X(fast_menu) X(advisor_briefing) X(appear_batch) X(area_index) X(path_fast) X(face_keep) X(face_prefetch) \
-    X(stat_exp) X(dispatch_days) X(mediation_plus) X(drag_learn) X(lord_change) X(tactic_priority) X(distance) X(name_lookup) X(layout_keep) \
+    X(stat_exp) X(dispatch_days) X(mediation_plus) X(drag_learn) X(lord_change) X(tactic_priority) X(distance) X(name_lookup) X(layout_keep) X(group_board) X(board_routes) \
     X(ai_wall_block) X(ai_build_control) X(district_intercept_block) X(combat_cut) X(hit_response) X(obstacle) X(recall_veto) \
     X(sortie_formation) X(departures) X(group_advance) X(stationary_retreat) X(morale) X(support) X(mission_v2) \
     X(ai_max_aggression) X(attack_recheck_fix) X(ccz_sprites) X(ccz_block) X(ccz_critical)
@@ -127,9 +93,9 @@ int main(int argc,char **argv) {
             if(memcmp(image+battle_deaths_span_rva,battle_deaths_span_expect,battle_deaths_span_len)!=0)return false;
             int rel=0;memcpy(&rel,image+battle_deaths_span_rva+4,4);
             return static_cast<long long>(battle_deaths_span_rva)+8+rel==static_cast<long long>(battle_deaths_reject_rva);
-        }()),track("modpack_stats200",modpack_guards_match(true,false,false,false)),
-        track("modpack_growth",modpack_guards_match(false,true,false,false)),track("modpack_collab",modpack_guards_match(false,false,true,false)),
-        track("modpack_scenery",modpack_guards_match(false,false,false,true)),track("traits9_slots",traits9_guards_match()),
+        }()),track("modpack_stats200",stats200_guards_match(true,false)),
+        track("modpack_growth",stats200_guards_match(false,true)),track("modpack_collab",modpack_guards_match(true,false)),
+        track("modpack_scenery",modpack_guards_match(false,true)),track("traits9_slots",traits9_guards_match()),
         // local10 G3 4.1: the runtime `before` copy (guards passed first) equals the image of the running build for every core row and
         // site, and the manifest literals too (the literals are the bytes of the reference build, W1-E)
         track("traits9_before_runtime",[]{
@@ -196,7 +162,49 @@ int main(int argc,char **argv) {
                 if(!site || memcmp(image+site,traits9_screens::kUnitCall,7))return false;
             return true;
         }()),
+        // ships1226-24: the scenario editor's relays on the five CALLs that read a formation and the two that show the damage of an attack (traits1227-2). Each of them, and all of them, leave both fingerprints whole; a CALL that goes
+        // elsewhere inside the game, or another byte beside a relay, is still a changed game. The bytes are put back.
+        track("form_stat_relays",[]{
+            namespace sites=form_stat_sites;const auto whole=[]{return path_fast_guards_match() && damage_forecast::guards_match();};
+            const auto turn=[](unsigned k,int to) {memcpy(image+sites::site(k)+1,&to,4);};
+            const auto from=[](unsigned k,unsigned to) {return static_cast<int>(to-sites::site(k)-5);};
+            bool ok=whole();
+            for(unsigned k=0;k<sites::Sites;++k) {
+                ok=ok && sites::site(k) && image[sites::site(k)]==0xE8 && !sites::relayed(image,sites::site(k));int was;memcpy(&was,image+sites::site(k)+1,4);ok=ok && was==from(k,sites::target(k));
+                turn(k,from(k,0u-0x10000u));ok=ok && sites::relayed(image,sites::site(k)) && whole();
+                unsigned char *beside=image+sites::site(k)+5;*beside^=1;ok=ok && !whole();*beside^=1;
+                turn(k,from(k,sites::target(k?0u:1u)));ok=ok && !whole();turn(k,from(k,sites::target(k)));
+            }
+            for(unsigned k=0;k<sites::Sites;++k)turn(k,from(k,0u-0x10000u));
+            ok=ok && whole();for(unsigned k=0;k<sites::Sites;++k)turn(k,from(k,sites::target(k)));
+            return ok && whole();
+        }()),
         // local236 traits9_screens 배치 계산(traits9_screens.h, 게임 함수 없음): 세로 5칸 → 2열, 편집기 2×3 → 3×3, 유닛 탭 2열×5행.
+        // indep1222-8: 툴팁이 없으면 일기토 네 칸을 9칸 기능이 건다: 네 칸 모두 trait_hover의 vtable 행이고 이 EXE에서 원래 함수를 가리킨다.
+        // 칸 trait_hover.yield가 없거나(편의 DLL이 낡음) 다른 모드 툴팁에 양보 중이거나 툴팁이 있으면 걸지 않는다.
+        // review1228: the package of the new traits stands in 232030, 3507F0 and 361120. A relay on any of its places leaves both fingerprints whole; a jump that stays in the game, another byte beside it or a rest that is not filled is a changed game.
+        track("extra_trait_places",[]{
+            const auto whole=[]{return region_officers::guards_match() && trait_hover_guards_ok();};bool ok=whole();unsigned inside=0;
+            for(const extra_trait_seen::Place &p:extra_trait_seen::places) {
+                const unsigned at=GA(p.id)?GA(p.id)+p.at:0u;if(!at || memcmp(image+at,p.before,p.len)) {ok=false;continue;}
+                const auto jump=[&](unsigned to) {const int d=static_cast<int>(to-at-5);image[at]=0xE9;memcpy(image+at+1,&d,4);memset(image+at+5,0x90,p.len-5);};
+                jump(0u-0x10000u);ok=ok && whole();
+                image[at+p.len]^=1;const bool beside=whole();image[at+p.len]^=1;jump(0x1000);const bool in_game=whole();jump(0u-0x10000u);image[at+5]=0x0F;const bool rest=whole();
+                if(!beside || !in_game || !rest) {++inside;ok=ok && !beside && !in_game && !rest;}
+                memcpy(image+at,p.before,p.len);
+            }
+            return ok && inside==3 && whole();
+        }()),
+        track("traits9_screens_duel_alone",[]{
+            traits9_screens::Site own[4];traits9_screens::duel_sites(own);
+            for(const auto &o:own) {
+                const LayoutRow *r=nullptr;
+                for(unsigned i=0;i<layout_row_count;++i)if(o.rva && layout_rows[i].rva==o.rva)r=&layout_rows[i];
+                if(!r || r->kind!=LR_VT || !r->original || strcmp(r->owner,"trait_hover") || (r->flags&LAYOUT_NEED_WHITELIST))return false;
+            }
+            const bool yes=true,no=false;
+            return t9s::own_duel(false,&no) && !t9s::own_duel(false,&yes) && !t9s::own_duel(false,nullptr) && !t9s::own_duel(true,&no);
+        }()),
         track("traits9_screens_geometry",[]{
             const int slots5[5]={0,1,2,3,4},late[3]={0,2,6};
             if(t9s::wants_grid(5,slots5) || !t9s::wants_grid(6,slots5) || !t9s::wants_grid(3,late) || t9s::wants_grid(0,slots5))return false;

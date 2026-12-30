@@ -105,4 +105,4 @@ static const save_host::SidecarPlugin tactic_memory_sidecar_plugin={"tactics",L"
     []() {if(mod_features.tactic_priority)tactic_memory_snapshot();},
     [](const save_host::Job &job,save_host::Written &out) {return tactic_memory_write_sidecar(*static_cast<const merit::SaveCoordinator::Completed *>(job.source),&out);},
     []() {tactic_memory_cache.clear();},
-    [](const save_host::Job *job) {return tactic_memory_restore_sidecar(job?static_cast<const merit::SaveCoordinator::Completed *>(job->source):nullptr);}};
+    [](const save_host::Job *job) {return tactic_memory_restore_sidecar(job?static_cast<const merit::SaveCoordinator::Completed *>(job->source):nullptr);},true};

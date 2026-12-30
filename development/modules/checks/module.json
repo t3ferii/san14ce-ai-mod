@@ -1,5 +1,5 @@
 {
- "schema": 2,
+ "schema": 3,
  "id": "checks",
  "title": "checks",
  "host": "tool",
@@ -23,6 +23,7 @@
   "tools/feature_deps.py",
   "tools/hook_map.py",
   "tools/hookmap_extract.py",
+  "tools/hook_log_check.py",
   "tools/route_inputs.py",
   "tools/select_checks.py",
   "tools/feature_brief.py",
@@ -68,5 +69,6 @@
   "unity": [],
   "flags": []
  },
+ "address_build": "1a4a447d",
  "notes": ""
 }

@@ -6,6 +6,7 @@
 #define NOMINMAX
 #include <windows.h>
 #include <psapi.h>
+#include <stdarg.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -23,6 +24,8 @@ static Obj image;
 static const San14LayoutApiV1 *layout;
 static std::vector<std::string> lines;
 static void editor_log(const char *event,unsigned a=0,unsigned b=0) {char t[160];snprintf(t,sizeof(t),"%s %X %X",event,a,b);lines.push_back(t);}
+namespace fail_note {static std::vector<std::string> notes;   // what the release build keeps for a report (src/fail_note.h), no file here
+static void add(const char *what,const char *format,...) {char t[160];va_list l;va_start(l,format);vsnprintf(t,sizeof(t),format,l);va_end(l);notes.push_back(std::string(what)+" "+t);}}
 static Obj pointer(Obj p,unsigned off) {return *reinterpret_cast<Obj *>(p+off);}
 static std::wstring game_folder() {return L"Z:\\no such folder";}
 static Obj world_root;
@@ -40,6 +43,20 @@ static unsigned label_call(unsigned at,unsigned slot,Obj) {shown.push_back("labe
 static void place(const sedit::World &,unsigned area) {shown.push_back("model "+std::to_string(area));}
 static void labels(const sedit::World &,unsigned area) {shown.push_back("name "+std::to_string(area));}
 }
+namespace tribes {static unsigned moved;static bool settled(unsigned force) {return force && force==moved;}}   // map1224-16: the tribe the scenario set down elsewhere (the DLL: scenario_editor_dll.cpp)
+// ships1226, troops1227: the index files of the game with our two banks in them, so the pool grows here as in the game; no_troops = the ships alone
+static bool no_troops;
+static unsigned dword(Obj p,unsigned off) {return *reinterpret_cast<unsigned *>(p+off);}
+static bool read_file(const std::wstring &path,std::string &out) {
+    const bool sets=path.find(L"KIDSSystemResource.rdb")!=std::wstring::npos;if(!sets && path.find(L"CharacterEditor.rdb")==std::wstring::npos)return false;
+    out.assign(16,0);const uint32_t head=16;memcpy(&out[0],"_DRK0000",8);memcpy(&out[8],&head,4);
+    for(unsigned k=0;k<(sets?1u:sedit::NewShips+(no_troops?0u:sedit::TroopShapes));++k) {
+        char where[24];snprintf(where,sizeof(where),"1a0@%04x#%s",sets?sedit::ShipSetsRecord:0x3c04u,k<sedit::NewShips?"1e":"1f");const uint32_t text=static_cast<uint32_t>(strlen(where)+1),size=40+text,id=sets?sedit::ShipSetsKtid:k<sedit::NewShips?sedit::ship_g1m()[k]:sedit::troop_row(k-sedit::NewShips+1).g1m;
+        const size_t at=out.size();out.resize(at+((size+3u)&~3u),0);memcpy(&out[at],"IDRK0000",8);memcpy(&out[at+8],&size,4);memcpy(&out[at+16],&text,4);memcpy(&out[at+36],&id,4);memcpy(&out[at+40],where,text);
+    }
+    return true;
+}
+#include "../src/scenario_editor_ship_models.inl"
 #include "../src/native_base_ext.inl"
 using namespace base_ext_hooks;
 static int checks,fails;
@@ -76,7 +93,7 @@ static int state(int h) {return h>0?LAYOUT_STATE_INSTALLED:0;}
 // ---- runs the mapped code from a place to the instruction after its division with every register known
 enum {AX,CX,DX,BX,SP,BP,SI,DI,R8,R9,R10,R11,R12,R13,R14,R15};
 struct Regs {uint64_t r[16];uint8_t xmm[6][16];};
-static Regs in,out;static uint64_t saved_rsp;static Obj thunks;
+static Regs in,regs_out;static uint64_t saved_rsp;static Obj thunks;
 static void build_thunks() {
     thunks=static_cast<Obj>(VirtualAlloc(nullptr,4096,MEM_COMMIT|MEM_RESERVE,PAGE_EXECUTE_READWRITE));
     Code c{thunks};   // enter(rcx = target)
@@ -88,12 +105,13 @@ static void build_thunks() {
     for(unsigned i=1;i<16;++i)if(i!=SP)c.put({static_cast<uint8_t>(i<8?0x48:0x4C),0x8B,static_cast<uint8_t>(0x40|(i&7)<<3),static_cast<uint8_t>(8*i)});
     c.put({0x48,0x8B,0x00,0xFF,0x25});c.rip(thunks+1024,0);
     c.at=thunks+2048;        // capture
-    c.put({0x48,0xA3});c.u64(&out);c.put({0x48,0xB8});c.u64(&out);
+    c.put({0x48,0xA3});c.u64(&regs_out);c.put({0x48,0xB8});c.u64(&regs_out);
     for(unsigned i=1;i<16;++i)c.put({static_cast<uint8_t>(i<8?0x48:0x4C),0x89,static_cast<uint8_t>(0x40|(i&7)<<3),static_cast<uint8_t>(8*i)});
     for(unsigned i=0;i<6;++i)c.put({0x0F,0x11,static_cast<uint8_t>(0x80|i<<3)}),c.u32(128+16*i);
     c.put({0x48,0xB8});c.u64(&saved_rsp);c.put({0x48,0x8B,0x20,0x48,0x83,0xC4,0x48,0x41,0x5F,0x41,0x5E,0x41,0x5D,0x41,0x5C,0x5F,0x5E,0x5D,0x5B,0xC3});
+    c.at=thunks+1536;c.put({0x41,0xBB});c.u32(0x5EC0);c.jump(thunks+2048);   // a second exit: r11d = 5EC0h, then the capture
 }
-static void run(unsigned rva) {memset(&out,0,sizeof(out));reinterpret_cast<void(__fastcall *)(void *)>(thunks)(image+rva);out.r[SP]-=saved_rsp;}   // 0 = the stack is where it was
+static void run(unsigned rva) {memset(&regs_out,0,sizeof(regs_out));reinterpret_cast<void(__fastcall *)(void *)>(thunks)(image+rva);regs_out.r[SP]-=saved_rsp;}   // 0 = the stack is where it was
 // ---- the fake world
 static std::vector<uint8_t> root(0x80000),city(0x4960),gate(0x880),building(0x17760),ext_city(0x40+194*0x168),ext_gate(0x40+194*0xC0);
 static uintptr_t cell;static uint64_t magic;
@@ -155,12 +173,13 @@ int main(int argc,char **argv) {
     // original answers
     std::vector<uint64_t> heads[4];std::vector<Regs> inner[SiteCount];
     auto sweep=[&](auto visit) {for(unsigned s=0;s<SiteCount;++s) {unsigned k=0;for(uintptr_t p:objects(s))visit(s,k++,p);}};
-    sweep([&](unsigned s,unsigned,uintptr_t p) {if(!rows[s].resume)heads[s].push_back(call(s,p));else {prepare_site(s,p);run(GA(rows[s].id)+rows[s].at);inner[s].push_back(out);}});
+    sweep([&](unsigned s,unsigned,uintptr_t p) {if(!rows[s].resume)heads[s].push_back(call(s,p));else {prepare_site(s,p);run(GA(rows[s].id)+rows[s].at);inner[s].push_back(regs_out);}});
     check(heads[CityNumber][51]==51 && heads[GateNumber][10]==10 && heads[BuildingCity][0x33]==1 && heads[BuildingCity][0x34]==0 && heads[BuildingGate][0x3D]==1 && heads[BuildingGate][0x3E]==0,"the mapped code answers as the library says");
     for(unsigned s=AreaBegin;s<SiteCount;++s)check(static_cast<uint32_t>(inner[s][7].r[DX])==7,"the division of each place leaves the number in EDX",s);
     // a changed place: nothing is registered
     const unsigned changed=GA(GA_2258C0)+0x13;image[changed]^=1;install();image[changed]^=1;
     check(spans==0 && !relay && lines.back()=="base_ext_rejected 7 2258C0","one changed place keeps every place original");
+    check(fail_note::notes.size()==1 && fail_note::notes.back()=="editor.gates ext bad=7 at=2258C0","and a report can say which place");
     new_places_before();
     install();set_world(true);
     check(relay && spans==SiteCount+kMore && first_owner=="scenario_editor_base_ext" && std::find(lines.begin(),lines.end(),"base_ext_registered 1FF 9")!=lines.end(),"nine spans under one owner");
@@ -170,7 +189,7 @@ int main(int argc,char **argv) {
     // no extension block: the same answer and the same registers everywhere
     for(unsigned round=0;round<3;++round)sweep([&](unsigned s,unsigned k,uintptr_t p) {
         if(!rows[s].resume)check(call(s,p)==heads[s][k],"no extension: entry answer",s,k);
-        else {prepare_site(s,p);run(GA(rows[s].id)+rows[s].at);check(same(out,inner[s][k]),"no extension: every register as the original",s,k);}
+        else {prepare_site(s,p);run(GA(rows[s].id)+rows[s].at);check(same(regs_out,inner[s][k]),"no extension: every register as the original",s,k);}
     });
 #ifndef NO_RUNTIME_LOG
     check(samples>0 && mismatches==0,"sampled comparison runs and agrees",static_cast<unsigned>(samples),static_cast<unsigned>(mismatches));
@@ -203,7 +222,7 @@ int main(int argc,char **argv) {
         if(bld && (k==62 || k==255))want=s==BuildingCity;
         if(bld && k==63)want=s==BuildingGate;
         if(!rows[s].resume)check(call(s,p)==want,"extension on: old object, entry",s,k);
-        else {prepare_site(s,p);run(GA(rows[s].id)+rows[s].at);check(out.r[DX]==want,"extension on: old object, inside",s,k);}
+        else {prepare_site(s,p);run(GA(rows[s].id)+rows[s].at);check(regs_out.r[DX]==want,"extension on: old object, inside",s,k);}
     });
     for(unsigned s=0;s<SiteCount;++s) {
         if(s==BuildingCity || s==BuildingGate)continue;
@@ -211,15 +230,15 @@ int main(int argc,char **argv) {
         for(unsigned n=62;n<=255;++n) {
             const uintptr_t p=g?ext_gate_first+(n-62)*0xC0:ext_city_first+(n-62)*0x168;const unsigned want=g?n-0x33:n;
             if(!rows[s].resume) {check(call(s,p)==want,"extension object, entry",s,n);continue;}
-            prepare_site(s,p);run(GA(rows[s].id)+rows[s].at);check(out.r[DX]==want,"extension object, inside",s,n);
+            prepare_site(s,p);run(GA(rows[s].id)+rows[s].at);check(regs_out.r[DX]==want,"extension object, inside",s,n);
             // every register the original keeps up to this point is kept by the relay too
-            for(unsigned i=0;i<16;++i)if(i!=AX && i!=DX && i!=SP && inner[s][7].r[i]==in.r[i])check(out.r[i]==in.r[i],"register kept",s,i);
-            check(out.r[SP]==0 && !memcmp(out.xmm,in.xmm,sizeof(in.xmm)),"stack and xmm0-5 kept",s);
+            for(unsigned i=0;i<16;++i)if(i!=AX && i!=DX && i!=SP && inner[s][7].r[i]==in.r[i])check(regs_out.r[i]==in.r[i],"register kept",s,i);
+            check(regs_out.r[SP]==0 && !memcmp(regs_out.xmm,in.xmm,sizeof(in.xmm)),"stack and xmm0-5 kept",s);
         }
     }
     // world pointer 0 (before 328390): the places that get the world in a register answer as the original even with a block
     set_world(false);
-    for(unsigned s=AreaBegin;s<SiteCount;++s) {prepare_site(s,s==GateBind?base(gate)+3*0xC0:base(city)+3*0x168);run(GA(rows[s].id)+rows[s].at);check(same(out,inner[s][3]),"no world: original instructions",s);}
+    for(unsigned s=AreaBegin;s<SiteCount;++s) {prepare_site(s,s==GateBind?base(gate)+3*0xC0:base(city)+3*0x168);run(GA(rows[s].id)+rows[s].at);check(same(regs_out,inner[s][3]),"no world: original instructions",s);}
     set_world(true);data->live=0;
     for(unsigned s=0;s<SiteCount;++s) {   // outside its own span and the test's capture jump nothing changed
         const Row &r=rows[s];bool clean=true;const Obj f=image+GA(r.id);

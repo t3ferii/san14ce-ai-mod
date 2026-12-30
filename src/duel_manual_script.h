@@ -253,7 +253,7 @@ inline int trait_power(int e1e,bool has1f,int age) {const int v=e1e+(has1f?age_s
 constexpr int kPoseAttack0=13,kPoseAttack1=15,kPoseReact0=35,kPoseReact1=37,kPoseHeavyB0=16,kPoseHeavyB1=17,kPoseCounter=40,kPoseCounter1=41,kPoseFocus0=44,kPoseFocus1=45;
 constexpr int kPoseHeavy0=27,kPoseHeavy1=29,kPoseHit0=39,kPoseHit1=43,kPoseFocusAll=49,kPoseStance0=9,kPoseStance1=11;
 constexpr int kBindIds[]={12,14,31,33,34,36,16,17,40,41,44,45};   // tools/motion/duelbind.py WANT (duelbind --check compares)
-constexpr unsigned kBindKtid=0x2082AD97u,kBindBank=30,kBindRecord=15157;   // the bound index entry: bank and record size (duelbind --check)
+constexpr unsigned kBindKtid=0x2082AD97u,kBindBank=30,kBindRecord=20607;   // the bound index entry: bank and record size (duelbind --check)
 constexpr int kActIdle=5;   // s11::ActIdle: a 교대 합, no action
 inline bool pose_known(int id) {return id==kPoseAttack0 || id==kPoseAttack1 || id==kPoseReact0 || id==kPoseReact1;}
 inline int pose_side(int id) {return id==kPoseAttack1 || id==kPoseReact1?1:0;}

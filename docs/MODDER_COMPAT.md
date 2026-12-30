@@ -90,16 +90,17 @@
 - 일부 기능은 디스크의 화면 자료(`0002/ScreenLayout.rdb`와 참조 bank)에 모드용 bank 24~31을 더하고 참조를 바꾼다. 우리 설치기가 설치 전 원본을 기준으로 바꾸고, 해제할 때 되돌린다. 다른 모드가 바꾼 참조·공유 bank는 보존하는 것이 우리 기준이다(`docs/UI_RESOURCE_LIFECYCLE.md`).
 - 당신 모드도 화면 자료를 고친다면 bank 24~31을 쓰지 않는다. 우리 설치 뒤에 이 파일을 통째로 덮어쓰지 않는다. 덮어쓰면 우리 화면 자료가 사라지고, 해제 때 되돌릴 기준도 어긋난다.
 
-### 2-6. 호환을 매니페스트로 확인하기
+### 2-6. 선언 파일로 겹치는 자리 찾기
 
-- 당신 모드의 훅 자리를 매니페스트 형식으로 적는다. 형식은 `docs/MOD_MANAGER_DESIGN.md` 2절의 schema 1이고, 소스가 없는 모드는 `hooks`에 `{"key": "GA_...", "len": 5}`로 적는다.
-- 그 다음 아래 명령을 실행하면 우리 모든 모듈과 비교한다. 게임은 실행하지 않는다.
+- 모드마다 고치는 자리를 적는 공통 양식이 대도서관에 있다: [모드 선언 파일](https://github.com/t3ferii/san14-grand-library/blob/main/docs/MOD_MANIFEST.md). 당신 모드의 선언 파일을 그 양식으로 만든다. 우리 모드의 구조나 `module.json` 형식을 따를 필요는 없다.
+- 우리 모드의 선언은 `development/t3ferii.ai-mod.san14mod.json`이다. 소스의 훅 지도에서 자동으로 만들고, 소스와 다르면 우리 검사가 실패한다. 손으로 고치지 않는다.
+- 비교는 대도서관 저장소에서 한다. 게임을 실행하지 않는다.
 
   ```powershell
-  python -X utf8 tools/mod_compat.py --manifest <당신 매니페스트>.json
+  python tools/mod_compat.py <당신 선언>.san14mod.json <이 저장소>/development/t3ferii.ai-mod.san14mod.json
   ```
 
-  비교 항목은 같은 훅 자리, 같은 16바이트 블록, 같은 원작 주소 쓰기, 설정 키, UI 자리, API 이름이다. 우리 쪽 훅 자리는 모듈 매니페스트의 `hooks`에서 읽으므로 `build/` 폴더 없이 소스만으로 된다. 우리가 훅을 건 주소표 id를 넣은 시험 매니페스트로 같은 자리 오류가 나는 것을 확인했다(2026-11-16, 소유자 작업 폴더).
+  `feature`에 적힌 이름은 `docs/MODULES.md`의 모듈 이름이다. 「충돌 0개」는 적은 자리가 겹치지 않는다는 뜻이고, 함께 되는지는 게임에서 확인한다.
 - 우리 쪽 다른 모드 표(`development/foreign_hooks.json`, schema 2)는 지금 비어 있다. 당신 모드의 **현재 버전** 소스나 훅 목록이 있으면 그 기준으로 채울 수 있다. 옛 버전 기록은 쓰지 않는다.
 
 ## 3. B. 이 소스를 고칠 때 (AI가 지킬 것)

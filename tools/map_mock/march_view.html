@@ -1,0 +1,48 @@
+<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>진군로와 보급로</title>
+<style>
+:root{--bg:#1d1b18;--pan:#292621;--ink:#efe8da;--mut:#a89f8e;--line:#454037;--gold:#ffd94a}
+*{box-sizing:border-box}body{margin:0;height:100vh;display:flex;background:var(--bg);color:var(--ink);font:14px/1.55 "Malgun Gothic",sans-serif}
+#map{flex:1;min-width:0;position:relative;overflow:hidden}canvas{display:block;cursor:grab;touch-action:none}
+aside{width:400px;background:var(--pan);border-left:1px solid var(--line);padding:14px 16px;overflow:auto}
+h1{font-size:17px;margin:0 0 2px}h2{font-size:14px;margin:16px 0 6px}p{margin:4px 0}.mut{color:var(--mut);font-size:12.5px}
+button,select{font:inherit;color:var(--ink);background:#36322b;border:1px solid var(--line);border-radius:5px;padding:5px 10px;cursor:pointer}button[aria-pressed=true]{background:#6b5a36;border-color:#c9a65a}
+button:focus-visible,select:focus-visible{outline:2px solid #c9a65a}.row{display:flex;gap:6px;flex-wrap:wrap;margin:8px 0}
+.goal{display:block;width:100%;text-align:left;margin:6px 0 0;font-weight:bold}.way{display:block;width:100%;text-align:left;background:none;border-color:transparent;padding:4px 8px}.way[aria-pressed=true]{background:#5a4a1c;border-color:var(--gold)}
+.way b{color:var(--gold)}.way small{display:block;color:var(--mut);font-size:12.5px}
+.key{position:absolute;left:12px;bottom:12px;background:#1d1b18dd;border:1px solid var(--line);border-radius:6px;padding:6px 11px;font-size:13px}
+@media(max-width:800px){body{flex-direction:column}aside{width:auto;height:50vh;border-left:0;border-top:1px solid var(--line)}}
+</style></head><body><div id="map"><canvas id="c"></canvas><div class="key" id="key"></div></div><aside>
+<h1 id="ti"></h1><p class="mut" id="help"></p>
+<div class="row"><button id="t0">진군로</button><button id="t1">보급로</button><select id="city" aria-label="출발할 성"></select></div>
+<div id="info"></div><p class="mut" id="foot" style="margin-top:18px"></p>
+</aside><script>const D=/*DATA*/;
+const $=s=>document.querySelector(s),cv=$('#c'),cx=cv.getContext('2d'),S=8,Z=220,A=D.areas,T=Uint8Array.from(atob(D.T),c=>c.charCodeAt(0));
+const XY=h=>{const x=h%Z,y=(h/Z)|0;return[(x+.5)*S,(y+(x%2?.5:1))*S]},an=a=>A[a].n;
+const COL=['#345','#aab878','#cdbe8c','#d8c692','#80a070','#587c46','#2f5530','#4b4f3a','#6d8450','#5f6a44','#5a5140','#8f8a5f','#9cc0c8','#5a8cb4','#2f5f86','#aab878','#aab878','#aab878','#2f5f86','#3c352c','#2b2723','#17364f','#12100e','#12100e','#4aa0c8'];
+const bg=document.createElement('canvas');bg.width=bg.height=Z*S;{const g=bg.getContext('2d');for(let h=0;h<Z*Z;h++){const x=h%Z,y=(h/Z)|0;g.fillStyle=COL[T[h]]||'#000';g.fillRect(x*S,(y+(x%2?0:.5))*S,S+.5,S+.5)}}
+const LORD={0:'#d9d2c2'};D.lords.forEach(l=>LORD[l.f]=l.c);
+let tab=0,src=+D.start,goal=0,way=0,view={k:1,x:0,y:0};const cities=[...new Set(D.ways.map(p=>p.from))].sort((a,b)=>an(a).localeCompare(an(b))),outs=s=>D.ways.filter(p=>p.from===s&&p.ways.length);
+const shown=()=>tab?[D.supply[way]]:goal?(way<0?outs(src).find(p=>p.to===goal).ways:[outs(src).find(p=>p.to===goal).ways[way]]):outs(src).flatMap(p=>p.ways);
+function draw(){const w=$('#map').clientWidth,h=$('#map').clientHeight,r=devicePixelRatio||1;cv.width=w*r;cv.height=h*r;cv.style.width=w+'px';cv.style.height=h+'px';
+ cx.setTransform(r*view.k,0,0,r*view.k,r*view.x,r*view.y);cx.imageSmoothingEnabled=false;cx.drawImage(bg,0,0);const u=1/view.k;
+ const pl=(cs,k,z)=>{cx.lineJoin=cx.lineCap='round';for(const[c,t]of[['#000b',z+3],[k,z]]){cx.strokeStyle=c;cx.lineWidth=t*u;cx.beginPath();cs.forEach((q,i)=>{const p=XY(q);i?cx.lineTo(...p):cx.moveTo(...p)});cx.stroke()}};
+ const txt=(s,x,y,z,c)=>{cx.textAlign='center';cx.textBaseline='bottom';cx.font=`bold ${z*u}px "Malgun Gothic"`;cx.lineWidth=3*u;cx.strokeStyle='#000';cx.strokeText(s,x,y);cx.fillStyle=c;cx.fillText(s,x,y)};
+ const L=shown().filter(Boolean),on=new Set(L.flatMap(x=>x.w)),take=new Set(L.flatMap(x=>x.take||[]));for(const x of [...L].sort((a,b)=>(a.m||0)-(b.m||0)))pl(x.c,tab?'#6fe3ff':(x.m>=.25?'#ffd94a':x.m>=.05?'#ff9d3b':'#a8713a'),tab?4:2+Math.min(5,(x.m||0)*8));
+ for(const[i,a]of Object.entries(A)){const o=on.has(+i),big=a.k===16,gate=a.k===17;if(!big&&!gate&&!o&&view.k<1.5)continue;const[x,y]=XY(a.c),z=big?7:gate?5.5:4;cx.fillStyle=take.has(+i)?'#ff5a3c':LORD[a.f]||'#d9d2c2';cx.strokeStyle=o?'#fff':'#000';cx.lineWidth=(o?2:1.5)*u;cx.beginPath();if(gate){cx.moveTo(x,y-z*u);cx.lineTo(x+z*u,y+z*u);cx.lineTo(x-z*u,y+z*u);cx.closePath()}else cx.rect(x-z*u,y-z*u,2*z*u,2*z*u);cx.fill();cx.stroke();
+  txt(a.n,x,y-(z+2)*u,big?(+i===src&&!tab?17:14):12,+i===src&&!tab?'#7dff8a':big?'#fff':'#eadfc8')}}
+const el=(t,s,c)=>{const e=document.createElement(t);if(s!=null)e.textContent=s;if(c)e.className=c;return e};
+const pct=v=>v>=.005?Math.round(v*100)+'%':'거의 없음';
+function info(){const b=$('#info');b.replaceChildren();if(tab){D.supply.forEach((x,i)=>{const w=el('button',null,'way');w.append(el('b',`${an(x.from)} → ${an(x.to)} · ${x.n} `),document.createTextNode(x.w.slice(1,-1).map(an).join(' → ')),el('small',x.take.length?`먼저 뺏어야 할 땅 ${x.take.length}곳: ${x.take.map(an).join(', ')}`:'지금 바로 지나감'));w.setAttribute('aria-pressed',way===i);w.onclick=()=>{way=i;sync();fit()};b.append(w)});return}
+ b.append(el('h2',an(src)+'에서 치러 가는 길'));for(const p of outs(src)){const e=el('button',`${an(src)} → ${an(p.to)} (${p.ways.length}개)`,'goal');e.setAttribute('aria-pressed',p.to===goal);e.onclick=()=>{goal=goal===p.to?0:p.to;way=-1;sync();fit()};b.append(e);if(p.to!==goal)continue;
+  const all=el('button','모든 길 한꺼번에','way');all.setAttribute('aria-pressed',way<0);all.onclick=()=>{way=-1;sync()};b.append(all);
+  p.ways.forEach((x,i)=>{const w=el('button',null,'way');w.append(el('b',pct(x.m)+' '),document.createTextNode(x.w.slice(1,-1).map(an).join(' → ')||'바로 감'),el('small',`첫 군세 ${pct(x.q)} · 가장 짧은 길의 ${(x.cost/p.least).toFixed(1)}배${x.sea>.05?' · 바다 '+Math.round(x.sea*100)+'%':''}`));w.setAttribute('aria-pressed',way===i);w.onclick=()=>{way=i;sync();fit()};b.append(w)})}}
+function sync(){$('#city').value=src;$('#city').hidden=!!tab;$('#t0').setAttribute('aria-pressed',!tab);$('#t1').setAttribute('aria-pressed',!!tab);$('#t1').hidden=!D.supply.length;$('#ti').textContent=D.title;
+ $('#help').textContent=tab?'수송대가 고르는 길입니다. 길을 누르면 지도에 보입니다.':'지도에서 출발할 성을 누르고, 도착할 성을 고르세요.';
+ $('#foot').textContent=tab?'수송대는 자기 땅과 동맹의 땅만 지납니다. 붉은 거점은 먼저 뺏어야 하는 땅입니다. 이민족 의병의 땅은 컴퓨터가 뺏지 못해 끝까지 막힙니다.':'굵은 %는 여러 군세가 나갈 때 그 길을 고르는 몫입니다. 「첫 군세」는 첫 군세가 그 길을 고를 확률입니다. 모드는 다음 군세부터 이미 간 길과 덜 겹치는 길을 줍니다.';
+ $('#key').innerHTML=tab?'<span style="color:#6fe3ff">━</span> 보급로 &nbsp;<span style="color:#ff5a3c">■</span> 먼저 뺏을 땅':'<span style="color:#ffd94a">━</span> 25% 이상 &nbsp;<span style="color:#ff9d3b">━</span> 5% 이상 &nbsp;<span style="color:#a8713a">━</span> 그 아래';$('#key').innerHTML+=D.lords.filter((l,i)=>D.lords.findIndex(k=>k.n===l.n)===i).map(l=>` &nbsp;<span style="color:${l.c}">■</span> ${l.n}`).join('');info();draw()}
+function fit(){const q=shown().filter(Boolean).flatMap(x=>x.c).concat(tab?[]:A[src].c).map(XY),X=q.map(a=>a[0]),Y=q.map(a=>a[1]),x0=Math.min(...X)-45,x1=Math.max(...X)+45,y0=Math.min(...Y)-45,y1=Math.max(...Y)+45,w=$('#map').clientWidth,H=$('#map').clientHeight;view.k=Math.min(w/(x1-x0),H/(y1-y0),4);view.x=(w-(x0+x1)*view.k)/2;view.y=(H-(y0+y1)*view.k)/2;draw()}
+for(const i of cities)$('#city').add(new Option(an(i),i));const pick=i=>{src=+i;goal=0;way=-1;sync();fit()};$('#city').onchange=e=>pick(e.target.value);$('#t0').onclick=()=>{tab=0;goal=0;way=-1;sync();fit()};$('#t1').onclick=()=>{tab=1;way=0;sync();fit()};
+let dg=null;cv.onpointerdown=e=>{dg={x:e.clientX,y:e.clientY,vx:view.x,vy:view.y,m:0};cv.setPointerCapture(e.pointerId)};cv.onpointermove=e=>{if(!dg)return;const a=e.clientX-dg.x,b=e.clientY-dg.y;if(Math.abs(a)+Math.abs(b)>4)dg.m=1;if(dg.m){view.x=dg.vx+a;view.y=dg.vy+b;draw()}};
+cv.onpointerup=e=>{const m=dg&&dg.m;dg=null;if(m||tab)return;const r=cv.getBoundingClientRect(),x=(e.clientX-r.left-view.x)/view.k,y=(e.clientY-r.top-view.y)/view.k;let b=0,bd=18/view.k;for(const i of cities){const p=XY(A[i].c),d=Math.hypot(p[0]-x,p[1]-y);if(d<bd){bd=d;b=i}}if(b)pick(b)};
+cv.addEventListener('wheel',e=>{e.preventDefault();const r=cv.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top,k=Math.max(.3,Math.min(8,view.k*Math.exp(-e.deltaY*.0015))),q=k/view.k;view.x=x-(x-view.x)*q;view.y=y-(y-view.y)*q;view.k=k;draw()},{passive:false});
+addEventListener('resize',fit);way=-1;const h=location.hash.slice(1).split(',');if(h[0]==='s'){tab=1;way=+h[1]||0}else if(h[0]){const f=Object.keys(A).find(i=>an(i)===decodeURIComponent(h[0])),g=h[1]&&Object.keys(A).find(i=>an(i)===decodeURIComponent(h[1]));if(f)src=+f;if(g)goal=+g}sync();fit();</script></body></html>

@@ -1,4 +1,4 @@
-"""Makes src/base_ext_sites.inl: every place of the original that limits gates to 52..61 (docs/BASE_EXT_CREATE.md 6-6).
+"""Makes src/base_ext_sites.inl: every place of the original that limits gates to 52..61 (development/archive/docs_20261227/BASE_EXT_CREATE.md 6-6).
 
 Read-only on the game: it greps the Ghidra extract (tools/ghidra_full.py) for the functions, then disassembles them from the unpacked
 analysis copy with dumpbin and takes the instructions by shape. Run again after a Steam update:
@@ -73,7 +73,9 @@ LEFT={int(a,16):why for why,places in {
     'own hook in 333450 (native_base_ext.inl)':
         '33353E 33357A',
     'screens and the save header with fixed arrays of 51 cities / 10 gates, before a game runs':
-        '31D48F 5ADA4A 5ADB01 5ADB14 5ADDDA 5ADE91 5ADEA4 5BD1BC 5BD1C6 5BD28D 5BD47A 5BD674 5BF0FC 5BF13F 60709D 607160 607172 60E238 60E29E 60E30F 60E3B1 60E3F4 60F521 60F5F3 62AFAB 640DEE 640EBE 641064 645B23 645CB8 645CD3 6587F3 65884E 6BAEF3 6BAF4F 6BF173 6BF1F5',
+        '31D48F 5ADA4A 5ADB01 5ADB14 5ADDDA 5ADE91 5ADEA4 5BD1BC 5BD1C6 5BD28D 5BD47A 5BD674 5BF0FC 5BF13F 60709D 607160 607172 60E238 60E29E 60E30F 60E3B1 60E3F4 60F521 60F5F3 62AFAB 640DEE 640EBE 641064 645B23 645CB8 645CD3 6587F3 65884E',
+    'which corps holds each of 0..51, before and after a change of corps (6BAED0, 6BF150 -> 6782C0): a new city is not in the list, so its change alone does not clear the note':
+        '6BAEF3 6BAF4F 6BF173 6BF1F5',
 }.items() for a in places.split()}
 CITY_RANGE_NOT={0x4C843A,0x8E9F8A,0x8EB63A,0x8EB671}      # the gate loop behind it, the provinces' end
 # Reads whose bound stands elsewhere: only the table changes, the bound is one of CHECKS.
@@ -99,13 +101,20 @@ AAEA0+48 AB8C0+63 B19B0+C+20+47+5D B4A40+196+EB8 C2640+14+28+49+5C C2AB0+16 C2C6
 306AF0+132+13A+149 330CF0+5C6 343DF0+13E 346AE0+6 349A40+73 349BD0+73 34CFC0+73 34D150+73 357560+C0 357C50+15 357CE0+15 35EF80+21 367F30+40
 36C850+176+2E6 36E790+105+2D5 386F40+45 3884B0+5E 38D730+4A 3A0850+5A 3A32E0+51 3A5B70+80 3A6160+79 3A97F0+20 3ADF60+34 3AFD40+34 3B3E80+2E0 3B7870+4D
 3B7940+2B 3B9B50+1BE 3E0AD0+D4 403C40+6F 40A280+5B3+65E 40C060+31E+3CF 40CC90+34E+3FF 412430+B0 41BFB0+6E+76+10E+116 4252A0+2CF 429290+3CA+3F4
-42A480+212+217 42FFE0+AF 43E660+222 4466E0+68 457C90+D3 459730+2F1 459D30+312 515E90+105 522300+307 5BD160+856+86B+888 5F7800+37 617370+106
+42A480+212+217 42FFE0+AF 43E660+222 4466E0+68 457C90+D3 459730+2F1 459D30+312 515E90+105 522300+307 5BD160+856+86B+888 5F7800+37
 635A90+672+69E 653520+47+52 67F910+98+CC+F4 6DA1B0+144 6DF600+3F 701700+28 70FF80+28 715010+36 73D5A0+1C 772880+B4 7E9900+BB 882820+625 897410+D4
 8A0D70+319+3F4 906C70+4A 907990+263 923770+75
 16AC00+149 175950+45 186E60+D6+287 233700+F0 285DB0+6A7 2CC790+112 713840+C8 3428C0+73 342AB0+73 364DF0+2E"""
 # baseid-45 (2026-12-18), the last line above: "not a city number -> 0" in front of a read that is already ours (the new number never reached our
 # table), base +4Eh <= 33h in the reports, and 186E60, the land changes hands: the city that takes it must be 1..51 (r13; r14 is the force). collect() now stops at such a compare that is neither changed nor a force number (+DF30 behind it).
 # Left: 3E22C0+6B / +7B, a camera distance by city (1A439A0, 52 floats); a number out of range gets the original's own default there.
+# cityedit1226-1 (2026-12-26, 「확대맵에 새로추가된 성들은 편집할수가없는데」): "a tribe's castle" is 47..51, and its upper compare looks like "is it a city" (cmp n,33h / jg).
+# 617370+106 was changed as one: the new cities (102..127) then counted as 51 or less and the game's own 도시 편집 left them out with the tribes. Left as it is, the
+# original's compare is right for them. collect() stops at a compare with 2Eh / 2Fh in a function that has a changed place and is not read and written down here.
+TRIBE={0x617469:'617370 the city list of 도시 편집: 47..51 are left out; its compare with 33h stays the original\'s',
+       0x28D250:'28CF60 a 국호 number',0x28D26D:'28CF60 the two cities a 국호 asks for: the data names 1..46 and the editor does not write them',
+       0xB1FB6:'B19B0 one pair of original cities by number',0xC2B93:'C2AB0 pairs of original cities by number',0xC2BB9:'C2AB0 the same',0xC32F1:'C31B0 the same',
+       0x2349EC:'234950 the home castle of one tribe',0x2349F1:'234950 its force',0x234A16:'234950 the next force',0x32E6D9:'32E6D0 a kind of thing, no base number'}
 FORCE={0x1870DA}           # a force number in the register a later read takes a city in
 REPORT=0x342720            # the report of one city (income, food ...) goes to a row of 24 bytes by city number, 27841D0; past 33h every city shares row 0
 CHECKS={int(x.split('+')[0],16):[int(o,16) for o in x.split('+')[1:]] for x in CHECKS.split()}
@@ -216,6 +225,9 @@ def sites(f,code,found,checks):
                 if c and register(c[2])==r:add('Clamp',at2,raw2,b'\x0F\x1F\x00' if len(raw2)==3 else b'\x0F\x1F\x40\x00');hits+=1;continue
                 if setter(u)==r or (u.startswith('call') and r in ('ax','cx','dx','r8','r9','r10','r11')) or u=='ret':break
             assert hits,(hex(at),'no clamp')
+def tribal(f,code):
+    """compares of a number with 46 / 47, the lower end of the tribes' castles 47..51 (and of the tribes' forces 46..50)."""
+    return {x[0] for x in code if re.match(r'cmp .*,2[EF]h$',x[2])}
 def zeroed(code):
     """Compares with 32h..34h of the number a city read takes, within the 20 instructions before it."""
     out=set()
@@ -285,12 +297,13 @@ def collect():
         f=starts[bisect.bisect_right(starts,at+i-begin)-1]
         while chained(f):f=starts[bisect.bisect_left(starts,f)-1]
         if not any(chunks(x)[0]<=at+i-begin<chunks(x)[1] for x in functions):functions.add(f)
-    found={};checks={};rows={};zeros=set()
+    found={};checks={};rows={};zeros=set();tribes=set()
     with ThreadPoolExecutor(8) as pool:
         for f,code in pool.map(lambda f:(f,disassemble(span_of(f))),sorted(functions)):
             mine={};sites(f,code,found,mine)
             if f not in SKIP_FUNCTIONS:zeros|=zeroed(code)
             if mine:rows[f]=(code,mine)
+            if mine or any(v[1]==f and v[0] in ('City','CityRange') for v in found.values()):tribes|=tribal(f,code)
     for at,(kind,f,old,new) in EXTRA.items():
         old,new=bytes.fromhex(old),bytes.fromhex(new);assert data[offset(at):offset(at)+len(old)]==old and len(old)==len(new),hex(at)
         found[at]=(kind,f,old,new)
@@ -311,6 +324,8 @@ def collect():
         checks.update(windows(code,mine,busy,inside))
     missed=['%X'%a for a in sorted(zeros) if a not in busy and a not in FORCE]
     if missed:sys.exit('a city number is compared before the city is read, not changed: '+' '.join(missed))
+    missed=['%X'%a for a in sorted(tribes) if a not in TRIBE]
+    if missed:sys.exit('a number is compared with 46 / 47 (a tribe\'s castle?) in a function we change, not in TRIBE: '+' '.join(missed))
     old=data[offset(REPORT):offset(REPORT)+5];assert old==bytes.fromhex('488BC45557'),'the report of a city'   # mov rax,rsp / push rbp / push rdi
     checks[REPORT]=(REPORT,'Report',REPORT,old,b'',b'',0,b'',False)
     return found,checks
@@ -331,10 +346,10 @@ def main():
     missing=[x for x in missing if x not in known]
     if missing:print('missing ids:',' '.join(missing))
     quote=lambda b:'"'+''.join('\\x%02X'%c for c in b)+'"'
-    text='// Made by tools/base_ext_sites.py - do not edit. Places of the original that limit gates to 52..61; docs/BASE_EXT_CREATE.md 6-6.\n'
+    text='// Made by tools/base_ext_sites.py - do not edit. Places of the original that limit gates to 52..61; development/archive/docs_20261227/BASE_EXT_CREATE.md 6-6.\n'
     text+='// function id, offset, kind, length, original bytes, new bytes\n'
     text+=''.join('    {GA_%X,0x%X,%s,%d,%s,%s},\n'%(f,at-f,kind,len(old),quote(old),quote(new)) for at,(kind,f,old,new) in rows)
-    more='// Made by tools/base_ext_sites.py - do not edit. Compares of a city / base / troop number that go through a relay; docs/BASE_EXT_CREATE.md 10-13.\n'
+    more='// Made by tools/base_ext_sites.py - do not edit. Compares of a city / base / troop number that go through a relay; development/archive/docs_20261227/BASE_EXT_CREATE.md 10-13.\n'
     more+='// function id, offset, table, length, the compare at, its length, number - compared value, last instruction is a jcc, original bytes, operand -> rax, its length\n'
     more+=''.join('    {GA_%X,0x%X,%s,%d,%d,%d,%d,%d,%s,%s,%d},\n'%(v[0],v[2]-v[0],'Ask'+v[1],len(v[3]+v[4]+v[5]),len(v[3]),len(v[4]),v[6],v[8],quote(v[3]+v[4]+v[5]),quote(v[7]),len(v[7])) for at,v in sorted(checks.items()))
     if a.apply and not missing:OUT.write_text(text,encoding='utf-8',newline='\n');OUT2.write_text(more,encoding='utf-8',newline='\n');print('wrote',OUT,OUT2)

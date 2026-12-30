@@ -38,7 +38,7 @@ static std::string merit_job_name(unsigned offset) {
     std::string name(data,length);
     return merit::SaveCoordinator::valid_name(name)?name:std::string{};
 }
-[[maybe_unused]] static unsigned char __fastcall merit_file_write(
+[[maybe_unused]] static int __fastcall merit_file_write(
     Obj remote,const char *name,const void *data,int count) {
     COST_SCOPE("merit_file_write");
     auto original=*reinterpret_cast<RemoteWrite *>(pointer(remote,0));

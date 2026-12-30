@@ -1,0 +1,92 @@
+{
+ "doc": "tools/check_switch_rules.py가 읽는 선언 (사용자 2026-12-22 indep1222-6). 새 연결·설치 줄은 여기에 이유와 함께 적는다. 관문 이전 항목은 도구 안의 LEGACY·WHOLE_STOPS·COMMAND_PLACES에 이름으로 굳어 있고 줄이기만 한다. 순서: docs/NEW_FEATURE_GUIDE.md 0-1절.",
+ "links": {
+  "adjacency_ramp.score": {
+   "absent": "칸이 비어 있으면(DLL 없음·훅 거절) 숙련 설정 훅은 원작 점수를 그대로 쓴다",
+   "check": "adjacency_ramp_fixture"
+  },
+  "combat.owner": {
+   "absent": "칸이 없거나 kPending이면 전투 DLL이 맡은 것으로 보고 겹쳐 걸지 않는다. kOurs일 때만 편의 DLL이 대신 건다",
+   "check": "--owner-late-refused"
+  },
+  "combat.links:ambush": {
+   "absent": "전투 DLL이 표를 주지 않으면 전술 패키지의 own_table을 쓴다(ambush_own_table)",
+   "check": "ambush_link_fixture"
+  },
+  "ambush.table": {
+   "absent": "비어 있으면 편의 DLL의 매복 자리는 원작 값을 그대로 돌려준다",
+   "check": "--owner-refused"
+  },
+  "ambush.march": {
+   "absent": "비어 있거나 false면 매복기동을 제안하지 않는다. 파괴공작은 그대로 된다",
+   "check": "ambush_link_fixture"
+  },
+  "combat.links:march_relays": {
+   "absent": "전투 DLL이 없거나 꺼졌거나 훅이 거절되면(표 없음·비어 있음·false) 시나리오 편집기가 같은 계산(march_relay.h)으로 진군로 곁 거점과 걷는 길의 다음 적 지역을 넣는다",
+   "check": "march_relays_absent"
+  },
+  "combat.links:wall_age": {
+   "absent": "전투 DLL이 없거나 꺼졌으면 중립 건물 기록을 새로 만들지 않는다. 세이브 곁에 있던 기록은 저장소(save_host)가 들고 있다가 그대로 다시 쓴다",
+   "check": "save_host_fixture"
+  },
+  "combat.links:live": {
+   "absent": "전투 DLL이 없거나 크기가 다르면 전투 줄은 바로 바뀌지 않는다. 시작 화면의 「모드」에서 고친 값은 저장되고 다음에 게임을 켤 때 적용된다. 편의 DLL의 줄은 그대로 바로 바뀐다",
+   "check": "settings_live_fixture"
+  },
+  "terrain_edit.engine": {
+   "absent": "지형 엔진이 없거나 크기가 다르면 「지형 변경」 화면은 나서지 않는다. 땅을 누르면 원작 메뉴와 원작 처리가 돈다",
+   "check": "terrain_edit_engine_absent"
+  },
+  "trait_hover.yield": {
+   "absent": "칸이 없으면 다른 모드의 툴팁이 있는 것으로 보고 일기토 네 칸을 걸지 않는다. 다른 화면의 9칸은 그대로 된다",
+   "check": "traits9_screens_duel_alone"
+  }
+ },
+ "rows": {
+  "extra_traits": {"reason": "142곳을 모두 걸지 못하면 하나도 걸지 않는다(LAYOUT_ALL_OR_NONE). 스위치를 읽는 곳은 이 패키지의 ready()뿐이고, 편집기는 서비스로만 묻는다"},
+  "extra_tactics": {"reason": "156곳을 모두 걸지 못하면 하나도 걸지 않는다(LAYOUT_ALL_OR_NONE). 개성 줄(extra_traits)과 서로 필요로 하지 않는다. 스위치를 읽는 곳은 이 패키지의 ready()뿐이고, 편집기는 서비스로만 묻는다"},
+  "adjacency_ramp": {"reason": "훅 셋을 모두 걸지 못하면 하나도 걸지 않고 칸을 비운다(adjacency_ramp::install). 스위치를 읽는 곳은 이 패키지뿐이라 원작 배율이 그대로 남는다"},
+  "save_limits": {"reason": "스위치가 없는 보호다. 훅을 걸지 못하면 원작 불러오기가 그대로 돈다. 까닭은 fail_note에 남는다"},
+  "terrain_rocks": {"reason": "따로 켜는 스위치가 없는 지형 엔진의 한 부분이다. 거절되면 terrain_rocks::permitted만 내려가고, 원작 바위가 그대로 보인다(다른 지형 표시는 계속 돈다)"}
+ },
+ "shared_rows": {
+  "auto_commands": {"refused": "자동 탐색과 자동 포상은 같은 여섯 자리(단추와 진행 직전)를 함께 쓴다. 하나라도 거절되면 Layout이 여섯을 모두 되돌리고 시작 기록에 까닭을 적는다. 설치 함수가 거절하면 두 스위치가 꺼진다(139)", "check": "switch_image_test --block 44EDD1"},
+  "building_destruction": {"refused": "건물 파괴 범위(1FB9E6, 1FA581)와 확정 성공 표(1FB293)를 따로 건다. 범위 자리가 막히면 범위 스위치만 꺼진다. 표의 자리는 범위 쪽이 통째로 견주는 함수(1FB170) 안에 있어서, 다른 모드가 그 자리를 고치면 셋 다 꺼진다(140)", "check": "building_destruction_fixture indep1222-2, switch_image_test --block 1FB9E6,1FB293"},
+  "ccz_combat": {"refused": "막기와 회심은 한 CALL(16AF3B)에서 일한다. 거절되면 둘 다 꺼진다(33)", "check": "split_module_fixture, switch_image_test --block 16AF3B"},
+  "route_display": {"refused": "경로선은 지도 그리기 자리(44D210+516), 이동 예상의 일수는 267D90을 쓴다. 지도 자리가 거절되면 경로선 스위치만 꺼지고 원작 직선이 돌아온다. 흰 테두리는 B7D0을 쓴다(move1229-1). 일수와 테두리는 따로 걸고, 한쪽이 거절되어도 다른 쪽은 돈다. 테두리가 거절되면 원작 계산에 기동력 두 호출만 고친 값이 보인다. 둘 다 거절되면 둘 다 꺼진다(138)", "check": "switch_image_test --block 44D726,267D90,B7D0"},
+  "tactic_priority": {"refused": "매복은 이 줄이 건 출진 화면 자리를 쓴다. 그 자리가 막히면 Layout이 다섯을 모두 되돌려 둘 다 원작 화면이 된다. 설치 함수가 거절하면 전법 우선(39)과 매복(91, ambush_screen_missing)이 꺼진다", "check": "switch_image_test --block 7EE1C4"}
+ },
+ "presence": [
+  {
+   "file": "src/host_main.cpp",
+   "target": "SAN14_Layout.dll",
+   "reason": "공개 API 표를 얻는다. 표가 없으면 연결하지 않는다"
+  },
+  {
+   "file": "src/host_services.h",
+   "target": "SAN14_Host.dll",
+   "reason": "Host 창구를 얻는 하나뿐인 자리"
+  },
+  {
+   "file": "src/native_core.inl",
+   "target": "SAN14_ScenarioEditor.dll",
+   "reason": "편집기의 정보 줄 스위치. 편집기는 독립 DLL이라 올라왔는지가 곧 켜짐이다"
+  },
+  {
+   "file": "src/native_layout_client.inl",
+   "target": "SAN14_Layout.dll",
+   "reason": "Layout 훅 창구를 얻는 하나뿐인 자리"
+  },
+  {
+   "file": "src/native_split_install.inl",
+   "target": "SAN14_Layout.dll",
+   "reason": "Layout 진단 기록을 읽는다"
+  },
+  {
+   "file": "src/scenario_editor_dll.cpp",
+   "target": "SAN14_Layout.dll",
+   "reason": "편집기의 Layout 훅 창구. direct_links.json과 같은 이유"
+  }
+ ],
+ "orphans": {}
+}

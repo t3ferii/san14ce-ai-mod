@@ -12,11 +12,12 @@
 //                      table (a number that is no city holds city 0, as the original answers), the loops over all cities walk it, the 3D shape
 //                      by city number is ours too; Owner: an area may be under a new city (baseid-45, the map's colours). While a new city stands: every other game runs the original's bytes.
 //  the compares        native_base_checks.inl: "is this number a city / a base / a troop", at the same times.
+//  the small tables    native_base_side.inl: tables of 52 cells the corps screens write to by city number, with City.
 //  22F4A0 +7           troop -> number: the troop whose officer place is a new base's number answers 0, so the three functions that take a
 //                      free troop (2D4C80 2D53F0 2DAFC0) pass it over, and the place means the base. One troop less for each new base.
 // Numbers (user 2026-12-18 「66칸 나눠 쓰기로 진행해」): 62..127 are shared, gates from 62 up without a gap (at most 40), cities from 127 down.
 static const char *const BaseWideOwner="scenario_editor_base_wide",*const BaseWorldOwner="scenario_editor_base_world";
-constexpr unsigned kNewGates=sedit::LastNewGate-sedit::FirstNewBase+1,kWorldSize=0x87288,kGateRows=11+kNewGates,kCityRows=256,kWorldMore=(kGateRows+kCityRows)*8;   // base_ext_sites.py: NEW, TABLE, CITIES
+constexpr unsigned kNewGates=sedit::LastNewGate-sedit::FirstNewBase+1,kWorldSize=0x87288,kGateRows=11+kNewGates,kCityRows=256,kOfficerRoomAt=kWorldSize+(kGateRows+kCityRows)*8,kOfficerSlots=1851+850,kWorldMore=(kGateRows+kCityRows+kOfficerSlots)*8;   // base_ext_sites.py: NEW, TABLE, CITIES
 enum WideKind : unsigned char {Read,Range,Class,Slot,Limit,Clamp,Count,Near,Fill,Ai,City,CityRange,Style,Owner};
 enum WideGroup : unsigned char {Tables,Gates,Bases,Cities,WideGroups};
 struct WideSite {unsigned id,at;WideKind kind;unsigned char len;const char *before,*after;};
@@ -28,9 +29,12 @@ static int wide_handles[kWideSites],world_handles[2];
 static bool wide_listed;                     // every place is registered (and taken back until it is needed)
 static Obj grown_block,wide_world;           // the block the larger allocation gave; the world that carries the longer table
 using AllocFn=Obj(__fastcall *)(size_t);using WorldMakeFn=Obj(__fastcall *)(Obj);
+static void (*world_grown)();                // native_officer_room.inl: the longer block is there, its constructor has not run
 static AllocFn next_world_alloc;static WorldMakeFn next_world_make;
 static bool group_in[WideGroups];             // what is in the game's code now
 #include "native_base_checks.inl"
+#include "native_base_side.inl"
+constexpr unsigned kAllSites=kWideSites+kCheckSites+kSideSites;   // one numbering: wide_sites, check_sites, side_sites
 static WideGroup group_of(const WideSite &s) {return s.kind<=Range?Tables:s.kind<=Limit?Gates:s.kind<=Ai?Bases:Cities;}
 static WideGroup group_of(const CheckSite &s) {return s.ask==AskCity || s.ask==AskReport?Cities:Bases;}
 // The new bytes of a place for n gates; the list holds them for kNewGates (and 0 where our own table's distance goes).
@@ -49,13 +53,20 @@ static void wide_bytes(const WideSite &s,unsigned n,uint8_t *out) {
 static bool wide_expected(unsigned &bad) {
     for(bad=0;bad<kWideSites;++bad) {const WideSite &s=wide_sites[bad];if(!GA(s.id) || memcmp(image+GA(s.id)+s.at,s.before,s.len))return false;}
     for(unsigned i=0;i<kCheckSites;++i,++bad) {const CheckSite &s=check_sites[i];if(!GA(s.id) || memcmp(image+GA(s.id)+s.at,s.bytes,s.len))return false;}
+    for(unsigned i=0;i<kSideSites;++i,++bad)if(!side_expected(i))return false;
     return true;
 }
-// Puts one group in or takes it out. All or none: a place another mod changed takes the group back out; `bad` = that place (kWideSites + i: a compare).
+static unsigned site_at(unsigned i) {   // RVA of a place by its number, 0 = none
+    constexpr unsigned sides=kWideSites+kCheckSites;
+    if(i<kWideSites)return GA(wide_sites[i].id)+wide_sites[i].at;
+    if(i<sides)return GA(check_sites[i-kWideSites].id)+check_sites[i-kWideSites].at;
+    return i<kAllSites?GA(side_sites[i-sides].id)+side_sites[i-sides].at:0;
+}
+// Puts one group in or takes it out. All or none: a place another mod changed takes the group back out; `bad` = that place (kWideSites + i: a compare, then the small tables).
 static bool wide_switch(WideGroup g,bool on,unsigned &bad) {
-    constexpr unsigned all=kWideSites+kCheckSites;bad=all;
-    const auto mine=[&](unsigned i){return (i<kWideSites?group_of(wide_sites[i]):group_of(check_sites[i-kWideSites]))==g;};
-    const auto handle=[&](unsigned i){return i<kWideSites?wide_handles[i]:check_handles[i-kWideSites];};
+    constexpr unsigned all=kAllSites,sides=kWideSites+kCheckSites;bad=all;
+    const auto mine=[&](unsigned i){return (i<kWideSites?group_of(wide_sites[i]):i<sides?group_of(check_sites[i-kWideSites]):Cities)==g;};
+    const auto handle=[&](unsigned i){return i<kWideSites?wide_handles[i]:i<sides?check_handles[i-kWideSites]:side_handles[i-sides];};
     for(unsigned i=0;i<all && bad==all;++i)if(mine(i)) {
         if(!on) {layout->unhook(handle(i));continue;}
         const int r=layout->rehook(handle(i));
@@ -70,7 +81,9 @@ static Obj &wide_slot(unsigned slot) {return *reinterpret_cast<Obj *>(wide_world
 static Obj &wide_city(unsigned n) {return *reinterpret_cast<Obj *>(wide_world+kWorldSize+(kGateRows+n)*8);}
 static Obj __fastcall hook_world_alloc(size_t bytes) {
     const Obj p=next_world_alloc(bytes==kWorldSize?bytes+kWorldMore:bytes);
-    grown_block=bytes==kWorldSize?p:nullptr;return p;
+    grown_block=bytes==kWorldSize?p:nullptr;
+    if(grown_block && world_grown)world_grown();
+    return p;
 }
 static Obj __fastcall hook_world_make(Obj world) {   // the original's constructor filled its own table; the world pointer is still empty
     const Obj r=next_world_make(world);
@@ -126,7 +139,8 @@ static unsigned wide_set(const Standing &s) {
         if(!why && !wide_switch(Gates,true,bad))why=1;
         if(!why)wide_gates=s.gates;
     }
-    if(why==1)at=bad<kWideSites?GA(wide_sites[bad].id)+wide_sites[bad].at:bad<kWideSites+kCheckSites?GA(check_sites[bad-kWideSites].id)+check_sites[bad-kWideSites].at:0;
+    if(why==1)at=site_at(bad);
+    if(why)fail_note::add("editor.gates","set why=%u at=%X",why,at);
     if(why)editor_log("scenario_editor_base_wide_failed",why|(s.gates<<8)|(s.cities<<16),at);
     if(why==1 || why==3) {wide_hold=false;wide_set(Standing{});}   // nothing stays half done
     data->wide=why?0:s.gates;
@@ -135,16 +149,17 @@ static unsigned wide_set(const Standing &s) {
 static void install_wide() {
     unsigned bad=0,ok=0;
     if(layout->size<offsetof(San14LayoutApiV1,hook_patch)+sizeof(void *) || !layout->hook_bytes || !layout->rehook || !layout->unhook || !layout->hook_patch)return;
-    if(pointer(image,GA(GA_2780F60)) || !GA(GA_335910) || !GA(GA_3F90E0) || !GA(GA_31C800) || !GA(GA_2781210) || !wide_expected(bad)) {editor_log("scenario_editor_base_wide_rejected",bad,pointer(image,GA(GA_2780F60))?1:0);return;}
+    if(pointer(image,GA(GA_2780F60)) || !GA(GA_335910) || !GA(GA_3F90E0) || !GA(GA_31C800) || !GA(GA_2781210) || !wide_expected(bad)) {
+        fail_note::add("editor.gates","wide bad=%u early=%u",bad,pointer(image,GA(GA_2780F60))?1u:0u);editor_log("scenario_editor_base_wide_rejected",bad,pointer(image,GA(GA_2780F60))?1:0);return;}
     for(unsigned i=0;i<kWideSites;++i) {
         const WideSite &s=wide_sites[i];
         uint8_t now[32];wide_bytes(s,kNewGates,now);
         const int h=wide_handles[i]=layout->hook_bytes(BaseWideOwner,GA(s.id)+s.at,reinterpret_cast<const uint8_t *>(s.before),now,s.len,0);
         ok+=h>0 && layout->unhook(h)==LAYOUT_UNHOOK_REMOVED;
     }
-    ok+=install_checks();
-    wide_listed=ok==kWideSites+kCheckSites;
+    ok+=install_checks()+install_sides();
+    wide_listed=ok==kAllSites;
     world_handles[0]=layout->hook_call(BaseWorldOwner,GA(GA_335910)+0x1C,GA(GA_3F90E0),reinterpret_cast<void *>(&hook_world_alloc),reinterpret_cast<void **>(&next_world_alloc),LAYOUT_ALL_OR_NONE);
     world_handles[1]=layout->hook_call(BaseWorldOwner,GA(GA_335910)+0x2E,GA(GA_31C800),reinterpret_cast<void *>(&hook_world_make),reinterpret_cast<void **>(&next_world_make),LAYOUT_ALL_OR_NONE);
-    editor_log("scenario_editor_base_wide",ok|((kWideSites+kCheckSites)<<16),(world_handles[0]>0?1u:0u)|(world_handles[1]>0?2u:0u));
+    editor_log("scenario_editor_base_wide",ok|(kAllSites<<16),(world_handles[0]>0?1u:0u)|(world_handles[1]>0?2u:0u));
 }

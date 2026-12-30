@@ -3,6 +3,7 @@
 #include "base_roster.h"
 #include "game_addresses.h"
 #include "damage_preview.h"
+#include "host_links.h"   // editor.matchup (traits1227-2)
 // AI-CONTRACT [read-only UI]: Forecast hooks may compute/display damage but must never issue commands or apply casualties/durability. Preserve target-kind discrimination; verify the UI caller ABI independently of pure arithmetic fixtures.
 namespace damage_forecast {
 using Refresh=void(__fastcall *)(Obj,Obj,Obj);
@@ -47,6 +48,7 @@ static int soldiers(const Actor &from,const Actor &to,unsigned attack_rva) {
     int out=0;
     const float attack=stat(from,attack_rva),defense=stat(to,GA(GA_2AC0A0));
     fn<Damage>(GA(GA_16B180))(from.object,attack,0,to.object,0,defense,&out);
+    if(from.army && to.army)out=host_links::matchup_damage(from.army,to.army,out);   // 앞·옆·뒤 and 진형 상성 of the scenario editor
     return (std::max)(0,out);
 }
 static int durability(const Actor &from,const Actor &to) {

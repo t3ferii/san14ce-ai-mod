@@ -85,12 +85,13 @@ static void test_duel() {
     bool all=true;for(int i=0;i<5;++i)all=all&&seen[i]==1;for(int i=9;i<14;++i)all=all&&seen[i]==1;for(int i=5;i<9;++i)all=all&&seen[i]==0;
     ok(all,"gauge indexes 0..4 and 9..13 each reached once");
     ok(duel_capture_id(5,true)==5 && duel_capture_id(5,false)==0 && duel_capture_id(0,true)==0,"capture: valid id only");
-    ok(duel_capture_id(0x162,true)==0x162 && duel_capture_id(0x163,true)==0,"capture scans 1..0x162 only");
-    const uintptr_t labels[3]={0x100,0x200,0x300};const int ids[3]={7,0,0x164};
+    ok(duel_capture_id(0x162,true)==0x162 && duel_capture_id(0x163,true)==0 && duel_capture_id(356,true)==356 && duel_capture_id(1355,true)==1355 && duel_capture_id(1356,true)==0,"capture scans 1..0x162 and the package's own (traits1227)");
+    const uintptr_t labels[3]={0x100,0x200,0x300};const int ids[3]={7,0,0x54C},own[3]={7,0,900};
     ok(duel_tick_key(labels,ids,3,0x100,[](size_t){return true;})==7,"tick: label hit -> id");
     ok(duel_tick_key(labels,ids,3,0x100,[](size_t){return false;})==0,"tick: label not under mouse");
     ok(duel_tick_key(labels,ids,3,0x200,[](size_t){return true;})==0,"tick: id 0 stays 0");
     ok(duel_tick_key(labels,ids,3,0x300,[](size_t){return true;})==0,"tick: out of range id dropped");
+    ok(duel_tick_key(labels,own,3,0x300,[](size_t){return true;})==0x1000+900,"tick: a trait of the package has a key of its own");
     ok(duel_tick_key(labels,ids,3,0,[](size_t){return true;})==0,"tick: null target");
     ok(duel_tick_key(labels,ids,3,0x999,[](size_t){return true;})==0,"tick: unknown label");
     ok(find_name_id(0x500,1,0x162,[](int id){return id==9?(uintptr_t)0x500:(uintptr_t)0;})==9,"name pointer search finds id 9");
@@ -212,8 +213,13 @@ static void test_keys() {
     ok(key_class(0x164)==KC_INVALID && key_class(0x1FF)==KC_INVALID && key_class(0x180)==KC_INVALID,"0x164..0x1FF invalid");
     ok(key_class(0x200)==KC_TACTIC && key_class(0x2C8)==KC_TACTIC,"0x200..0x2C8 tactic");
     ok(key_class(0x2C9)==KC_INVALID && key_class(0x2FF)==KC_INVALID && key_class(0x300)==KC_INVALID && key_class(0xFFFF)==KC_INVALID,"0x2C9..0xFFFF invalid");
+    ok(key_class(0x1000+356)==KC_TRAIT && key_class(0x1000+1355)==KC_TRAIT && key_class(0x1000+355)==KC_INVALID && key_class(0x1000+1356)==KC_INVALID && key_class(0x1000)==KC_INVALID,"traits1227: 356..1355 beside the tactics");
+    ok(trait_key(100)==100 && trait_key(355)==355 && trait_key(356)==0x1000+356 && trait_key(0x200)==0x1200 && trait_key(1355)==0x1000+1355 && trait_key(1356)==0 && trait_key(0)==0,"trait_key");
+    {bool back=true;for(int n=1;n<=kExtraLast;++n)back=back && trait_of(trait_key(n))==n && key_class(trait_key(n))==KC_TRAIT && sanitize_key(trait_key(n))==trait_key(n);ok(back && !trait_of(0),"a key says its trait, whatever the number");}
     ok(key_class(0x10000)==KC_EDIT && key_class(0x7FF612340000ull)==KC_EDIT,"edit pointers");
     ok(tactic_key(0)==0x200 && tactic_key(200)==0x2C8 && tactic_key(201)==0 && tactic_key(-1)==0,"tactic_key range 0..200");
+    ok(tactic_key(255)==0 && tactic_key(256)==0x2100 && tactic_key(1255)==0x2000+1255 && tactic_key(1256)==0 && key_class(0x20FF)==KC_INVALID && key_class(0x2000+1256)==KC_INVALID && key_class(0x2100)==KC_TACTIC,"traits1227-9: the tactics 256..1255");
+    {bool back=true;for(int n=kOurTacticFirst;n<=kOurTacticLast;++n)back=back && tactic_index(tactic_key(n))==n && sanitize_key(tactic_key(n))==tactic_key(n) && key_class(tactic_key(n))==KC_TACTIC;ok(back,"a key says its tactic, whatever the number");}
     ok(tactic_index(0x200)==0 && tactic_index(0x2C8)==200 && tactic_index(0x2C9)==-1 && tactic_index(5)==-1,"tactic_index");
     ok(sanitize_key(5)==5 && sanitize_key(0x201)==0x201 && sanitize_key(0x20000)==0x20000 && sanitize_key(0x164)==0 && sanitize_key(0x2C9)==0 && sanitize_key(0)==0,"sanitize_key");
     ok(trait_id_ok(1) && trait_id_ok(0x163) && !trait_id_ok(0) && !trait_id_ok(0x164) && !trait_id_ok(-1),"trait_id_ok");
@@ -229,7 +235,7 @@ static void test_keys() {
     ok(name_key_decide(false,0,5,true,3,true)==5,"trait wins over tactic");
     ok(name_key_decide(false,0,5,false,3,true)==0x203,"invalid trait falls through to tactic");
     ok(name_key_decide(false,0,5,false,3,false)==0,"tactic without game text gives nothing");
-    ok(name_key_decide(false,0,0,true,-1,false)==0 && name_key_decide(false,0,0x164,true,-1,false)==0,"trait id out of range");
+    ok(name_key_decide(false,0,0,true,-1,false)==0 && name_key_decide(false,0,1356,true,-1,false)==0 && name_key_decide(false,0,356,true,-1,false)==0x1000+356 && name_key_decide(false,0,356,false,-1,false)==0,"trait id out of range, the first of the package (traits1227)");
     ok(name_key_decide(false,0,0,false,200,true)==0x2C8 && name_key_decide(false,0,0,false,201,true)==0,"tactic index range");
 }
 
@@ -295,7 +301,7 @@ static void test_paths() {
     ok(header_hit(false,true,false,true) && !header_hit(false,false,true,true) && !header_hit(false,true,true,false),"header mode needs target==header and the full hit");
     // summary
     ok(summary_slot_ok(0) && summary_slot_ok(8) && !summary_slot_ok(9) && !summary_slot_ok(255),"summary slot <= 8");
-    ok(summary_key(1)==1 && summary_key(0x163)==0x163 && summary_key(0)==0 && summary_key(0x164)==0 && summary_key(-4)==0,"summary key range");
+    ok(summary_key(1)==1 && summary_key(0x163)==0x163 && summary_key(0)==0 && summary_key(0x164)==0x1164 && summary_key(1356)==0 && summary_key(-4)==0,"summary key range");
     ok(summary_button_hit(true,true,true) && !summary_button_hit(false,true,true) && !summary_button_hit(true,false,true) && !summary_button_hit(true,true,false),"summary button");
     // edit
     EditProbe e{true,true,true,true,true,true,true,true,L'x'};
@@ -334,6 +340,7 @@ static void test_tactic() {
       ok(t==L"A: v1 / C: v3\nD: v4" && t.find(L" /  / ")==std::wstring::npos,"empty dependency: no doubled separator"); }
     { const wchar_t *v[5]={L"v1",L"v2",L"",L"v4",L"v5"};
       ok(compose_tactic_text(cp,v)==L"A: v1 / B: v2\nD: v4\nE: v5","empty field 3 dropped"); }
+    ok(with_written(L"쓴 글",L"A: v1")==L"쓴 글\nA: v1" && with_written(nullptr,L"A: v1")==L"A: v1" && with_written(L"",L"A: v1")==L"A: v1" && with_written(L"쓴 글",L"")==L"쓴 글" && with_written(std::wstring(2000,L'가').c_str(),L"A").size()==kTextMax,"te1223: the scenario's own tactic text goes first");
     { const wchar_t *v[5]={L"",L"v2",L"v3",L"v4",L"v5"};ok(compose_tactic_text(cp,v).empty(),"empty field 1: empty text"); }
     { const wchar_t *v[5]={nullptr,L"v2",L"v3",L"v4",L"v5"};ok(compose_tactic_text(cp,v).empty(),"null field 1: empty text"); }
     { const wchar_t *v[5]={L"v1",L"v2",L"v3",nullptr,L"v5"};ok(compose_tactic_text(cp,v).empty(),"null field 4: empty text"); }

@@ -1,5 +1,5 @@
 {
- "schema": 2,
+ "schema": 3,
  "id": "speed-buttons",
  "title": "speed-buttons",
  "host": "convenience",
@@ -80,7 +80,8 @@
    "owner": "speed_buttons",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13D9728"
   },
   {
    "key": "GA_1476FE0",
@@ -90,7 +91,8 @@
    "owner": "speed_buttons",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x1476FE0"
   },
   {
    "key": "GA_1477190",
@@ -100,7 +102,8 @@
    "owner": "speed_buttons",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x1477190"
   },
   {
    "key": "GA_89ABF7",
@@ -110,7 +113,8 @@
    "owner": "speed_buttons",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x89ABF7"
   }
  ],
  "registry": {
@@ -131,5 +135,6 @@
   "unity": [],
   "flags": []
  },
+ "address_build": "1a4a447d",
  "notes": ""
 }

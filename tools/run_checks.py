@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """Data-driven check runner with a CPU budget (docs/MODULARIZATION_PLAN.md W3-2/3-3).
 
-  run_checks.py --routes a,b,c [--jobs 8] [--plan plan.json] [--priority belownormal|idle|normal] [--keep-going] [--verbose] [--list]
+  run_checks.py --routes a,b,c | all [--jobs 8] [--plan plan.json] [--priority belownormal|idle|normal] [--keep-going] [--verbose] [--list]
 
 Reads development/features.json routes.<name>.steps (or the older runner/args pair). A step is one process:
   {"py": "tests/x.py", "args": [..]}                       python -B -X utf8
@@ -9,7 +9,8 @@ Reads development/features.json routes.<name>.steps (or the older runner/args pa
   {"exe": "build/x.exe", "args": [..], "cwd": "build", "save": "build/x.json"}   (save = last stdout line, UTF-8 without BOM)
   {"cl": {"flags": "split" | [..], "defs": [..], "inc": [..], "src": [..], "out": "x.dll", "link": [..]}, "cwd": "build/development/x"}
 Step keys: id, prio (higher starts first inside a route class, default 0), needs (step ids of the same route; default = the previous step, [] = no wait), lock (steps sharing a lock never run
-together, e.g. two compiles of the same object name), cwd (relative to the project).
+together, e.g. two compiles of the same object name), cwd (relative to the project), est_s (seconds of this step alone, default = the route's), slots (places of the
+pool it fills, for a step that runs processes of its own; default 1), retry_alone (a step that judges time: when it fails beside others it runs once more with nothing else running).
 parallel_safe (route key, default false): only routes marked true share the pool; any other route runs alone (nothing else starts while
 one of its steps runs), because its outputs or processes were not verified to be independent.
 Scheduling: every step of every selected route is one task in a single pool of --jobs slots (default 8, 4 while the game runs, never more than half the CPUs), so the whole run
@@ -39,7 +40,35 @@ def load_routes(root):
         return json.load(f)
 
 
-def steps_of(route_name, meta):
+def each_of(steps, root):
+    """A step with "each" (a list, or the path of a JSON list) stands for one step per item: {name} in its args, the item's own slots, ids <id>.0, <id>.1 ..; a step that needs <id> needs them all."""
+    out, many = [], {}
+    for i, s in enumerate(steps):
+        items = s.get('each')
+        if items is None:
+            out.append(s)
+            continue
+        if isinstance(items, str):
+            with open(os.path.join(root, items.replace('/', os.sep)), encoding='utf-8') as f:
+                items = json.load(f)
+        if not items:
+            raise ValueError('step with an empty "each"')
+        name = s.get('id') or 's%d' % i
+        many[name] = []
+        for k, item in enumerate(items):
+            item = item if isinstance(item, dict) else {'name': item}
+            one = {**{a: b for a, b in s.items() if a != 'each'}, **{a: b for a, b in item.items() if a != 'name'}, 'id': '%s.%d' % (name, k),
+                   'args': [str(a).replace('{name}', str(item['name'])) for a in s.get('args') or []]}
+            one.setdefault('needs', [])
+            many[name].append(one['id'])
+            out.append(one)
+    for s in out:
+        if s.get('needs'):
+            s['needs'] = [m for n in s['needs'] for m in many.get(n, [n])]
+    return out
+
+
+def steps_of(route_name, meta, root=os.path.dirname(HERE)):
     """Normalised step list [{id, needs, ...}] of a route entry (steps, else runner/args)."""
     raw = meta.get('steps')
     if raw is None and meta.get('runner'):
@@ -49,8 +78,7 @@ def steps_of(route_name, meta):
     if not raw:
         raise ValueError('route %s has no steps or runner' % route_name)
     out, prev = [], None
-    for i, s in enumerate(raw):
-        s = dict(s)
+    for i, s in enumerate(each_of([dict(s) for s in raw], root)):
         s.setdefault('id', 's%d' % i)
         if 'needs' not in s:
             s['needs'] = [prev] if prev else []
@@ -105,6 +133,7 @@ class Task:
         self.state = 'wait'      # wait run done fail skip
         self.out = ''
         self.secs = 0.0
+        self.cpu = None
 
 
 def build_command(root, step, tc_cache):
@@ -113,7 +142,7 @@ def build_command(root, step, tc_cache):
     cwd = os.path.join(root, step['cwd'].replace('/', os.sep)) if step.get('cwd') else root
     args = [split_image(root) if str(a) == '@split_image' else str(a) for a in step.get('args') or []]
     if 'py' in step:
-        return [sys.executable, '-B', '-X', 'utf8', os.path.join(root, step['py'].replace('/', os.sep))] + args, env, cwd
+        return [os.path.realpath(sys.executable), '-B', '-X', 'utf8', os.path.join(root, step['py'].replace('/', os.sep))] + args, env, cwd
     if 'ps1' in step:
         return ['powershell.exe', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', os.path.join(root, step['ps1'].replace('/', os.sep))] + args, env, cwd
     if 'exe' in step:
@@ -139,14 +168,38 @@ def build_command(root, step, tc_cache):
     raise ValueError('step %s has no py/ps1/exe/cl' % step['id'])
 
 
+class Meter:
+    """The processor seconds of a step with everything it starts (a Windows job object). None where there is no such thing."""
+    def __init__(self, process):
+        self.job = None
+        if os.name != 'nt':
+            return
+        import ctypes
+        self.k = ctypes.WinDLL('kernel32', use_last_error=True)
+        self.k.CreateJobObjectW.restype = ctypes.c_void_p
+        self.job = self.k.CreateJobObjectW(None, None)
+        self.k.AssignProcessToJobObject(ctypes.c_void_p(self.job), ctypes.c_void_p(int(process._handle)))
+
+    def read(self):
+        if not self.job:
+            return None
+        import ctypes
+        b = (ctypes.c_longlong * 6)()   # JOBOBJECT_BASIC_ACCOUNTING_INFORMATION: user, kernel in 100 ns, then the counts
+        ok = self.k.QueryInformationJobObject(ctypes.c_void_p(self.job), 1, b, 48, None)
+        self.k.CloseHandle(ctypes.c_void_p(self.job))
+        return (b[0] + b[1]) / 1e7 if ok else None
+
+
 def run_task(root, t, priority, tc_cache):
     t0 = time.time()
     try:
         argv, env, cwd = build_command(root, t.step, tc_cache)
         os.makedirs(cwd, exist_ok=True)
-        p = subprocess.run(argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                           creationflags=PRIORITY[priority] if os.name == 'nt' else 0)
-        text = p.stdout.decode('utf-8', 'replace')
+        p = subprocess.Popen(argv, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                             creationflags=PRIORITY[priority] if os.name == 'nt' else 0)
+        meter = Meter(p)
+        text = p.communicate()[0].decode('utf-8', 'replace')
+        t.cpu = meter.read()
         rc = p.returncode
         if rc == 0 and t.step.get('save'):
             lines = [l for l in text.splitlines() if l.strip()]
@@ -161,7 +214,24 @@ def run_task(root, t, priority, tc_cache):
     return rc
 
 
-def make_tasks(data, names):
+def times_of(root, new=None, name='check_times.json'):
+    """What each step took the last time it passed (build/check_times.json): the longest starts first (edui1228-33). est_s is for a step never run here."""
+    path = os.path.join(root, 'build', name)
+    try:
+        with open(path, encoding='utf-8') as f:
+            old = json.load(f)
+    except (OSError, ValueError):
+        old = {}
+    if new:
+        old.update(new)
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path + '.%d' % os.getpid(), 'w', encoding='utf-8', newline='\n') as f:
+            json.dump(old, f, indent=0, sort_keys=True)
+        os.replace(path + '.%d' % os.getpid(), path)
+    return old
+
+
+def make_tasks(data, names, times=None, root=None):
     routes = data.get('routes') or {}
     always = set(data.get('always') or [])
     tasks = []
@@ -170,8 +240,8 @@ def make_tasks(data, names):
         if meta is None:
             raise ValueError('unknown route: %s' % n)
         est = float(meta.get('est_s') or 30)
-        for s in steps_of(n, meta):
-            tasks.append(Task(n, s, est, n in always, not meta.get('parallel_safe')))
+        for s in steps_of(n, meta, root or os.path.dirname(HERE)):
+            tasks.append(Task(n, s, float((times or {}).get('%s/%s' % (n, s['id'])) or s.get('est_s') or est), n in always, not meta.get('parallel_safe')))
     return tasks
 
 
@@ -214,6 +284,9 @@ def schedule(root, tasks, jobs, priority, keep_going, verbose, on_route_done, re
     cv = threading.Lock()
     running = {}
 
+    def slots(t):
+        return max(1, min(int(t.step.get('slots') or 1), jobs))
+
     def ready(t):
         return t.state == 'wait' and all(by_id[(t.route, n)].state == 'done' for n in t.step['needs'])
 
@@ -221,7 +294,8 @@ def schedule(root, tasks, jobs, priority, keep_going, verbose, on_route_done, re
         busy = list(running.values())
         if any(x.excl for x in busy):
             return None
-        cand = [t for t in tasks if ready(t) and (not t.lock or t.lock not in locks) and not (t.excl and busy)]
+        free = jobs - sum(slots(x) for x in busy)
+        cand = [t for t in tasks if ready(t) and (not t.lock or t.lock not in locks) and not (t.excl and busy) and slots(t) <= free]
         cand.sort(key=lambda t: (0 if t.always else 1, -t.step.get('prio', 0), -t.est, t.route, t.step['id']))
         return cand[0] if cand else None
 
@@ -255,6 +329,13 @@ def schedule(root, tasks, jobs, priority, keep_going, verbose, on_route_done, re
                     locks.discard(t.lock)
                 label = '%s/%s' % t.id
                 lines = t.out.splitlines()
+                if rc != 0 and t.step.get('retry_alone') and not t.excl and not stop[0]:   # edui1228-31: time judged on a busy PC says nothing
+                    t.state, t.excl = 'wait', True
+                    print('[again %4.1fs rc=%s] %s failed beside other steps: it runs once more alone' % (t.secs, rc, label))
+                    for l in [l for l in lines[:-6] if re.search(r'fail|error|miss', l, re.I) and not re.search(r'fail\w*\W*[:=]?\s*(0|\[\])', l, re.I)][-20:] + lines[-6:]:
+                        print('    ' + l[:900])
+                    sys.stdout.flush()
+                    continue
                 if rc == 0:
                     t.state = 'done'
                     shown = lines if verbose else [l for l in lines if l.strip()][-2:]
@@ -275,9 +356,12 @@ def schedule(root, tasks, jobs, priority, keep_going, verbose, on_route_done, re
                         print('    ' + l[:400])
                     if t.route not in failed:
                         failed.append(t.route)
-                    for x in route_tasks[t.route]:
-                        if x.state == 'wait':
-                            x.state = 'skip'
+                    lost = {t.step['id']}   # with keep_going only what needs the failed step is left out: the rest of the route still says what it knows
+                    for _ in route_tasks[t.route]:
+                        for x in route_tasks[t.route]:
+                            if x.state == 'wait' and (not keep_going or lost & set(x.step['needs'])):
+                                x.state = 'skip'
+                                lost.add(x.step['id'])
                     if not keep_going:
                         stop[0] = True
                 sys.stdout.flush()
@@ -287,6 +371,8 @@ def schedule(root, tasks, jobs, priority, keep_going, verbose, on_route_done, re
             if x.state == 'wait':
                 x.state = 'skip'
         finish_route(r)
+    times_of(root, {'%s/%s' % t.id: round(t.secs, 1) for t in tasks if t.state == 'done'})
+    times_of(root, {'%s/%s' % t.id: round(t.cpu, 1) for t in tasks if t.state == 'done' and t.cpu is not None}, 'check_cpu.json')
     return failed, route_secs
 
 
@@ -302,6 +388,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument('--root', default=os.path.dirname(HERE))
     ap.add_argument('--routes', required=True)
+    ap.add_argument('--skip', default='', help='with --routes all: routes to leave out')
     ap.add_argument('--jobs', type=int, default=0)
     ap.add_argument('--plan')
     ap.add_argument('--priority', default=os.environ.get('SAN14_CHECK_PRIORITY', 'belownormal'), choices=sorted(PRIORITY))
@@ -315,11 +402,15 @@ def main(argv=None):
     jobs = max(1, min(a.jobs if a.jobs > 0 else limit, limit, max(2, (os.cpu_count() or 2) // 2)))
     data = load_routes(root)
     names = []
+    if a.routes.strip() == 'all':   # a public release (user 2026-12-28): every route but the ones another route contains
+        inside = {x for m in data['routes'].values() for x in m.get('subsumes') or []}
+        inside |= {n.strip() for n in a.skip.split(',')}
+        a.routes = ','.join(n for n in data['routes'] if n not in inside)
     for n in a.routes.split(','):
         n = n.strip()
         if n and n not in names:
             names.append(n)
-    tasks = make_tasks(data, names)
+    tasks = make_tasks(data, names, times_of(root), root)
     if a.list:
         for t in tasks:
             print('%s/%s needs=%s lock=%s' % (t.route, t.step['id'], ','.join(t.step['needs']) or '-', t.lock or '-'))
@@ -338,6 +429,7 @@ def main(argv=None):
             passed.append((route, secs))
 
     t0 = time.time()
+    os.environ['SAN14_CHECK_RUN'] = '%d-%d' % (os.getpid(), int(t0))   # a program two routes share is built once a run, never taken from an earlier one
     print('run_checks: %d routes, %d steps, jobs=%d priority=%s' % (len(names), len(tasks), jobs, a.priority))
     res = open(a.results, 'a', encoding='utf-8', newline='\n') if a.results else None
     if res is not None:

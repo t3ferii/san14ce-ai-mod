@@ -20,6 +20,7 @@
 #include "native_ui_callable.inl"   // the game's std::function layout (picker callbacks); stateless, one copy per DLL
 #include "package_advisor_overlay.h"
 #include "advisor_report_bridge.h"
+#include "host_links.h"   // editor.faces (audit1226-1)
 #include "native_advisor_briefing.inl"
 #include "native_domestic_shortcut.inl"
 #include "native_terrain_edit_ui.inl"
@@ -34,7 +35,7 @@ const advisor_report_bridge::Report report={sizeof(advisor_report_bridge::Report
 // parts 1 = the start check, 0 = only whether the report can run here: the overlay's table has to fit this build's.
 uint32_t briefing_prepare(uint32_t parts) {
     if(!briefing_overlay::bind())return san14_core_stage_refused;
-    services::FnCell<const advisor_report_bridge::Report *>{"advisor_briefing.report"}=&report;
+    services::FnCell<const advisor_report_bridge::Report *>{"advisor_briefing.report"}=&report;faces_read::shared_path=&host_links::shared_face;
     return parts && !advisor_briefing_guards_match()?parts:0;
 }
 uint32_t briefing_publish(uint32_t parts) {return parts;}   // nothing to publish: the hooks go in with the row

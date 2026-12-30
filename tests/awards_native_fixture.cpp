@@ -9,7 +9,8 @@ static void award_expect(bool ok,unsigned line) {
     ++checks;if(!ok){fprintf(stderr,"Awards fixture line %u, check %u\n",line,checks);exit(1);}
 }
 #define expect(x) award_expect((x),__LINE__)
-static std::map<Obj,unsigned> forces,busy;
+static std::map<Obj,unsigned> forces,busy,special;   // busy = 233BE0 (away from his post), special = 234AB0 (special ids)
+static std::vector<std::pair<Obj,Obj>> planned;
 static std::map<Obj,Obj> armies,occupants;
 static std::map<Obj,std::array<int,4>> abilities;
 static bool transfer_success=true;
@@ -17,7 +18,11 @@ static unsigned transfers,post_calls;
 static Obj resources,item_base;
 static unsigned __fastcall a_force(Obj p){return forces[p];}
 static Obj __fastcall a_army(Obj p){return armies[p];}
-static int __fastcall a_busy(Obj p,int){return static_cast<int>(busy[p]);}
+static int __fastcall a_away(Obj p){return static_cast<int>(busy[p]);}
+static int __fastcall a_special(Obj p,int){return static_cast<int>(special[p]);}
+static Obj human_force;
+static Obj __fastcall a_player_force(Obj){return human_force;}
+static void __fastcall a_plan(Obj,Obj p,Obj post){planned.push_back({p,post});}
 static int __fastcall a_idle(Obj){return 0;}
 static unsigned __fastcall a_post_id(Obj p){return word(p,0x10)-1;}
 static Obj __fastcall a_occupant(Obj p){return occupants[p];}
@@ -169,8 +174,11 @@ static void test_warehouse(Obj ruler,Obj p,Obj q,Obj district) {
     put32(p,0x1E8,1);expect(!award_active(p) && award_allowed(p,war2));put32(p,0x1E8,0);
     put16(p,0x15E,1);expect(!award_active(p) && award_allowed(p,war2));
     put16(p,0x15E,0x4000);expect(award_active(p) && !award_allowed(p,war2) && award_allowed(p,intel));
-    award_selected_item=intel;list_init(list);award_recipients(district,&list);expect(contains(list,p));
-    list_free(list);award_selected_item=nullptr;put16(p,0x15E,0);
+    // report1224-1: hired officers (bit 14) and special ids are never offered a treasure, as in the original 6D9DB0; one away still is.
+    award_selected_item=intel;list_init(list);award_recipients(district,&list);expect(!contains(list,p) && contains(list,q));
+    list_free(list);put16(p,0x15E,0);special[p]=1;list_init(list);award_recipients(district,&list);expect(!contains(list,p));
+    list_free(list);special[p]=0;busy[p]=1;list_init(list);award_recipients(district,&list);expect(contains(list,p));
+    list_free(list);busy[p]=0;award_selected_item=nullptr;
     // Full UI scope: temporary no-owner storage permits ruler selection,
     // transfer preserves the newly equipped marker after the callback.
     unsigned char state[0x500]={},layout[0x200]={};putptr(state,0x478,layout);putptr(layout,0x188,war2);put32(layout,0x180,1);
@@ -190,6 +198,35 @@ static void test_warehouse(Obj ruler,Obj p,Obj q,Obj district) {
     award_restore_sidecar(&job);expect(!award_stored(war4) && award_stored(war2));   // no sidecar: native state, the ruler wears its strongest
     intel2[0x4F]=0;award_synchronize();expect(!award_stored(intel2) && !award_stored(intel));
     intel2[0x4F]=1;award_synchronize();expect(!award_stored(intel2) && award_stored(intel));
+}
+// report1224-1 (2026-12-24): the computer gave posts to hired officers. The widened list brings back officers in the field only;
+// posts hired officers already hold are planned to 73 through the original 1F5720, for computer forces, once they are home.
+static void test_hired_posts(Obj p,Obj q) {
+    Obj force=table(0xDF30,1,51),none=object(74);slot(0x784F8,73,none);GameList list;
+    auto listed=[&](Obj who) {list_init(list);award_post_people(force,&list);bool in=contains(list,who);list_free(list);return in;};
+    p[0x1BC]=q[0x1BC]=3;
+    expect(listed(p) && listed(q));
+    busy[p]=1;armies[p]=object(1);expect(listed(p));                       // a regular officer in the field stays listed
+    put16(p,0x15E,0x4000);expect(!listed(p) && listed(q));                 // hired: in the field
+    busy[p]=0;armies[p]=nullptr;expect(!listed(p));                        // hired: at home
+    put16(p,0x15E,0);special[p]=1;expect(!listed(p));special[p]=0;expect(listed(p));
+    unsigned char map[24]={},head[48]={},node[48]={};putptr(map,8,head);putptr(head,8,node);head[0x19]=1;
+    putptr(node,0x20,q);put32(node,0x28,73);
+    const unsigned char bytes[]={0x48,0x89,0x74,0x24,0x18};memcpy(image+0x1F5720,bytes,sizeof(bytes));
+    Obj context=object(1);putptr(root,0x871E8,context);human_force=object(99);
+    auto batch=[&]() {planned.clear();award_post_batch(map);return planned.size();};
+    p[0xE7]=5;expect(batch()==0);                                          // regular holder: untouched
+    put16(p,0x15E,0x4000);expect(batch()==1 && planned[0].first==p && planned[0].second==none);
+    const bool v16=mod_features.awards_v16;
+    for(bool on:{false,true}) {mod_features.awards_v16=on;expect(batch()==1);}
+    mod_features.awards_v16=v16;
+    armies[p]=object(1);expect(batch()==0);armies[p]=nullptr;              // in the field: after he is back
+    human_force=force;expect(batch()==0);human_force=object(99);        // the player's force is never touched
+    forces[p]=2;expect(batch()==0);forces[p]=1;                            // another force's batch
+    enabled=0;expect(batch()==0);enabled=1;
+    image[0x1F5720]^=1;expect(batch()==0);image[0x1F5720]^=1;              // changed original code: no call
+    p[0xE7]=73;expect(batch()==0);
+    put16(p,0x15E,0);p[0x1BC]=q[0x1BC]=0;human_force=nullptr;free(context);putptr(root,0x871E8,nullptr);slot(0x784F8,73,nullptr);
 }
 static void test_posts(Obj p,Obj q) {
     // Execute the captured DB30 decoding instructions on our private page.
@@ -293,6 +330,10 @@ static void test_ai(Obj ruler,Obj p,Obj q,Obj district) {
     Obj late=add_item(8,word(ruler,0x10),3,8);busy[p]=1;armies[p]=nullptr;
     resources[0x14]=0;award_ai_days[1]=-1;award_ai_city(city);expect(award_stored(late));
     resources[0x14]=200;award_ai_days[1]=-1;award_ai_city(city);expect(word(late,0x4A)==word(p,0x10));
+    Obj other=table(0x158,700,6000);forces[other]=2;   // test_warehouse's officer without items
+    Obj hired_item=add_item(14,word(ruler,0x10),3,9);hired_item[0x46]=8;put16(q,0x15E,0x4000);put16(p,0x15E,0x4000);
+    award_ai_days[1]=-1;award_ai_city(city);expect(award_stored(hired_item));   // report1224-1: only hired officers left, nobody takes it
+    put16(q,0x15E,0);award_ai_days[1]=-1;award_ai_city(city);expect(word(hired_item,0x4A)==word(q,0x10));put16(p,0x15E,0);forces[other]=1;
     p[0xE0]=old_p_district;busy[p]=0;armies[p]=nullptr;slot(0xE0D0,2,nullptr);
     free(city);free(context);putptr(root,0x871E8,nullptr);
 }
@@ -323,8 +364,8 @@ int main() {
     native_functions={{0x331780,reinterpret_cast<void *>(&mock_valid)},{0x01AC60,reinterpret_cast<void *>(&mock_list_init)},
         {0x18D50,reinterpret_cast<void *>(&mock_list_add)},{0x21A350,reinterpret_cast<void *>(&mock_remove)},
         {0x1BFFF0,reinterpret_cast<void *>(&mock_list_free)},{0x22E870,reinterpret_cast<void *>(&a_force)},
-        {0x22C4B0,reinterpret_cast<void *>(&a_army)},{0x234AB0,reinterpret_cast<void *>(&a_busy)},
-        {0x233BE0,reinterpret_cast<void *>(&a_idle)},{0x22FA10,reinterpret_cast<void *>(&a_post_id)},
+        {0x22C4B0,reinterpret_cast<void *>(&a_army)},{0x234AB0,reinterpret_cast<void *>(&a_special)},{0x330B90,reinterpret_cast<void *>(&a_player_force)},{0x1F5720,reinterpret_cast<void *>(&a_plan)},
+        {0x233BE0,reinterpret_cast<void *>(&a_away)},{0x22FA10,reinterpret_cast<void *>(&a_post_id)},
         {0x6DE3D0,reinterpret_cast<void *>(&a_occupant)},{0x3355A0,reinterpret_cast<void *>(&a_pred)},
         {0x40160,reinterpret_cast<void *>(&a_resource)},{0x22E450,reinterpret_cast<void *>(&a_force_object)},{0x230270,reinterpret_cast<void *>(&a_force_resource)},{0x6D5A60,reinterpret_cast<void *>(&mock_cost)},
         {0x231770,reinterpret_cast<void *>(&a_ability)},{0x330B50,reinterpret_cast<void *>(&a_control)},
@@ -335,7 +376,7 @@ int main() {
     Obj force=object(10);slot(0xDF30,1,force);Obj ruler=add_person(10,1,true),p=add_person(20,1),q=add_person(30,1);
     Obj district=object(1);district[0x10]=1;slot(0xE0D0,1,district);resources=object(1);resources[0x14]=200;
     item_base=static_cast<Obj>(calloc(32,128));putptr(root,0x77B18,item_base);list_init(*reinterpret_cast<GameList *>(root+0x108));
-    test_rules();test_warehouse(ruler,p,q,district);test_posts(p,q);test_ai(ruler,p,q,district);test_hooks();
+    test_rules();test_warehouse(ruler,p,q,district);test_posts(p,q);test_hired_posts(p,q);test_ai(ruler,p,q,district);test_hooks();
     {   // 2026-12-07 (user 「명품 자동배분은 코드를 나누자」): warehouse on = every force managed; off = only computer forces (the
         // fixture has no computer-force getter, so none here) and the AI transfer falls back to the native 1F16B0 when unhooked
         const bool w=mod_features.awards;

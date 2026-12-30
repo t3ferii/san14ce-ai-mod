@@ -51,14 +51,24 @@ static_assert(terrain_render::CreateTexture2DSlot==5,"ID3D11Device::CreateTextur
 #endif
 #ifdef SPLIT_MODPACK
 // Imported-code features, one unit each; this hub joins them (native_modpack.inl names none of the others).
+#include "native_stats200.inl"
 #include "native_modpack.inl"
 #include "native_battle_deaths.inl"
 #include "trait_hover_stage.h"   // s62c: the mouse-over tooltips run in SAN14F_tactics.dll
 #include "native_traits9.inl"
 #ifdef SPLIT_FIXTURE_MODPACK
 #include "native_traits9_screens.inl"   // local236 개성 9칸 범위 B (owner traits9_screens, trait_hover 다음 활성화)
+// The names the hub calls (src/modpack_stage.h has them for the module), over the two units compiled here.
+static unsigned prepare_modpack(bool stats,bool growth,bool collab,bool scenery) {
+    const unsigned a=prepare_stats200(stats,growth);
+    return a|prepare_modpack(collab,scenery);
+}
+static unsigned publish_modpack(bool stats,bool growth,bool collab,bool scenery) {
+    const unsigned a=publish_stats200(stats,growth);
+    return a|publish_modpack(collab,scenery);
+}
 #else
-// s57: the bodies of native_modpack.inl, native_traits9.inl and native_traits9_screens.inl run in SAN14F_modpack.dll; only their guards are
+// s57: the bodies of native_modpack.inl, native_traits9.inl and native_traits9_screens.inl run in SAN14F_modpack.dll and (edui1228-16) SAN14_ScenarioEditor.dll; only their guards are
 // compiled above. prepare_modpack, publish_modpack, prepare_traits9 and publish_traits9 below call the package (core.stage).
 #include "modpack_stage.h"
 #endif
@@ -138,29 +148,36 @@ static unsigned split_fixture_disabled;
 #endif
 static bool split_core_enabled(unsigned i);
 #ifdef SPLIT_MODULE_FIXTURE
-// Fixture only: fail_after(2000+step) makes that optional publish step report failure after it really published.
-static bool split_fixture_step_fails(unsigned step) {return split_fixture_fail_after==2000u+step;}
+// Fixture only: fail_after(...) makes a publish step report failure after it really published. 2000+step = every place of that step,
+// n = core link n-1, 0x40000000|slot = that pointer slot; 5000+n = the preparation of core link n.
+static bool split_fixture_step_fails(unsigned step,unsigned detail) {
+    const unsigned a=split_fixture_fail_after;
+    return a==2000u+step || (step==1 && a==detail+1) || (step==2 && a==(0x40000000u|detail));
+}
+static bool split_fixture_prepare_fails(unsigned idx) {return split_fixture_fail_after==5000u+idx;}
 #else
-static bool split_fixture_step_fails(unsigned) {return false;}
+static bool split_fixture_step_fails(unsigned,unsigned) {return false;}
+[[maybe_unused]] static bool split_fixture_prepare_fails(unsigned) {return false;}   // the combat module has no shared core links to prepare
 #endif
 // split_publish_step(step, ok, detail): 1 core link (detail = index), 2 pointer slot (detail = slot RVA), 3 merit, 4 recruit_ui,
 // 5 recruit_alert, 6 recruit_ai, 7 injury, 8 awards, 9 loyalty, 10 expert, 11 modpack (detail = failed pieces), 12 traits9 (detail =
 // failed parts), 13 unused (was modpack_activate), 14 district intercept entry, 15 district safety, 16 (see its call), 17 merit's own
 // links (s53c: logged only when refused; the save host stays published). Step 3 is the save host since s61a.
 static bool split_publish_step(unsigned step,bool ok,unsigned detail) {
-    ok=ok && !split_fixture_step_fails(step);
+    ok=ok && !split_fixture_step_fails(step,detail);
     log_event("split_publish_step",step,ok?1u:0u,detail);
+    if(!ok)start_state::add("publish step=%u refused detail=%X",step,detail);   // indep1222-3: every step takes only its own switches out
     return ok;
 }
 // s53c (refactor1214-11): the merit switch's own links. A success writes no line (the step 3 line, the save host's since s61a, says it).
 [[maybe_unused]] static bool split_merit_gameplay_step(bool ok) {
-    if(ok && !split_fixture_step_fails(17))return true;
+    if(ok && !split_fixture_step_fails(17,0))return true;
     return split_publish_step(17,false,0);
 }
 static bool split_pointer_enabled(const SplitPointer &p);
 // 2026-11-05 local3 (user: a refused optional feature switches only itself off): feature_off(feature id, reason).
 // Reasons: 1 imported code is fixed to the reference build, 2 prepare failed, 3 publish failed, 4 imported installer returned 0,
-// 5 a module install returned false (module tables at start; compat1211-25: also a combat row the title-screen mod window could not
+// 5 a module install returned false (module tables at start, 130-140 = hire, caravan_stay, stat_exp, dispatch_days, mediation_plus, drag_learn, encircle, damage_preview, route_display, auto_commands, building_destruction; compat1211-25: also a combat row the title-screen mod window could not
 // install late, ids 120 eval node, 121 trade node).
 // 40 siege_guard (combat module only, 2026-11-09): set from split_prepare/split_publish.
 // 91 ambush (combat module only, 2026-11-11): condition-29 CALL C39F4, set from split_prepare/split_publish.
@@ -169,6 +186,7 @@ static bool split_pointer_enabled(const SplitPointer &p);
 static void compat_feature_off(unsigned id,unsigned reason) {
     wchar_t what[32];
     if(swprintf_s(what,32,L"기능 %u",id)>=0)compat_report::add_off(what,reason);
+    start_state::add("feature %u off why=%u",id,reason);
 }
 [[maybe_unused]] static void split_feature_off(bool &feature,unsigned id,unsigned reason) {
     if(feature) {feature=false;log_event("feature_off",id,reason);compat_feature_off(id,reason);}
@@ -249,6 +267,9 @@ static void split_layout_yield() {
 #endif
 #if defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE) && !defined(SPLIT_COMBAT)
 static void split_live_judge();   // compat1211-24: every live row's start guard, before the first publish (kSplitLiveRows below)
+static void split_live_refuse(const char *name);   // indep1222-3: a shared slot the row needs was refused at start: no switching this run
+#else
+static void split_live_refuse(const char *) {}
 #endif
 // AI-CONTRACT [compatibility]: New hook sites need feature-specific original-byte guards and a unique split_disable diagnostic ID. A mismatch disables that feature; do not replace these checks with a whole-image CRC requirement.
 static void split_feature_guards() {
@@ -258,7 +279,8 @@ static void split_feature_guards() {
 #endif
     // 2026-12-04 standalone scenario editor: the terrain engine (address gates, trees/foam/render guards below) runs for the editor without
     // the convenience group; with the group off every other flag here is false, so its guards only switch things off.
-    if(!(f.convenience || f.scenario_editor) || f.trace_original)return;
+    // audit1226-12: the same for the personnel part of 모드 전투 지휘 (ai_policy_cap = that group is on).
+    if(!(f.convenience || f.scenario_editor || f.ai_policy_cap) || f.trace_original)return;
 #ifdef LAYOUT_ROUTED
     split_layout_yield();
 #endif
@@ -277,6 +299,9 @@ static void split_feature_guards() {
     if(terrain_core_on() && terrain_trees::permitted && !terrain_trees_guards_match())split_disable(terrain_trees::permitted,29);
 #ifdef SAN14_TERRAIN_FOAM_INCLUDED
     if(terrain_core_on() && terrain_foam::permitted && !terrain_foam_guards_match())split_disable(terrain_foam::permitted,31);
+#endif
+#ifdef SAN14_TERRAIN_ROCKS_INCLUDED
+    if(terrain_core_on() && terrain_rocks::permitted && !terrain_rocks_guards_match())split_disable(terrain_rocks::permitted,31);
 #endif
     if(f.battle_rules && (ga::mcmp(image,GA_16AEF4,0,kPairCallBytes,5) ||
         ga::mcmp(image,GA_2B2A90,0,kAdjacencyEntryBytes,5) || !expert_guards_match()))split_disable(f.battle_rules,1);
@@ -327,10 +352,10 @@ static void split_feature_guards() {
     // bytes, registry rows) decide, off = original game behaviour.
     if(f.tooltip_collab && !trait_hover_off && !trait_hover_guards_ok()) {trait_hover_off=true;log_event("feature_off",34,1);}
     if(f.battle_deaths && !battle_deaths_guards_ok())split_feature_off(f.battle_deaths,18,1);
-    if(f.stats200 && !modpack_guards_match(true,false,false,false))split_disable(f.stats200,14);
-    if(f.stats200_growth && !modpack_guards_match(false,true,false,false))split_disable(f.stats200_growth,15);
-    if(f.tooltip_collab && !modpack_guards_match(false,false,true,false))split_disable(f.tooltip_collab,16);
-    if(f.scenery_skip && !modpack_guards_match(false,false,false,true))split_disable(f.scenery_skip,17);
+    if(f.stats200 && !stats200_guards_match(true,false))split_disable(f.stats200,14);
+    if(f.stats200_growth && !stats200_guards_match(false,true))split_disable(f.stats200_growth,15);
+    if(f.tooltip_collab && !modpack_guards_match(true,false))split_disable(f.tooltip_collab,16);
+    if(f.scenery_skip && !modpack_guards_match(false,true))split_disable(f.scenery_skip,17);
     if(f.traits9 && !traits9_guards_match())split_disable(f.traits9,19);
 #endif
     feature_off_closure(f);   // domestic_free/direct follow domestic, awards_ai awards, stats200_growth stats200
@@ -343,16 +368,46 @@ static void split_feature_guards() {
     if(p.original==GA(GA_922F0))return mod_features.attack_eval70 || mod_features.retreat_eval60;
     if(p.original==GA(GA_2DAB0))return mod_features.front_hire;
     if(p.original==GA(GA_54CE0))return mod_features.computer_trade;
+    if(p.original==GA(GA_2AB90) || p.original==GA(GA_37210) || p.original==GA(GA_3A200))return mod_features.ai_build_control;
 #else
     (void)p;
 #endif
     return true;
 }
 #ifdef SPLIT_COMBAT
+// indep1222-3: the places of this module that serve one switch of their own. A refused one takes only that switch out (feature_off 120,
+// 121, 123..128); 모드 전투 지휘 goes on. False = a place the command itself stands on: the four corps nodes (departure, cut, city,
+// retreat), the cut rule's CALL D3516, the build permission 27AAC0 (every mod build is checked there) and the plan CALLs.
+static bool combat_foothold_refused,combat_minus_refused;   // 7EBA0 / 92080: slots without a switch of their own
+static bool combat_person_refused;   // 8F810
+// A refused place stays out for this run, whatever the mod window switches on later (also the switches that were off at start).
+static void combat_strip_refused() {
+    auto &f=mod_features;
+    if(combat_person_refused)f.ai_max_aggression=false;
+    if(combat_foothold_refused)f.attack_recheck_fix=f.no_tribe_target=f.attack_eval70=f.retreat_eval60=false;
+    if(combat_minus_refused)f.attack_recheck_fix=false;
+}
+static bool combat_place_refused(unsigned original,unsigned reason) {
+    auto &f=mod_features;
+    if(original==GA(GA_8F810)) {combat_person_refused=true;split_feature_off(f.ai_max_aggression,123,reason);}
+    else if(original==GA(GA_7EBA0)) {   // the strength node: the review scales, the tribe target rule, the recheck fix
+        combat_foothold_refused=true;
+        split_feature_off(f.attack_recheck_fix,124,reason);split_feature_off(f.no_tribe_target,125,reason);
+        split_feature_off(f.attack_eval70,120,reason);split_feature_off(f.retreat_eval60,120,reason);
+    }
+    else if(original==GA(GA_92080)) {combat_minus_refused=true;split_feature_off(f.attack_recheck_fix,124,reason);}
+    else if(original==GA(GA_922F0)) {split_feature_off(f.attack_eval70,120,reason);split_feature_off(f.retreat_eval60,120,reason);}
+    else if(original==GA(GA_2DAB0))split_feature_off(f.front_hire,126,reason);
+    else if(original==GA(GA_54CE0))split_feature_off(f.computer_trade,121,reason);
+    else if(original==GA(GA_2AB90) || original==GA(GA_37210) || original==GA(GA_3A200))split_feature_off(f.ai_build_control,127,reason);
+    else if(original==GA(GA_175950))split_feature_off(f.hit_response,128,reason);
+    else return false;
+    return true;
+}
 // compat1210c (local534: the combat module stayed off with the gallery mods and no line said why): the check that refused it goes to
 // the compat log (ai행동교정모드호환성.log, also in release builds) with the module that owns the value found there, and to the combat
 // log. kind 1 = AI node slot, 2..4 = entry/CALL bytes, 5 = all five sortie plan CALLs. value: the slot value or the E8/E9 target.
-static bool split_guard_refused(unsigned kind,unsigned rva,const void *value) {
+static bool split_guard_refused(unsigned kind,unsigned rva,const void *value,bool alone=false) {   // alone: only that place's switch goes
     wchar_t other[MAX_PATH]=L"-";HMODULE m=nullptr;
     if(value && GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
                                    static_cast<LPCWSTR>(value),&m) && m) {
@@ -360,9 +415,10 @@ static bool split_guard_refused(unsigned kind,unsigned rva,const void *value) {
         if(n && n<MAX_PATH) {const wchar_t *base=wcsrchr(path,L'\\');wcscpy_s(other,base?base+1:path);}
     }
     static const wchar_t *const what[]={L"전투 AI 검사",L"전투 AI 노드 칸",L"전투 끊기 CALL",L"피해 입구",L"건설 허가 입구",L"출진 계획 CALL"};
-    compat_report::add_text(what[kind<6?kind:0],rva,L"원래 값이 아니어서 전투 AI 모듈을 걸지 않음",other,false);
+    compat_report::add_text(what[kind<6?kind:0],rva,alone?L"원래 값이 아니어서 이 자리를 쓰는 기능만 끔":L"원래 값이 아니어서 전투 AI 모듈을 걸지 않음",other,false);
     const unsigned offset=m?static_cast<unsigned>(static_cast<const unsigned char *>(value)-reinterpret_cast<const unsigned char *>(m)):0u;
     log_event("combat_guard_failed",kind,rva,offset);
+    start_state::add("combat place refused kind=%u rva=%X alone=%d",kind,rva,alone?1:0);
     return false;
 }
 // The E8/E9 target at a code site, else the site itself.
@@ -376,10 +432,15 @@ static bool split_guards_match() {
 #ifdef SPLIT_COMBAT
     combat_address_gates(mod_features);
     for(const auto &p:split_pointers)   // unresolved id: that slot is skipped
-        if(p.slot && p.original && split_pointer_guarded(p) && slot_value(p.slot)!=image+p.original)
-            return split_guard_refused(1,p.slot,slot_value(p.slot));
+        if(p.slot && p.original && split_pointer_guarded(p) && split_pointer_enabled(p) && slot_value(p.slot)!=image+p.original) {
+            const bool alone=combat_place_refused(p.original,1);
+            split_guard_refused(1,p.slot,slot_value(p.slot),alone);
+            if(!alone)return false;
+        }
     if(ga::mcmp(image,GA_D3516,0,kCutCallBytes,5))return split_guard_refused(2,GA(GA_D3516),split_code_value(GA(GA_D3516)));
-    if(ga::mcmp(image,GA_175950,0,kDamageEntryBytes,5))return split_guard_refused(3,GA(GA_175950),split_code_value(GA(GA_175950)));
+    if(mod_features.hit_response && ga::mcmp(image,GA_175950,0,kDamageEntryBytes,5)) {
+        combat_place_refused(GA(GA_175950),1);split_guard_refused(3,GA(GA_175950),split_code_value(GA(GA_175950)),true);
+    }
     if(ga::mcmp(image,GA_27AAC0,0,kBuildPermissionEntryBytes,5))return split_guard_refused(4,GA(GA_27AAC0),split_code_value(GA(GA_27AAC0)));
     if(!sortie_guards_match())return split_guard_refused(5,sortie_plan_sites[0],split_code_value(sortie_plan_sites[0]));
     return true;
@@ -404,6 +465,9 @@ static void split_rollback() { COST_SCOPE("split_rollback");
 #ifdef SAN14_TERRAIN_FOAM_INCLUDED
     terrain_foam::restore();
 #endif
+#ifdef SAN14_TERRAIN_ROCKS_INCLUDED
+    terrain_rocks::restore();
+#endif
 #ifndef SPLIT_MODULE_FIXTURE
     terrain_height_link::restore();
 #endif
@@ -420,6 +484,7 @@ static void split_rollback() { COST_SCOPE("split_rollback");
     ranged_facility_hook::restore();
     facility_hit_hook::restore();
 #else
+    combat_standin::restore();
     terrain_edit::reset_ui_context();
     restore_link(split_install.safety);restore_link(split_install.intercept);
     restore_expert(split_install.expert);
@@ -464,8 +529,19 @@ extern "C" __declspec(dllexport) unsigned __cdecl SAN14TerrainRenderFixture(unsi
 // Module boundary (2026-11-16, feature_deps D1/D4/D5/D10): the calls and switches one module uses of another are handed over by the
 // package that holds both (s56d src/package_quick.cpp bind_links, s62b src/native_personnel_stage.inl personnel_bind_links).
 #ifndef SPLIT_COMBAT
-static unsigned split_injury_parts() {   // injury protection with its two shared slots, the government CALL (herbal, local156 the policy cap)
-    return (mod_features.injury?personnel_parts::kInjuryAll:0u)|(mod_features.injury_herbal || mod_features.ai_policy_cap?personnel_parts::kHerbal:0u);
+static void split_core_refused(unsigned idx,unsigned reason);
+static unsigned split_core_part(unsigned idx);
+#endif
+#ifndef SPLIT_COMBAT
+// audit1226-12: what 모드 전투 지휘 ([groups] combat) has in the personnel package: 시정 상한 (the 본초 CALL), 헛도는 2차 탐색 대신 전법서, 담당관 먼저.
+// Asked for with the convenience group on or off; before, that group off took them out although the installer promises them with the command alone.
+static void split_command_prepare(ModFeatures &m) {
+    if((m.injury_herbal || m.ai_policy_cap) && !personnel_stage::prepare(personnel_parts::kHerbal)) {
+        split_feature_off(m.injury_herbal,11,2);split_feature_off(m.ai_policy_cap,11,2);
+    }
+#ifndef SPLIT_MODULE_FIXTURE   // the mock game has no corps tree
+    if(!personnel_stage::prepare(personnel_parts::kCorps))split_feature_off(m.officer_first,43,2);   // local56: the condition-116 CALL moved or no relay
+#endif
 }
 #endif
 static bool split_prepare() {
@@ -484,6 +560,10 @@ static bool split_prepare() {
     if(split_fixture_disabled&8)mod_features.advisor_briefing=mod_features.recruit=true; // fixture-only independent HUD owner case
     if(split_fixture_disabled&16)mod_features.ccz_sprites=true; // fixture-only shared dialog owner case
 #endif
+    if(split_fixture_disabled&64)mod_features.move_estimate=mod_features.ambush=mod_features.district_intercept_block=true;   // indep1222-3 owner cases
+#ifdef SPLIT_COMBAT
+    if(split_fixture_disabled&128)mod_features.ai_max_aggression=mod_features.attack_eval70=mod_features.retreat_eval60=mod_features.attack_recheck_fix=mod_features.no_tribe_target=true;
+#endif
 #endif
 #ifndef SPLIT_COMBAT
     split_install.save_ready=mod_features.convenience && !mod_features.trace_original;
@@ -497,7 +577,7 @@ static bool split_prepare() {
 #endif
 #if defined(SPLIT_MODPACK) && !defined(SPLIT_FIXTURE_MODPACK)
     trait_hover_switch_off_missing();   // s62c: no SAN14F_tactics.dll
-    modpack_stage::switch_off_missing();   // s57: SAN14F_modpack.dll is not there: as with its switches off, from the guards on
+    modpack_stage::switch_off_missing();   // s57: their DLL is not there: as with its switches off, from the guards on
 #endif
     if(!split_guards_match()) {split_services_reset();return false;}
     auto &s=split_install;
@@ -513,8 +593,8 @@ static bool split_prepare() {
     original_damage=reinterpret_cast<ApplyDamage>(r+1568);
     s.count=3;
     ok=prepare_link(s.core[0],GA(GA_D3516),0xE8,r) &&
-       prepare_link(s.core[1],GA(GA_175950),0xE9,r+1536) &&
        prepare_link(s.core[2],GA(GA_27AAC0),0xE9,r+96) && prepare_sortie(s.sortie,r);
+    if(ok && split_core_enabled(1) && !prepare_link(s.core[1],GA(GA_175950),0xE9,r+1536))combat_place_refused(GA(GA_175950),2);
     // local17 siege_guard: optional, its own relay page; a refused CALL switches only this feature off (id 40).
     if(ok) {unsigned why=siege_guard_hook::prepare();if(why) {mod_features.siege_guard=false;mod_features.wall_hold_chase=false;log_event("feature_off",40,why);}}
     // ambush (docs/AMBUSH.md): condition-29 CALL, its own relay page; a refused CALL switches only this feature off (id 91).
@@ -534,14 +614,19 @@ static bool split_prepare() {
     // local108 facility_hit: the facility damage CALL 192FBB; refused = facility fire is not recorded for the hit response (id 95).
     if(ok) {unsigned why=facility_hit_hook::prepare();if(why)log_event("feature_off",95,why);}
 #else
-    // [groups] convenience=0: coordinate the combat module only, publish no own hook.
+    // [groups] convenience=0: coordinate the combat module only, publish no own hook but the ones that belong to its command.
     const bool trace_only=mod_features.trace_original; // [diagnostics] ai_trace_original: no feature hook
     if(trace_only || !mod_features.convenience) {s.count=0;ok=true;
+        if(!trace_only)split_command_prepare(mod_features);
 #ifdef SPLIT_MODPACK
-        // local400: the scenario editor alone (AI groups off) still brings the 능력치 상한 200 clamp and the 개성 9칸 (no growth, no tooltip).
+        // local400: the scenario editor alone (AI groups off) still brings 능력치 상한 200 with its growth (indep1222-8) and the 개성 9칸 (no tooltip).
         if(!trace_only && mod_features.scenario_editor) {
             auto &m=mod_features;
-            if(m.stats200 && prepare_modpack(true,false,false,false))split_feature_off(m.stats200,14,2);
+            if(m.stats200) {
+                unsigned bad=prepare_modpack(true,m.stats200_growth,false,false);
+                if(bad && m.stats200_growth) {split_feature_off(m.stats200_growth,15,2);bad=prepare_modpack(true,false,false,false);}   // the growth alone first
+                if(bad)split_feature_off(m.stats200,14,2);
+            }
             if(m.traits9 && !prepare_traits9())split_feature_off(m.traits9,19,2);
         }
 #endif
@@ -555,13 +640,13 @@ static bool split_prepare() {
     original_domestic_tick=reinterpret_cast<DomesticTick>(r+192);
     const unsigned char numeric[]={0x48,0x89,0xD0,0x90},text[]={0x90,0x90,0x90};
     s.count=6;
-    // Core links (shared by several features): a failed preparation fails the whole module.
-    ok=(!split_core_enabled(0) || prepare_link(s.core[0],GA(GA_16AEF4),0xE8,r)) &&
-       (!split_core_enabled(1) || prepare_link(s.core[1],GA(GA_2B2A90),0xE9,r+32)) &&
-       (!split_core_enabled(2) || prepare_link(s.core[2],GA(GA_297070),0xE9,r+160)) &&
-       (!split_core_enabled(3) || personnel_stage::prepare(personnel_parts::kCost)) &&
-       (!split_core_enabled(4) || personnel_stage::prepare(personnel_parts::kBudget)) &&
-       (!split_core_enabled(5) || personnel_stage::prepare(personnel_parts::kPopulation));
+    // Core links, one by one (indep1222-3, user 2026-12-22 「각각 스위치가 독립적으로 작동하게」): a refused one takes only its switches out.
+    ok=true;
+    for(unsigned i=0;i<6;++i)if(split_core_enabled(i)) {
+        static const unsigned site[]={GA(GA_16AEF4),GA(GA_2B2A90),GA(GA_297070)};
+        const bool made=i<3?prepare_link(s.core[i],site[i],i==0?0xE8:0xE9,r+(i==0?0u:i==1?32u:160u)):personnel_stage::prepare(split_core_part(i));
+        if(!made || split_fixture_prepare_fails(i))split_core_refused(i,2);
+    }
     // 2026-11-05 local3 (user: a refused optional feature switches only itself off): optional features prepare one by one; a
     // failed one is switched off with feature_off(id, 2) and the others continue.
     if(ok) {
@@ -574,29 +659,26 @@ static bool split_prepare() {
             split_feature_off(m.merit,6,2);feature_off_closure(m);
         }
         if(m.recruit && !personnel_stage::prepare(personnel_parts::kRecruitAlert))split_feature_off(m.recruit,8,2);
-        if((m.injury || m.injury_herbal || m.ai_policy_cap) && !personnel_stage::prepare(split_injury_parts())) {
-            split_feature_off(m.injury,10,2);split_feature_off(m.injury_herbal,11,2);split_feature_off(m.ai_policy_cap,11,2);
-        }
+        // indep1222-4: 부상 보호 and 본초 (with the policy cap, the same CALL) are asked apart, so one refused does not take the other out
+        if(m.injury && !personnel_stage::prepare(personnel_parts::kInjuryAll))split_feature_off(m.injury,10,2);
+        split_command_prepare(m);
         if(m.awards && !personnel_stage::prepare(personnel_parts::kAwards)) {split_feature_off(m.awards,12,2);split_feature_off(m.awards_ai,99,2);feature_off_closure(m);}
         // 2026-12-07 (awards_ai split from the warehouse): with only the computer distribution on, no warehouse hook is prepared;
         // the natives it calls (1F16B0 transfer and the rest of award_entries) must still be the known bytes, else it stays off.
         if(m.awards_ai && !m.awards && !personnel_stage::guards(personnel_parts::kAwards))split_feature_off(m.awards_ai,99,2);
-#ifndef SPLIT_MODULE_FIXTURE   // the mock game has no corps tree
-        if(!personnel_stage::prepare(personnel_parts::kCorps))split_feature_off(m.officer_first,43,2);   // local56: the condition-116 CALL moved or no relay
-#endif
         if(m.loyalty && !(prepare_bytes(s.loyalty[0],GA(GA_34CB96),numeric,4) && prepare_bytes(s.loyalty[1],GA(GA_35EF25),text,3)))
             split_feature_off(m.loyalty,13,2);
         if(m.battle_rules && !prepare_expert(s.expert))split_feature_off(m.battle_rules,1,2);   // core 0/1 are then skipped at publish
 #ifdef SPLIT_MODPACK
         unsigned bad=prepare_modpack(m.stats200,m.stats200_growth,m.tooltip_collab,m.scenery_skip);
         if(bad&1) {split_feature_off(m.stats200_growth,15,2);}
-        if(bad==3 && !modpack_guards_match(m.stats200,m.stats200_growth,m.tooltip_collab,m.scenery_skip)) {   // guards changed since the guard pass
+        if(bad==3 && !(stats200_guards_match(m.stats200,m.stats200_growth) && modpack_guards_match(m.tooltip_collab,m.scenery_skip))) {   // guards changed since the guard pass
             split_feature_off(m.stats200,14,2);split_feature_off(m.tooltip_collab,16,2);split_feature_off(m.scenery_skip,17,2);
         }
         if(m.traits9 && !prepare_traits9())split_feature_off(m.traits9,19,2);
 #endif
     }
-    // Optional like the roster. Skipped when the combat module owns 1EC890 (it applies the policy).
+    // Optional like the roster. Published only while the combat module does not own 1EC890 (it applies the policy).
     s.intercept_ready=ok && mod_features.district_intercept_block && district_intercept::prepare(s.intercept,r);
     s.safety_ready=ok && mod_features.district_intercept_block && district_intercept::prepare_safety(s.safety,r);
     }
@@ -611,14 +693,17 @@ static bool split_prepare() {
     s.prepared=true;return true;
 }
 // Which prepared core link each switch owns (combat module: all three).
+#ifndef SPLIT_COMBAT
+static bool split_tick_refused;   // indep1222-3: the city tick link has no code this run, whoever still subscribes
+#endif
 static bool split_core_enabled(unsigned i) {
 #ifdef SPLIT_COMBAT
-    (void)i;return true;
+    return i!=1 || mod_features.hit_response;   // 175950 only feeds the hit response; read by the wrapper too
 #else
     const auto &f=mod_features;
     switch(i) {
     case 0:case 1:return f.battle_rules;                    // pair scope + adjacency
-    case 2:return services::domestic_tick.any();            // the domestic tick carries all of its subscribers (awards, injury, domestic)
+    case 2:return !split_tick_refused && services::domestic_tick.any();   // the domestic tick carries all of its subscribers (awards, injury, domestic)
     case 3:case 4:return f.domestic_free;                   // auto-domestic free cost bridge, budget branch
     default:return f.population;
     }
@@ -634,6 +719,8 @@ static bool split_pointer_enabled(const SplitPointer &p) {
     if(p.original==GA(GA_54CE0))return mod_features.computer_trade;
     // stage 1 ai_build_control: the corps build decider nodes (2AB90 / 37210 / 3A200) are wrapped only while the switch is on.
     if(p.original==GA(GA_2AB90) || p.original==GA(GA_37210) || p.original==GA(GA_3A200))return mod_features.ai_build_control;
+    if(p.original==GA(GA_7EBA0))return !combat_foothold_refused;
+    if(p.original==GA(GA_92080))return !combat_foothold_refused && !combat_minus_refused;
     return true;
 #else
     if(mod_features.trace_original)return false;
@@ -686,6 +773,74 @@ static bool split_merit_late_used,split_expert_late_used;
 static unsigned char split_core_state[kCoreSteps];   // 0 not installed, 1 on, 2 taken out, 3 failed (no switching this run)
 static signed char split_core_verdict[kCoreSteps];   // start guard of each step on the untouched code (split_live_judge): 1 match, -1 refused
 static void split_core_fail(unsigned idx) {patch_journal::drop(kSplitCoreRow+idx);split_core_state[idx]=3;}
+#ifndef SPLIT_COMBAT
+// indep1222-3 (user 2026-12-22 「각각 스위치가 독립적으로 작동하게」 「나머지 전체다 분리해줘」): a refused shared place takes out exactly the
+// switches that ride it (feature_off reason 2 prepare, 3 publish) and what those switches already wrote; the module goes on.
+static void split_core_refused(unsigned idx,unsigned reason) {
+    auto &s=split_install;auto &f=mod_features;
+    switch(idx) {
+    case 0:case 1:   // pair scope + adjacency = 숙련 설정
+        restore_link(s.core[1]);restore_link(s.core[0]);
+        split_feature_off(f.battle_rules,1,reason);split_core_fail(0);split_core_fail(1);split_core_fail(kCoreExpert);
+        break;
+    case 2:   // the city tick: its subscribers
+        split_tick_refused=true;restore_link(s.core[2]);
+        for(unsigned i=0;i<services::domestic_tick.fail_count;++i)
+            split_feature_off(*services::domestic_tick.fails[i].flag,services::domestic_tick.fails[i].id,reason);
+        split_core_fail(2);
+        break;
+    case 3:case 4:   // cost + budget = 자동 내정 무료
+        personnel_stage::restore(personnel_parts::kCost|personnel_parts::kBudget);
+        split_feature_off(f.domestic_free,3,reason);split_core_fail(3);split_core_fail(4);
+        break;
+    default:
+        personnel_stage::restore(personnel_parts::kPopulation);
+        split_feature_off(f.population,4,reason);split_core_fail(5);
+        break;
+    }
+    feature_off_closure(f);
+}
+// A slot of the pointer table: every slot of its owner goes back. mark = the Layout registrations before the owner's first row.
+static void split_pointer_refused(unsigned char owner,unsigned mark) {
+    auto &f=mod_features;
+    for(const auto &p:split_pointers) {
+        if(p.owner!=owner || !p.slot || !p.original)continue;
+#ifdef LAYOUT_ROUTED
+        if(p.next)continue;   // rollback_to below
+#endif
+        restore_pointer(p.slot,p.original,p.replacement);
+    }
+    layout_client::rollback_to(mark);
+    switch(owner) {
+    case kPointerTerrain:split_feature_off(terrain_trees::permitted,29,3);break;   // the trees slot alone; 부동산 개발 stays (user 2026-10-29)
+    case kPointerHud:
+        split_feature_off(f.advisor_briefing,26,3);split_feature_off(f.recruit,8,3);
+        split_live_refuse("advisor_briefing");split_core_fail(kCoreRecruit);
+        break;
+    case kPointerCczDialog:
+        for(unsigned i=0;i<services::ui_dialogs.fail_count;++i)
+            split_feature_off(*services::ui_dialogs.fails[i].flag,services::ui_dialogs.fails[i].id,3);
+        split_core_fail(kCoreRecruit);
+        break;
+    default:break;
+    }
+    feature_off_closure(f);
+}
+// A slot of the 부동산 개발 screen: the screen goes; the shared menu slot stays for 내정 단축 메뉴 unless it is the refused one.
+static void split_terrain_refused(unsigned part) {
+    terrain_edit_stage::restore();
+    split_feature_off(mod_features.terrain_edit,27,3);
+    if(part==terrain_edit_parts::kMenuBuild)split_feature_off(mod_features.officer_quick,102,3);
+    feature_off_closure(mod_features);
+}
+// The two slots of 자동 내정, with the cost and budget links published before them (their switch is its child).
+static void split_domestic_refused(unsigned mark) {
+    personnel_stage::restore(personnel_parts::kDomesticSlots|personnel_parts::kCost|personnel_parts::kBudget);
+    layout_client::rollback_to(mark);
+    split_feature_off(mod_features.domestic,2,3);split_feature_off(mod_features.domestic_free,3,3);feature_off_closure(mod_features);
+    split_core_fail(kCoreDomesticSlots);split_core_fail(3);split_core_fail(4);
+}
+#endif
 #ifdef SPLIT_COMBAT
 // compat1211-25 (user 2026-12-11 「남은 묶음도 진행해」): journal rows of the combat module's switch-gated hooks and node slots (this
 // module's own patch_journal). The title-screen mod window installs one late, takes it out or puts it back (combat_live_sync).
@@ -698,12 +853,48 @@ static unsigned combat_pointer_row(const SplitPointer &p) {
     return patch_journal::kRows;
 }
 #endif
+#ifndef SPLIT_COMBAT
+// At the module's publish, or after 통합패치's check when the combat module was refused then (native_adapter.cpp ic_late_publish).
+static void split_intercept_publish() {
+    auto &s=split_install;
+    if(s.intercept_ready && !s.intercept.published && combat_standin::owned_by()==combat_standin::kOurs &&
+       !split_publish_step(14,publish_link(s.intercept),0))s.intercept_ready=false;
+}
+#endif
+#ifndef SPLIT_COMBAT
+static void split_command_publish(ModFeatures &f) {
+    if((f.injury_herbal || f.ai_policy_cap) && !split_publish_step(7,personnel_stage::publish(personnel_parts::kHerbal),1)) {
+        personnel_stage::restore(personnel_parts::kHerbal);split_feature_off(f.injury_herbal,11,3);split_feature_off(f.ai_policy_cap,11,3);
+        split_core_fail(kCoreHerbal);
+    }
+#ifndef SPLIT_MODULE_FIXTURE
+    // local56: after injury (its links already wrap both nodes when it is on); 42 ai_search2, 43 officer_first, 97 ai_learn's
+    // learn node slot, 98 governor_lead (local362).
+    if(personnel_stage::there()) {   // indep1222-3: a refused piece takes only the switches that use it out
+        const unsigned corps=personnel_stage::run(true,personnel_parts::kCorps);
+        split_publish_step(16,corps==0,corps);
+        if(corps&personnel_parts::kCorps) {
+            split_feature_off(f.officer_first,43,3);
+            if(split_core_state[kCoreCandidateSlot]!=1 && !f.injury)split_core_fail(kCoreCandidateSlot);
+        }
+        if(corps&personnel_parts::kCorpsSearch) {
+            split_feature_off(f.ai_search2,42,3);split_feature_off(f.governor_lead,98,3);
+            if(split_core_state[kCoreSearchSlot]!=1 && !f.injury)split_core_fail(kCoreSearchSlot);
+        }
+        if(corps&personnel_parts::kCorpsLearn)split_feature_off(f.ai_learn,97,3);
+    }
+    split_corps_search=f.ai_search2 || f.governor_lead;
+    split_corps_candidate=f.officer_first;
+#endif
+}
+#endif
 static bool split_publish() { COST_SCOPE("split_publish");
 #if defined(SPLIT_BASE) && defined(MERIT_CANDIDATE) && !defined(SPLIT_MODULE_FIXTURE)
     terrain_edit_service::provide(host_services::host());   // 2026-12-12: terrain.marks v2 on SAN14_Host.dll for the scenario editor (was 3 exports)
 #endif
 #if defined(SPLIT_BASE) && !defined(SPLIT_COMBAT) && !defined(SPLIT_MODULE_FIXTURE)
     features_state::provide(host_services::host());   // 리팩토링 1.5단계: features.state v1 for feature packages (nothing reads it yet)
+    range_service::provide(host_services::host());   // ships1226-16: combat.reach v1 for the ships of the scenario editor
 #endif
     auto &s=split_install;
     if(!s.prepared || s.attempted) {log_event("split_publish_skipped",s.prepared?1u:0u,s.attempted?1u:0u,0);return false;}   // compat1210c: no silent return
@@ -713,14 +904,24 @@ static bool split_publish() { COST_SCOPE("split_publish");
         if(!split_core_enabled(i))continue;
         bool linked;
         {patch_journal::Scope scope(kSplitCoreRow+i);linked=split_core_publish(i);}
-        if(!linked)split_core_fail(i);
-        if(!split_publish_step(1,linked,i)) {split_rollback();return false;}
-#ifdef SPLIT_MODULE_FIXTURE
-        if(split_fixture_fail_after==i+1) {split_rollback();return false;}
+        linked=split_publish_step(1,linked,i);
+#ifdef SPLIT_COMBAT
+        if(!linked) {
+            if(i==1) {restore_link(s.core[1]);combat_place_refused(GA(GA_175950),3);continue;}
+            split_core_fail(i);split_rollback();return false;
+        }
+#else
+        if(!linked)split_core_refused(i,3);
 #endif
     }
+#ifndef SPLIT_COMBAT
+    unsigned owner_mark=0;int owner=-1;   // the rows of one owner stand together (tools/gen_module_table.py checks it)
+#endif
     for(const auto &p:split_pointers) {
         if(!split_pointer_enabled(p))continue;
+#ifndef SPLIT_COMBAT
+        if(owner!=p.owner) {owner=p.owner;owner_mark=layout_client::current_mark();}
+#endif
 #ifdef SPLIT_COMBAT
         patch_journal::Scope scope(combat_pointer_row(p));   // compat1211-25: the eval / trade node rows
 #else
@@ -733,30 +934,34 @@ static bool split_publish() { COST_SCOPE("split_publish");
         if(ok && p.next)*p.next=image+p.original;   // fixtures: direct patch; keep the next pointer on the original
 #endif
 #ifndef SPLIT_COMBAT
-        if(!split_publish_step(2,ok,p.slot)) {split_rollback();return false;}
+        if(!split_publish_step(2,ok,p.slot))split_pointer_refused(p.owner,owner_mark);   // its owner's next rows are not enabled any more
 #else
-        if(!ok) {split_rollback();return false;}
+        if(split_publish_step(2,ok,p.slot))continue;
+        if(!combat_place_refused(p.original,3)) {split_rollback();return false;}
+        // its slot, and the slots of the same switch that went in before it, go back
+        for(const auto &q:split_pointers)if(q.slot && q.original && (q.slot==p.slot || !split_pointer_enabled(q)))restore_pointer(q.slot,q.original,q.replacement);
+        if(combat_pointer_row(p)<patch_journal::kRows)patch_journal::drop(combat_pointer_row(p));
 #endif
     }
 #ifndef SPLIT_COMBAT
     unsigned terrain_slots=0;   // s63b: the editing screen's slots (core.stage "terrain_edit") were split_pointers rows
     {
         const unsigned slots[6]={GA(GA_14503D8),GA(GA_1444140),GA(GA_1444148),GA(GA_1450DB0),GA(GA_1450DE8),GA(GA_143F950)};   // terrain_edit_parts order
-        const unsigned wanted=terrain_edit_stage::wanted();
         for(unsigned i=0;i<6;++i) {
-            if(!(wanted&(1u<<i)) || !slots[i])continue;
+            if(!(terrain_edit_stage::wanted()&(1u<<i)) || !slots[i])continue;   // asked again: a refused slot switches the screen off
             bool put;
             {patch_journal::Scope scope(patch_journal::kRows);put=terrain_edit_stage::publish(1u<<i);}
-            if(!split_publish_step(2,put,slots[i])) {split_rollback();return false;}
+            if(!split_publish_step(2,put,slots[i])) {split_terrain_refused(1u<<i);terrain_slots=0;continue;}
             if((1u<<i)&terrain_edit_parts::kTerrainSlots)++terrain_slots;
         }
     }
     if(split_domestic_slots_wanted()) {   // s62b: the domestic pair (one core step) was two rows at the end of split_pointers
         const unsigned parts[2]={personnel_parts::kDomesticOfficer,personnel_parts::kDomesticSelection},slots[2]={GA(GA_1349E98),GA(GA_134F918)};
+        const unsigned mark=layout_client::current_mark();
         for(unsigned i=0;i<2;++i) {
             bool put;
             {patch_journal::Scope scope(kSplitCoreRow+kCoreDomesticSlots);put=!slots[i] || personnel_stage::publish(parts[i]);}
-            if(slots[i] && !split_publish_step(2,put,slots[i])) {split_rollback();return false;}
+            if(slots[i] && !split_publish_step(2,put,slots[i])) {split_domestic_refused(mark);break;}
         }
     }
 #ifndef NO_RUNTIME_LOG
@@ -779,8 +984,8 @@ static bool split_publish() { COST_SCOPE("split_publish");
     if(ok && !route_hook::publish()) {mod_features.morale=false;mod_features.path_wall=false;mod_features.supply_relay=false;mod_features.wall_age_pick=false;mod_features.path_wall_siege=false;log_event("feature_off",41,3);}
     if(ok) {patch_journal::Scope scope(kCombatHit);if(!facility_hit_hook::publish())log_event("feature_off",95,3);}
 #else
-    // 2026-11-05 local3 (user: a refused optional feature switches only itself off). The shared core links and pointers above
-    // are the only steps whose failure rolls the whole module back. Every optional feature below publishes on its own:
+    // 2026-11-05 local3 (user: a refused optional feature switches only itself off); the shared core links and pointers above do the
+    // same since indep1222-3. Every optional feature below publishes on its own:
     // a failure takes that feature's written bytes and unpublished manager registrations back (restore_x +
     // layout_client::rollback_to), logs feature_off(id, 3) and the next feature continues.
     bool ok=true;
@@ -828,24 +1033,12 @@ static bool split_publish() { COST_SCOPE("split_publish");
             {patch_journal::Scope scope(kSplitCoreRow+kCoreRecruitAi);limited=split_publish_step(6,personnel_stage::publish(personnel_parts::kRecruitAi),0);}
             if(!limited) {personnel_stage::restore(personnel_parts::kRecruitAi);split_feature_off(f.recruit_ai,9,3);split_core_fail(kCoreRecruitAi);}
         }
-        if(f.injury || f.injury_herbal || f.ai_policy_cap) {   // the stage puts its parts into their own journal rows (compat1211-25)
-            if(!split_publish_step(7,personnel_stage::publish(split_injury_parts()),0)) {
-                personnel_stage::restore(personnel_parts::kInjuryAll|personnel_parts::kHerbal);split_feature_off(f.injury,10,3);split_feature_off(f.injury_herbal,11,3);split_feature_off(f.ai_policy_cap,11,3);
-                split_core_fail(kCoreInjury);split_core_fail(kCoreHerbal);split_core_fail(kCoreSearchSlot);split_core_fail(kCoreCandidateSlot);
-            }
+        // the stage puts its parts into their own journal rows (compat1211-25); indep1222-4: two steps, each taken back alone
+        if(f.injury && !split_publish_step(7,personnel_stage::publish(personnel_parts::kInjuryAll),0)) {
+            personnel_stage::restore(personnel_parts::kInjuryAll);split_feature_off(f.injury,10,3);
+            split_core_fail(kCoreInjury);split_core_fail(kCoreSearchSlot);split_core_fail(kCoreCandidateSlot);
         }
-#ifndef SPLIT_MODULE_FIXTURE
-        // local56: after injury (its links already wrap both nodes when it is on); 42 ai_search2, 43 officer_first, 97 ai_learn's
-        // learn node slot, 98 governor_lead (local362).
-        if(personnel_stage::there() && !split_publish_step(16,personnel_stage::publish(personnel_parts::kCorps),0)) {
-            split_feature_off(f.ai_search2,42,3);split_feature_off(f.officer_first,43,3);
-            split_feature_off(f.ai_learn,97,3);split_feature_off(f.governor_lead,98,3);
-            if(split_core_state[kCoreSearchSlot]!=1 && !f.injury)split_core_fail(kCoreSearchSlot);
-            if(split_core_state[kCoreCandidateSlot]!=1 && !f.injury)split_core_fail(kCoreCandidateSlot);
-        }
-        split_corps_search=f.ai_search2 || f.governor_lead;
-        split_corps_candidate=f.officer_first;
-#endif
+        split_command_publish(f);
         if(f.awards) {
             bool awarded;
             {patch_journal::Scope scope(kSplitCoreRow+kCoreAwards);awarded=split_publish_step(8,personnel_stage::publish(personnel_parts::kAwards),0);}
@@ -885,19 +1078,20 @@ static bool split_publish() { COST_SCOPE("split_publish");
             (f.scenery_skip?16u:0u)|(f.battle_deaths?32u:0u),(f.traits9?1u:0u),0);
 #endif
     }
+    else if(!mod_features.trace_original)split_command_publish(mod_features);
 #ifdef SPLIT_MODPACK
-    else if(!mod_features.trace_original && mod_features.scenario_editor) {   // local400: the editor alone (see split_prepare)
+    if(!(mod_features.convenience && s.count!=0) && !mod_features.trace_original && mod_features.scenario_editor) {   // local400: the editor alone (see split_prepare)
         auto &f=mod_features;
-        const unsigned bad=publish_modpack(f.stats200,false,false,false);
-        if(bad&1)split_feature_off(f.stats200,14,3);
+        const unsigned bad=publish_modpack(f.stats200,f.stats200_growth,false,false);
+        if(bad&1) {split_feature_off(f.stats200,14,3);split_feature_off(f.stats200_growth,15,3);}
         const unsigned bad9=publish_traits9(f.traits9);
         if(bad9&1)split_feature_off(f.traits9,19,3);
-        log_event("modpack_installed",(f.stats200?1u:0u)|(1u<<6),(f.traits9?1u:0u),0);   // bit 6: editor-only path
+        log_event("modpack_installed",(f.stats200?1u:0u)|(f.stats200_growth?2u:0u)|(1u<<6),(f.traits9?1u:0u),0);   // bit 6: editor-only path
     }
 #endif
-    if(ok && s.intercept_ready && !split_publish_step(14,publish_link(s.intercept),0))s.intercept_ready=false;
+    split_intercept_publish();   // 1EC890: only once the combat module is known not to have it
     if(ok && s.safety_ready && !split_publish_step(15,publish_link(s.safety),0))s.safety_ready=false;
-    district_intercept::diag_line(s.intercept_ready?"0,0,entry_hook_published\r\n":"0,0,entry_hook_not_published\r\n");
+    district_intercept::diag_line(s.intercept.published?"0,0,entry_hook_published\r\n":"0,0,entry_hook_not_published\r\n");
 #endif
     if(!ok) {split_rollback();return false;}
     for(unsigned i=0;i<kCoreSteps;++i)if(!split_core_state[i] && !patch_journal::size(kSplitCoreRow+i).empty())split_core_state[i]=1;
@@ -966,6 +1160,7 @@ static void split_ai_trace_install() {
 #include "package_entry.h"   // s56a: relay entries for Layout whitelist slots (core.runtime layout_entry)
 #include "advisor_overlay_bridge.h"   // s63c: core.runtime bridge_cell (the overlay sets it, the report reads it)
 #include "recruit_advice_bridge.h"   // hireadv1218: core.runtime bridge_cell (SAN14F_personnel.dll)
+#include "adjacency_ramp_bridge.h"   // adjramp1226: core.runtime bridge_cell (SAN14F_adjacency.dll sets it, the 2B2A90 hook reads it)
 #include "hire_title_bridge.h"   // hire1217: core.runtime bridge_cell (SAN14F_hire.dll sets it, the title row reads it)
 #include "advisor_ambush_bridge.h"   // s62c: core.runtime bridge_cell (ambush sets it, the briefing reads it)
 #include "person_list_tables.h"   // s57: core.runtime bridge_cell (traits9 sets it, the officer filter reads it)
@@ -1015,6 +1210,9 @@ static void **__cdecl bridge_cell(const char *name) {
     if(!strcmp(name,"person_list_tables.traits9"))return reinterpret_cast<void **>(&person_list_tables::traits9());
     if(!strcmp(name,"diplomacy_intel.phase_link"))return reinterpret_cast<void **>(&services::diplomacy_phase_link);   // s60a (SAN14F_info.dll)
     // s62c (SAN14F_tactics.dll): the ambush module sets the first three, the tooltips read the two flags.
+    if(!strcmp(name,"combat.owner"))return reinterpret_cast<void **>(const_cast<LONG *>(&combat_standin::owner));   // indep1222-3
+    if(!strcmp(name,"ambush.table"))return reinterpret_cast<void **>(&ambush_standin::table);
+    if(!strcmp(name,"ambush.march"))return reinterpret_cast<void **>(&ambush_standin::march);
     if(!strcmp(name,"advisor_bridge.ambush"))return (void **)&advisor_bridge::ambush;
     if(!strcmp(name,"building_destruction.ticket_use"))return reinterpret_cast<void **>(&building_destruction::ticket_use);
     if(!strcmp(name,"building_destruction.ticket_ready"))return reinterpret_cast<void **>(&building_destruction::ticket_ready);
@@ -1022,6 +1220,7 @@ static void **__cdecl bridge_cell(const char *name) {
     if(!strcmp(name,"collab.yield"))return reinterpret_cast<void **>(&modpack_yield_collab);
     if(!strcmp(name,"recruit_advice.frame"))return reinterpret_cast<void **>(&recruit_advice_bridge::frame);   // hireadv1218 (SAN14F_personnel.dll): 등용 조언
     if(!strcmp(name,"advisor_overlay.companion"))return (void **)&recruit_advice_bridge::companion;
+    if(!strcmp(name,"adjacency_ramp.score"))return reinterpret_cast<void **>(&adjacency_ramp_bridge::score);   // adjramp1226
     if(!strcmp(name,"hire.title"))return (void **)&hire_title_bridge::window;   // hire1217 (SAN14F_hire.dll)
     if(!strcmp(name,"scenery_collect_live"))return reinterpret_cast<void **>(const_cast<LONG *>(&scenery_collect_live));
     return nullptr;
@@ -1078,7 +1277,7 @@ static void take(const San14HostApiV1 *api) {
 #endif
     r.journal_note=&journal_note;r.ga_table=&ga_table;r.original_view=&original_view;r.view_miss=&view_miss;
     r.appear_prefetch=&appear_prefetch;
-    r.leg_sink=&move_days::leg_sink;   // s54d (path-fast: the route editor site)
+    r.leg_sink=nullptr;   // retired by report1222-3 (the route display owns the route editor site)
 #ifndef NO_RUNTIME_LOG
     r.progress_profile=&progress_profile;r.progress_scope=&progress_scope;   // s54d (path-count)
 #endif
@@ -1143,7 +1342,7 @@ static bool split_install_row(unsigned row) {
     bool ok;
     {patch_journal::Scope scope(row);ok=m.install();}
     split_row_state[row]=ok?1:3;
-    if(!ok) {patch_journal::drop(row);m.refused();}
+    if(!ok) {start_state::add("feature %s refused",m.name);patch_journal::drop(row);m.refused();}
     return ok;
 }
 [[maybe_unused]] static DWORD WINAPI split_foreign_late_worker(LPVOID);
@@ -1240,11 +1439,13 @@ static const SplitLiveRow kSplitLiveRows[]={
     {"speed_buttons",nullptr,nullptr,nullptr,nullptr,nullptr,false,nullptr},
     {"occupy_fast",nullptr,nullptr,nullptr,nullptr,nullptr,false,nullptr},
     {"caravan_stay",nullptr,nullptr,nullptr,nullptr,nullptr,false,nullptr},
+    {"adjacency_ramp",nullptr,nullptr,nullptr,nullptr,nullptr,false,nullptr},   // adjramp1226: its save file is read again at each load
     {"hire",nullptr,nullptr,nullptr,nullptr,nullptr,false,nullptr},   // the title row itself comes or goes when the title screen is built again
     {"stat_exp",nullptr,nullptr,nullptr,nullptr,nullptr,false,nullptr},
     {"dispatch_days",nullptr,nullptr,nullptr,nullptr,nullptr,false,nullptr},
-    {"route_display",nullptr,"fast_menu",nullptr,&split_live_overlay,nullptr,false,nullptr},
+    {"route_display",nullptr,"fast_menu",nullptr,&split_live_overlay,nullptr,false,nullptr,true},   // also officer_ui.move_estimate (the days hook)
     {"encircle",nullptr,"fast_menu",nullptr,&split_live_overlay,nullptr,false,nullptr},
+    {"group_board",nullptr,"fast_menu",nullptr,&split_live_overlay,nullptr,false,nullptr},
     {"lord_change",nullptr,"fast_menu",nullptr,nullptr,nullptr,false,nullptr},
     {"officer_filter",nullptr,nullptr,nullptr,nullptr,nullptr,false,nullptr},
     {"region_officers",nullptr,nullptr,nullptr,nullptr,nullptr,false,nullptr},
@@ -1282,6 +1483,7 @@ static int split_live_index(const char *name) {
     for(unsigned i=0;i<kSplitLiveCount;++i)if(!strcmp(kSplitLiveRows[i].name,name))return static_cast<int>(i);
     return -1;
 }
+static void split_live_refuse(const char *name) {const int i=split_live_index(name);if(i>=0)split_live_verdict[i]=-1;}
 static int split_module_row(const char *name) {
     for(const auto &m:kModules)if(!strcmp(m.name,name))return static_cast<int>(&m-kModules);
     return -1;
@@ -1506,7 +1708,9 @@ static bool split_combat_mirror() {
 // compat1211-27: node slots the diagnostic cost profile wrapped lead to the trace's next cell (patch_journal::cell), in both modules.
 static unsigned char *__cdecl split_trace_cell(unsigned char *slot) {return ai_trace::chain_cell(slot);}
 static void split_trace_hold(bool out) {ai_trace::hold(out);}   // compat1212-01: settings_live::step_aside
+static void split_combat_disconnect() {settings_live::pre_apply=nullptr;split_combat_live=nullptr;}   // its late publish was refused
 static void split_combat_connect() {
+    if(combat_standin::owned_by()==combat_standin::kOurs)return;   // loaded but refused: its keys change nothing in this run
     const auto combat_link=host_links::combat_fn(&San14CombatLinksV1::live);   // combat.links (stage 4.7)
     const SplitCombatLive *l=combat_link.fn?combat_link.fn():nullptr;
     const bool ok=l && l->size==sizeof(SplitCombatLive) && l->features_size==sizeof(ModFeatures) && l->apply && l->features && l->ready && l->verify &&
@@ -1516,6 +1720,7 @@ static void split_combat_connect() {
 }
 static bool split_live_ready(const char *name,bool ModFeatures::*field) {
     if(!strcmp(name,"combat"))return split_combat_ready(field);
+    if(!strcmp(name,"editor_reads"))return true;   // map1224-57: nothing to install, the scenario editor reads the key itself
     if(const SplitCoreLive *c=split_core_row(name))return split_core_ready(*c);
     bool any=false;
     for(unsigned i=0;i<kSplitLiveCount;++i) {
@@ -1585,6 +1790,8 @@ static bool split_live_sync_row(unsigned i,int depth) {
 // settings_live::row_sync: the row, or every row of the group.
 static bool split_live_sync(const char *name) {
     if(!strcmp(name,"combat"))return split_combat_mirror();
+    if(!strcmp(name,"editor_reads"))return true;
+    struct Standin {~Standin() {combat_standin::sync();}} standin;   // indep1222-3: a switch that went on may need its calls
     if(const SplitCoreLive *c=split_core_row(name))return split_core_sync(*c);
     bool all=true,any=false;
     for(unsigned i=0;i<kSplitLiveCount;++i) {
@@ -1673,7 +1880,7 @@ static DWORD WINAPI split_expert_power_worker(LPVOID) {
     merit_stage::publish_late();
 }
 #endif
-#if defined(SPLIT_COMBAT) && !defined(SPLIT_MODULE_FIXTURE)
+#ifdef SPLIT_COMBAT   // also in the split fixture (its LiveOn export runs combat_live_sync)
 // ---- compat1211-25 the combat module's live keys (settings_live rows "combat" and "ambush") ----
 // morale, retake/gate/helm intercepts, tribe ban, tactic order, siege detachments, officer rotation: their hooks are always installed
 // (route_hook: supply_relay, retake_tree: military_layer); the switches are read on use, route_hook's latches follow (relatch).
@@ -1787,6 +1994,7 @@ static bool combat_live_ready(const char *row,bool ModFeatures::*field) {
     if(!InterlockedCompareExchange(&enabled,0,0) || !split_install.published)return false;
     if(settings_live::start_parse.*field && !(settings_live::start.*field))return false;   // refused at start (address gate, hook)
     if((field==&ModFeatures::morale && combat_gate_morale) || (field==&ModFeatures::computer_trade && combat_gate_trade))return false;
+    if(field==&ModFeatures::no_tribe_target && combat_foothold_refused)return false;
     // the always-installed hooks these keys ride must be in (a refused route_hook / retake_tree would leave their old paths)
     if((field==&ModFeatures::morale || field==&ModFeatures::neutral_wall) && !route_hook::ready)return false;
     if((field==&ModFeatures::retake_adjacent || field==&ModFeatures::gate_intercept || field==&ModFeatures::helm_intercept ||
@@ -1804,6 +2012,7 @@ static bool combat_live_ready(const char *row,bool ModFeatures::*field) {
 static bool combat_live_sync(const char *row) {
     if(!row || (strcmp(row,"combat") && strcmp(row,"ambush")))return true;   // a convenience row: nothing of this module moves
     if(!InterlockedCompareExchange(&enabled,0,0) || !split_install.published)return false;
+    combat_strip_refused();
     bool all=true;
     for(unsigned pass=0;pass<2;++pass)
         for(unsigned k=1;k<kCombatRows;++k) {
@@ -1873,6 +2082,11 @@ static unsigned __cdecl combat_live_apply(long generation) {
     return InterlockedCompareExchange(&settings_live::started,0,0)?settings_live::apply(generation):0u;
 }
 static const void *__cdecl combat_live_features() {return &mod_features;}
+// combat.links march_relays (te1222-40): the hook that calls mission_route_waypoint stands (one split transaction). A trace of the original
+// AI answers true as well: nobody may add to its lists then.
+static bool __cdecl SAN14CombatMarchRelays() {
+    return mod_features.trace_original || (InterlockedCompareExchange(&enabled,0,0) && split_install.published && mod_features.mission_v2);
+}
 static bool __cdecl combat_live_key_ready(unsigned i) {
     return InterlockedCompareExchange(&settings_live::started,0,0) && i<settings_live::kLiveCount &&
            combat_live_ready(settings_live::kLive[i].row,settings_live::kLive[i].field);

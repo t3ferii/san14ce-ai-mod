@@ -1,5 +1,5 @@
 {
- "schema": 2,
+ "schema": 3,
  "id": "region-officers",
  "title": "region-officers",
  "host": "convenience",
@@ -21,6 +21,8 @@
   "src/native_region_officers.inl",
   "src/native_region_officer_traits.inl",
   "src/region_officer_profile.h",
+  "src/extra_trait_seen.h",
+  "src/extra_trait_branches.inl",
   "tests/region_officer_fixture.cpp",
   "tests/verify_region_officers.py",
   "src/scenario_editor_link.h",
@@ -82,7 +84,8 @@
    "owner": "region_officers",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x139C9F8"
   },
   {
    "key": "GA_139CA08",
@@ -92,7 +95,8 @@
    "owner": "region_officers",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x139CA08"
   },
   {
    "key": "GA_139CA20",
@@ -102,7 +106,8 @@
    "owner": "region_officers",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x139CA20"
   },
   {
    "key": "GA_139D368",
@@ -112,7 +117,8 @@
    "owner": "region_officers",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x139D368"
   },
   {
    "key": "GA_139D378",
@@ -122,7 +128,8 @@
    "owner": "region_officers",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x139D378"
   },
   {
    "key": "GA_139D390",
@@ -132,7 +139,8 @@
    "owner": "region_officers",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x139D390"
   }
  ],
  "registry": {
@@ -153,5 +161,6 @@
   "unity": [],
   "flags": []
  },
+ "address_build": "1a4a447d",
  "notes": ""
 }

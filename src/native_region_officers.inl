@@ -3,6 +3,7 @@
 // Current-build evidence: research/area_officer_overlay/README.md.
 #include "base_roster.h"
 #include "game_addresses.h"
+#include "extra_trait_seen.h"   // review1228: the package of the new traits stands in three of the fingerprinted ranges
 #include "scenario_editor_link.h"   // baseid-93: no portraits while the editor's panel stands
 #include <unordered_map>
 #include <array>
@@ -56,7 +57,8 @@ static bool heavy_budget(Obj layout) {
     heavy_spent=true;heavy_layout=layout;heavy_time=GetTickCount64();
     return true;
 }
-using Frame=void(__fastcall *)(Obj);
+using Frame=void(__fastcall *)(Obj,Obj);   // (the label's layout, the frame's context)
+using PartFn=void(__fastcall *)(Obj);   // begin and end of one part (text, face)
 // CCapitalInfoLayout (region label) +1F0 = Area. CFootholdInfoLayout (city label)
 // +1F0 holds the base id at +4E; native 22D500/22A7B0 resolve it as building
 // (world+6DA98) +10 centre hex -> tile +12 area (world+6CAF0). Cities only (<0x34),
@@ -91,16 +93,16 @@ static void release(Obj layout,Obj context) {
     Obj outline[kTraitMain];memcpy(outline,it->second.outline,sizeof(outline));
     bool begun=it->second.begun,text_begun=it->second.text_begun;panels.erase(it);
     if(text) {
-        if(text_begun)fn<Frame>(GA(GA_86BC00))(text);
+        if(text_begun)fn<PartFn>(GA(GA_86BC00))(text);
         fn<Leave>(GA(GA_87A160))(text,context);fn<Destroy>(GA(GA_868280))(text,1);
     }
     for(Obj copy:outline)if(copy) {
-        if(text_begun)fn<Frame>(GA(GA_86BC00))(copy);
+        if(text_begun)fn<PartFn>(GA(GA_86BC00))(copy);
         fn<Leave>(GA(GA_87A160))(copy,context);fn<Destroy>(GA(GA_868280))(copy,1);
     }
     if(panels.empty())clear_trait_cache();
     if(face) {
-        if(begun)fn<Frame>(GA(GA_86BBD0))(face);
+        if(begun)fn<PartFn>(GA(GA_86BBD0))(face);
         fn<Leave>(GA(GA_87A690))(face,context);
         fn<Destroy>(GA(GA_199EB0))(face,1);
     }
@@ -166,7 +168,7 @@ static bool create(Panel &p,Obj parent,unsigned force) { COST_SCOPE("ro_heavy_cr
     if(w<=0 || h<=0 || !pointer(face,0x138))return false;
     p.width=(w*3+2)/4;p.height=(h*3+2)/4;
     fn<void(__fastcall *)(Obj,int,int)>(GA(GA_877EB0))(face,p.width,p.height);
-    fn<Frame>(GA(GA_869210))(face);p.begun=true;
+    fn<PartFn>(GA(GA_869210))(face);p.begun=true;
     show(p,false);
     return true;
 }
@@ -233,8 +235,8 @@ static void update(Obj layout) {
 }
 // Layout manager: the next function of each slot (the original unless R1 RegionOfficer or another mod chained first).
 static Frame next_frame,next_city_frame;static Leave next_leave,next_city_leave;static Destroy next_destroy,next_city_destroy;
-static void __fastcall frame(Obj layout) { COST_SCOPE("ro_frame"); COST_CRUMB("region_officers_layout",layout);
-    {COST_ORIG("ro_frame:original");next_pick(next_frame,GA(GA_1A9250))(layout);}
+static void __fastcall frame(Obj layout,Obj context=nullptr) { COST_SCOPE("ro_frame"); COST_CRUMB("region_officers_layout",layout);
+    {COST_ORIG("ro_frame:original");next_pick(next_frame,GA(GA_1A9250))(layout,context);}
     if(InterlockedCompareExchange(&installed,0,0)){update(layout);}
 }
 static void __fastcall leave(Obj layout,Obj context) { COST_SCOPE("ro_leave"); COST_CRUMB("region_officers_layout",layout);
@@ -244,8 +246,8 @@ static Obj __fastcall destroy(Obj layout,unsigned flags) { COST_SCOPE("region_of
     release(layout,nullptr);return next_pick(next_destroy,GA(GA_19C4A0))(layout,flags);
 }
 // City labels: same panel logic, the class's own originals.
-static void __fastcall city_frame(Obj layout) { COST_SCOPE("ro_city_frame"); COST_CRUMB("region_officers_layout",layout);
-    {COST_ORIG("ro_city_frame:original");next_pick(next_city_frame,GA(GA_1A91A0))(layout);}
+static void __fastcall city_frame(Obj layout,Obj context=nullptr) { COST_SCOPE("ro_city_frame"); COST_CRUMB("region_officers_layout",layout);
+    {COST_ORIG("ro_city_frame:original");next_pick(next_city_frame,GA(GA_1A91A0))(layout,context);}
     if(InterlockedCompareExchange(&installed,0,0)){update(layout);}
 }
 static void __fastcall city_leave(Obj layout,Obj context) { COST_SCOPE("ro_city_leave"); COST_CRUMB("region_officers_layout",layout);
@@ -272,7 +274,7 @@ static int guard_mismatch() {
         const auto &p=guard_ranges[k];
         unsigned long long hash=0xCBF29CE484222325ull;
         for(unsigned i=0;i<p.size;++i)hash=(hash^image[p.rva+i])*0x100000001B3ull;
-        if(hash!=p.hash)return static_cast<int>(k);
+        if(hash!=p.hash && !extra_trait_seen::same(image,p.rva,p.size,p.hash))return static_cast<int>(k);
     }
     return -1;
 }

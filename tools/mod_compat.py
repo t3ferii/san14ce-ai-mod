@@ -2,10 +2,11 @@
 """Compare one module manifest with every other module (docs/MOD_MANAGER_DESIGN.md, W9-1).
 
   python -X utf8 tools/mod_compat.py <module id>            # manifest in development/modules/<id>/module.json
-  python -X utf8 tools/mod_compat.py --manifest <file.json> # an external modder's manifest
   python -X utf8 tools/mod_compat.py --selftest
   python -X utf8 tools/mod_compat.py <id> --json
 
+Another author's mod is compared with the common tool of the public library (MOD_MANIFEST.md in its docs) and our generated declaration
+development/t3ferii.ai-mod.san14mod.json, not with this one.
 Compares declared dependencies/conflicts, hook sites (same original address, vtable slot, 16-byte block), ini keys, UI owners
 and provided API names. It prints the affected check routes (the target's checks plus every module that depends on it).
 Only build/install-time data is read; nothing here runs in the game. Standard library only.
@@ -19,6 +20,7 @@ import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MOD_DIR = os.path.join(ROOT, 'development', 'modules')
+POLICY = os.path.join(ROOT, 'development', 'hook_policy.json')
 HOOK_MAP = os.path.join(ROOT, 'build', 'development', 'hook_map.json')
 
 
@@ -49,16 +51,27 @@ def module_of_owner(manifests):
     return out
 
 
+def hook_rva(h, rva_of):
+    """address of a manifest hook: `rva` (number or "0x..."), else its key GA_X, GA_X+N or 0x...; 0 = not known."""
+    v = h.get('rva')
+    if v:
+        return int(v, 0) if isinstance(v, str) else v
+    m = re.fullmatch(r'(GA_[0-9A-F]+)(?:\+(0x[0-9A-Fa-f]+|\d+))?', h.get('key', ''))
+    if m and rva_of.get(m.group(1)):
+        return rva_of[m.group(1)] + int(m.group(2) or '0', 0) + (0 if m.group(2) else int(h.get('add', 0)))
+    if re.fullmatch(r'0[xX][0-9A-Fa-f]+', h.get('key', '')):
+        return int(h['key'], 16) + int(h.get('add', 0))
+    return 0
+
+
 def target_sites(target, manifests, sites, owner_map, rva_of):
     """Sites of an existing module (by hook owner) or of an explicit manifest `hooks` list."""
     if target.get('hooks'):
         out = []
         for h in target['hooks']:
-            key = h.get('key', '')
-            rva = h.get('rva') or rva_of.get(key, 0)
-            out.append({'key': key, 'add': h.get('add', 0), 'rva': rva, 'len': h.get('len', 5),
-                        'owner': h.get('owner', target['id']), 'module': target['id'],
-                        'original': h.get('original', {})})
+            out.append({'key': h.get('key', ''), 'add': h.get('add', 0), 'rva': hook_rva(h, rva_of), 'len': h.get('len') or 5,
+                        'owner': h.get('owner', target['id']), 'module': target['id'], 'policy': h.get('policy', ''),
+                        'dynamic': h.get('dynamic', ''), 'diagnostic': h.get('diagnostic', False), 'original': h.get('original', {})})
         return out
     owners = set(target.get('hook_owners', []))
     out = []
@@ -98,7 +111,7 @@ def cycle_nodes(dep_of, start):
     return sorted(out)
 
 
-def analyse(target, manifests, sites, rva_of=None):
+def analyse(target, manifests, sites, rva_of=None, judged=()):
     rva_of = rva_of or {}
     errs, warns = [], []
     affected = set(target.get('checks') or [])
@@ -131,16 +144,37 @@ def analyse(target, manifests, sites, rva_of=None):
     osites = []
     for other, m in others.items():
         osites.extend(target_sites(m, manifests, sites, owner_map, rva_of))
+    near = {}
+    for os_ in osites:
+        for b in blocks(os_['rva'], os_['len']) if os_['rva'] else [os_['key']]:
+            near.setdefault(b, []).append(os_)
     for ts in tsites:
-        for os_ in osites:
-            if ts['key'] and ts['key'] == os_['key'] and ts['add'] == os_['add']:
-                errs.append('same hook slot: %s %+d (%s)' % (ts['key'], ts['add'], os_['owner']))
-            trva, orva = ts.get('rva', 0), os_.get('rva', 0)
-            if trva and orva and trva == orva:
-                errs.append('same original address: %s (0x%X, %s)' % (ts['key'], trva, os_['owner']))
-            if trva and orva and blocks(trva, ts['len']) & blocks(orva, os_['len']):
-                if ts['key'] != os_['key']:
+        if not ts['rva'] and ts['key'].startswith(('GA_', '0x', '0X')) or not ts['key'] and not ts['rva']:
+            errs.append('hook address not readable, it was compared with nothing: %s' % (ts['key'] or ts))
+            continue
+        if ts.get('dynamic'):
+            warns.append('address known only at run time, not compared: %s (%s)' % (ts['key'], ts['owner']))
+            continue
+        seen = []
+        for b in sorted(blocks(ts['rva'], ts['len'])) if ts['rva'] else [ts['key']]:
+            for os_ in near.get(b, []):
+                if os_ in seen or os_.get('dynamic'):
+                    continue
+                seen.append(os_)
+                trva, orva = ts['rva'], os_['rva']
+                same = ts['key'] == os_['key'] if not trva else trva == orva
+                if not same and not (trva < orva + os_['len'] and orva < trva + ts['len']):
                     warns.append('16-byte block shared: %s @0x%X vs %s @0x%X (%s)' % (ts['key'], trva, os_['key'], orva, os_['owner']))
+                    continue
+                what = '%s: %s%s, %s of %s%s' % ('same hook slot / same original address' if same else 'patched bytes overlap', ts['key'],
+                                                 ' (0x%X)' % trva if trva else '', os_['owner'], os_['module'],
+                                                 ', diagnostic build only' if os_.get('diagnostic') else '')
+                if same and ts.get('policy') == 'chain' and os_.get('policy') == 'chain':
+                    warns.append(what + ' - both chain (call the function they found)')
+                elif any({ts['owner'], os_['owner']} <= set(j.get('owners', [])) and {ts['key'], os_['key']} <= set(j.get('sites', [])) for j in judged):
+                    warns.append(what + ' - judged in development/hook_policy.json')
+                else:
+                    errs.append(what)
 
     # ini keys
     tini = {(i.get('section'), i.get('key')) for i in target.get('ini', [])}
@@ -303,6 +337,23 @@ def selftest():
     check(any('dependency cycle' in x for x in r3['errors']), 'dependency cycle is reported')
     r4 = analyse(dict(base, id='x', hooks=[{'key': 'GA_100', 'len': 5}]), {'a': a}, sites, {'GA_100': 0x1000})
     check(any('same original address' in x for x in r4['errors']), 'external manifest hook is compared by rva')
+    # 2026-12-23 (manifest1223-1): manifests with offsets, lengths, policies
+    ours = dict(base, id='o', hooks=[{'key': 'GA_300+80', 'rva': '0x3050', 'len': 7, 'policy': 'yield', 'owner': 'oo'},
+                                     {'key': 'GA_400', 'rva': '0x4000', 'len': 8, 'policy': 'chain', 'owner': 'oc'},
+                                     {'key': 'com:X#1', 'kind': 'com', 'policy': 'chain', 'owner': 'ox'},
+                                     {'key': 'dyn:heap', 'dynamic': 'found at run time', 'owner': 'od'}])
+    ext = lambda *hooks: analyse(dict(base, id='x', hooks=list(hooks)), {'o': ours}, [], {'GA_300': 0x3000, 'GA_400': 0x4000})
+    check(ext({'key': 'GA_300+0x50'})['errors'], 'an offset key meets our offset hook')
+    check(any('overlap' in x for x in ext({'rva': '0x3054', 'key': 'x', 'len': 5})['errors']), 'bytes that overlap without the same start are an error')
+    check(not ext({'rva': '0x3057', 'key': 'x', 'len': 5})['errors'], 'bytes next to ours are no error')
+    check(ext({'key': 'GA_999'})['errors'], 'an address the tool cannot read is an error, not silence')
+    check(ext({'key': 'GA_400', 'len': 8})['errors'], 'a slot of ours taken without a chain policy is an error')
+    x = ext({'key': 'GA_400', 'len': 8, 'policy': 'chain'})
+    check(not x['errors'] and any('both chain' in w for w in x['warnings']), 'two chaining hooks are a warning')
+    check(ext({'key': 'com:X#1'})['errors'], 'the same COM slot is found by its name')
+    j = analyse(dict(base, id='x', hooks=[{'key': 'GA_400', 'owner': 'xx'}]), {'o': ours}, [], {'GA_400': 0x4000},
+                [{'owners': ['xx', 'oc'], 'sites': ['GA_400']}])
+    check(not j['errors'] and j['warnings'], 'an overlap judged in hook_policy.json is a warning')
     fh = {'mods': {'f': {'label': 'F', 'complete': False, 'detect': [{'file': 'F.dll'}]}},
           'sites': [{'id': 'f1', 'mod': 'f', 'rva': {'oldbuild': '10'}, 'unresolved': 'x'}],
           'relations': [{'owner': 'oc', 'mod': 'f', 'action': 'chain'}, {'owner': 'oy', 'mod': 'f', 'action': 'yield'}]}
@@ -323,7 +374,6 @@ def selftest():
 def main(argv=None):
     ap = argparse.ArgumentParser(description='module compatibility check (docs/MOD_MANAGER_DESIGN.md)')
     ap.add_argument('id', nargs='?', help='module id in development/modules/<id>/module.json')
-    ap.add_argument('--manifest', help='external module manifest')
     ap.add_argument('--json', action='store_true')
     ap.add_argument('--selftest', action='store_true')
     ap.add_argument('--sites', default=HOOK_MAP)
@@ -348,17 +398,16 @@ def main(argv=None):
             if v['unresolved_sites']:
                 print('  근거 부족(현재 빌드 주소 없음): %d sites' % len(v['unresolved_sites']))
         return 0
-    if a.manifest:
-        target = read(a.manifest)
-    elif a.id:
+    if a.id:
         target = manifests.get(a.id)
         if not target:
             print('unknown module: %s' % a.id)
             return 2
     else:
-        ap.error('give a module id, --manifest or --selftest')
+        ap.error('give a module id or --selftest')
     sites = load_sites(a.sites)
-    res = analyse(target, manifests, sites, rva_table())
+    judged = read(POLICY).get('entries', [])
+    res = analyse(target, manifests, sites, rva_table(), judged)
     if a.json:
         print(json.dumps(res, ensure_ascii=False, indent=1))
     else:

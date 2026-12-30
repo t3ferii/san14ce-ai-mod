@@ -51,10 +51,14 @@ static unsigned wide_count(int g,unsigned many=1,unsigned *wrong=nullptr) {
         const Obj at=image+GA(s.id)+s.at;int rel;memcpy(&rel,at+1,4);const bool placed=at[0]==0xE9 && at+5+rel==check_entry(i);
         n+=memcmp(at,s.bytes,s.len)!=0;bad+=!placed;
     }
+    for(unsigned i=0;i<kSideSites && g==Cities;++i) {
+        const SideSite &s=side_sites[i];const Obj at=image+GA(s.id)+s.at;int rel;memcpy(&rel,at+1,4);
+        n+=memcmp(at,s.bytes,s.len)!=0;bad+=!(at[0]==0xE9 && at+5+rel==side_entry(i));
+    }
     if(wrong)*wrong=bad;
     return n;
 }
-static unsigned group_size(int g) {unsigned n=0;for(const WideSite &s:wide_sites)n+=group_of(s)==g;for(const CheckSite &s:check_sites)n+=group_of(s)==g;return n;}
+static unsigned group_size(int g) {unsigned n=0;for(const WideSite &s:wide_sites)n+=group_of(s)==g;for(const CheckSite &s:check_sites)n+=group_of(s)==g;return n+(g==Cities?kSideSites:0);}
 static const unsigned kTables=group_size(Tables);
 static unsigned wide_rest() {return wide_count(Gates)+wide_count(Bases)+wide_count(Cities);}
 static Standing some_gates(unsigned n) {Standing s;s.gates=n;for(unsigned i=0;i<n;++i)s.gate[i]=*reinterpret_cast<Obj *>(big.data()+sedit::off::GateTable);return s;}
@@ -70,6 +74,72 @@ static std::vector<uint64_t> ask_game() {
     return v;
 }
 static const unsigned kKind=0x431,kName=kKind+4*503,kTroop=kName+14;
+// imjin1226-49 (a report: a corps made in the Europe battle map ended the game). The screens of a corps keep tables of 52 cells and write to them
+// by city number. fixed = false: the game's own bytes, which write past the state object and past the stack tables with a new city.
+struct Swap {Obj at;uint8_t was[14];Swap(unsigned rva,const void *to):at(image+rva) {memcpy(was,at,14);Code c{at};c.jump(to);}~Swap() {memcpy(at,was,14);}Swap(const Swap &)=delete;Swap &operator=(const Swap &)=delete;};
+static std::vector<std::pair<Obj,int>> corps_given;static std::vector<Obj> corps_listed;static Obj corps_cell;
+static int __fastcall fake_alive(Obj p) {return p!=nullptr;}
+static int __fastcall fake_corps_number(Obj) {return 9;}
+static void __fastcall fake_give(Obj c,int corps,int,int,int) {corps_given.push_back({c,corps});}
+static Obj *__fastcall fake_push(Obj,unsigned,int) {if(corps_cell)corps_listed.push_back(corps_cell);corps_cell=nullptr;return &corps_cell;}
+static void test_corps_tables(const sedit::World &w,bool fixed) {
+    const auto city_of=[&](unsigned n){return fixed && n>51?wide_city(n):pointer(w.root,sedit::off::CityTable+n*8);};
+    std::vector<uint8_t> room(0x1000);
+    const auto clean=[&]{memset(room.data(),0xCC,room.size());for(unsigned i=0;i<16;++i)in.r[i]=0x4444444444440000ull+i;};
+    const auto whole=[&](unsigned from,unsigned to){for(unsigned i=from;i<to;++i)if(room[i]!=0xCC)return false;return true;};
+    const auto at=[&](unsigned off){return reinterpret_cast<uint64_t>(room.data()+off);};
+    // choosing the cities of a new corps: the state object of 5D8h bytes at room+100h, corps numbers by city
+    clean();const uint64_t state=at(0x100);
+    {const Swap out(GA(GA_72D920)+0x129,thunks+2048);in.r[SI]=state;run(GA(GA_72D920)+0x122);check(regs_out.r[AX]==state+0x4F0 && regs_out.r[SI]==state && regs_out.r[CX]==in.r[CX] && regs_out.r[DI]==in.r[DI] && !regs_out.r[SP],"the clear keeps the registers",fixed);}
+    memset(room.data()+0x5F0,0,0xD0);
+    const auto put=[&](unsigned n,unsigned corps,bool click) {
+        const unsigned f=click?GA(GA_7974C0)+0x114:GA(GA_72D920)+0x1C7;const Swap out(f+10,thunks+2048);
+        in.r[AX]=n;in.r[click?BP:SI]=state;in.r[click?BX:DI]=corps;run(f);
+        check(regs_out.r[AX]==n && regs_out.r[click?BP:SI]==state && regs_out.r[click?BX:DI]==corps && !regs_out.r[SP],"a write keeps the registers",n,fixed);
+    };
+    put(3,2,false);put(5,1,false);put(127,2,false);put(126,1,false);
+    check(whole(0x100+0x5C0,0x1000)==fixed && *reinterpret_cast<uint32_t *>(room.data()+0x5F0+12)==2,fixed?"a new city stays inside the object of the screen":"the game's own bytes write past it",fixed);
+    const auto listed=[&](unsigned corps) {
+        const Swap push(GA(GA_18D50),reinterpret_cast<const void *>(&fake_push)),out(GA(GA_6CC170)+0x37E,thunks+2048);
+        std::vector<uint8_t> mine(0x20);mine[0x11]=static_cast<uint8_t>(corps);corps_listed.clear();corps_cell=nullptr;
+        in.r[R12]=reinterpret_cast<uint64_t>(mine.data());in.r[R13]=state;in.r[R15]=in.r[BX]=0;run(GA(GA_6CC170)+0x2E5);
+        check(regs_out.r[R13]==state && regs_out.r[R12]==in.r[R12] && !regs_out.r[SP],"the walk keeps the registers",corps,fixed);
+        if(corps_cell)corps_listed.push_back(corps_cell);
+        return corps_listed;
+    };
+    if(fixed) {
+        check(listed(2)==std::vector<Obj>{city_of(3),city_of(127)} && listed(1)==std::vector<Obj>{city_of(5),city_of(126)},"a corps that is taken over brings its new cities",static_cast<unsigned>(corps_listed.size()));
+        put(126,2,true);check(listed(2)==std::vector<Obj>{city_of(3),city_of(126),city_of(127)},"a click moves a new city",static_cast<unsigned>(corps_listed.size()));
+        const Swap out(GA(GA_72D920)+0x129,thunks+2048);in.r[SI]=state;run(GA(GA_72D920)+0x122);check(!data->district[127] && !data->district[126],"the next screen starts empty");
+    } else check(listed(2)==std::vector<Obj>{city_of(3)},"the game's own walk ends at 51",static_cast<unsigned>(corps_listed.size()));
+    // the handler with two marks a city: rbp-60h and rbp+70h, the cookie at rbp+140h, the return address at rbp+188h
+    clean();const uint64_t frame=at(0x400);in.r[BP]=frame;
+    {const Swap out(GA(GA_71ECB0)+0xED,thunks+2048);run(GA(GA_71ECB0)+0xE7);check(static_cast<uint32_t>(regs_out.r[R8])==0xD0 && regs_out.r[BP]==frame && regs_out.r[CX]==in.r[CX] && regs_out.r[DI]==in.r[DI],"clear",fixed);}
+    memset(room.data()+0x3A0,0,0xD0);memset(room.data()+0x470,0,0xD0);
+    const auto mark=[&](unsigned n,unsigned f){const Swap out(f+11,thunks+2048);in.r[AX]=n;run(f);check(regs_out.r[AX]==n && regs_out.r[BP]==frame && !regs_out.r[SP],"a mark keeps the registers",n,fixed);};
+    mark(4,GA(GA_71ECB0)+0x1B9);mark(9,GA(GA_71ECB0)+0x2A8);mark(123,GA(GA_71ECB0)+0x1B9);mark(101,GA(GA_71ECB0)+0x2A8);
+    check(whole(0x540,0x1000)==fixed && (*reinterpret_cast<uint64_t *>(room.data()+0x588)!=0xCCCCCCCCCCCCCCCCull)==!fixed,fixed?"the return address stays":"the game's own bytes write the return address",fixed);
+    if(fixed)for(unsigned n:{3u,4u,9u,51u,101u,122u,123u,127u}) {
+        const Swap none(GA(GA_71ECB0)+0x379,thunks+2048),second(GA(GA_71ECB0)+0x3D2,thunks+1536);   // the second exit sets r11 first
+        in.r[AX]=n;run(GA(GA_71ECB0)+0x368);const bool in_a_list=regs_out.r[R11]==0x5EC0;
+        check(in_a_list==(n==4 || n==9 || n==101 || n==123) && regs_out.r[BP]==frame && !regs_out.r[SP],"a marked city is known",n,in_a_list);
+    }
+    // the corps window's OK for the first corps: corps by city at rbp-50h, given out after the walk
+    clean();in.r[BP]=frame;
+    {const Swap out(GA(GA_73ED40)+0x223,thunks+2048);run(GA(GA_73ED40)+0x21D);check(static_cast<uint32_t>(regs_out.r[R8])==0x1A0 && regs_out.r[DI]==in.r[DI],"clear",fixed);}
+    memset(room.data()+0x3B0,0,0x1A0);
+    Obj corps=obj(0x20);
+    for(unsigned n:{6u,51u,62u,127u}) {const Swap out(GA(GA_73ED40)+0x2D7,thunks+2048);in.r[AX]=n;in.r[BX]=reinterpret_cast<uint64_t>(corps);run(GA(GA_73ED40)+0x2CF);check(regs_out.r[AX]==n && regs_out.r[BX]==in.r[BX] && !regs_out.r[SP],"a write keeps the registers",n,fixed);}
+    check(whole(0x550,0x1000)==fixed,fixed?"nothing past the table":"the game's own bytes write past the table",fixed);
+    const Swap alive(GA(GA_331780),reinterpret_cast<const void *>(&fake_alive)),number(GA(GA_22F650),reinterpret_cast<const void *>(&fake_corps_number)),give(GA(GA_26E780),reinterpret_cast<const void *>(&fake_give));
+    const Swap out(GA(GA_73ED40)+0x38A,thunks+2048);corps_given.clear();in.r[R13]=0;run(GA(GA_73ED40)+0x31F);
+    std::vector<std::pair<Obj,int>> want={{city_of(6),9},{city_of(51),9}};if(fixed) {want.push_back({city_of(62),9});want.push_back({city_of(127),9});}
+    check(corps_given==want && regs_out.r[BP]==frame && !regs_out.r[SP],"every city of the table gets its corps",static_cast<unsigned>(corps_given.size()),fixed);
+    // 영지 섞기: past its four pushes stands a mark of ours, so that the game's own body never runs here
+    static volatile uint8_t dealt;dealt=0;Code past{thunks+3400};past.put({0x41,0x5C,0x5F,0x5E,0x5D,0x48,0xB8});past.u64(const_cast<const uint8_t *>(&dealt));past.put({0xC6,0x00,0x01,0xC3});
+    const Swap body(GA(GA_62ADC0)+14,thunks+3400);reinterpret_cast<void(__fastcall *)(Obj,Obj,Obj)>(image+GA(GA_62ADC0))(room.data(),room.data(),room.data());
+    check(dealt==!fixed,"영지 섞기 is left out while there are new cities",dealt,fixed);
+}
 // local654 crashed here: the cities of a force, counted by the game (22C410 begins the walk with 225C50 and asks 225E10 for its end), the other
 // pair 225BB0 / 225DA0, the areas of a city (335230) and the small functions without unwind data that go from a city number to the city.
 static uint64_t __fastcall walk_force(Obj) {return 3;}
@@ -125,7 +195,7 @@ static void exit_thunk(unsigned at,uint8_t which) {   // keeps every register, t
     Code c{thunks+at};c.put({0x50,0x48,0xB8});c.u64(const_cast<const uint8_t *>(&side));c.put({0xC6,0x00,which,0x58});c.jump(thunks+2048);
 }
 static void exit_at(unsigned rva,unsigned which) {Code c{image+rva};c.jump(thunks+(which==1?3072:3136));}
-static Back go(unsigned rva) {side=0;run(rva);return Back{side,out.r[R14],out.r[CX],out.r[DX],out.r[AX]};}
+static Back go(unsigned rva) {side=0;run(rva);return Back{side,regs_out.r[R14],regs_out.r[CX],regs_out.r[DX],regs_out.r[AX]};}
 static bool equal(const Back &a,const Back &b) {return a.exit==b.exit && a.r14==b.r14 && a.cx==b.cx && a.dx==b.dx && a.ax==b.ax;}
 static uint8_t to_obj[0x80];
 static void number(uint8_t *o,unsigned n) {const uint16_t v=static_cast<uint16_t>(n);memcpy(o+0x4E,&v,2);}
@@ -141,6 +211,41 @@ static std::vector<uint64_t> ask_lands() {
         v.push_back(b.exit==1 && b.dx==reinterpret_cast<uint64_t>(town)?b.cx-reinterpret_cast<uint64_t>(row):~0ull);
     }
     memcpy(body,keep,14);return v;
+}
+// cityedit1226-1: the city list of the game's own 도시 편집 (ESC, 617370) leaves out the tribes' castles 47..51 and takes every other number. Runs its test
+// of one city as it is: exit 1 = into the list, 2 = left out (and its force into another list). A new city was left out: its "above 33h" asked "is it a city".
+static std::vector<uint64_t> ask_edit_list(const sedit::World &w) {
+    std::vector<uint64_t> v;Obj one=nullptr;uint8_t keep[2][16];const Obj in_list=image+GA(GA_617370)+0x128,left_out=image+GA(GA_617370)+0x10B;
+    memcpy(keep[0],in_list,16);memcpy(keep[1],left_out,16);exit_at(GA(GA_617370)+0x128,1);exit_at(GA(GA_617370)+0x10B,2);
+    const Obj first=*reinterpret_cast<Obj *>(w.root+sedit::off::CityTable);
+    for(unsigned n=0;n<128;++n) {
+        if(n>=52 && !(sedit::new_city(n) && sedit::base_at(w,n))) {v.push_back(0);continue;}
+        one=n<52?first+n*0x168:city_object(n);prepare_site(0,0);in.r[DI]=reinterpret_cast<uint64_t>(&one);v.push_back(go(GA(GA_617370)+0xF1).exit);
+    }
+    memcpy(in_list,keep[0],16);memcpy(left_out,keep[1],16);return v;
+}
+// The whole loop of 617370 from its first line: which numbers it puts into the list (1) and which it leaves out (2). It walks the city table, asks "in use"
+// (331780) and then the test above; the list itself is not made here.
+static std::vector<unsigned> walk_edit_list(const sedit::World &w) {
+    static void *lives[40];lives[3]=reinterpret_cast<void *>(+[](Obj o)->int {return o[0x4E]!=0;});std::vector<std::pair<Obj,Obj>> was;   // the original cities of this world have no class table
+    for(unsigned n=0;n<sedit::FirstGate;++n) {const Obj o=pointer(w.root,sedit::off::CityTable+n*8);if(o && !pointer(o,0)) {was.push_back({o,nullptr});*reinterpret_cast<void **>(o)=lives;}}
+    std::vector<unsigned> v(128,0);const unsigned f=GA(GA_617370);uint8_t keep[3][16];const unsigned out[3]={f+0x128,f+0x10B,f+0x19B};
+    for(unsigned i=0;i<3;++i) {memcpy(keep[i],image+out[i],16);}
+    exit_at(out[0],1);exit_at(out[1],2);exit_at(out[2],1);
+    unsigned from=f+0xBE;uint64_t at=0;
+    for(unsigned step=0;step<400;++step) {
+        prepare_site(0,0);in.r[DI]=at;const Back b=go(from);const uint64_t now=regs_out.r[DI];
+        if(b.exit==1 && now==regs_out.r[AX])break;   // the end of the table: rdi == rax at +19B
+        const Obj o=*reinterpret_cast<Obj *>(now);unsigned n=0;memcpy(&n,o+0x4E,2);if(n<128)v[n]=static_cast<unsigned>(b.exit);
+        at=now;from=f+0x181;
+    }
+    for(unsigned i=0;i<3;++i)memcpy(image+out[i],keep[i],16);
+    for(const auto &o:was)*reinterpret_cast<Obj *>(o.first)=o.second;
+    return v;
+}
+static unsigned edit_list_wrong(const std::vector<uint64_t> &v) {   // the first number with the wrong answer, 0 = none
+    for(unsigned n=1;n<128;++n)if(v[n] && v[n]!=(n>=47 && n<=51?2u:1u))return n;
+    return 0;
 }
 static Back link(unsigned b,uint64_t wall) {prepare_site(0,0);in.r[R15]=base(building)+b*0x20;in.r[R14]=base(gate);in.r[R12]=wall;return go(GA(GA_333450)+0x137);}
 static Back distance(unsigned a,unsigned b) {prepare_site(0,0);number(to_obj,b);in.r[CX]=a*61;in.r[DX]=reinterpret_cast<uint64_t>(to_obj);return go(GA(GA_2AEC00)+0x32);}
@@ -211,12 +316,12 @@ static void new_places_after() {
 #ifndef NO_RUNTIME_LOG
     check(ready() && call_hook && vtable_hook && take_hook,"every new hook is in",more_installed());
 #else
-    check(ready() && call_hook && !vtable_hook && !take_hook,"every new hook is in, the two model watchers are not",more_installed());
+    check(ready() && call_hook && !vtable_hook && take_hook,"every new hook is in (ships1226: the public DLL gives the ships' models too), the watcher of the gate model is not",more_installed());
 #endif
 #ifndef NO_RUNTIME_LOG
     check(std::find(lines.begin(),lines.end(),"scenario_editor_base_hooks 7 FF")!=lines.end(),"hook line");
 #else
-    check(std::find(lines.begin(),lines.end(),"scenario_editor_base_hooks 7 FC")!=lines.end(),"hook line, without the two model watchers");
+    check(std::find(lines.begin(),lines.end(),"scenario_editor_base_hooks 7 FE")!=lines.end(),"hook line, without the watcher of the gate model");
 #endif
     for(unsigned i=0;i+1<MoreCount;++i) {const Obj e=relay+kMoreAt+(i+1)*kMoreStub;bool room=true;for(Obj q=e-8;q<e;++q)room=room && !*q;check(room,"a new relay stays inside its slot",i);}
     check(base_ext_site::ours(image,GA(GA_32E3B0),base_ext_site::kBaseHead) && head_hash(true)==head_before && head_hash(false)!=head_before,"path_fast reads the original head of 32E3B0 back");
@@ -288,6 +393,8 @@ static void new_places_after() {
                 check(force(46)==46 && force(50)==50 && !trait(0x53) && trait(0x54)==1 && !trait(0x57),"the tribes raid as in the original");
                 const std::vector<Op> before=edit::current.ops;edit::current.ops.push_back(Op{OpKind::ForceExtinct,46,0,0});mark_resettled(edit::current.ops);
                 check(force(46)==0x33 && force(47)==47 && force(0x33)==0x33 && trait(0x53)==1 && !trait(0x55),"an ended tribe raids no more");
+                tribes::moved=48;check(force(48)==0x33 && force(47)==47 && force(50)==50 && trait(0x55)==1 && !trait(0x56),"a tribe set down elsewhere raids no city of its old land");tribes::moved=0;
+                check(force(48)==48 && !trait(0x55),"and raids again when it is not");
                 edit::current.ops=before;mark_resettled(edit::current.ops);check(force(46)==46,"without the edit: the original");
             }
             field<uint8_t>(base_slot(w,7),BaseDead)=1;const size_t at=lines.size();reinterpret_cast<WorldStep>(call_hook)(w.root,1);
@@ -318,7 +425,7 @@ static void new_places_after() {
             if(!ours)other+=now[i]!=was[i];
         }
         check(!bad_gate && !other,"the game answers for every new gate and as before for the rest",bad_gate,other);
-        check(field<uint16_t>(gate_object(63),off::BaseName)==L'가' && field<uint16_t>(gate_object(63),off::BaseName+4)==L'다' && !field<uint16_t>(gate_object(63),off::BaseName+6),"a gate takes its area's new name");
+        check(field<uint16_t>(gate_object(63),off::BaseName)==L'가' && field<uint16_t>(gate_object(63),off::BaseName+4)==L'다' && field<uint16_t>(gate_object(63),off::BaseName+6)==L'라' && !field<uint16_t>(gate_object(63),off::BaseName+8),"a gate takes its area's new name");
         {   // the 62 distances of 6BD530 are ours now, long enough for every number, and its clear loop reaches them all
             bool near_ok=true;for(const WideSite &s:wide_sites)if(s.kind==Near) {int rel;memcpy(&rel,image+GA(s.id)+s.at+3,4);near_ok=near_ok && image+GA(s.id)+s.at+7+rel==reinterpret_cast<Obj>(data->per_base);}
             check(near_ok,"every user of the distance table reads the longer one");
@@ -350,6 +457,16 @@ static void new_places_after() {
         plan.ops.push_back({OpKind::BaseFieldSet,64,BaseFieldTroops,777});plan.ops.push_back({OpKind::BaseFieldSet,63,BaseFieldTroops,555});
         create(w,plan,true);
         check(made.size()==3 && field<uint32_t>(gate_object(64),off::BaseTroops)==777 && field<uint32_t>(gate_object(62),off::BaseTroops)==NewGateTroops,"a new game gives the gates their edited numbers");
+        {   // te1222: a gate to nobody and back, the numbers those of a new game of the same list each time (64 has 777 written, 62 the first ones)
+            const auto numbers=[](unsigned n){Obj g=gate_object(n);return std::vector<unsigned>{field<uint32_t>(g,off::BaseTroops),field<uint8_t>(g,off::BaseMorale),g[off::BaseCorps]};};
+            for(const unsigned n:{62u,64u}) {
+                const auto had=numbers(n);std::vector<Op> freed=plan.ops;freed.push_back({OpKind::GateFree,n,0,1});
+                check(gate_values(w,n,freed) && numbers(n)==std::vector<unsigned>{n==64?777u:0u,0u,0u} && !building_slot(w,n)[off::BuildingOwner],"to nobody: empty, but for what the edits write",numbers(n)[0],n);
+                const auto live=numbers(n);gates_down(w);check(!gates_up(w,freed) && numbers(n)==live,"the same as made from the list",numbers(n)[0],n);
+                check(gate_values(w,n,plan.ops) && numbers(n)==had && building_slot(w,n)[off::BuildingOwner]==building_at(w,sedit::area_city(w,made[n-62].op.c))[off::BuildingOwner],"and back to its city",numbers(n)[0],n);
+            }
+            check(!gate_values(w,70,plan.ops),"a gate that does not stand");
+        }
         static uint8_t resident_bytes[0x200];field<uint16_t>(resident_bytes,off::PersonNumber)=5;for(const unsigned at:{off::PersonTable,off::PersonNumbers})*reinterpret_cast<uint8_t **>(w.root+at+5*8)=resident_bytes;
         uint8_t *kept_one=person_num(w,5);if(kept_one) {field<uint16_t>(kept_one,off::PersonLocation)=64;field<uint16_t>(kept_one,off::PersonHome)=64;}
         shown.clear();gates_down(w);
@@ -411,6 +528,8 @@ static void new_places_after() {
         const std::vector<uint64_t> old=ask_bases(),walks=ask_walks(w),lands=ask_lands();
         check(lands[51*3]==51 && lands[127*3]==51 && !lands[127*3+2],"the original cuts a city number to 51 and has no row for it",static_cast<unsigned>(lands[127*3]));
         check(walks[0] && walks[1]==52 && walks[2] && walks[3]==1 && walks[4+7*7]==reinterpret_cast<uint64_t>(home),"the walks of the original",static_cast<unsigned>(walks[1]),static_cast<unsigned>(walks[3]));
+        {const std::vector<uint64_t> v=ask_edit_list(w);check(!edit_list_wrong(v) && v[1]==1 && v[47]==2,"the original's own city list leaves out the tribes only",edit_list_wrong(v));}
+        test_corps_tables(w,false);
         EditSet plan;plan.ops={test_gate(centre)};
         for(unsigned k=0;k<2;++k)for(const Op &o:{area_kind_op(400+k,TerrainCity,63,1),base_stand_op(127-k,400+k),Op{OpKind::BaseFound,127-k,k?127u:7u,400+k},Op{OpKind::AreaBase,400+k,127-k,0}})plan.ops.push_back(o);
         for(unsigned round=0;round<2;++round) {
@@ -418,6 +537,7 @@ static void new_places_after() {
             Obj c=city_object(127),d=city_object(126);
             check(city_stands(w,127) && city_stands(w,126) && made.size()==1 && data->live && base_at(w,127)==c && base_at(w,126)==d,"two cities and a gate stand",round,static_cast<unsigned>(made.size()));
             unsigned x=0,y=0,z=0;wide_count(Gates,1,&x);wide_count(Bases,1,&y);wide_count(Cities,1,&z);check(!x && !y && !z,"every place is in",x|y<<16,z);
+            test_corps_tables(w,true);
             check(field<uint16_t>(c,BaseNumber)==127 && c[0x10]==127 && field<uint32_t>(c,CityCapGold)==4321 && d[0xCE]==6 && c[off::BaseCorps]==home[off::BaseCorps] && wide_city(127)==c && wide_city(125)==wide_city(0) && area_city(w,401)==126,"their numbers, common data and areas",round);
             check(table.of(127)==base_ext::City && table.of(62)==base_ext::Gate && !table.is_ext(125) && !data->city[127] && data->city[62]==2 && !data->known[62] && data->known[125]==2 && data->troop[127]==2 && !data->troop[125],"the tables tell them apart",round);
             const std::vector<uint64_t> now=ask_bases();unsigned other=0,first=0;
@@ -442,6 +562,11 @@ static void new_places_after() {
                     const bool good=(n>=62?l[n*3]==n:l[n*3]==lands[n*3] || l[n*3]==n) && (ours?l[n*3+1]==reinterpret_cast<uint64_t>(city_object(n))+0x12:n==62 || l[n*3+1]==lands[n*3+1]) && (n>=62 || !l[n*3+2]);
                     if(!good && !bad++)where=n;
                 }
+                {const std::vector<unsigned> e=walk_edit_list(w);check(e[126]==1 && e[127]==1,"the list of the game's own city edit walks to a new city",e[126],e[127]);
+                 for(unsigned n=1;n<52;++n)if(e[n]!=(n>=47?2u:1u) && e[n])check(false,"the list walks the old cities as before",n,e[n]);
+                 unsigned old_ones=0,tribes=0;for(unsigned n=1;n<52;++n)(n<47?old_ones:tribes)+=e[n]!=0;check(old_ones && tribes,"and it meets both kinds",old_ones,tribes);
+                 if(!round)printf("city edit list: %u old cities, 126 %u, 127 %u; tribes left out %u\n",old_ones,e[126],e[127],tribes);}
+                {const std::vector<uint64_t> e=ask_edit_list(w);check(!edit_list_wrong(e) && e[126]==1 && e[127]==1,"the game's own city edit lists a new city",edit_list_wrong(e),static_cast<unsigned>(e[127]));}
                 check(!bad,"land goes under a new city, officers in it have its name",bad,where);
                 check(l[127*3+2]-l[126*3+2]==24 && data->report[127][5]==1 && data->report[126][5]==1,"each new city has a report row of its own, worked out anew",static_cast<unsigned>(l[127*3+2]-l[126*3+2]));
             }
@@ -495,6 +620,7 @@ static void new_places_after() {
             }
             reinterpret_cast<WorldClearFn>(image+GA(GA_333B40))(w.root);
             check(ask_walks(w)==walks && ask_lands()==lands,"and the walks are the original's again",round);
+            check(!edit_list_wrong(ask_edit_list(w)),"and so is the city list",round);
             check(!wide_rest() && !data->live && !city_made[127] && !sedit::new_city(127) && made.empty() && !base_at(w,127),"all gone with the world",wide_rest(),round);
         }
         check(ask_bases()==old,"and the game is the original's");
@@ -519,16 +645,18 @@ static void new_places_after() {
         check(city_shape[127]<0 && [&]{for(unsigned n=62;n<=127;++n) {city_made[n]=true;give_shape(n,7);}unsigned most=0;for(int k=0;k<3;++k)most=std::max<unsigned>(most,static_cast<unsigned>(std::count(city_shape+62,city_shape+128,k)));for(unsigned n=62;n<=127;++n) {city_made[n]=false;city_shape[n]=-1;}return most==kMoreCities;}(),"66 cities share the three shapes, 22 each");
     }
     // the pools of the 3D manager: gate model ids 37h..3Ah and the gate models get 40 more, the town ids 0Bh..2Eh 22 more and the city models 66 more, every other pool keeps its size
-    for(uint64_t limit:{999ull,10ull}) {
-        pool_limit=limit;pools.clear();first_pool=nullptr;bool ok=true;
+    for(uint64_t limit:{999ull,300ull,998ull,10ull}) {   // 300: no room for the troops' models, 998: they are not installed; the ships' alone
+        const bool all=limit!=10,troops=limit==999;no_troops=limit==998;ship_models::known=-1;pool_limit=limit;pools.clear();first_pool=nullptr;bool ok=true;
         for(unsigned id=0;id<0x61;++id) {const uint64_t n=id>=0x37 && id<=0x3A?10:5;ok=reinterpret_cast<PoolFn>(model_pool_hook)(big.data()+id*0x90,n,nullptr,1)!=0 && ok;}
-        const unsigned grown=grown_models,towns=grown_cities;
-        ok=reinterpret_cast<PoolFn>(city_pool_hook)(big.data(),limit==999?51:10,nullptr,0)!=0 && ok;check(pools.back()==(limit==999?"0:117":"0:10"),"the city models");
-        check(towns==(limit==999?36u:0u),"the town instances",towns);
+        const unsigned grown=grown_models,towns=grown_cities;const size_t ships=static_cast<size_t>(std::count(pools.begin(),pools.end(),"9:"+std::to_string(5+(troops?ship_models::Most:sedit::ShipPlaces)-sedit::ShipModels)));   // ships1226: 누선, fifty more for each new ship; troops1227: TroopModels for each shape
+        check(ship_models::handle>0 && ships==1 && (ship_models::grown!=0)==all && (all || std::count(pools.begin(),pools.end(),"9:5")==1),"the ships' pool grows, or keeps its size",static_cast<unsigned>(ships));
+        InterlockedExchange(&ship_models::grown,0);
+        ok=reinterpret_cast<PoolFn>(city_pool_hook)(big.data(),all?51:10,nullptr,0)!=0 && ok;check(pools.back()==(all?"0:117":"0:10"),"the city models");
+        check(towns==(all?36u:0u),"the town instances",towns);
         ok=reinterpret_cast<PoolFn>(gate_pool_hook)(big.data(),10,nullptr,0)!=0 && ok;
         unsigned more=0;for(const auto &p:pools)more+=p.size()>3 && p.substr(p.size()-3)==":50";
-        check(ok && more==5 && grown==(limit==999?4u:0u) && pools.size()==(limit==999?0x63u:0x63u+6+36),"four instance pools and the gate pool grow, or keep their size",more,static_cast<unsigned>(pools.size()));
-        check(lines.back()==(limit==999?"scenario_editor_model_pools 32 4":"scenario_editor_model_pools A 0"),"pool line");
+        check(ok && more==5 && grown==(all?4u:0u) && pools.size()==(limit==300?0x64u:all?0x63u:0x63u+6+36+2),"four instance pools and the gate pool grow, or keep their size",more,static_cast<unsigned>(pools.size()));
+        check(lines.back()==(all?"scenario_editor_model_pools 32 4":"scenario_editor_model_pools A 0"),"pool line");
     }
     {   // baseid-48: blocks let go in an edit session are kept back; a late write into one is told, and every block is let go in the end
         using namespace kept_blocks;static std::vector<Obj> gone;gone.clear();alignas(16) static uint8_t h[0x100];InitializeCriticalSection(reinterpret_cast<LPCRITICAL_SECTION>(h+0x68));
@@ -583,9 +711,9 @@ static void new_places_after() {
 #ifndef NO_RUNTIME_LOG
     // model lines: the first answer of each id, both ways, and the answer itself is passed on
     next_take=[](Obj m,unsigned id,int) ->Obj {return id==2?nullptr:m;};
-    check(reinterpret_cast<TakeModel>(take_hook)(w.root,0x37,0)==w.root && lines.back().rfind("scenario_editor_model_first 37 ",0)==0,"first instance of a model");
-    const size_t count=lines.size();reinterpret_cast<TakeModel>(take_hook)(w.root,0x37,0);check(lines.size()==count,"only the first one is written");
-    check(!reinterpret_cast<TakeModel>(take_hook)(w.root,2,0) && lines.back()=="scenario_editor_model_none 2 0","an empty pool is written");
+    check(reinterpret_cast<ship_models::TakeFn>(take_hook)(w.root,0x37,0)==w.root && lines.back().rfind("scenario_editor_model_first 37 ",0)==0,"first instance of a model");
+    const size_t count=lines.size();reinterpret_cast<ship_models::TakeFn>(take_hook)(w.root,0x37,0);check(lines.size()==count,"only the first one is written");
+    check(!reinterpret_cast<ship_models::TakeFn>(take_hook)(w.root,2,0) && lines.back()=="scenario_editor_model_none 2 0","an empty pool is written");
     log_models();check(lines.back()=="scenario_editor_model_taken 37 2","counts");
 #endif
     set_world(true);

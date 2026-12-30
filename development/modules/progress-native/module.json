@@ -1,5 +1,5 @@
 {
- "schema": 2,
+ "schema": 3,
  "id": "progress-native",
  "title": "progress-native",
  "host": "convenience",
@@ -105,7 +105,8 @@
    "owner": "progress",
    "len": 8,
    "policy": "refuse_if_changed",
-   "src": "src/native_progress.inl"
+   "src": "src/native_progress.inl",
+   "rva": "0x1400B90"
   },
   {
    "key": "GA_14C829",
@@ -115,7 +116,8 @@
    "owner": "progress",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_progress.inl"
+   "src": "src/native_progress.inl",
+   "rva": "0x14C829"
   },
   {
    "key": "GA_2ACB80",
@@ -125,7 +127,8 @@
    "owner": "progress",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_progress.inl"
+   "src": "src/native_progress.inl",
+   "rva": "0x2ACB80"
   },
   {
    "key": "GA_2AEC00",
@@ -135,7 +138,8 @@
    "owner": "progress",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_progress.inl"
+   "src": "src/native_progress.inl",
+   "rva": "0x2AEC00"
   },
   {
    "key": "GA_4403E0",
@@ -145,7 +149,8 @@
    "owner": "progress",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_progress.inl"
+   "src": "src/native_progress.inl",
+   "rva": "0x4403E0"
   },
   {
    "key": "GA_440455",
@@ -155,7 +160,8 @@
    "owner": "progress",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_progress.inl"
+   "src": "src/native_progress.inl",
+   "rva": "0x440455"
   },
   {
    "key": "GA_4404D2",
@@ -165,7 +171,8 @@
    "owner": "progress",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_progress.inl"
+   "src": "src/native_progress.inl",
+   "rva": "0x4404D2"
   },
   {
    "key": "GA_440878",
@@ -175,7 +182,8 @@
    "owner": "progress",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_progress.inl"
+   "src": "src/native_progress.inl",
+   "rva": "0x440878"
   }
  ],
  "registry": {
@@ -207,5 +215,6 @@
   "unity": [],
   "flags": []
  },
+ "address_build": "1a4a447d",
  "notes": ""
 }

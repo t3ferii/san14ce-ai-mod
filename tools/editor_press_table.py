@@ -8,7 +8,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 UI = (ROOT / 'src/scenario_editor_ui.inl').read_text(encoding='utf-8')
 DOC = ROOT / 'docs/SCENARIO_EDITOR_WIRING.md'
 THING = {'AbNone': '—', 'AbBase': '거점', 'AbArea': '영역', 'AbPerson': '무장', 'AbForce': '세력', 'AbTrait': '개성', 'AbTactic': '전법', 'AbTreasure': '명품',
-         'AbFormation': '진형', 'AbGeo': '지역이점', 'AbPost': '관직', 'AbDiplo': '두 세력', 'AbProvince': '주', 'AbState': '게임 규칙 값'}
+         'AbFormation': '진형', 'AbGeo': '지역이점', 'AbPost': '관직', 'AbDiplo': '두 세력', 'AbProvince': '주', 'AbState': '게임 규칙 값',
+         'AbPolicy': '정책', 'AbEffect': '정책 효과', 'AbKingdom': '국호', 'AbWay': '주의', 'AbScenic': '명승지', 'AbBook': '전법서'}
 NUMBER = ('HMinus', 'HPlus', 'HName', 'HNumCell')
 
 
@@ -22,7 +23,9 @@ def enum(head):
         if not part or part.startswith('#'):
             continue
         name, _, value = part.partition('=')
-        n = int(value, 0) if value.strip() else n + 1
+        base, _, more = value.strip().partition('+')   # ActTribe4=ActTribe0+4
+        known = {v: k for k, v in out.items()}
+        n = (known[base] if base in known else int(base, 0)) + int(more or 0) if base else n + 1
         out[n] = name.strip()
     return out
 
@@ -33,7 +36,8 @@ HOT, ACT, LIST, ABOUT = enum('enum Hot:unsigned'), enum('enum Act:unsigned'), en
 def spot(i, arg):
     name = HOT.get(i, str(i))
     if name == 'HAct':
-        return 'HAct ' + ACT.get(arg, hex(arg))
+        below = max((k for k in ACT if k <= arg), default=arg)   # one of a row of buttons: its first one and the place
+        return 'HAct ' + (ACT[arg] if arg in ACT else f'{ACT.get(below, 0)}+{arg - below}')
     if name in ('HRow', 'HCycle'):
         return f'{name} {LIST.get(arg >> 16, arg >> 16)}'
     return f'{name} {arg:#x}'

@@ -20,6 +20,7 @@
 // Typing: Layout wndproc_subscribe (no hook of its own; the scenario editor's way), see namespace field.
 // Switch off / Layout DLL absent / panel KTID not in the bank: no hook or no panel, the original list.
 #include "game_addresses.h"
+#include "host_links.h"   // traits.extra (traits1227)
 #include "scenario_editor_search.h"
 #include "person_list_tables.h"
 #include "drawn_field.h"   // s56d: the one copy of the drawn search field stays in this module (위임 창 publishes through core.runtime ui_links)
@@ -366,7 +367,7 @@ static std::wstring person_name(Obj p) {
     return name?std::wstring(name):std::wstring();
 }
 static std::wstring trait_name(unsigned t) {
-    Obj trait=t && t<=355?table(0x7DD18,t,355):nullptr;std::wstring out;if(!valid(trait))return out;
+    Obj trait=t>355?host_links::extra_trait(t):t?table(0x7DD18,t,355):nullptr;std::wstring out;if(!valid(trait))return out;
     const wchar_t *s=reinterpret_cast<const wchar_t *>(trait+0x10);for(unsigned i=0;i<6 && s[i];++i)out.push_back(s[i]);
     return out;
 }
@@ -468,7 +469,7 @@ static bool term_hit(Obj p,const ksearch::Query &q) {
     if(q.empty)return false;
     if(q.number>=0)return word(p,0x10)==static_cast<unsigned>(q.number);   // 「#12」 / 「12」: officer number
     if(text_hit(q,person_name(p)))return true;
-    for(unsigned k=0;k<9;++k){const unsigned t=word(p,0x118+k*2);if(t && text_hit(q,trait_name(t)))return true;}
+    for(unsigned k=0;k<9;++k){const unsigned t=host_links::officer_trait(p,k);if(t && text_hit(q,trait_name(t)))return true;}
     for(unsigned i=0;i<10;++i)if(text_hit(q,owned_tactic_name(tactic_slot(p,i))))return true;
     if(const unsigned pol=*reinterpret_cast<const unsigned char *>(p+0x14D))if(text_hit(q,policy_name(pol)))return true;
     return text_hit(q,base_name(word(p,0xE2)));

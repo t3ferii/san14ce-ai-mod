@@ -133,10 +133,21 @@ int main() {
     for(const auto &p:owned_slots())require((pointer(image,p.slot)==reinterpret_cast<Obj>(p.replacement))==(p.part==terrain_edit_parts::kMenuBuild),"officer_quick alone takes the menu slot only");
     reset();mod_features.officer_quick=true;*reinterpret_cast<Obj *>(image+0x143F950)=image+0x1234;split_feature_guards();
     require(!mod_features.terrain_edit && !mod_features.officer_quick && mod_features.damage_preview,"a foreign menu slot switches off both of its users");
-    // A publish step that fails takes the whole module back, the screen's slots too.
-    reset();prepared();split_fixture_fail_after=2002;terrain_trees::permitted=false;
-    require(!split_publish(),"a refused slot step stops the publication");split_fixture_fail_after=0;
-    for(const auto &p:owned_slots())require(pointer(image,p.slot)==image+p.original,"and leaves every slot original");
+    // indep1222-3: a slot refused after it was written takes back its own switches only. The trees slot: the trees; a slot of the screen: the
+    // screen, the menu slot staying for 내정 단축; the menu slot: both of its users.
+    for(const auto &bad:owned_slots())for(unsigned quick=0;quick<2;++quick) {
+        reset();mod_features.officer_quick=quick!=0;prepared();split_fixture_fail_after=0x40000000u|bad.slot;
+        require(split_publish(),"a refused slot leaves the module in");split_fixture_fail_after=0;
+        const bool trees=bad.slot==terrain_trees::Slot,menu=bad.part==terrain_edit_parts::kMenuBuild;
+        require(mod_features.terrain_edit==trees && terrain_trees::permitted==!trees && mod_features.officer_quick==(quick!=0 && !menu) && mod_features.damage_preview,"only its users are off");
+        for(const auto &p:owned_slots()) {
+            const bool in=p.slot==terrain_trees::Slot?!trees:p.part==terrain_edit_parts::kMenuBuild?trees || (quick && !menu):trees;
+            require(pointer(image,p.slot)==(in?reinterpret_cast<Obj>(p.replacement):image+p.original),"refused owner original, the others in");
+        }
+        require(unowned_untouched(),"a refused slot preserves map and city slots");
+        split_rollback();
+        for(const auto &p:owned_slots())require(pointer(image,p.slot)==image+p.original,"rollback after a refusal leaves every slot original");
+    }
     // No SAN14F_advisor.dll: 부동산 개발 off, no slot wanted even with 내정 단축 on and foreign slots, nothing published, nothing taken back.
     for(unsigned quick=0;quick<2;++quick)for(unsigned foreign=0;foreign<2;++foreign) {
         reset();mod_features.officer_quick=quick!=0;terrain_edit_stage::fixture_missing=true;

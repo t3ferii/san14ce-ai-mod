@@ -6,6 +6,7 @@
 using Adjacency = float(__fastcall *)(Obj,int,int *);
 static Adjacency original_adjacency;
 #include "expert_combat_settings.h"
+#include "adjacency_ramp_bridge.h"
 struct CombatScope { unsigned first,second; bool fixed,player_battle,first_unit,second_unit; };
 static __declspec(thread) CombatScope combat_scope;
 struct ExpertUnitScope { Obj army;bool active; };
@@ -124,6 +125,11 @@ static float contextual_adjacency_core(Obj tile,int force,int *occupation_score)
     if(!enabled || !occupation_score || !valid(tile))return native;
     int score=*occupation_score;
     if(score<0 || score>900)return native;
+    // [battle_rules] adjacency_ramp (2026-12-26, SAN14F_adjacency.dll): the score the army has charged so far. Empty cell = the original's score.
+    if(int (*const charged)(int)=adjacency_ramp_bridge::score)if(score>0) {
+        const int now=charged(score);
+        if(now!=score) {native=1.0f+(native-1.0f)*static_cast<float>(now)/static_cast<float>(score);score=now;}
+    }
     unsigned opponent=static_cast<unsigned>(force)==combat_scope.first?combat_scope.second:combat_scope.first;
     bool first=static_cast<unsigned>(force)==combat_scope.first;
     bool member=first || static_cast<unsigned>(force)==combat_scope.second;

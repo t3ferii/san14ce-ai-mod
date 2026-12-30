@@ -13,7 +13,7 @@ struct Published {
 #ifndef SPLIT_PACKAGE
 inline Published &traits9() {static Published p;return p;}
 #else
-// s57: traits9 writes them in SAN14F_modpack.dll and the officer filter reads them in SAN14_Convenience.dll, so the storage is the convenience
+// s57: traits9 writes them in SAN14_ScenarioEditor.dll and the officer filter reads them in SAN14_Convenience.dll, so the storage is the convenience
 // module's (core.runtime bridge_cell "person_list_tables.traits9"). Unbound = this DLL's own copy, which nobody reads.
 inline Published &traits9() {
     if(void **cell=services::bridge_cell("person_list_tables.traits9"))return *reinterpret_cast<Published *>(cell);

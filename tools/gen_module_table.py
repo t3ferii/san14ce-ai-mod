@@ -19,6 +19,7 @@ Usage: gen_module_table.py [--check] [--order]
   --order    print the activation order
 Standard library only.
 """
+import glob
 import heapq
 import json
 import os
@@ -183,8 +184,15 @@ def validate_unity(reg, features):
             errs.append('unity: %s is compiled into %s although %s owns it (%s); list it under shared with the reason' % (
                 e['file'], '/'.join(extra), mod, dll))
     for f in shared:
-        if not any(e['file'] == f for e in u['entries']):
-            errs.append('unity: shared file %s has no entry' % f)
+        if any(e['file'] == f for e in u['entries']):
+            continue
+        if f.endswith('.h'):   # a stateless helper the sources include themselves: a row is stale when fewer than two still do
+            users = [p for p in glob.glob(os.path.join(ROOT, 'src', '*')) if p.endswith(('.inl', '.cpp', '.h')) and
+                     '#include "%s"' % f in open(p, encoding='utf-8-sig', errors='replace').read()]
+            if len(users) < 2:
+                errs.append('unity: shared helper %s is included by %d source(s)' % (f, len(users)))
+            continue
+        errs.append('unity: shared file %s has no entry' % f)
     return errs
 
 
@@ -201,6 +209,11 @@ def validate_pointers(reg):
             errs.append('pointers: row %s uses unknown owner %s' % (r['replacement'], r['owner']))
         if r['host'] not in ('combat', 'convenience'):
             errs.append('pointers: row %s has bad host %s' % (r['replacement'], r['host']))
+    # indep1222-3: split_publish takes a refused owner back from the Layout mark before its first row, so an owner's rows stand together
+    order = [r['owner'] for r in ptr['rows'] if r['host'] == 'convenience']
+    runs = [o for i, o in enumerate(order) if i == 0 or order[i - 1] != o]
+    if len(runs) != len(set(runs)):
+        errs.append('pointers: the convenience rows of one owner must stand together')
     return errs
 
 

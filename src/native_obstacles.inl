@@ -5,6 +5,7 @@
 static unsigned campaign_area_id(unsigned hex);
 using ApplyDamage=uint64_t(__fastcall *)(Obj,Obj,Obj);
 static ApplyDamage original_damage;
+#include "host_links.h"   // editor.forms (ships1226-24)
 struct RangedHit {
     Obj root, victim, attacker;
     unsigned short victim_commander, attacker_commander, from, to;
@@ -24,6 +25,7 @@ static bool obstacle_between(unsigned from,unsigned to,unsigned wall) { COST_SCO
 static bool player_ranged_army(Obj attacker) { COST_SCOPE("obstacles:player_ranged_army");
     unsigned player=player_force();
     if(!player || !valid(attacker) || army_force(attacker)!=player)return false;
+    if(const unsigned cells=host_links::form_reach(attacker))return cells>1;   // ships1226-24: what stands in the place of its formation
     Obj active=fn<Obj(__fastcall *)(Obj)>(GA(GA_22CAD0))(attacker);
     // Active formation getter chooses land/water from the ACTUAL terrain.
     return active && (active==table(0x77428,3,20) || active==table(0x77428,13,20));

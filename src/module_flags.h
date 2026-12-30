@@ -37,6 +37,8 @@
     X(fast_save) \
     X(caravan_stay) \
     X(encircle_helper) \
+    X(group_board) \
+    X(board_routes) \
     X(fast_menu) \
     X(advisor_briefing) \
     X(appear_batch) \
@@ -140,4 +142,8 @@
     X(area_direct) \
     X(officer_quick) \
     X(tribe_full_sortie) \
-    X(hire_editor)
+    X(hire_editor) \
+    X(pack_seungrii) \
+    X(adjacency_ramp) \
+    X(extra_traits) \
+    X(extra_tactics)

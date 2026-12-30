@@ -12,11 +12,14 @@
 // time slot 0) writes them back when morale reaches 100, the band is gone or the wall has fallen, and the next
 // original re-plan takes over. Memory only, nothing in the save. Switch off / DLL unload: the four CALLs are restored.
 #include "base_roster.h"
+#include "host_links.h"   // editor.forms (ships1226-24)
 #include "wall_age_shared.h"
 #include "siege_guard_policy.h"   // military_layer_policy::sight_radius: the supply relay search radius (local362)
 namespace route_hook {
 
-using Route = uint64_t(__fastcall *)(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t);
+// (corps, target, region, via, scratch, lowest percent of own cells, sort mode of the way cells): both originals read all of them.
+// Until audit1226-3 the last two were not handed on, so the original read what our own frame happened to hold there.
+using Route = uint64_t(__fastcall *)(uint64_t, uint64_t, uint64_t, uint64_t, uint64_t, int, unsigned);
 using Daily = void(__fastcall *)(int);
 
 struct Orders {
@@ -321,6 +324,7 @@ static bool water_hex(unsigned hex) {
     return valid(t) && (t[0x10] == 14 || t[0x10] == 24);
 }
 static int strike_reach(Obj a) {
+    if (const unsigned cells = host_links::form_reach(a)) return static_cast<int>(cells);   // ships1226-24: what stands in the place of its formation
     Obj force = fn<Obj(__fastcall *)(Obj)>(GA(GA_22E2A0))(a);
     if (!valid(force)) return 1;
     Obj formation = fn<Obj(__fastcall *)(Obj)>(GA(GA_22CAD0))(a);
@@ -1030,13 +1034,13 @@ static void after(Obj troops) { COST_SCOPE("route_hook:after");
         plans[tid].day = -1000000; breach_group(troops, tid); }   // local42: next wall at once
     --depth;
 }
-static uint64_t __fastcall route(uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64_t e) {
-    const uint64_t result = fn<Route>(GA(GA_CC160))(a, b, c, d, e);
+static uint64_t __fastcall route(uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64_t e, int own_percent, unsigned sort_mode) {
+    const uint64_t result = fn<Route>(GA(GA_CC160))(a, b, c, d, e, own_percent, sort_mode);
     after(reinterpret_cast<Obj>(a));
     return result;
 }
-static uint64_t __fastcall listed(uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64_t e) {
-    const uint64_t result = fn<Route>(GA(GA_CAA60))(a, b, c, d, e);
+static uint64_t __fastcall listed(uint64_t a, uint64_t b, uint64_t c, uint64_t d, uint64_t e, int own_percent, unsigned sort_mode) {
+    const uint64_t result = fn<Route>(GA(GA_CAA60))(a, b, c, d, e, own_percent, sort_mode);
     after(reinterpret_cast<Obj>(a));
     return result;
 }

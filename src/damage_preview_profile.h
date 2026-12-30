@@ -1,6 +1,7 @@
 // Generated from the verified CE plain copy; do not hand-edit addresses.
 #pragma once
 #include "game_addresses.h"
+#include "form_stat_sites.h"   // ships1226-24: the scenario editor on six CALLs of these ranges
 struct Guard {unsigned rva,size;unsigned long long hash;};
 static const Guard guards[]={
     {GA(GA_7FC700),0x533,GH(0x553866FDBFA88EEAull)},
@@ -18,9 +19,10 @@ static const Guard guards[]={
 };
 // local10 G4 5.1: lives here (not in the .inl) so tests/address_guard_fixture.cpp can run the very same guard against both builds.
 static inline bool guards_match() {
+    const form_stat_sites::Reader byte(image);
     for(const auto &g:guards) {
         unsigned long long h=0xCBF29CE484222325ull;
-        for(unsigned i=0;i<g.size;++i)h=(h^image[g.rva+i])*0x100000001B3ull;
+        for(unsigned i=0;i<g.size;++i)h=(h^byte(g.rva+i))*0x100000001B3ull;
         if(h!=g.hash)return false;
     }
     return true;

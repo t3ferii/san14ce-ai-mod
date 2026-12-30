@@ -1,5 +1,5 @@
 {
- "schema": 2,
+ "schema": 3,
  "id": "battle-deaths",
  "title": "battle-deaths",
  "host": "convenience",
@@ -73,7 +73,8 @@
    "owner": "battle_deaths",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x25B022"
   },
   {
    "key": "GA_25B0EB",
@@ -83,7 +84,8 @@
    "owner": "battle_deaths",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x25B0EB"
   },
   {
    "key": "GA_27F716",
@@ -93,7 +95,8 @@
    "owner": "battle_deaths",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x27F716"
   },
   {
    "key": "GA_27F7A9",
@@ -103,7 +106,8 @@
    "owner": "battle_deaths",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x27F7A9"
   },
   {
    "key": "GA_297B6F",
@@ -113,7 +117,8 @@
    "owner": "battle_deaths",
    "len": 8,
    "policy": "refuse",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x297B6F"
   }
  ],
  "registry": {
@@ -134,5 +139,6 @@
   "unity": [],
   "flags": []
  },
+ "address_build": "1a4a447d",
  "notes": ""
 }

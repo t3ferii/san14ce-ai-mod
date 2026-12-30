@@ -1,17 +1,20 @@
 // Convenience-owned 1EC890 entry hook for the corps policy, only when the combat
-// module is absent (see native_district_intercept.inl).
+// module is absent (see native_district_intercept.inl). Prepared at every start, published only once the combat module is known not to
+// have it (combat_standin::owner; indep1222-3).
 #include "game_addresses.h"
 namespace district_intercept {
 // Convenience-owned entry hook, only when the combat module is absent.
 static Dispatch original_dispatch;
-static Obj __fastcall dispatch(unsigned *command,int spend) { COST_SCOPE("dept_dispatch_all");
-    if(blocked(command))return nullptr; // native callers treat nullptr as a failed departure
+// Most native callers treat nullptr as a failed departure; the ones that do not (needs_army) get the original untouched.
+static Obj dispatch_from(unsigned *command,int spend,uintptr_t back) {
+    if(!needs_army(back) && blocked(command))return nullptr;
     return original_dispatch(command,spend);
 }
+static Obj __fastcall dispatch(unsigned *command,int spend) { COST_SCOPE("dept_dispatch_all");
+    return dispatch_from(command,spend,reinterpret_cast<uintptr_t>(_ReturnAddress()));
+}
 static const unsigned char kEntry[16]={0x40,0x55,0x56,0x57,0x41,0x54,0x41,0x55,0x41,0x56,0x41,0x57,0x48,0x8D,0x6C,0x24};
-static bool combat_module_loaded() {return GetModuleHandleW(L"SAN14_CombatAI.dll")!=nullptr;}
 static bool prepare(CodeLink &link,Obj relay) { COST_SCOPE("district_intercept_link:prepare");
-    if(combat_module_loaded()) {diag_line("0,0,entry_hook_skipped_combat_module_loaded\r\n");return false;}
     if(ga::mcmp(image,GA_1EDC30,0,kEntry,sizeof(kEntry))) {diag_line("0,0,entry_hook_skipped_bytes_differ\r\n");return false;}
     Obj stub=relay+3328,gate=stub+32;                       // same entry layout as the combat sortie gate
     absolute_jump(stub,reinterpret_cast<void *>(&dispatch));
@@ -32,7 +35,7 @@ static bool prepare(CodeLink &link,Obj relay) { COST_SCOPE("district_intercept_l
 // the condition is true; radius 10, hex/gate kinds and every other corps stay native.
 // Hooked through the single CALL in condition dispatcher C2610's case 0x54 (C2F73).
 using Condition=unsigned char(__fastcall *)(Obj,Obj,const unsigned *,unsigned);
-static unsigned char __fastcall transport_safety(Obj context,Obj subject,const unsigned *args,unsigned extra) { COST_SCOPE("district_intercept::transport_safety");
+static int __fastcall transport_safety(Obj context,Obj subject,const unsigned *args,unsigned extra) { COST_SCOPE("district_intercept::transport_safety");
     if(enabled && mod_features.district_intercept_block && args && args[0]==5 && args[3]==15) {
         Obj corps=fn<Obj(__fastcall *)(Obj,Obj)>(GA(GA_B7170))(context,subject);   // same lookup as condition 26
         if(restricted_corps(corps)) {COST_SCOPE("transport_safety_override");return 1;}

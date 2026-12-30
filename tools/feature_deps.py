@@ -500,6 +500,8 @@ def legacy_counters(root, files):
                     ref = os.path.normpath(os.path.join(base, m.group(1))).replace('\\', '/')
                     if ref not in names and not os.path.exists(os.path.join(root, ref)):
                         missing.add(ref)
+            if rel.startswith('tools/ui_explorer/share/'):   # written for the public library: share.py copies it there and its links are to files there
+                missing = set()
             if missing:
                 c['missing_doc_refs'] += len(missing)
                 for ref in sorted(missing):

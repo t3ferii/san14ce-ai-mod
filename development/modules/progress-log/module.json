@@ -1,5 +1,5 @@
 {
- "schema": 2,
+ "schema": 3,
  "id": "progress-log",
  "title": "progress-log",
  "host": "convenience",
@@ -66,5 +66,6 @@
   "unity": [],
   "flags": []
  },
+ "address_build": "1a4a447d",
  "notes": ""
 }

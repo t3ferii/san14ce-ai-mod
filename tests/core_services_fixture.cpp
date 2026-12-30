@@ -155,13 +155,13 @@ int main() {
         package_on=false;ran.clear();services::run_map_tick();
         check(ran==std::vector<std::string>({"pkg_first","pkg_last"}),"core.map_tick: active() switches a package row off");
         package_on=true;
-        // capacity: map_tick holds 8 rows
-        static San14CoreTickV1 many[8];
-        static const char *const names[8]={"m0","m1","m2","m3","m4","m5","m6","m7"};
+        // capacity: map_tick holds 12 rows (groupmove1224: seven in use with group_board)
+        static San14CoreTickV1 many[12];
+        static const char *const names[12]={"m0","m1","m2","m3","m4","m5","m6","m7","m8","m9","m10","m11"};
         host_rows.clear();
-        for(unsigned i=0;i<8;++i) {many[i]={sizeof(San14CoreTickV1),names[i],50,nullptr,[]{}};host_rows.push_back({SAN14_EXT_CORE_MAP_TICK,&many[i]});}
+        for(unsigned i=0;i<12;++i) {many[i]={sizeof(San14CoreTickV1),names[i],50,nullptr,[]{}};host_rows.push_back({SAN14_EXT_CORE_MAP_TICK,&many[i]});}
         fill();t=core_ext::take_all(&api);
-        check(services::map_tick.count==8 && t.map_tick==8-base.size() && t.refused==base.size(),"core.map_tick: a full list refuses the rest");
+        check(services::map_tick.count==12 && t.map_tick==12-base.size() && t.refused==base.size(),"core.map_tick: a full list refuses the rest");
         // domestic_tick, appear_prefetch, progress_flush
         static unsigned pre_calls,post_calls,prefetches,flushes;
         static San14CoreCityTickV1 city={sizeof(San14CoreCityTickV1),"pkg_city",25,nullptr,[](uint8_t *){++pre_calls;},[](uint8_t *){++post_calls;}};
@@ -222,12 +222,12 @@ int main() {
             check(services::overlay.rows[4].fn.gate_order==services::kGateDuel && services::overlay.rows[4].order==services::kOverlayDuel &&
                   services::overlay.rows[4].fn.flags==services::kOverlayContext,"the duel package's overlay orders are the convenience module's constants");
         }
-        // overlay: 6 built-in rows + 4 thunk slots; the thunks pass the description by pointer and the window procedure's arguments through
+        // overlay: 6 built-in rows + 5 thunk slots (groupmove1224: group_board); the thunks pass the description by pointer and the window procedure's arguments through
         static const void *seen_desc;static unsigned seen_message;static uintptr_t seen_w;static intptr_t seen_l;static void *seen_window;
-        static San14CoreOverlayV1 ov[5];
-        static const char *const ov_names[5]={"ov0","ov1","ov2","ov3","ov4"};
+        static San14CoreOverlayV1 ov[6];
+        static const char *const ov_names[6]={"ov0","ov1","ov2","ov3","ov4","ov5"};
         host_rows.clear();
-        for(unsigned i=0;i<5;++i) {
+        for(unsigned i=0;i<6;++i) {
             ov[i]={sizeof(San14CoreOverlayV1),ov_names[i],100+i,0xFFu,200+i,nullptr,nullptr,nullptr,
                    [](ID3D11Device *,ID3D11DeviceContext *,ID3D11Texture2D *,const D3D11_TEXTURE2D_DESC *desc,bool){seen_desc=desc;},
                    [](void *w,uint32_t m,uintptr_t wp,intptr_t lp){seen_window=w;seen_message=m;seen_w=wp;seen_l=lp;return true;}};
@@ -237,7 +237,7 @@ int main() {
         static San14CoreOverlayV1 ov_nodraw={sizeof(San14CoreOverlayV1),"ov_nodraw",1,0,1,nullptr,nullptr,nullptr,nullptr,nullptr};
         host_rows.insert(host_rows.begin(),{SAN14_EXT_CORE_OVERLAY,&ov_nodraw});
         fill();t=core_ext::take_all(&api);
-        check(t.overlay==4 && t.refused==2 && services::overlay.count==10,"core.overlay: 4 slots taken after the 6 built-in rows; no draw and the fifth refused");
+        check(t.overlay==5 && t.refused==2 && services::overlay.count==11,"core.overlay: 5 slots taken after the 6 built-in rows; no draw and the sixth refused");
         const services::OverlaySub &row=services::overlay.rows[6].fn;
         check(std::string(services::overlay.rows[6].owner)=="ov0" && row.flags==(services::kOverlayContext|services::kOverlayWindow) && row.gate_order==200,"core.overlay: flags masked, gate order kept");
         int marker=0;const D3D11_TEXTURE2D_DESC &desc=*reinterpret_cast<const D3D11_TEXTURE2D_DESC *>(&marker);

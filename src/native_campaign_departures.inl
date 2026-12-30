@@ -32,7 +32,7 @@ static Obj campaign_paid_single(Obj source,Obj target,unsigned hex,unsigned want
     GameList people;list_init(people,GA(GA_13466B0));
     fn<void(__fastcall *)(Obj,GameList *)>(GA(GA_2D9530))(source,&people);
     fn<void(__fastcall *)(GameList *)>(GA(GA_2A26B0))(&people);
-    fn<void(__fastcall *)(GameList *,int,int,int)>(GA(GA_D4350))(&people,0,1,0);
+    fn<void(__fastcall *)(GameList *,int,int,int,int,int)>(GA(GA_D4350))(&people,0,1,0,0,0);   // four formation kinds: 1 only
     std::vector<Obj> candidates;
     for(Link *l=list_first(people);l;l=l->next)if(sortie_auto_person(l->value) && !l->value[0x161])candidates.push_back(l->value);
     list_free(people);
@@ -68,32 +68,27 @@ static Obj campaign_paid_single(Obj source,Obj target,unsigned hex,unsigned want
         // local157 (user 2026-11-14 "조타 장수 ... 점령범위 넓혀주는 병력수로 출진 ... 학익진 우선 ... 영명 개성이 있으면 필요한 병사수가
         // 줄어드는데 ... 점령상승 문턱값 +1000명 ... 불가능하면 봉시 추행진, 아니면 아무거나"): the threshold is the original's
         // (2AF740): formation value 2B3860(formation, 1 wide / 0 narrow) x 100, lowered by the commander's trait effect 0xE %.
-        // 학익 (5) first, then the officer's other formations; the wide band before the narrow one; the first that fits
-        // capacity and budget with 1,000 more leaves with exactly that. None: 봉시 (2), else 추행 (7), else his field formation.
-        unsigned helm_soldiers=0,helm_formation_pick=0,want_now=wanted;
+        // gamecheck1227-20 (user 2026-12-27 「조타 수군진형은 점령범위 늘어나는게 육상진형하고 다르잖아」): 2AF740 asks 22CAD0, on the water the
+        // SHIP (army +0x1C, here cmd[4] as 43A50 chose it), so the narrow band of the ship counts (누선 3,000, 몽충 8,000), never the land
+        // formation's; 6,000 stay in the castle (helm_policy::crew). On land: 학익 (5) first, then the officer's other formations.
+        unsigned helm_formation_pick=0,want_now=wanted;
         if(helm) {
             const int capacity_now=fn<int(__fastcall *)(Obj)>(GA(GA_232C00))(person);
-            const unsigned room=(std::min)(budget,capacity_now>0?static_cast<unsigned>(capacity_now):0u);
-            const float cut=static_cast<float>(fn<int(__fastcall *)(Obj,unsigned)>(GA(GA_2B5120))(person,0xE))/100.0f;
+            const unsigned stock=dword(source,0x3C),spare=stock>helm_policy::kKeep?stock-helm_policy::kKeep:0u;
+            const unsigned room=(std::min)((std::min)(budget,spare),capacity_now>0?static_cast<unsigned>(capacity_now):0u);
             unsigned pick=0;
-            for(unsigned f:{5u,1u,2u,3u,4u,6u,7u,8u}) {
-                if(pick || !fn<int(__fastcall *)(Obj,unsigned)>(GA(GA_233CF0))(person,f))continue;
-                Obj shape=table(0x77428,f,20);if(!valid(shape))continue;
-                for(int band=1;band>=0 && !pick;--band) {
-                    const int base=static_cast<int>(fn<unsigned char(__fastcall *)(Obj,int)>(GA(GA_2B3860))(shape,band))*100;
-                    const int need=base-static_cast<int>(static_cast<float>(base)*cut);
-                    if(need<=0 || static_cast<unsigned>(need)+1000u>room)continue;
-                    pick=f;helm_soldiers=static_cast<unsigned>(need)+1000u;
-                }
-            }
-            if(!pick)pick=fn<int(__fastcall *)(Obj,unsigned)>(GA(GA_233CF0))(person,2)?2u:fn<int(__fastcall *)(Obj,unsigned)>(GA(GA_233CF0))(person,7)?7u:0u;
+            for(unsigned f:{5u,1u,2u,3u,4u,6u,7u,8u})if(!pick && fn<int(__fastcall *)(Obj,unsigned)>(GA(GA_233CF0))(person,f))pick=f;
             if(!pick)pick=sortie_field_formation(person);
-            if(pick && !helm_soldiers)helm_soldiers=wanted;
-#ifndef NO_RUNTIME_LOG
-            log_event("helm_formation",word(person,0x10)|(pick<<16),helm_soldiers,room);
-#endif
-            want_now=helm_soldiers?helm_soldiers:wanted;
-            if(helm_soldiers>budget) {reason=1;continue;}
+            if(!pick) {reason=6;continue;}
+            unsigned probe[30];sortie_command(nullptr,target,person,pick,wanted,probe);
+            Obj ship=probe[4]<=20?table(0x77428,probe[4],20):nullptr;
+            const float cut=static_cast<float>(fn<int(__fastcall *)(Obj,unsigned)>(GA(GA_2B5120))(person,0xE))/100.0f;
+            const int base=valid(ship)?static_cast<int>(fn<unsigned char(__fastcall *)(Obj,int)>(GA(GA_2B3860))(ship,0))*100:0;
+            const int need=base-static_cast<int>(static_cast<float>(base)*cut);
+            want_now=helm_policy::crew(need>0?static_cast<unsigned>(need):0u,room,wanted);
+            // army = officer | land formation << 16 | ship << 24, value = soldiers (0 = no room), hex = room
+            log_event("helm_formation",word(person,0x10)|(pick<<16)|((probe[4]&0xFFu)<<24),want_now,room);
+            if(!want_now) {reason=(std::min)(budget,spare)<wanted?1u:6u;continue;}
             helm_formation_pick=pick;
         }
         unsigned detach_pick=0;
@@ -161,6 +156,7 @@ static Obj campaign_paid_single(Obj source,Obj target,unsigned hex,unsigned want
             // here, so the first hex outside the castle that the original departure stored (+0x48) stays.
             if(retake) {
                 p->retake=true;p->retake_day=game_day();p->retake_base=static_cast<unsigned short>(hex);   // local355
+                p->retake_goal=word(army,0x3A);p->retake_worked=p->retake_goal!=hex;   // gamecheck1227-9: retake_first_chain ends beyond the base
                 Obj goal_tile=table(0xE270,hex,48399);p->region_owner=valid(goal_tile)?goal_tile[0x14]:0;
                 *reinterpret_cast<unsigned *>(army+0x1F0)|=2;
                 log_event("retake_first_step",army_id(army),word(army,0x48),word(army,0x2C));   // value = first hex outside, hex = first relay

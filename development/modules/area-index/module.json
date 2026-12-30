@@ -1,5 +1,5 @@
 {
- "schema": 2,
+ "schema": 3,
  "id": "area-index",
  "title": "area-index",
  "host": "convenience",
@@ -69,7 +69,8 @@
    "owner": "area_index",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_area_index.inl"
+   "src": "src/native_area_index.inl",
+   "rva": "0x2CC1E0"
   }
  ],
  "registry": {
@@ -90,5 +91,6 @@
   "unity": [],
   "flags": []
  },
+ "address_build": "1a4a447d",
  "notes": ""
 }

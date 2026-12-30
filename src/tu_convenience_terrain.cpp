@@ -11,6 +11,7 @@
 #include "tu_terrain_api.h"   // declarations this unit exports (checked against the definitions below)
 // slot domestic
 #include "native_terrain_foam.inl"
+#include "native_terrain_rocks.inl"
 #include "native_terrain_trees.inl"
 #include "native_water_diag.inl"
 #include "native_terrain_render.inl"

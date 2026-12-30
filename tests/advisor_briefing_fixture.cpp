@@ -60,7 +60,7 @@ static void face_bmp(const char *name,const std::uint8_t *rgba,unsigned w,unsign
     DWORD wrote=0;WriteFile(f,out.data(),size,&wrote,nullptr);CloseHandle(f);
 }
 static unsigned checks,pops,original_notices,original_enters,original_leaves,report_enters,report_ticks,camera_restores,report_completions,text_calls;
-static int calendar_day=1000;static bool income_numbers=true;
+static int shown_day=1000;static bool income_numbers=true;
 static bool income_blank_military=false,income_omit_delta=false,income_blank_balance=false;
 static bool second_district=false;
 static unsigned tutorial_flag=0;
@@ -153,7 +153,7 @@ static unsigned __fastcall mock_id(Obj){return 1;}
 static int __fastcall mock_valid(Obj p){return p!=nullptr;}
 static Obj __fastcall mock_tutorial(){return reinterpret_cast<Obj>(&tutorial_flag);}
 static Obj __fastcall mock_manager(){return manager_mem.data();}
-static int __fastcall mock_day(Obj){return calendar_day;}
+static int __fastcall mock_day(Obj){return shown_day;}
 static bool __fastcall mock_player_state(Obj,const char *){return player_standby;}
 static void __fastcall mock_pop(Obj){++pops;}
 static Obj __fastcall mock_modal(Obj){return caller_available?(modal_active?dialog_mem.data():state_a.data()):nullptr;}
@@ -456,6 +456,8 @@ static void native_hud_checks() {
           "report on: an advice rebuild is skipped, the adviser picked (2B6490 of the player's force), +0x448 left alone");
     log_frame(hud_log.data());
     check(last_adviser==own_person.data() && portrait_serial!=serial_before,"the report badge follows the picked adviser");
+    if(face_file_state==2)check(!native_hud.hold && !face_file_pending.empty() && face_file_pending.back()==7999,"audit1226-1: a number of the player's own is asked of the worker first");
+    face_file_serve();face_file_collect();log_frame(hud_log.data());
     check(native_hud.hold,"no face for him: the hold");
     advice_frame(hud_advice.data());
     check(advice_rebuilds==1 && !advice_refresh::stale && pointer(hud_advice.data(),0x448)==own_person.data(),"the panel's own frame in the hold rebuilds first, so it draws the adviser the badge has");
@@ -818,8 +820,8 @@ static void native_scene_checks() {
     // Safety close: an armed window whose state stays listed ends when the day changes.
     cycle();only_off(Topic::Treasure);scene_inner[1]=&scene_push_state;discovery_scene(discovery_params.data());
     check(native_scene_active(),"the pending scene keeps the window open on its day");
-    calendar_day+=1;check(!native_scene_active() && !native_scene.armed,"the window closes when the day changes even though the state is still listed");
-    calendar_day-=1;manager_count(0x30)=0;point(manager_mem.data(),0x40,nullptr);scene_inner[1]=&scene_inner_lines;
+    shown_day+=1;check(!native_scene_active() && !native_scene.armed,"the window closes when the day changes even though the state is still listed");
+    shown_day-=1;manager_count(0x30)=0;point(manager_mem.data(),0x40,nullptr);scene_inner[1]=&scene_inner_lines;
     for(auto &inner:scene_inner)inner=nullptr;collect_mask=all;cycle();
 }
 static void scene_entry_checks() {
@@ -1130,7 +1132,7 @@ int main(int argc,char **argv) {
         double scale=(std::min)(bw/1920.0,bh/1080.0);int x=static_cast<int>((bw-1920*scale)/2+74*scale),y=static_cast<int>((bh-1080*scale)/2+1000*scale);
         float vx=0,vy=0;check(client_point(x,y,bw,bh,bw,bh,vx,vy) && vx>72 && vx<76 && vy>998 && vy<1002,"portrait input follows letterboxing");
     }
-    cycle();calendar_day+=9;
+    cycle();shown_day+=9;
     unsigned before=pops,original=original_notices;
     const wchar_t *entry_text=L"군정을 입수했습니다.";
     auto captured_entry=[&](unsigned path) {
@@ -1653,6 +1655,21 @@ int main(int argc,char **argv) {
             face_file_state=0;face_file_dir=dir;face_file_index.clear();face_file_heads.clear();face_file_pending.clear();face_file_failed.clear();face_file_logged=false;
             face_frame_ok=face_frame_offered=false;
             face_file_start();
+            {   // audit1226-1: a face that came with a scenario, from the file the editor names; none = asked again with another adviser
+                static std::wstring from;faces_read::shared_path=[](unsigned face) {return face==7003?from:std::wstring();};const std::vector<std::uint8_t> *px=nullptr;
+                wchar_t tmp[MAX_PATH];GetTempPathW(MAX_PATH,tmp);const std::wstring at=std::wstring(tmp)+L"san14_advisor_own_"+std::to_wstring(GetCurrentProcessId())+L".zp";
+                check(face_file(7003,px)==FaceFile::Pending,"an own face is asked of the worker");face_file_serve();face_file_collect();check(face_file(7003,px)==FaceFile::None,"no file: none");
+                std::vector<std::uint8_t> g(0x24+4+8+12,0),s={0x78,1};const auto put=[](std::vector<std::uint8_t> &v,size_t o,std::uint32_t n) {memcpy(&v[o],&n,4);};
+                memcpy(g.data(),"GT1G",4);put(g,0xC,0x24);put(g,0x10,1);put(g,0x24,4);g[0x28]=0x10;g[0x29]=6;g[0x2A]=0x99;put(g,0x30,12);for(unsigned i=0;i<128*128;++i) {const std::uint8_t b[8]={0,0x80,0,0x80};g.insert(g.end(),b,b+8);}
+                std::uint32_t x=1,y=0;for(const std::uint8_t c:g) {x=(x+c)%65521;y=(y+x)%65521;}
+                for(size_t o=0;o<g.size();) {const size_t n=(std::min)(g.size()-o,static_cast<size_t>(65535));s.push_back(o+n==g.size());s.push_back(static_cast<std::uint8_t>(n));s.push_back(static_cast<std::uint8_t>(n>>8));s.push_back(static_cast<std::uint8_t>(~n));s.push_back(static_cast<std::uint8_t>(~n>>8));s.insert(s.end(),g.begin()+static_cast<std::ptrdiff_t>(o),g.begin()+static_cast<std::ptrdiff_t>(o+n));o+=n;}
+                for(const std::uint32_t v:{y>>8,y,x>>8,x})s.push_back(static_cast<std::uint8_t>(v));
+                std::vector<std::uint8_t> z(0x804,0);memcpy(z.data(),"zp1",4);put(z,4,static_cast<std::uint32_t>(g.size()));put(z,12,1);put(z,16,static_cast<std::uint32_t>(s.size()+4));put(z,0x800,static_cast<std::uint32_t>(s.size()));z.insert(z.end(),s.begin(),s.end());
+                HANDLE out=CreateFileW(at.c_str(),GENERIC_WRITE,0,nullptr,CREATE_ALWAYS,0,nullptr);DWORD n=0;check(out!=INVALID_HANDLE_VALUE && WriteFile(out,z.data(),static_cast<DWORD>(z.size()),&n,nullptr) && n==z.size(),"the made up picture");CloseHandle(out);from=at;
+                check(face_file(7003,px)==FaceFile::None,"still none for the same adviser");own_faces_again();check(face_file(7003,px)==FaceFile::Pending,"another adviser: asked again");
+                face_file_serve();face_file_collect();check(face_file(7003,px)==FaceFile::Ready && px && px->size()==face_files::kPixelBytes && (*px)[0]>100,"the scenario's face is there");
+                DeleteFileW(at.c_str());faces_read::shared_path=nullptr;
+            }
             check(face_file_state==2 && face_file_index.size()>1000 && face_file_index.count(1001) && face_file_index.count(2),"the original archive: the face index has the faces, the messenger (1001) among them");
             {   // local228: the original list window frame (000_cmn_base_dialog_00) from the common UI atlas, handed to the overlay once
                 const auto px=[&](unsigned x,unsigned y){const std::uint8_t *p=face_frame_rgba.data()+(y*face_frame_w+x)*4;return static_cast<unsigned>(p[0])<<24|p[1]<<16|p[2]<<8|p[3];};

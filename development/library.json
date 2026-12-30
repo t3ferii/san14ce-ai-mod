@@ -1,0 +1,321 @@
+{
+ "schema": 1,
+ "assets": {
+  "ccz_sprites": {
+   "makes": [
+    "5ae7d1dfb593b538803e4506a697894c714a14834805f8a4dad25967c0256fdf",
+    "81c8262825307c0f3d1a40fc0e3acefef329fc7419bbc8844cd138eeabbcde9a"
+   ],
+   "raw_sha256": "",
+   "n": 1,
+   "published": true,
+   "file": "ccz_sprites_1.pack",
+   "bytes": 2426870,
+   "sha256": "6669be27df9c75273e0b7a453e6b49d9ab16028cc37797c8379016ee9aa67911"
+  },
+  "band_portraits": {
+   "makes": [
+    "63556d5f2031fbaae133c35947a4c24545fd6e5a215ecda2871a5de106728f0b"
+   ],
+   "raw_sha256": "0e83606758c0f9288a34f1f54329a4fe69bfc4e4e835df875d3ab7c05fa167dd",
+   "n": 1,
+   "published": true,
+   "file": "band_portraits_1.pack",
+   "bytes": 8715324,
+   "sha256": "f13ce134857ba5a907d98b60505df186449a0f0815371fc87ebb256821a98a86"
+  }
+ },
+ "scenarios": {
+  "guandu": {
+   "mod": "v19.2",
+   "title": "관도대전 확대",
+   "check": "5f97d9934b3a6ced",
+   "older": [
+    "afef42000cb3b3ac",
+    "89f83f4eaa14bceb",
+    "673cfe7ac12cbafa",
+    "f54aba152501c660",
+    "489f75d750e2de5a",
+    "5271d7f96ca0493a"
+   ],
+   "n": 4,
+   "published": true,
+   "file": "guandu_4.zip",
+   "bytes": 668134,
+   "sha256": "66724e82f47b6bad86d317d7ca01cdb8d6311854a4e9c808fca38ff24524b097"
+  },
+  "chibi": {
+   "mod": "v19.2",
+   "title": "적벽대전 확대",
+   "check": "30ae5453f62d8eae",
+   "older": [
+    "db71767b12dd5e7f",
+    "9499fdb4ea4b9966",
+    "8facd582dca85a5d",
+    "253b8af0244fc0de",
+    "b28b4f2b60bbaff7",
+    "a0aa850d03d05bd0"
+   ],
+   "n": 4,
+   "published": true,
+   "file": "chibi_4.zip",
+   "bytes": 728335,
+   "sha256": "5d9097328e6a15bb7e3491eb2a5b78abfb1e17bf8881045da1f56800303a0f4d"
+  },
+  "qishan": {
+   "mod": "v19.2",
+   "title": "1차 북벌 확대",
+   "check": "9a190e46ac5228f8",
+   "older": [
+    "16aa20c2c7167884",
+    "03f852d6f3358ea6",
+    "91b1e51f21deae17",
+    "27bdedbb4abbdad3",
+    "a6b3b69faca9b120",
+    "958dcce57a0ed94d"
+   ],
+   "n": 4,
+   "published": true,
+   "file": "qishan_4.zip",
+   "bytes": 697330,
+   "sha256": "e16a903b9b75deeda8aff6ab55f663000db840b906f00ab6e9096314aadbc93f"
+  },
+  "wuzhang": {
+   "mod": "v19.2",
+   "title": "오장원 확대",
+   "check": "2e38a42061e0f5e1",
+   "older": [
+    "f4a889560fee9a48",
+    "8ab4ea1a08ae8a58",
+    "953b06d0b2979d4a",
+    "a373e47da6e14d9b",
+    "a8816e0cc008cdfa",
+    "32e9d5aa17b35476"
+   ],
+   "n": 4,
+   "published": true,
+   "file": "wuzhang_4.zip",
+   "bytes": 712504,
+   "sha256": "e77200043331cc4e44e5b61146dbb81e3c21f2d6943b8071ad151dc35c617c5a"
+  },
+  "liao238": {
+   "mod": "v19.2",
+   "title": "요동정벌 확대",
+   "check": "7a9b0010cebac98d",
+   "older": [
+    "d36221b6af63e00b",
+    "4735e1d05ef51b40",
+    "1b0e386c605cf881",
+    "158da71458a89774",
+    "657378dfacaf4a44",
+    "0c07b6904dba8ff0"
+   ],
+   "n": 4,
+   "published": true,
+   "file": "liao238_4.zip",
+   "bytes": 690888,
+   "sha256": "1b743efa2d713c381b17a092f9ed65e9f7f89b2ebffadee3e31ed2c983ffb69b"
+  },
+  "liao246": {
+   "mod": "v19.2",
+   "title": "고구려침공 확대",
+   "check": "bf581f147443fcd7",
+   "older": [
+    "0fba7e5269243bcc",
+    "2c5b915c86189390",
+    "4b98c59a36fd7832",
+    "e5f602265c42c6d5",
+    "d73be03701115e91",
+    "71a25a36faa4ac73"
+   ],
+   "n": 4,
+   "published": true,
+   "file": "liao246_4.zip",
+   "bytes": 704240,
+   "sha256": "05840518f20b2b82a99bca1b70f6e7fafa7c067696081536e680d923d0f387c8"
+  },
+  "luoyang": {
+   "mod": "v19.2",
+   "title": "반동탁 확대",
+   "check": "a146937a43995398",
+   "older": [
+    "1b6b40456281347d",
+    "3a44f56120267ec2",
+    "2e372b0fb743af2d",
+    "28388e4f82caf00b",
+    "9d09dd3fd8672953",
+    "572f4eebc0e904ba"
+   ],
+   "n": 4,
+   "published": true,
+   "file": "luoyang_4.zip",
+   "bytes": 758541,
+   "sha256": "02b082e3cac0689aefdf7ebe600a3b52be8de37aeb3e490b3794faf5ff862eb9"
+  },
+  "samguk": {
+   "mod": "v19.2",
+   "title": "삼국가야 확대",
+   "check": "14107ad147b7aa49",
+   "older": [
+    "0d04d19b8a2297ae",
+    "5d27ad99c5e691a8",
+    "276f711daa568d1f",
+    "895c3b862e6c39f7",
+    "71077abceae821c4"
+   ],
+   "n": 3,
+   "published": true,
+   "file": "samguk_3.zip",
+   "bytes": 649843,
+   "sha256": "68b28df1de7541f43990b20c64f05b602a9dbaf594232b4a523cf747bbbee0ce"
+  },
+  "imjin": {
+   "mod": "v19.2",
+   "title": "임진왜란 확대",
+   "check": "0057d8e013d26f74",
+   "older": [
+    "be54768a1ded7743",
+    "cb66ffdfa5b216b6",
+    "9472dc4bc2e755fa",
+    "53fe5dee3208fd5d",
+    "e531908e9172e432"
+   ],
+   "n": 3,
+   "published": true,
+   "file": "imjin_3.zip",
+   "bytes": 674238,
+   "sha256": "be76c838de1bb936cee642681cca0edcd92e1041aceba6e7e686e1d83c3d3cd8"
+  },
+  "imjin2": {
+   "mod": "v19.2",
+   "title": "임진왜란 확대2",
+   "check": "3ab4ae3ad289ac03",
+   "older": [
+    "4956a017368e53a6",
+    "eee4f8925e62ac28",
+    "680e01d3daa5edc2"
+   ],
+   "n": 3,
+   "published": true,
+   "file": "imjin2_3.zip",
+   "bytes": 659525,
+   "sha256": "2dc66026d6288d4e5f83d629d244c38d0318e8c949db07d60f04d1cc13cb1540"
+  },
+  "europe": {
+   "mod": "v19.2",
+   "title": "유럽 삼국지",
+   "check": "4f31a726794582e0",
+   "older": [
+    "166008803ca19d0d",
+    "03b6e736099b92ef",
+    "9a35af7a6fc8c566",
+    "4a42ab99bfd5f9ea",
+    "bee4a60a1754b549"
+   ],
+   "n": 3,
+   "published": true,
+   "file": "europe_3.zip",
+   "bytes": 713671,
+   "sha256": "48d4daf4ad1c99d1463bc4243f193bf26da434744d148f43e78a37ec9e572517"
+  },
+  "yiling": {
+   "mod": "v19.2",
+   "title": "이릉양번 확대",
+   "check": "0cd99691ffc3ad87",
+   "n": 1,
+   "published": true,
+   "file": "yiling_1.zip",
+   "bytes": 677790,
+   "sha256": "3458502892bc8101ce40c0ae79af16fa9e1d900a1d14f5ddc6b1f04f55fa7f01",
+   "older": []
+  },
+  "goguryeo": {
+   "mod": "v19.2",
+   "title": "고구려 중원정복",
+   "check": "27079da66afb2459",
+   "n": 1,
+   "published": true,
+   "file": "goguryeo_1.zip",
+   "bytes": 745710,
+   "sha256": "792c756a973b55457b8ef2d4f27cfe92ab9b122d47fd304e31e881ab1e6b769c",
+   "older": []
+  },
+  "hannibal": {
+   "mod": "v19.2",
+   "title": "한니발 전쟁",
+   "check": "5de10d8864a8d227",
+   "n": 1,
+   "published": true,
+   "file": "hannibal_1.zip",
+   "bytes": 699070,
+   "sha256": "54a5fa9a6216c8d97a90c4f19d2c801f08bf2a1f413379dfb4ead2be7639b942",
+   "older": []
+  },
+  "guandu2": {
+   "mod": "v19.2",
+   "title": "관도대전 확대2",
+   "check": "3002882279acb72e",
+   "n": 1,
+   "published": true,
+   "file": "guandu2_1.zip",
+   "bytes": 669276,
+   "sha256": "a748ade71ef322e09bdf29fc993991e13dda296993ab13e7c4d4155008d47e3b",
+   "older": []
+  },
+  "hebei202": {
+   "mod": "v19.2",
+   "title": "하북쟁란 확대",
+   "check": "fde497c51af81ef8",
+   "n": 1,
+   "published": true,
+   "file": "hebei202_1.zip",
+   "bytes": 701839,
+   "sha256": "fb205cd70430a27d997724395c59ba40980393a824489a885e032d2e61018137",
+   "older": []
+  },
+  "hebei199": {
+   "mod": "v19.2",
+   "title": "역경공방전 확대",
+   "check": "e421088afb890535",
+   "n": 1,
+   "published": true,
+   "file": "hebei199_1.zip",
+   "bytes": 701689,
+   "sha256": "f2dacda6af16d9bffffcade4c488aa0c35b40a6ad8c615182d904d097bd23820",
+   "older": []
+  },
+  "chuhan": {
+   "mod": "v19.2",
+   "title": "초한지",
+   "check": "adefb9b73e740465",
+   "n": 1,
+   "published": true,
+   "file": "chuhan_1.zip",
+   "bytes": 781951,
+   "sha256": "38fc6650d6d43bb7bf0d6758ed64c82a2514102c37f3a86dfc7988909259d297",
+   "older": []
+  },
+  "america": {
+   "mod": "v19.2",
+   "title": "북미 영걸집결",
+   "check": "9e22a00369ab5b46",
+   "n": 1,
+   "published": true,
+   "file": "america_1.zip",
+   "bytes": 684131,
+   "sha256": "08e93148c6dd65d422bde00d24068acdfe543d30d47168e4422d5bbdcef3d3a5",
+   "older": []
+  },
+  "hefei215": {
+   "mod": "v19.2",
+   "title": "합비공방전 확대",
+   "check": "6c0246ac2c92ac1c",
+   "n": 1,
+   "published": true,
+   "file": "hefei215_1.zip",
+   "bytes": 685144,
+   "sha256": "d0a498294bd93b1c7c0f6bc1d0bd4402d07c41ecddbc7a2a1890af54f1ee4778",
+   "older": []
+  }
+ }
+}

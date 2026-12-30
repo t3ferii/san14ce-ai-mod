@@ -1,7 +1,9 @@
 // Loader order mocks (user exception 2026-11-05): harmless stand-ins for SAN14_Layout.dll and
 // SAN14_Convenience.dll that append their call order to layout_order.log next to the DLL.
 // MOCK_LAYOUT: SAN14LayoutInitialize / SAN14LayoutPublish. MOCK_LAYOUT_FAIL: Initialize returns false.
-// MOCK_EDITOR / MOCK_EDITOR_FAIL (2026-12-02 user exception): SAN14_ScenarioEditor.dll stand-in, SAN14EditorInitialize.
+// MOCK_EDITOR / MOCK_EDITOR_FAIL (2026-12-02 user exception): SAN14_ScenarioEditor.dll stand-in, SAN14EditorInitialize
+// and SAN14EditorAlone (edui1228-16: only without SAN14_Convenience.dll or its start function). MOCK_EDITOR_OLD: an editor before that export.
+// MOCK_CONVENIENCE_FAIL: SAN14ConvenienceInitialize says false; MOCK_CONVENIENCE_NOSTART: the DLL has no such function.
 // MOCK_HOST / MOCK_HOST_FAIL (2026-12-12): SAN14_Host.dll stand-in, SAN14HostInitialize.
 // MOCK_PACKAGE / MOCK_PACKAGE_FAIL / MOCK_PACKAGE_NODESC (refactor stage 2, 2026-12-14): a SAN14F_*.dll feature package stand-in
 // (src/package_api.h). start records "package:<own file name>" (FAIL: "package_fail:<name>" and returns false); NODESC exports nothing.
@@ -31,7 +33,10 @@ extern "C" __declspec(dllexport) bool __cdecl SAN14LayoutInitialize(unsigned ver
 #endif
 }
 extern "C" __declspec(dllexport) void __cdecl SAN14LayoutPublish() {record("layout_publish");}
-#elif defined(MOCK_EDITOR) || defined(MOCK_EDITOR_FAIL)
+#elif defined(MOCK_EDITOR) || defined(MOCK_EDITOR_FAIL) || defined(MOCK_EDITOR_OLD)
+#ifndef MOCK_EDITOR_OLD
+extern "C" __declspec(dllexport) unsigned __cdecl SAN14EditorAlone(unsigned version) {record(version==1?"editor_alone":"editor_alone_bad_version");return 1;}
+#endif
 extern "C" __declspec(dllexport) bool __cdecl SAN14EditorInitialize(unsigned version) {
     record(version==1?"editor_init":"editor_init_bad_version");
 #ifdef MOCK_EDITOR_FAIL
@@ -75,9 +80,18 @@ extern "C" __declspec(dllexport) const San14FeatureDescV1 *__cdecl SAN14FeatureD
 #endif
 #else
 static volatile LONG calls;
+#ifdef MOCK_CONVENIENCE_NOSTART
+extern "C" __declspec(dllexport) void __cdecl SAN14TestNoStart() {record("no_start");}   // keeps record() used: nothing calls it
+#else
 extern "C" __declspec(dllexport) bool __cdecl SAN14ConvenienceInitialize(unsigned,const void *) {
-    InterlockedIncrement(&calls);record("convenience");return true;
+    InterlockedIncrement(&calls);record("convenience");
+#ifdef MOCK_CONVENIENCE_FAIL
+    return false;
+#else
+    return true;
+#endif
 }
+#endif
 extern "C" __declspec(dllexport) unsigned __cdecl SAN14TestCalls() {return static_cast<unsigned>(calls);}
 #endif
 BOOL WINAPI DllMain(HINSTANCE module,DWORD reason,LPVOID) {

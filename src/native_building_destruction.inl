@@ -164,14 +164,22 @@ static bool ticket_site_ok() {
     int delta=0;memcpy(&delta,image+site+1,4);
     return site+5+static_cast<unsigned>(delta)==target;
 }
+// The ticket only wraps the CALL of 1ECD20: that function has to be the known one. A change elsewhere in 1FB170 (the capture point another mod took)
+// is the area damage's concern alone (indep1222-2).
+static bool ticket_guard_ok() {
+    for(const auto &g:guards)if(g.rva==GA(GA_1ECD20)) {ga::ObserverSet used;return ga::hash_ok(image,g.rva,g.size,g.hash,&used);}
+    return false;
+}
 bool install() {
     if(InterlockedCompareExchange(&installed,0,0))return true;
-    const bool spread=active(),ticket=ticket_active();
+    bool spread=active(),ticket=ticket_active();   // indep1222-2: 건물파괴 options and 군사 제안's ticket, each refused alone
     if(!spread && !ticket)return false;
-    if(!guards_match()) {log_event("building_destruction_guard_rejected");log_event("building_destruction_guard_failed",guard_failed_row);return false;}
+    if(spread && !guards_match()) {spread=false;log_event("building_destruction_guard_rejected");log_event("building_destruction_guard_failed",guard_failed_row);}
+    ticket=ticket && ticket_guard_ok();
     const bool shape=!spread || capture_shape_ok(),site=!ticket || ticket_site_ok(),advise=ticket && advice_site_ok();
     log_event("building_destruction_form",(shape?2u:0u)|(site?4u:0u)|(advise?8u:0u));
-    if(!shape || !site)return false;
+    spread=spread && shape;ticket=ticket && site;
+    if(!spread && !ticket)return false;
     Obj relay=allocate_near(image+GA(GA_1FA581));if(!relay)return false;
     absolute_jump(relay,reinterpret_cast<void *>(&complete));
     const unsigned length=make_capture_bridge(relay+64);
@@ -183,9 +191,9 @@ bool install() {
     }
     CodeLink capture_link{},complete_link{},ticket_link{},advice_link{};DWORD old;
     const bool advice_ready=advise && prepare_link(advice_link,GA(GA_2F5AA0),0xE9,relay+2304);
-    if((spread && (!prepare_link(capture_link,GA(GA_1FB9E6),0xE8,relay+64) ||
-                   !prepare_link(complete_link,GA(GA_1FA581),0xE8,relay))) ||
-       (ticket && !prepare_link(ticket_link,GA(GA_1FB293),0xE8,relay+2048)) ||
+    spread=spread && prepare_link(capture_link,GA(GA_1FB9E6),0xE8,relay+64) && prepare_link(complete_link,GA(GA_1FA581),0xE8,relay);
+    ticket=ticket && prepare_link(ticket_link,GA(GA_1FB293),0xE8,relay+2048);
+    if((!spread && !ticket) ||
        !VirtualProtect(relay,4096,PAGE_EXECUTE_READ,&old) ||
        !FlushInstructionCache(GetCurrentProcess(),relay,4096)) {VirtualFree(relay,0,MEM_RELEASE);return false;}
     (void)length;
@@ -193,21 +201,21 @@ bool install() {
         const unsigned off=GA(GA_1FB9E6)-capture_link.block;
         memset(capture_link.modified+off+5,0x90,1);
     }
-    if(ticket && !publish_link(ticket_link)) {VirtualFree(relay,0,MEM_RELEASE);log_event("destruction_ticket_publish_rejected");return false;}
+    if(ticket && !publish_link(ticket_link)) {ticket=false;log_event("destruction_ticket_publish_rejected");}
     // The advisor line is optional: a failed publish keeps the ticket itself (logged, original advice stays).
-    if(advice_ready && !publish_link(advice_link))log_event("destruction_ticket_advice_rejected");
+    if(!ticket) {}
+    else if(advice_ready && !publish_link(advice_link))log_event("destruction_ticket_advice_rejected");
     else if(advice_ready)log_event("destruction_ticket_advice_installed");
     if(spread) {
-        if(!publish_link(capture_link)) {
-            restore_link(ticket_link);   // retain the relay: a caller may already be in the ticket stub
-            return false;
-        }
-        if(!publish_link(complete_link)) {
-            restore_link(capture_link);restore_link(ticket_link);
-            // Retain executable memory: another caller may already be in the stub.
-            log_event("building_destruction_publish_rejected");return false;
-        }
+        // Retain executable memory: a caller may already be in a stub.
+        if(!publish_link(capture_link))spread=false;
+        else if(!publish_link(complete_link)) {restore_link(capture_link);spread=false;}
+        if(!spread)log_event("building_destruction_publish_rejected");
     }
+    if(!spread && !ticket)return false;
+    // audit1226-13: the half that did not go in switches its own keys off; both refused = the row's own refusal does it
+    if(!spread && active()) {start_state::add("feature building_destruction refused");mod_features.building_destruction_all=mod_features.building_destruction_boost=false;}
+    if(!ticket && ticket_active()) {start_state::add("feature destruction_ticket refused");mod_features.destruction_ticket=false;}
     InterlockedExchange(&installed,1);log_event("building_destruction_installed",spread?1u:0u,ticket?1u:0u);return true;
 }
 }

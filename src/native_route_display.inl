@@ -5,7 +5,7 @@
 // 2026-12-10 hl1210-16..21 (user 「원작의 화살표 그리는 함수를 찾아서 그걸로 표시해야할거같아 색을 다르게해서..」, the counter-proposal
 // confirmed 「역제안대로 하는데 아군성도 둘레를 돌아가야지..」): the lines are the original's line object, the labels show only with no
 // menu on top, the editing labels are the sortie panel's own numbers (a range when the units differ). Reads and original calls only;
-// no game write; two call-site links of its own (the original straight lines in 187E90, see install()); the route editor's leg comes through ui_route, the panel's count through SAN14CombatRoutePanel.
+// no game write; call-site links of its own (the original straight lines in 187E90, the route editor's leg in 7C5000, see install()); the panel's count comes from sortie_days (native_sortie_days.inl).
 // UI thread (map tick, routes every 250 ms): every player-force army with somewhere to go (the post target by 2B7450, the relays
 // +0x2C.., the main target by 2B7450 on a copy with no relays) gets each leg searched the way 303EA0 does (San14Library mid_r17.cpp,
 // pass: only when 234DE0 is 0 and +0x56 is 0; 244D0 route object, a 9580 copy in +0, 185710 count 1, mode 2 for act 0xF else 1; slot
@@ -25,24 +25,25 @@
 // the next tick (free_line, then 3F9170 0xB0 like 7C7D20; the poll keeps ticking while the user state is anywhere in the stack). The
 // rings: scene_submit draws our list (12CA0) every frame. When the user state leaves the stack (the turn's end) no tick runs: the objects stay, not
 // submitted, until the next player turn rebuilds them (route_display_gap logs it).
-// Editing labels: the panel's own per-unit walk (sortie_days::days, combat DLL): the ticks at each cell of its joined route (7C7350:
-// each leg without its last cell) and its 「이동 N일 소요」. Relays = the cells where a leg the route editor searched (ui_route, inside
+// Editing labels: the panel's own per-unit walk (sortie_days::days): the ticks at each cell of its joined route (7C7350:
+// each leg without its last cell) and its 「이동 N일 소요」. Relays = the cells where a leg the route editor searched (leg_site, inside
 // 7C5000) ends and another starts, label = int(ticks there / 12); the destination (the leg leaving the last relay) gets the panel's
 // days; units that differ get 「least~most일」.
 // Present thread (overlay row route_display, before the army pictures): camera ViewProj as army_label, labels from one GDI-drawn
 // atlas; the map labels only while a map tick in the last 250 ms found the idle map (CUserStrategyState on top, no modal), the
 // editing labels only while one found the route editor on top (the top state of its last leg search or of the panel's last count)
 // with no modal. Off = nothing searched, nothing drawn.
-#include "host_links.h"   // combat.links (refactor stage 4.7)
 #include <d3d11.h>
 #include <cmath>
 #include <cwchar>
 #include <algorithm>
 #include <unordered_map>
 #include "move_days_core.inl"
+#include "route_display_rules.h"
 #include "route_display_vs.h"
 #include "route_display_ps.h"
 #include "build_retry.h"
+#include "fail_note.h"
 namespace route_display {
 static constexpr unsigned kArmies=500,kLegs=7,kMaxCells=4096,kMaxVerts=6000,kSubmitCells=40000;
 struct Label {float pos[3];unsigned cell;unsigned char kind;wchar_t text[64];};   // kind 0 relay, 1 arrival, 2 editing, 3 arrival (bright)
@@ -55,6 +56,7 @@ static volatile LONG generation,edit_generation,has_any,edit_any,broken,presents
 // keep their grey lines (edit_meet, filled by edit_junctions on the UI thread); edit_mode is set by the tick, read by the scene submit
 // under route_lock.
 static std::vector<unsigned> edit_meet;static bool edit_mode;
+static bool quiet;   // the 부대 배치 window is open (native_group_board.inl): one officer's line at a time, no line of another army
 static volatile LONG64 map_seen,edit_seen;   // GetTickCount64 of the last map tick that found the idle map / the route editor on top
 // ---------------------------------------------------------------- UI thread
 static bool cell_world(unsigned cell,float out[3]) {
@@ -90,7 +92,8 @@ static bool leg(Obj army,unsigned from,unsigned to,std::vector<unsigned> &out) {
 // The day at stop k: entering it, except the last stop, which counts to the cell before it like the sortie panel (7C7350 joins the
 // editor's legs without each leg's last cell, so 267D90 never enters the destination).
 static unsigned last_index(const std::vector<unsigned> &ends,size_t k) {const unsigned e=ends[k];return k+1==ends.size() && e>0?e-1:e;}
-struct Route {Obj army=nullptr;unsigned key[8]={};bool ok=false;std::vector<unsigned> cells,ends;std::vector<int> days;
+struct Route {Obj army=nullptr;unsigned key[8]={};bool ok=false,home=false;   // home: still on its own base's cell (2CB6C0), report1222-12
+              std::vector<unsigned> cells,ends;std::vector<int> days;
               std::vector<int> cell_days;   // hl1210-23: the day each cell is entered (the junction labels)
               std::vector<float> stop_pos;std::wstring name;
               std::vector<Obj> lines;std::vector<unsigned> line_cells;float line_width=0;unsigned line_mat=1,line_p4=1;   // the 1944B0 objects, one per leg
@@ -329,7 +332,7 @@ static void native_check() {
 #endif
 static void build(Obj a,Route &r,unsigned id) {
     drop_lines(r);
-    r.ok=false;r.cells.clear();r.ends.clear();r.days.clear();r.stop_pos.clear();r.cell_days.clear();
+    r.ok=false;r.home=GA(GA_2CB6C0) && fn<int(__fastcall *)(Obj)>(GA(GA_2CB6C0))(a)!=0;r.cells.clear();r.ends.clear();r.days.clear();r.stop_pos.clear();r.cell_days.clear();
     // 303EA0 searches only for an army that 234DE0 does not hold back and whose +0x56 is 0
     const unsigned held=fn<unsigned(__fastcall *)(Obj)>(GA(GA_234DE0))(a);
     unsigned pts[kLegs]={},post=0xFFFF,main=0xFFFF,n=0,searched=0;
@@ -410,8 +413,6 @@ static std::vector<Leg> *legs;
 static Obj edit_state;   // the top state when the route editor last searched a leg (7C5000)
 static bool legs_changed;
 static move_days::RoutePanel *panel;   // the last count copied from the combat DLL
-static move_days::RoutePanelGet panel_get;
-static bool panel_looked;
 static unsigned panel_seq;
 static unsigned edit_hash;   // the published editing labels (the editor counts every frame: publish only a change)
 #ifndef NO_RUNTIME_LOG
@@ -430,7 +431,7 @@ static void note_leg_raw(unsigned start,unsigned goal) {   // UI thread, inside 
     for(size_t i=0;i<legs->size();++i)if((*legs)[i].from==start) {legs->erase(legs->begin()+static_cast<std::ptrdiff_t>(i));break;}
     legs->push_back({start,goal});legs_changed=true;
 }
-static void note_leg(Obj result,Obj ctx,unsigned start,Obj goals) {   // ui_route::site, inside 7C5000
+static void note_leg(Obj result,Obj ctx,unsigned start,Obj goals) {   // leg_site, inside 7C5000
     if(!mod_features.route_display || broken || !result || !ctx || !goals)return;
     __try {note_leg_raw(start,*reinterpret_cast<const unsigned *>(goals));}
     __except(fail_note::fault("route_display.leg",GetExceptionInformation())) {if(!InterlockedExchange(&broken,1))log_event("route_display_broken",1,0,0);}
@@ -495,17 +496,8 @@ static void edit_labels_from_panel() {
 static bool panel_pending;static ULONGLONG panel_moved;
 static void edit_tick(Obj top,Obj modal,bool user_top,ULONGLONG now) {
     if(user_top || !top) {if(edit_state || InterlockedCompareExchange(&edit_any,0,0))end_edit();return;}   // the editor closed
-    if(!panel_looked) {
-        const auto combat_link=host_links::combat_fn(&San14CombatLinksV1::route_panel);   // combat.links (stage 4.7)
-        if(combat_link.loaded) {
-            panel_looked=true;
-            panel_get=combat_link.fn;
-            log_event(panel_get?"route_display_panel_ready":"route_display_panel_missing",0,0,0);
-        }
-    }
-    if(!panel_get)return;
     if(!panel)panel=new move_days::RoutePanel();
-    const unsigned seq=panel_get(move_days::RoutePanel::kVersion,panel_seq,panel);
+    const unsigned seq=sortie_days::route_panel(move_days::RoutePanel::kVersion,panel_seq,panel);
     const bool fresh=seq && seq!=panel_seq;panel_seq=seq;
     // the editor counts one unit a frame (local518 log: 1, 2, 3 units in a row), so the labels wait until the count stood 40 ms
     if(fresh || legs_changed) {legs_changed=false;panel_pending=true;panel_moved=now;}
@@ -550,8 +542,8 @@ static void publish(unsigned hover) {
             for(Entry &e:v)if(e.id==id) {if(day<e.day)e.day=day;return;}
             v.push_back({id,day});
         };
-        for(unsigned id:ids)add((*routes)[id].cells.back(),id,(*routes)[id].days.back());
-        // hl1210-34: the idle map shows the destinations only; the meeting boxes come with the route editor of one army
+        for(unsigned id:ids)if(route_display_rules::shown(true,(*routes)[id].home,id,hover))add((*routes)[id].cells.back(),id,(*routes)[id].days.back());
+        // report1222-8: only the army under the mouse; report1222-12: and those still on their own base. hl1210-34: the idle map shows its destination and relays; the meeting boxes come with the route editor of one army
         for(auto &c:at) {   // hl1210-32 「빠른부대가 아래부터 쌓여야지」: one box an army, fastest first = the lowest box (draw stacks upwards)
             std::vector<Entry> &v=c.second;
             std::sort(v.begin(),v.end(),[](const Entry &l,const Entry &r){return l.day!=r.day?l.day<r.day:l.id<r.id;});
@@ -615,7 +607,7 @@ static void edit_junctions(std::vector<Label> &out,const move_days::RoutePanel &
         for(Entry &e:v)if(e.id==id) {if(day<e.day)e.day=day;return;}
         v.push_back({id,day});
     };
-    for(unsigned id=1;id<=kArmies;++id) {
+    if(!quiet)for(unsigned id=1;id<=kArmies;++id) {
         const Route &b=(*routes)[id];
         if(!b.army || !b.ok || b.days.empty() || b.cell_days.size()!=b.cells.size() || b.cells.empty())continue;
         if(b.cells[0]==a.cells[0]) {if(!b.name.empty())self=b.name;continue;}
@@ -647,13 +639,9 @@ static void reset_routes() {
     if(!routes)return;
     for(Route &r:*routes) {drop_lines(r);r=Route{};}
 }
-static void refresh(ULONGLONG now) {   // every 250 ms: the routes
-    if(now<next_refresh)return;
-    next_refresh=now+250;
-    Obj root=world();
-    if(!root)return;
-    if(!routes)routes=new std::vector<Route>(kArmies+1);
-    if(root!=routes_root) {reset_routes();routes_root=root;dirty=true;}
+// report1222-8 (user 2026-12-22 「평소 지도는 회색경로선도 없어. 그냥 마우스 오버했을때랑 마우스로 그 부대 클릭했을때 해당 부대 이동표시」): the idle map
+// draws the army under the mouse (and, report1222-12, the ordered ones still on their own base) only, so it is read every tick (a 250 ms wait would be seen); its line and labels come from the kept routes.
+static void refresh_hover() {
     unsigned hover=0;
     Obj map=fn<Obj(__fastcall *)()>(GA(GA_18E70))();
     Obj h=map?pointer(map,0x110):nullptr;
@@ -662,6 +650,15 @@ static void refresh(ULONGLONG now) {   // every 250 ms: the routes
         if(id && id<=kArmies && table(0x7E838,id,500)==h)hover=id;
     }
     if(hover!=last_hover) {last_hover=hover;dirty=true;}
+    if(dirty && routes) {dirty=false;publish(last_hover);}
+}
+static void refresh(ULONGLONG now) {   // every 250 ms: the routes
+    if(now<next_refresh)return;
+    next_refresh=now+250;
+    Obj root=world();
+    if(!root)return;
+    if(!routes)routes=new std::vector<Route>(kArmies+1);
+    if(root!=routes_root) {reset_routes();routes_root=root;dirty=true;}
     const unsigned player=player_force();const int day=day_now(root);
     LARGE_INTEGER t0,t1,freq;QueryPerformanceCounter(&t0);QueryPerformanceFrequency(&freq);
     const LONGLONG budget=freq.QuadPart*4/1000;   // 4 ms a refresh on the UI thread (a new turn rebuilds every route)
@@ -724,7 +721,7 @@ static CallLink straight_link[2];
 using StraightFn=void(__fastcall *)(Obj,Obj,Obj);
 static bool ours(Obj army) {
     if(!army || !routes || !mod_features.route_display)return false;
-    for(unsigned id=1;id<=kArmies;++id) {const Route &r=(*routes)[id];if(r.army==army)return r.ok && !r.lines.empty();}
+    for(unsigned id=1;id<=kArmies;++id) {const Route &r=(*routes)[id];if(r.army==army)return r.ok && (!r.lines.empty() || (!edit_mode && route_display_rules::shown(true,r.home,id,last_hover) && r.line_cells.empty()));}   // under the mouse, not built yet: ours comes this tick
     return false;
 }
 #ifndef NO_RUNTIME_LOG
@@ -747,6 +744,16 @@ static bool link_call(CallLink &l,unsigned site,unsigned target,void *to) {
     if(!call_prepare(l,site,relay) || !call_publish(l)) {call_restore(l);return false;}
     return true;
 }
+// 2026-12-10 hl1210-12 (user 「중계점 찍을때마다 저렇게 번호가 1 2 3 4 5 나오는데 그 번호 옆에 같은 방식으로 N일이라고」): the route editor 7C5000
+// searches each segment with one 185710 call (count 1, flags (param_3 != 0) + 1, slot 0, a stack copy of the army in ctx+0). The search is the
+// usual one (path_fast's 184D60 entry answers it when that is on); the fresh segment is noted while the copy lives. Until report1222-3 this
+// site was path_fast's, so without 「게임 렉 제거」 there was no leg and no 「N일」.
+static CallLink edit_link;
+static std::uint64_t __fastcall leg_site(Obj result,Obj ctx,unsigned start,Obj goals,int count,unsigned flags,unsigned work) {
+    const std::uint64_t r=fn<Search>(GA(GA_185710))(result,ctx,start,goals,count,flags,work);
+    if(count==1 && mod_features.route_display && !broken)note_leg(result,ctx,start,goals);
+    return r;
+}
 #ifndef NO_RUNTIME_LOG
 using BuildFn=void(__fastcall *)(Obj,Obj,int,int,unsigned,Obj);
 template<unsigned Src> static void __fastcall probe_built(Obj line,Obj cells,int n,int p4,unsigned p5,Obj params) {
@@ -761,7 +768,7 @@ static CallLink probe_link[7];
 #endif
 static CallLink scene_link;
 static void __fastcall scene_draw(Obj owner);
-static void install() {   // convenience DLL module table; failure -> the original straight lines stay, logged
+static bool install() {   // convenience DLL module table; failure -> the original straight lines stay, logged
     const unsigned e=GA(GA_187E90),line=GA(GA_18B750);
     unsigned ok=0;
     if(e && line) {
@@ -770,6 +777,13 @@ static void install() {   // convenience DLL module table; failure -> the origin
         if(link_call(straight_link[1],sites[1],line,reinterpret_cast<void *>(&straight)))ok|=16;
     }
     if(GA(GA_44D210) && link_call(scene_link,GA(GA_44D210)+0x516,GA(GA_1887C0),reinterpret_cast<void *>(&scene_draw)))ok|=4096;
+    const bool editor=GA(GA_7C5000) && link_call(edit_link,GA(GA_7C5000)+0x1DE,GA(GA_185710),reinterpret_cast<void *>(&leg_site));
+    const bool days=sortie_days::install();
+    const bool outline=move_outline::install();   // move1229-1: refused = the outline of the original with the two mobility calls
+    if(editor)ok|=1;
+    if(days)ok|=2;
+    if(outline)ok|=8192;
+    if(!editor || !days || !outline || !(ok&4096))fail_note::add("route_display.links","editor=%u days=%u map=%u outline=%u",editor?1u:0u,days?1u:0u,ok&4096?1u:0u,outline?1u:0u);
 #ifndef NO_RUNTIME_LOG
     {   // hl1210-40 measurement links (diagnostic build only): 32 editor build, 64 straight build, 128 foothold build, 256 editor submit,
         // 512 straight submit, 1024 foothold submit, 2048 188780 submit
@@ -783,7 +797,10 @@ static void install() {   // convenience DLL module table; failure -> the origin
         for(unsigned i=0;i<7;++i)if(link_call(probe_link[i],at[i],i<3?build:submit,to[i]))ok|=32u<<i;
     }
 #endif
-    log_event("route_display_links",ok,0,0);   // 8|16 straight-line sites (1|2|4 were the colour sites until local522), 32..2048 probes, 4096 the scene submit (no lines without it)
+    // audit1226-13: without the scene submit nothing of ours is drawn, and straight() would still take the original's lines away.
+    if(!(ok&4096) && mod_features.route_display) {mod_features.route_display=false;start_state::add("feature route_display refused");}
+    log_event("route_display_links",ok,0,0);   // 1 the route editor's leg, 2 the sortie days, 8|16 straight-line sites, 32..2048 probes, 4096 the scene submit (no lines without it), 8192 the outline of a turn
+    return (ok&4096) || days || outline;   // 이동 예상's own days count is the other half of the row
 }
 static float width_seen;static ULONGLONG width_changed;
 static LONGLONG last_submit;
@@ -803,7 +820,7 @@ static void lines(ULONGLONG now) {   // every map tick on the idle map: build wh
         const unsigned id=k?k:first;
         if(k && k==first)continue;
         Route &r=(*routes)[id];
-        const bool want=r.ok && (!edit_mode || std::find(edit_meet.begin(),edit_meet.end(),id)!=edit_meet.end());
+        const bool want=!edit_mode?route_display_rules::shown(r.ok,r.home,id,first):r.ok && std::find(edit_meet.begin(),edit_meet.end(),id)!=edit_meet.end();
         if(!want) {if(!r.lines.empty() || !r.line_cells.empty())drop_lines(r);continue;}
         const unsigned p4=id==first?0u:1u;
         const bool missing=r.lines.empty() && r.line_cells.empty();
@@ -920,6 +937,7 @@ static void tick_raw(ULONGLONG now) {
     if(edit_mode) {edit_mode=false;drop_all_lines();}   // back on the idle map: every army again, rings back from the editor's list
     InterlockedExchange64(&map_seen,static_cast<LONG64>(now));
     refresh(now);
+    refresh_hover();
     lines(now);
 #ifndef NO_RUNTIME_LOG
     native_check();
@@ -943,7 +961,6 @@ static void tick_locked(ULONGLONG now) {
     __finally {ReleaseSRWLockExclusive(&route_lock);}
 }
 static void map_tick() {
-    ::move_days::leg_sink=mod_features.route_display && !broken?&note_leg:nullptr;
     if(!mod_features.route_display || broken)return;
 #ifndef NO_RUNTIME_LOG
     note_thread(tick_thread);
@@ -972,7 +989,6 @@ static bool map_live() {return InterlockedCompareExchange(&has_any,0,0)!=0 && se
 static bool edit_live() {return InterlockedCompareExchange(&edit_any,0,0)!=0 && seen(edit_seen);}
 static bool gate() {
     const bool on=mod_features.route_display && !broken;
-    ::move_days::leg_sink=on?&note_leg:nullptr;   // also before the first map tick (the route editor may come first)
     return on && (InterlockedCompareExchange(&has_any,0,0)!=0 || InterlockedCompareExchange(&edit_any,0,0)!=0);
 }
 static bool needs() {

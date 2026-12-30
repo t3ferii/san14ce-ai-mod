@@ -1,0 +1,89 @@
+{
+ "schema": 3,
+ "id": "save-limits",
+ "title": "save-limits",
+ "host": "convenience",
+ "build": "split",
+ "status": "active",
+ "hub": false,
+ "alias_of": "",
+ "depends": [
+  "layout"
+ ],
+ "conflicts": [],
+ "owns": [
+  "src/native_save_limits.inl",
+  "tests/save_limits_fixture.cpp",
+  "tools/build_save_limits_fixture.ps1"
+ ],
+ "sources": [
+  "src/native_save_limits.inl",
+  "src/editor_save_mark.h",
+  "tests/save_limits_fixture.cpp",
+  "tools/build_save_limits_fixture.ps1"
+ ],
+ "tests": [
+  "save-limits",
+  "layout-registry",
+  "split-module"
+ ],
+ "hook_owners": [
+  "save_limits"
+ ],
+ "checks": [
+  "save-limits",
+  "layout-registry",
+  "split-module"
+ ],
+ "ini": [],
+ "installer": {
+  "items": []
+ },
+ "ui": [],
+ "provides": [],
+ "uses": [],
+ "hooks": [
+  {
+   "key": "GA_323593",
+   "kind": "call",
+   "via": "layout",
+   "dll": "layout",
+   "owner": "save_limits",
+   "len": 5,
+   "policy": "chain",
+   "src": "src/layout_registry.h",
+   "rva": "0x323593"
+  },
+  {
+   "key": "GA_32BC7E",
+   "kind": "call",
+   "via": "layout",
+   "dll": "layout",
+   "owner": "save_limits",
+   "len": 5,
+   "policy": "chain",
+   "src": "src/layout_registry.h",
+   "rva": "0x32BC7E"
+  }
+ ],
+ "registry": {
+  "rows": [
+   {
+    "name": "save_limits",
+    "module": "save-limits",
+    "cond": "defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)",
+    "off_id": 0,
+    "wanted": "!mod_features.trace_original",
+    "install": "(save_limits::install(),true)",
+    "refused": "",
+    "after": [],
+    "seq": 305
+   }
+  ],
+  "subscriptions": [],
+  "unity": [],
+  "flags": []
+ },
+ "address_build": "1a4a447d",
+ "notes": ""
+}

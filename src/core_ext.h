@@ -21,7 +21,7 @@ inline bool owner_ok(const char *owner) {
     for(;owner[n];++n)if(n>=31 || static_cast<unsigned char>(owner[n])<0x20 || static_cast<unsigned char>(owner[n])>0x7E)return false;   // as Host's names
     return n>0;
 }
-constexpr unsigned kOverlaySlots=4;
+constexpr unsigned kOverlaySlots=5;
 inline const San14CoreOverlayV1 *overlay_slot[kOverlaySlots];
 template<unsigned I> void overlay_draw(ID3D11Device *d,ID3D11DeviceContext *c,ID3D11Texture2D *b,const D3D11_TEXTURE2D_DESC &desc,bool rgba) {
     overlay_slot[I]->draw(d,c,b,&desc,rgba);
@@ -31,8 +31,8 @@ template<unsigned I> bool overlay_input(HWND window,UINT message,WPARAM wparam,L
 }
 using OverlayDraw=decltype(services::OverlaySub::draw);
 using OverlayInput=decltype(services::OverlaySub::input);
-constexpr OverlayDraw kOverlayDraw[kOverlaySlots]={&overlay_draw<0>,&overlay_draw<1>,&overlay_draw<2>,&overlay_draw<3>};
-constexpr OverlayInput kOverlayInput[kOverlaySlots]={&overlay_input<0>,&overlay_input<1>,&overlay_input<2>,&overlay_input<3>};
+constexpr OverlayDraw kOverlayDraw[kOverlaySlots]={&overlay_draw<0>,&overlay_draw<1>,&overlay_draw<2>,&overlay_draw<3>,&overlay_draw<4>};
+constexpr OverlayInput kOverlayInput[kOverlaySlots]={&overlay_input<0>,&overlay_input<1>,&overlay_input<2>,&overlay_input<3>,&overlay_input<4>};
 // Every entry of one point that is new enough for T (host_services::list filters by size), in registration order. What does not fit into
 // the 16 is added to refused (logged with svc_ext).
 template<class T,int N> inline int entries(const San14HostApiV1 *a,const char *point,const T *(&out)[N],unsigned &refused) {

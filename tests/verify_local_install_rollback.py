@@ -45,7 +45,9 @@ def case(index):
 
 # s57: the packages and the retired DLLs never share a name. SAN14F_modpack.dll is installed, SAN14_ModPack.dll is removed.
 check(m.NAMES['modpack']=='SAN14F_modpack.dll' and m.EXPORTS['modpack']==['SAN14FeatureDescribe'] and 'modpack' not in m.RETIRED)
-check(m.RETIRED_NAMES=={'SAN14_ModPack.dll','SAN14_Multiplay.dll'} and not m.RETIRED_NAMES&set(m.PACKAGES.values()))
+check(m.RETIRED_NAMES>={'SAN14_ModPack.dll','SAN14_Multiplay.dll'} and not m.RETIRED_NAMES&set(m.PACKAGES.values()))
+# edui1228-5: a retired feature DLL has no source any more, and the installer retires the same ones (tests/verify_retired_packages.ps1 runs the installer)
+check(all(n.startswith('SAN14F_') and not (P/'src'/('package_'+n[7:-4]+'.cpp')).exists() for n in m.RETIRED_NAMES-{'SAN14_ModPack.dll','SAN14_Multiplay.dll'}))
 check(len(set(m.NAMES.values()))==len(m.NAMES) and set(m.PACKAGES)<=set(m.NAMES))
 try:
     g,p,b=case(1);settings=(p/'기능설정.ini').read_bytes()
@@ -123,6 +125,53 @@ try:
     try:m.rollback(SimpleNamespace(version='new'));raise RuntimeError('removed record accepted without state_version')
     except AssertionError:pass
     check((g/'SAN14_Convenience.dll').read_bytes()==b'new convenience')
+    # 2026-12-26 (ships1226): the motion/ship bind. An index the install changed goes back, a bank it added goes away; a failed rollback keeps both.
+    def bound(index):
+        g,p,b=case(index);proof=m.read(p/'build/new_installation.json')
+        write(g/'0002/CharacterEditor.rdb',b'index with ours');write(g/'0002/CharacterEditor.rdb.bin30',b'ships');write(b/'files/0002/CharacterEditor.rdb',b'index before')
+        proof['motion_before']={'0002/CharacterEditor.rdb':sha(b'index before'),'0002/CharacterEditor.rdb.bin30':None};save(p/'build/new_installation.json',proof)
+        return g,p,b
+    g,p,b=bound(20);m.rollback(SimpleNamespace(version='new'))
+    check((g/'0002/CharacterEditor.rdb').read_bytes()==b'index before' and not (g/'0002/CharacterEditor.rdb.bin30').exists())
+    g,p,b=bound(21);write(p/'backup/base/files/AI_TacticsMod/build/input_package/SAN14_CombatAI.dll',b'combat');real=m.atomic_write
+    def late(path,data):
+        real(path,data)
+        if path.name=='CharacterEditor.rdb' and data==b'index before':raise OSError('injected after the index')
+    m.atomic_write=late
+    try:m.rollback(SimpleNamespace(version='new'));raise RuntimeError('injected failure ignored')
+    except OSError:pass
+    finally:m.atomic_write=real
+    check((g/'0002/CharacterEditor.rdb').read_bytes()==b'index with ours' and (g/'0002/CharacterEditor.rdb.bin30').read_bytes()==b'ships')
+    # what is really in the game after Apply: our bank and every entry of ours
+    import base64,struct
+    entry=lambda ktid,tail:b'IDRK0000'+struct.pack('<I',44)+bytes(24)+struct.pack('<I',ktid)+tail
+    rdb=lambda es:b'_DRK0000'+struct.pack('<III',20,0,len(es))+b''.join(es)
+    g=root/'22';stage=g/'stage';ours=entry(7,b'ours')
+    save(stage/'duel_motion.json',{'format':2,'indexes':[{'index':'CharacterEditor','bank':30,'bank_sha256':sha(b'bank'),'records':[{'ktid':7,'patched_entry':base64.b64encode(ours).decode()}]}]})
+    groups=m.motion_groups(stage);check(m.motion_files(groups)==['0002/CharacterEditor.rdb','0002/CharacterEditor.rdb.bin30'] and m.motion_groups(g)==[])
+    write(g/'0002/CharacterEditor.rdb',rdb([entry(5,b'game'),ours]));check(m.motion_state(g,groups)=={'CharacterEditor':False})
+    write(g/'0002/CharacterEditor.rdb.bin30',b'bank');check(m.motion_state(g,groups)=={'CharacterEditor':True})
+    write(g/'0002/CharacterEditor.rdb',rdb([entry(5,b'game')]));check(m.motion_state(g,groups)=={'CharacterEditor':False})
+    # edui1228-5: a DLL this install retired. Its Apply took the file, the package's copy and the load_list.ini line; the user's rollback brings all three back.
+    def retired(index,name):
+        g,p,b=case(index);proof=m.read(p/'build/new_installation.json');was=b'[packages]\r\n'+name.encode()+b'=1\r\n';dll=b'retired '+name.encode()
+        old=m.read(b/'files/AI_TacticsMod/build/input_package/manifest.json');old['split_modules']['files'][name]=sha(dll);old=json.dumps(old).encode()
+        for rel,data in {name:dll,'AI_TacticsMod/build/input_package/'+name:dll,m.LOAD_LIST:was,'AI_TacticsMod/build/input_package/manifest.json':old}.items():
+            write(b/'files'/rel,data);proof['before_hashes'][rel]=sha(data)
+        write(g/m.LOAD_LIST,b'[packages]\r\n');save(p/'build/new_installation.json',proof)
+        return g,p,was,dll
+    for at,name in enumerate(sorted(m.RETIRED_NAMES)):
+        g,p,was,dll=retired(30+at*2,name);m.rollback(SimpleNamespace(version='new'))
+        check((g/name).read_bytes()==dll and (p/'build/input_package'/name).read_bytes()==dll and (g/m.LOAD_LIST).read_bytes()==was)
+        g,p,was,dll=retired(31+at*2,name);real=m.atomic_write
+        def after(path,data):
+            real(path,data)
+            if path==g/name:raise OSError('injected after the retired DLL')
+        m.atomic_write=after
+        try:m.rollback(SimpleNamespace(version='new'));raise RuntimeError('injected failure ignored')
+        except OSError:pass
+        finally:m.atomic_write=real
+        check(not (g/name).exists() and not (p/'build/input_package'/name).exists() and (g/m.LOAD_LIST).read_bytes()==b'[packages]\r\n')
     # layout-sep 2026-12-11: dev checkout outside the game folder (P != RT); the rollback still restores the game and the runtime folder.
     g,p,b=case(11);dev=root/'dev11'/'AI_TacticsMod';(dev/'build').mkdir(parents=True)
     shutil.move(str(p/'build/new_installation.json'),str(dev/'build/new_installation.json'));m.P=dev

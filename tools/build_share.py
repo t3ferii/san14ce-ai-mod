@@ -47,10 +47,20 @@ files['AI_TacticsMod/build/input_package/manifest.json']=(PAYLOAD/'manifest.json
 for name,digest in manifest.get('ccz_assets',{}).items():
     data=(PROJECT/name).read_bytes();assert hashlib.sha256(data).hexdigest()==digest,name
     files['AI_TacticsMod/'+name]=data
-assert 'SAN14_CCZ.dll' not in manifest['split_modules']['files'] or manifest.get('ccz_assets'),'SAN14_CCZ.dll needs its asset'
+# 2026-12-26 (ships1226-30): a release carries the list of 자료실 in place of the unit pictures, the band portraits and 확대전장 (tools/library_build.py).
+if manifest.get('library'):
+    data=(PAYLOAD/'library.json').read_bytes();assert hashlib.sha256(data).hexdigest()==manifest['library']['sha256'],'library.json'
+    files['AI_TacticsMod/library.json']=data
+if not ARGS.local_diagnostic_candidate:
+    assert manifest.get('library') and not manifest.get('ccz_assets') and not any('/battles/' in n for n in manifest.get('scenario_assets',{})),'A release takes these from 자료실.'
 # 2026-12-18: the report window's skins (SAN14_Convenience.dll; a missing file only leaves the default look).
 for name,digest in manifest.get('advisor_assets',{}).items():
     assert name=='assets/advisor/skins.bin',name
+    data=(PROJECT/name).read_bytes();assert hashlib.sha256(data).hexdigest()==digest,name
+    files['AI_TacticsMod/'+name]=data
+# 2026-12-24: the scenarios that come with the mod (SAN14_ScenarioEditor.dll copies them into 시나리오; tools/scenario_packs.py).
+for name,digest in manifest.get('scenario_assets',{}).items():
+    assert __import__('re').fullmatch(r'assets/scenarios/(battles|seungrii)/[^/\\]+\.(s14scn|txt)',name),name
     data=(PROJECT/name).read_bytes();assert hashlib.sha256(data).hexdigest()==digest,name
     files['AI_TacticsMod/'+name]=data
 # v15.17: SAN14_ModPack.dll and the season bake read AI_TacticsMod/data/season (4계절 패치 data, wprkfdid12-ux; our compiled shaders).
@@ -68,6 +78,8 @@ for name,key in (('traits9_layout.bin','bank_sha256'),('traits9_layout.json','js
 # 2026-12-17: the duel motion bind (tools/motion/duelbind.py; SplitManage Get-MotionBindPlan applies and removes it).
 if (PAYLOAD/'duel_motion.json').exists():
     bind=json.loads((PAYLOAD/'duel_motion.json').read_text(encoding='utf-8'))
+    # user 2026-12-28 「모델링은 선택해서 받는게 아니라 다운받기 누르면 전체 다받는식으로해줘」: the ships and the troops are always in the package, all of them.
+    assert {g.get('part') for g in bind['indexes']}>={'ships','troops'},'duel_motion.json lacks the ship or troop models (tools/motion/duelbind.py)'
     for g in bind['indexes']:
         data=(PAYLOAD/g['file']).read_bytes();assert hashlib.sha256(data).hexdigest()==g['bank_sha256'],g['file']
         files['AI_TacticsMod/build/input_package/'+g['file']]=data

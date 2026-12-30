@@ -36,7 +36,7 @@ static int __fastcall send_move(Obj list,int city) { COST_SCOPE("caravan_stay::s
     log_event("caravan_stay_send_kept",0,static_cast<unsigned>(city));
     return 1;
 }
-static bool __fastcall arrive(Obj unit,Obj city) { COST_SCOPE("caravan_stay::arrive");
+static int __fastcall arrive(Obj unit,Obj city) { COST_SCOPE("caravan_stay::arrive");
     using Arrive=bool(__fastcall *)(Obj,Obj);
     if(!mod_features.caravan_stay || kind(unit)!=kTradeKind || !valid(city))return fn<Arrive>(kArrive)(unit,city);
     struct Member {Obj person;unsigned short home;} members[16];unsigned count=0;

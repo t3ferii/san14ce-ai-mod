@@ -1,5 +1,5 @@
 {
- "schema": 2,
+ "schema": 3,
  "id": "stat-exp",
  "title": "stat-exp",
  "host": "convenience",
@@ -55,7 +55,8 @@
    "owner": "stat_exp",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x7F7F5C"
   },
   {
    "key": "GA_7F7F6C",
@@ -65,7 +66,8 @@
    "owner": "stat_exp",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x7F7F6C"
   },
   {
    "key": "GA_7F7F85",
@@ -75,7 +77,8 @@
    "owner": "stat_exp",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x7F7F85"
   },
   {
    "key": "GA_7F7F96",
@@ -85,7 +88,8 @@
    "owner": "stat_exp",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x7F7F96"
   },
   {
    "key": "GA_7F7FAF",
@@ -95,7 +99,8 @@
    "owner": "stat_exp",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x7F7FAF"
   },
   {
    "key": "GA_7F7FC0",
@@ -105,7 +110,8 @@
    "owner": "stat_exp",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x7F7FC0"
   },
   {
    "key": "GA_7F7FD9",
@@ -115,7 +121,8 @@
    "owner": "stat_exp",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x7F7FD9"
   },
   {
    "key": "GA_7F7FEA",
@@ -125,7 +132,8 @@
    "owner": "stat_exp",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x7F7FEA"
   },
   {
    "key": "GA_7F8003",
@@ -135,7 +143,8 @@
    "owner": "stat_exp",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x7F8003"
   },
   {
    "key": "GA_7F8014",
@@ -145,7 +154,8 @@
    "owner": "stat_exp",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x7F8014"
   },
   {
    "key": "GA_85E907",
@@ -155,7 +165,8 @@
    "owner": "stat_exp",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x85E907"
   },
   {
    "key": "GA_909896",
@@ -165,7 +176,8 @@
    "owner": "stat_exp",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x909896"
   },
   {
    "key": "GA_9098A6",
@@ -175,7 +187,8 @@
    "owner": "stat_exp",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x9098A6"
   },
   {
    "key": "GA_9098C1",
@@ -185,7 +198,8 @@
    "owner": "stat_exp",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x9098C1"
   },
   {
    "key": "GA_9098D4",
@@ -195,7 +209,8 @@
    "owner": "stat_exp",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x9098D4"
   },
   {
    "key": "GA_9098EF",
@@ -205,7 +220,8 @@
    "owner": "stat_exp",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x9098EF"
   },
   {
    "key": "GA_909902",
@@ -215,7 +231,8 @@
    "owner": "stat_exp",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x909902"
   },
   {
    "key": "GA_90991D",
@@ -225,7 +242,8 @@
    "owner": "stat_exp",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x90991D"
   },
   {
    "key": "GA_909930",
@@ -235,7 +253,8 @@
    "owner": "stat_exp",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x909930"
   },
   {
    "key": "GA_90994B",
@@ -245,7 +264,8 @@
    "owner": "stat_exp",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x90994B"
   },
   {
    "key": "GA_90995E",
@@ -255,7 +275,8 @@
    "owner": "stat_exp",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x90995E"
   },
   {
    "key": "GA_90A419",
@@ -265,7 +286,8 @@
    "owner": "stat_exp",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x90A419"
   },
   {
    "key": "GA_90A429",
@@ -275,7 +297,8 @@
    "owner": "stat_exp",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x90A429"
   },
   {
    "key": "GA_90A445",
@@ -285,7 +308,8 @@
    "owner": "stat_exp",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x90A445"
   },
   {
    "key": "GA_90A458",
@@ -295,7 +319,8 @@
    "owner": "stat_exp",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x90A458"
   },
   {
    "key": "GA_90A474",
@@ -305,7 +330,8 @@
    "owner": "stat_exp",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x90A474"
   },
   {
    "key": "GA_90A487",
@@ -315,7 +341,8 @@
    "owner": "stat_exp",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x90A487"
   },
   {
    "key": "GA_90A4A3",
@@ -325,7 +352,8 @@
    "owner": "stat_exp",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x90A4A3"
   },
   {
    "key": "GA_90A4B6",
@@ -335,7 +363,8 @@
    "owner": "stat_exp",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x90A4B6"
   },
   {
    "key": "GA_90A4D2",
@@ -345,7 +374,8 @@
    "owner": "stat_exp",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x90A4D2"
   },
   {
    "key": "GA_90A4E5",
@@ -355,7 +385,8 @@
    "owner": "stat_exp",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x90A4E5"
   }
  ],
  "registry": {
@@ -364,10 +395,10 @@
     "name": "stat_exp",
     "module": "stat-exp",
     "cond": "defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)",
-    "off_id": 0,
+    "off_id": 132,
     "wanted": "mod_features.stat_exp",
-    "install": "(stat_exp::install(),true)",
-    "refused": "",
+    "install": "stat_exp::install()",
+    "refused": "split_feature_off(mod_features.stat_exp,132,5)",
     "after": [],
     "seq": 130
    }
@@ -376,5 +407,6 @@
   "unity": [],
   "flags": []
  },
+ "address_build": "1a4a447d",
  "notes": ""
 }

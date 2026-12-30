@@ -35,7 +35,7 @@ template<class Fn,unsigned N=8> struct Subscribers {
 };
 // map-tick: per-frame work on the game thread inside the map states' busy slot (installed by fast_menu).
 using MapTick=void (*)();
-inline Subscribers<MapTick> map_tick;
+inline Subscribers<MapTick,12> map_tick;
 // compat1210c: GetTickCount64 of the first map-state frame (0 = no map yet); the FieldLeader3D wait counts its limit from here.
 inline volatile LONG64 first_map_ms=0;
 inline void run_map_tick() {

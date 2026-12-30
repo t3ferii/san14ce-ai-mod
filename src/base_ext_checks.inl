@@ -1,4 +1,4 @@
-// Made by tools/base_ext_sites.py - do not edit. Compares of a city / base / troop number that go through a relay; docs/BASE_EXT_CREATE.md 10-13.
+// Made by tools/base_ext_sites.py - do not edit. Compares of a city / base / troop number that go through a relay; development/archive/docs_20261227/BASE_EXT_CREATE.md 10-13.
 // function id, offset, table, length, the compare at, its length, number - compared value, last instruction is a jcc, original bytes, operand -> rax, its length
     {GA_1FAA0,0x1B4,AskCity,5,0,5,0,0,"\x66\x83\x7D\x4E\x33","\x0F\xB7\x45\x4E",4},
     {GA_2CBC0,0x76,AskCity,9,0,3,0,1,"\x83\xF9\x33\x0F\x87\xED\x05\x00\x00","\x8B\xC1",2},
@@ -341,7 +341,6 @@
     {GA_5BD160,0x86B,AskCity,6,0,3,0,0,"\x83\xF8\x34\x0F\x4C\xC8","\x8B\xC0",2},
     {GA_5BD160,0x888,AskCity,5,0,5,0,0,"\x66\x83\x78\x4E\x33","\x0F\xB7\x40\x4E",4},
     {GA_5F7800,0x37,AskCity,5,0,5,0,0,"\x66\x83\x7F\x4E\x33","\x0F\xB7\x47\x4E",4},
-    {GA_617370,0x106,AskCity,5,0,3,0,1,"\x83\xF8\x33\x7F\x1D","\x8B\xC0",2},
     {GA_635A90,0x672,AskCity,9,0,3,1,1,"\x83\xF8\x32\x0F\x87\xA2\x00\x00\x00","\x8B\xC0",2},
     {GA_635A90,0x69E,AskCity,6,0,3,0,0,"\x83\xF9\x34\x0F\x4C\xD1","\x8B\xC1",2},
     {GA_653520,0x47,AskCity,5,0,5,0,0,"\x66\x83\x7D\x4E\x33","\x0F\xB7\x45\x4E",4},

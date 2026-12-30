@@ -10,8 +10,8 @@
 //    (native_core.inl, native_cost_profile.h); an older table leaves them unbound (diagnostics off, own day, no step).
 //  - s54b (2026-12-15): a table that carries it also binds the appear-prefetch runner (services::run_appear_prefetch below); an older
 //    table leaves it unbound (the moved appearance frame requests no faces ahead, as with face_prefetch off).
-//  - s54d (2026-12-15): a table that carries them also binds the route editor's leg sink cell and the force-AI span profile
-//    (services::package_leg_sink, progress_profile_on, progress_scope_on below); an older table leaves them unbound (no sink, no spans).
+//  - s54d (2026-12-15): a table that carries them also binds the force-AI span profile
+//    (services::progress_profile_on, progress_scope_on below); an older table leaves them unbound (no spans).
 //  - s55a (2026-12-15): a table that carries them also binds the convenience module's Layout client (package_layout below, read by
 //    native_layout_client.inl in a package) and its named bridge cells (services::package_bridge_cell); an older table leaves them unbound
 //    (a moved module registers no Layout hook, as with Layout missing, and sets no bridge cell).
@@ -41,7 +41,6 @@ namespace services {
 inline void (__cdecl *package_appear_prefetch)(uint8_t *state);
 inline void run_appear_prefetch(uint8_t *state) {if(package_appear_prefetch)package_appear_prefetch(state);}
 // s54d: cells of the convenience module that path-fast and path-count read (service_contracts.h core.runtime).
-inline void (__cdecl **package_leg_sink)(uint8_t *result,uint8_t *ctx,unsigned start,uint8_t *goals);
 inline bool (__cdecl *package_progress_profile)();
 inline bool (__cdecl *package_progress_scope)();
 [[maybe_unused]] inline bool progress_profile_on() {return package_progress_profile && package_progress_profile();}
@@ -92,7 +91,6 @@ inline void bind(const San14CoreRuntimeV1 *r) {
     }
     if(r->size>=offsetof(San14CoreRuntimeV1,leg_sink))services::package_appear_prefetch=r->appear_prefetch;
     if(r->size>=offsetof(San14CoreRuntimeV1,layout_api)) {
-        services::package_leg_sink=r->leg_sink;
         services::package_progress_profile=r->progress_profile;services::package_progress_scope=r->progress_scope;
     }
     if(r->size>=offsetof(San14CoreRuntimeV1,enabled_flag) && r->layout_api && r->layout_remember && r->layout_mark && r->layout_rollback) {

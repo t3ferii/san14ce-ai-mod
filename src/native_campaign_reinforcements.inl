@@ -55,7 +55,7 @@ static bool campaign_request_reinforcements(Obj army,Progress &p,uint64_t needed
         GameList people;list_init(people,GA(GA_13466B0));
         fn<void(__fastcall *)(Obj,GameList *)>(GA(GA_2D9530))(source,&people);
         fn<void(__fastcall *)(GameList *)>(GA(GA_2A26B0))(&people);
-        fn<void(__fastcall *)(GameList *,int,int,int)>(GA(GA_D4350))(&people,0,1,0);
+        fn<void(__fastcall *)(GameList *,int,int,int,int,int)>(GA(GA_D4350))(&people,0,1,0,0,0);   // four formation kinds: 1 only
         std::vector<Obj> candidates;
         for(Link *l=list_first(people);l;l=l->next)if(sortie_auto_person(l->value) && !l->value[0x161])candidates.push_back(l->value);
         list_free(people);
@@ -142,7 +142,7 @@ static bool campaign_request_companion(Obj army,Progress &p,unsigned target) { C
         Obj source=campaign_goal(id);if(!source || campaign_city_owner(source)!=army_force(army) || campaign::available(dword(source,0x3C))<1000 ||
            distance(fn<unsigned(__fastcall *)(Obj)>(GA(GA_22F190))(source),target)>60)continue;
         GameList people;list_init(people,GA(GA_13466B0));fn<void(__fastcall *)(Obj,GameList *)>(GA(GA_2D9530))(source,&people);
-        fn<void(__fastcall *)(GameList *)>(GA(GA_2A26B0))(&people);fn<void(__fastcall *)(GameList *,int,int,int)>(GA(GA_D4350))(&people,0,1,0);
+        fn<void(__fastcall *)(GameList *)>(GA(GA_2A26B0))(&people);fn<void(__fastcall *)(GameList *,int,int,int,int,int)>(GA(GA_D4350))(&people,0,1,0,0,0);
         std::vector<Obj> candidates;for(Link *l=list_first(people);l;l=l->next)if(sortie_auto_person(l->value) && !l->value[0x161])candidates.push_back(l->value);
         list_free(people);
         for(Obj person:candidates) {

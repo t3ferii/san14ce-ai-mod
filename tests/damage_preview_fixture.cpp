@@ -16,7 +16,7 @@ static LONG enabled=1;
 static struct {bool damage_preview=true;} mod_features;
 static std::map<std::pair<unsigned,unsigned>,Obj> objects;
 static unsigned checks;
-static void check(bool b,const char *what) {++checks;if(!b){std::fprintf(stderr,"FAIL %s\n",what);std::exit(1);}}
+static void check(bool foe,const char *what) {++checks;if(!foe){std::fprintf(stderr,"FAIL %s\n",what);std::exit(1);}}
 static Obj pointer(Obj p,unsigned o){Obj v;std::memcpy(&v,p+o,8);return v;}
 static unsigned word(Obj p,unsigned o){unsigned short v;std::memcpy(&v,p+o,2);return v;}
 static unsigned dword(Obj p,unsigned o){unsigned v;std::memcpy(&v,p+o,4);return v;}
@@ -46,7 +46,7 @@ struct Object {
     unsigned char bytes[0x800]={};Obj p(){return bytes;}
     Object(unsigned k,Obj vt){put(bytes,0,vt);put(bytes,8,k);}
 };
-static Obj a,b,city,tower,hover,form,force1,force2,leader1,leader2,map_data;
+static Obj ours,foe,city,tower,hover,form,force1,force2,leader1,leader2,map_data;
 static std::map<int,std::wstring> texts;
 static std::map<int,int> shown;
 static int visible,original_calls,damage_calls,face_calls,distance=1;
@@ -58,15 +58,15 @@ static Obj __fastcall get_map(){put(map_data,0x110,hover);return map_data;}
 static Obj __fastcall city_at(Obj,unsigned id){return objects[{0xdd38,id}];}
 static Obj __fastcall get_formation(Obj){return form;}
 static float __fastcall common(Obj,Obj,int k,int live){check(k==1 && live==1,"native single-target flags");return 500;}
-static float __fastcall power(float,Obj unit,Obj base,Obj,int,int){return unit==a?2000.f:(base?850.f:1000.f);}
+static float __fastcall power(float,Obj unit,Obj base,Obj,int,int){return unit==ours?2000.f:(base?850.f:1000.f);}
 static float __fastcall defense(float,Obj,Obj base,Obj,int,int){return base?1100.f:2000.f;}
 static void __fastcall damage(Obj from,float,float,Obj to,float,float,int *out){
-    ++damage_calls;*out=from==a?123:45;check(from!=to,"no self-target damage");
+    ++damage_calls;*out=from==ours?123:45;check(from!=to,"no self-target damage");
 }
 static float __fastcall breach_power(Obj,Obj,int,int){return 31.9f;}
 static unsigned __fastcall object_id(Obj p){return word(p,0x18);}
 static unsigned __fastcall hostile(unsigned x,unsigned y){return x!=y && x && y;}
-static Obj __fastcall get_force(Obj unit){return unit==a?force1:force2;}
+static Obj __fastcall get_force(Obj unit){return unit==ours?force1:force2;}
 static int __fastcall effect(Obj,unsigned key){return key==0x45?force_bonus:0;}
 static int __fastcall policy(Obj,unsigned){return policy_bonus;}
 static void __fastcall slots(Obj,int,int *out,int,int){std::memset(out,0,127*sizeof(int));}
@@ -75,11 +75,11 @@ static int __fastcall is_city(Obj p){return p!=tower;}
 static int __fastcall effect_type(Obj def,int slot){return def[0x42+slot*3];}
 static int __fastcall coefficient(Obj def,int slot,int){return def[0x43+slot*3];}
 static int __fastcall maxdur(Obj def){return static_cast<int>(word(def,0x2e));}
-static Obj __fastcall leader(Obj unit){return unit==a?leader1:leader2;}
+static Obj __fastcall leader(Obj unit){return unit==ours?leader1:leader2;}
 static Obj __fastcall mayor(Obj){return leader2;}
 static int __fastcall has_resistance(Obj,unsigned){return resistance!=0;}
 static int __fastcall get_resistance(Obj,unsigned){return resistance;}
-static const wchar_t *__fastcall unit_name(Obj unit){return unit==a?L"아군부대":L"적군부대";}
+static const wchar_t *__fastcall unit_name(Obj unit){return unit==ours?L"아군부대":L"적군부대";}
 static void __fastcall set_text(Obj,int part,const wchar_t *s,int){texts[part]=s;}
 static void __fastcall show_part(Obj,int part,int v){shown[part]=v;}
 static void __fastcall set_face(Obj,int,Obj){++face_calls;}
@@ -112,8 +112,8 @@ int main(int argc,char **argv){
     Object own(27,reinterpret_cast<Obj>(vt)),enemy(27,reinterpret_cast<Obj>(vt)),base(2,reinterpret_cast<Obj>(vt)),
         building(11,reinterpret_cast<Obj>(vt)),castle(11,reinterpret_cast<Obj>(vt)),shape(0,nullptr),towerdef(0,nullptr),
         citydef(0,nullptr),f1(0,nullptr),f2(0,nullptr),p1(0,nullptr),p2(0,nullptr),map(0,nullptr),panel(0,reinterpret_cast<Obj>(vt));
-    a=own.p();b=enemy.p();city=base.p();tower=building.p();form=shape.p();force1=f1.p();force2=f2.p();leader1=p1.p();leader2=p2.p();map_data=map.p();
-    put(a,0x1dc,1u);put(b,0x1dc,2u);put(a,0x12,static_cast<unsigned short>(1));put(b,0x12,static_cast<unsigned short>(2));
+    ours=own.p();foe=enemy.p();city=base.p();tower=building.p();form=shape.p();force1=f1.p();force2=f2.p();leader1=p1.p();leader2=p2.p();map_data=map.p();
+    put(ours,0x1dc,1u);put(foe,0x1dc,2u);put(ours,0x12,static_cast<unsigned short>(1));put(foe,0x12,static_cast<unsigned short>(2));
     put(city,0x4e,static_cast<unsigned short>(1));put(castle.p(),0x18,static_cast<unsigned short>(1));castle.bytes[0x13]=2;castle.bytes[0x12]=1;
     put(castle.p(),0x14,static_cast<unsigned short>(3000));tower[0x13]=2;tower[0x12]=5;tower[0x16]=1;put(tower,0x18,static_cast<unsigned short>(62));put(tower,0x14,static_cast<unsigned short>(300));
     towerdef.bytes[0x2c]=2;towerdef.bytes[0x42]=1;towerdef.bytes[0x43]=5;put(towerdef.p(),0x2e,static_cast<unsigned short>(300));
@@ -121,25 +121,25 @@ int main(int argc,char **argv){
     objects[ {0x158,1}]=leader1;objects[{0x158,2}]=leader2;objects[{0xdd38,1}]=city;objects[{0x6da98,1}]=castle.p();
     objects[{0x73958,1}]=citydef.p();objects[{0x73958,5}]=towerdef.p();objects[{0xdf30,1}]=force1;objects[{0xdf30,2}]=force2;
     put(panel.p()+0x130,0x10,33u);damage_forecast::next_refresh[0]=&native_refresh;
-    auto native_snapshot=[&](){std::vector<unsigned char> out;for(Obj o:{a,b,city,tower,castle.p()})out.insert(out.end(),o,o+0x200);return out;};
+    auto native_snapshot=[&](){std::vector<unsigned char> out;for(Obj o:{ours,foe,city,tower,castle.p()})out.insert(out.end(),o,o+0x200);return out;};
     const auto before=native_snapshot();
-    hover=b;damage_forecast::refresh<0>(panel.p(),a,b);
+    hover=foe;damage_forecast::refresh<0>(panel.p(),ours,foe);
     check(original_calls==1 && visible==1,"original callback retained");check(texts[31]==L"123명" && texts[32]==L"45명","directional damage, not remaining soldiers");
     for(int i=17;i<=26;++i)check(shown[i]==0,"swords hidden");
-    int old=damage_calls,faces=face_calls;damage_forecast::refresh<0>(panel.p(),a,b);
+    int old=damage_calls,faces=face_calls;damage_forecast::refresh<0>(panel.p(),ours,foe);
     check(damage_calls==old && face_calls==faces,"unchanged pair throttled, no portrait reload");
-    hover=castle.p();damage_forecast::refresh<0>(panel.p(),a,nullptr);
+    hover=castle.p();damage_forecast::refresh<0>(panel.p(),ours,nullptr);
     check(visible==1 && texts[12]==L"적성" && texts[16]==L"내구 31","city hover with null native army target");
-    hover=tower;damage_forecast::refresh<0>(panel.p(),a,nullptr);
+    hover=tower;damage_forecast::refresh<0>(panel.p(),ours,nullptr);
     check(texts[31]==L"0명" && texts[32]==L"45명" && texts[16]==L"내구 31","facility attack and durability separated");
-    tower[0x16]=0;check(damage_forecast::facility(damage_forecast::actor(tower),damage_forecast::actor(a))==0,"unfinished tower cannot shoot");tower[0x16]=1;
+    tower[0x16]=0;check(damage_forecast::facility(damage_forecast::actor(tower),damage_forecast::actor(ours))==0,"unfinished tower cannot shoot");tower[0x16]=1;
     check(native_snapshot()==before,"prediction preserves unit, city and building data");
-    hover=a;damage_forecast::refresh<0>(panel.p(),a,a);check(visible==0,"friendly hover hides forecast");
-    hover=nullptr;damage_forecast::refresh<0>(panel.p(),a,nullptr);check(visible==0,"empty target hides forecast");
-    hover=b;damage_forecast::refresh<0>(panel.p(),a,b);check(visible==1,"returning hover is immediate after empty target");
-    faces=face_calls;put(b,0x12,static_cast<unsigned short>(1));damage_forecast::refresh<0>(panel.p(),a,b);
+    hover=ours;damage_forecast::refresh<0>(panel.p(),ours,ours);check(visible==0,"friendly hover hides forecast");
+    hover=nullptr;damage_forecast::refresh<0>(panel.p(),ours,nullptr);check(visible==0,"empty target hides forecast");
+    hover=foe;damage_forecast::refresh<0>(panel.p(),ours,foe);check(visible==1,"returning hover is immediate after empty target");
+    faces=face_calls;put(foe,0x12,static_cast<unsigned short>(1));damage_forecast::refresh<0>(panel.p(),ours,foe);
     check(face_calls>faces,"reused enemy slot with a different leader refreshes identity");
-    old=original_calls;mod_features.damage_preview=false;damage_forecast::refresh<0>(panel.p(),a,b);check(original_calls==old+1,"OFF uses original callback only");
+    old=original_calls;mod_features.damage_preview=false;damage_forecast::refresh<0>(panel.p(),ours,foe);check(original_calls==old+1,"OFF uses original callback only");
     using namespace damage_preview;
     check(breach(31,3000,1,0,0,true)==31,"castle base breach");check(breach(31,300,2,30,0,true)==40,"facility destruction policy");
     check(breach(31,20,1,0,0,false)==19 && breach(31,20,1,0,0,true)==20,"last durability restriction");

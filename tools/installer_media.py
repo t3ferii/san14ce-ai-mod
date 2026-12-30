@@ -55,7 +55,7 @@ def find(stem, rows):
 
 
 def match(stem, rows):   # (기능 줄들, 몇 번째 장). 번호까지 이름인 기능을 먼저 본다
-    hit, tail = find(stem, rows), re.fullmatch(r'(.+?)[ _(]+([2-9])\)?', stem)
+    hit, tail = find(stem, rows), re.fullmatch(r'(.+?)[ _(]+([2-9]|1[0-9]|20)\)?', stem)
     if hit or not tail:
         return hit, 1
     return find(tail.group(1), rows), int(tail.group(2))

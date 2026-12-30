@@ -1,5 +1,5 @@
 {
- "schema": 2,
+ "schema": 3,
  "id": "auto-commands",
  "title": "auto-commands",
  "host": "convenience",
@@ -99,7 +99,8 @@
    "owner": "auto_buttons",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13D90E0"
   },
   {
    "key": "GA_13D9268",
@@ -109,7 +110,8 @@
    "owner": "auto_buttons",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13D9268"
   },
   {
    "key": "GA_445FA6",
@@ -119,7 +121,8 @@
    "owner": "auto_buttons",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x445FA6"
   },
   {
    "key": "GA_44616D",
@@ -129,7 +132,8 @@
    "owner": "auto_buttons",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x44616D"
   },
   {
    "key": "GA_44EDD1",
@@ -139,7 +143,8 @@
    "owner": "auto_buttons",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x44EDD1"
   },
   {
    "key": "GA_44F281",
@@ -149,7 +154,8 @@
    "owner": "auto_buttons",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x44F281"
   }
  ],
  "registry": {
@@ -158,10 +164,10 @@
     "name": "auto_commands",
     "module": "auto-commands",
     "cond": "defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)",
-    "off_id": 0,
+    "off_id": 139,
     "wanted": "mod_features.auto_search || mod_features.auto_reward",
-    "install": "(package_rows::install(\"auto_commands\"),unified_overlay::install(),true)",
-    "refused": "",
+    "install": "package_rows::install(\"auto_commands\") && (unified_overlay::install(),true)",
+    "refused": "split_feature_off(mod_features.auto_search,139,5);split_feature_off(mod_features.auto_reward,139,5)",
     "after": [],
     "seq": 390
    }
@@ -170,5 +176,6 @@
   "unity": [],
   "flags": []
  },
+ "address_build": "1a4a447d",
  "notes": ""
 }

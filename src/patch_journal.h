@@ -47,7 +47,7 @@ struct Scope {
 // start, our hooks included): a pointer slot one of our own layers wrapped later is read and written through the cell that layer
 // calls next (the hook below it). nullptr / no layer = the slot itself. Set by the convenience module (its trace), and handed to the
 // combat module (SplitCombatLive::set_cell).
-inline unsigned char *(__cdecl *pointer_cell)(unsigned char *slot)=nullptr;
+inline unsigned char *(__cdecl *pointer_cell)(unsigned char *slot)=nullptr;   // per-dll: the packages' rows stand in the convenience module's journal
 inline unsigned char *cell(unsigned char *slot) {if(pointer_cell)if(unsigned char *c=pointer_cell(slot))return c;return slot;}
 inline unsigned length(unsigned char kind) {return kind==kCode16?16u:kind==kRel32?4u:kind==kPointer?8u:0u;}
 // compat1211-23: every game-code write of this module, inside a row scope or not, keeps the bytes it found first at that place.

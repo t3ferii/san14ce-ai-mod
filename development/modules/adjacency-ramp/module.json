@@ -1,0 +1,117 @@
+{
+ "schema": 3,
+ "id": "adjacency-ramp",
+ "title": "adjacency-ramp",
+ "host": "convenience",
+ "build": "split",
+ "status": "active",
+ "hub": false,
+ "alias_of": "",
+ "depends": [],
+ "conflicts": [],
+ "owns": [
+  "src/adjacency_ramp.h",
+  "src/native_adjacency_ramp.inl",
+  "src/package_adjacency.cpp",
+  "tests/adjacency_ramp_fixture.cpp",
+  "tools/build_adjacency_ramp_fixture.ps1"
+ ],
+ "sources": [
+  "src/adjacency_ramp.h",
+  "src/adjacency_ramp_bridge.h",
+  "src/native_adjacency_ramp.inl",
+  "src/package_adjacency.cpp",
+  "tests/adjacency_ramp_fixture.cpp",
+  "tools/build_adjacency_ramp_fixture.ps1",
+  "src/package_core.h",
+  "src/package_save.h",
+  "src/save_host.h",
+  "src/sidecar_cache.h",
+  "src/native_core.inl",
+  "src/native_patch_core.inl",
+  "src/patch_journal.h",
+  "src/native_adjacency.inl",
+  "src/expert_combat_settings.h"
+ ],
+ "tests": [
+  "adjacency-ramp",
+  "split-module"
+ ],
+ "hook_owners": [],
+ "checks": [
+  "adjacency-ramp",
+  "split-module"
+ ],
+ "ini": [
+  {
+   "section": "battle_rules",
+   "key": "adjacency_ramp"
+  }
+ ],
+ "installer": {
+  "items": [
+   {
+    "section": "battle_rules",
+    "key": "adjacency_ramp"
+   }
+  ]
+ },
+ "ui": [],
+ "provides": [],
+ "uses": [],
+ "hooks": [
+  {
+   "key": "GA_16CBD7",
+   "kind": "call",
+   "via": "direct",
+   "dll": "SAN14F_adjacency",
+   "owner": "adjacency_ramp",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_adjacency_ramp.inl",
+   "rva": "0x16CBD7"
+  },
+  {
+   "key": "GA_2AB31D",
+   "kind": "call",
+   "via": "direct",
+   "dll": "SAN14F_adjacency",
+   "owner": "adjacency_ramp",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_adjacency_ramp.inl",
+   "rva": "0x2AB31D"
+  },
+  {
+   "key": "GA_430670+9",
+   "kind": "call",
+   "via": "direct",
+   "dll": "SAN14F_adjacency",
+   "owner": "adjacency_ramp",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_adjacency_ramp.inl",
+   "rva": "0x430679"
+  }
+ ],
+ "registry": {
+  "rows": [
+   {
+    "name": "adjacency_ramp",
+    "module": "adjacency-ramp",
+    "cond": "defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)",
+    "off_id": 0,
+    "wanted": "mod_features.adjacency_ramp",
+    "install": "(package_rows::install(\"adjacency_ramp\"),true)",
+    "refused": "",
+    "after": [],
+    "seq": 122
+   }
+  ],
+  "subscriptions": [],
+  "unity": [],
+  "flags": []
+ },
+ "address_build": "1a4a447d",
+ "notes": ""
+}

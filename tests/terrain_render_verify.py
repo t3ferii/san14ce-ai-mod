@@ -117,11 +117,13 @@ for forbidden in ['WriteProcessMemory', 'CreateRemoteThread', 'fn<', 'world()', 
 wrapper = native.split('static HRESULT STDMETHODCALLTYPE create_texture_2d(', 1)[1].split('static bool guards_locked()', 1)[0]
 # local322 (2026-11-24): the native call sits in its own {COST_ORIG(...); result=original(...);} block (no-op unless RUNTIME_COST_PROFILE).
 ok('{COST_ORIG("create_texture_2d:original");' in wrapper, 'native create call wrapped only by the cost-ledger scope')
-ok(wrapper.index('result=original(dev,(capture || height_capture || mask_capture || season_kind>=0)?&writable:desc,create_initial,out);}') < wrapper.index('#ifndef NO_RUNTIME_LOG\n    if(SUCCEEDED'), 'native create/retry completes before observation')
+ok(wrapper.index('result=original(dev,(capture || height_capture || mask_capture || shade_capture || small_capture || backdrop_capture || season_kind>=0)?&writable:desc,create_initial,out);}') < wrapper.index('#ifndef NO_RUNTIME_LOG\n    if(SUCCEEDED'), 'native create/retry completes before observation')
 ok('return result;' in wrapper, 'native HRESULT returned unchanged')
+# map1223-73: the start screens' picture: a refused writable copy is made again exactly as the game asked.
+ok('if(FAILED(result))result=original(dev,desc,initial,out);' in wrapper.split('    if(backdrop_capture) {', 2)[-1][:200], 'backdrop capture falls back to the native create')
 ok('GetCurrentThreadId()' in wrapper and 'true,GetCurrentThreadId()' in wrapper, 'creation thread retained internally for initialized assets')
 ok('UINT words[4]' in wrapper and 'memcpy(words,initial[0].pSysMem,sizeof(words))' in wrapper and
-   wrapper.index('result=original(dev,(capture || height_capture || mask_capture || season_kind>=0)?&writable:desc,create_initial,out);}') < wrapper.index('memcpy(words,'),
+   wrapper.index('result=original(dev,(capture || height_capture || mask_capture || shade_capture || small_capture || backdrop_capture || season_kind>=0)?&writable:desc,create_initial,out);}') < wrapper.index('memcpy(words,'),
    'exactly four u32 input words copied after native call, accepting unaligned input')
 ok('log_event("terrain_texture_data",words[0],words[1],words[2])' in wrapper and
    'log_event("terrain_texture_pitch",pitch,desc->Format,words[3])' in wrapper and
@@ -206,8 +208,9 @@ ok('patched={shadow.data(),CtrlPitch,0}' in wrapper and 'write_cell(shadow,base,
    wrapper.index('write_cell(shadow,base,hex,cell_goal(hex))') < wrapper.index('{COST_ORIG("create_texture_2d:original");'), 'preserved goals applied to private initial buffer before native create')
 ok('log_event("terrain_render_initial",initial_cells,0,0)' in wrapper, 'initial application count diagnostic')
 # User/Claude 2026-10-29 local48: resetting a target must also reset its cliff profile.
+# 2026-12-23 map1223-47: the cells stamp their boxes and the heights are worked out once at the end of the resync.
 # The season ice flag reset (if(ice_flag[hex]>0){...}) now sits between the cliff reset and the CPU/queue refresh.
-ok('goals[hex]=RestoreOriginal;has_goal[hex]=false;height_delta[hex]=0.0f;carve_delta[hex]=0.0f;cliff[hex]=false;if(ice_flag[hex]>0){ice_flag[hex]=0;--ice_count;}cpu_cell_locked(hex);enqueue_around_locked(hex)' in native, 'full UI resync restores targets and cliff flags missing from new sidecar (2026-12-05: with the neighbours, natural edges)')
+ok('goals[hex]=RestoreOriginal;has_goal[hex]=false;height_delta[hex]=0.0f;carve_delta[hex]=0.0f;cliff[hex]=false;if(ice_flag[hex]>0){ice_flag[hex]=0;--ice_count;}cpu_or_stamp_locked(hex);enqueue_around_locked(hex)' in native, 'full UI resync restores targets and cliff flags missing from new sidecar (2026-12-05: with the neighbours, natural edges)')
 print(json.dumps({'terrain_render_r2b_source_checks': checks, 'failed': 0}))
 
 cpu = native.split('static void cpu_cell_locked(unsigned hex) {', 1)[1].split('\nvoid heightfield_created', 1)[0]
@@ -241,6 +244,8 @@ ok('static void restore_mask_writes_locked' in native and 'water_diag is off by 
    'mask_selected=accepted?selected:-1;mask_ready=accepted>0;' in native and 'if(!mask_overflow)' in native and 'confirm_release_masks_locked(context);' in native,
    'every build selects the newest passing candidate and restores writes to a replaced one')
 ok('m.original[at]+offset*mask_scale:m.original[at]' in native and
-   'carve_at(static_cast<unsigned>(gx),static_cast<unsigned>(gz),m.original[at]/' in native and 'carve(terrain)-carve(original_terrain)' in native,   # local395: carve_at (the kernel, the shore profile near water made ground)
+   'carve_change(m,static_cast<unsigned>(gx),static_cast<unsigned>(gz))' in native and 'static float original_carve_of(const WaterMask &m,size_t ground)' in native and   # te1222: the carve of the older rule or of a shape
+   'old_carve_at(' in native and 'carve(terrain)-carve(original_terrain)' in native,   # local395: carve_at (the kernel, the shore profile near water made ground)
    'mask = original + ground offset + carve change; zero offset writes original bits')
 print(json.dumps({'terrain_render_local55_source_checks': checks, 'failed': 0}))
+ok(native.count('retain_pending_locked();clear_queue_locked()')==3 and native.count('clear_queue_locked();')==4, 'every dropped queue is remembered (map1223-38), except when all targets are cleared')

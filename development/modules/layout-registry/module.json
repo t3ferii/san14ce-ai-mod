@@ -1,5 +1,5 @@
 {
- "schema": 2,
+ "schema": 3,
  "id": "layout-registry",
  "title": "layout-registry",
  "host": "layout",
@@ -40,5 +40,6 @@
   "unity": [],
   "flags": []
  },
+ "address_build": "1a4a447d",
  "notes": ""
 }

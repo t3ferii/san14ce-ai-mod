@@ -16,7 +16,7 @@ $taskCache=Join-Path $taskOut 'build_installer.cache.json'
 function Get-InstallerKey {
     $files=New-Object System.Collections.Generic.List[string]
     foreach($d in 'installer','src','distribution','tests'){$dir=Join-Path $taskProject $d;if(Test-Path -LiteralPath $dir){Get-ChildItem -LiteralPath $dir -File -Recurse | Where-Object {$d -ne 'tests' -or $_.Extension -in '.py','.ps1'} | ForEach-Object {$files.Add($_.FullName)}}}
-    foreach($f in 'FeatureSelect.ps1','SplitManage.ps1','build\input_package\manifest.json','development\installer_map.json','docs\CREDITS.md','tools\build_share.py','tools\build_installer.ps1'){$q=Join-Path $taskProject $f;if(Test-Path -LiteralPath $q){$files.Add($q)}}
+    foreach($f in 'FeatureSelect.ps1','SplitManage.ps1','build\input_package\manifest.json','development\installer_map.json','build\library\library.json','docs\CREDITS.md','tools\build_share.py','tools\build_installer.ps1'){$q=Join-Path $taskProject $f;if(Test-Path -LiteralPath $q){$files.Add($q)}}
     $sb=New-Object System.Text.StringBuilder
     [void]$sb.AppendLine($taskCsc)
     foreach($f in ($files | Sort-Object -Unique)){[void]$sb.AppendLine($f.Substring($taskProject.Length)+' '+(Get-FileHash -LiteralPath $f -Algorithm SHA256).Hash)}
@@ -29,6 +29,7 @@ $taskSources=@(Get-ChildItem -LiteralPath $taskInstaller -Filter '*.cs' -File | 
 $taskResources=@(foreach($kind in 'art','media'){$dir=Join-Path $taskInstaller $kind;if(Test-Path -LiteralPath $dir){Get-ChildItem -LiteralPath $dir -File | Where-Object {$_.Extension -in '.jpg','.png','.ico','.mp4'} | Sort-Object Name | ForEach-Object {'/resource:'+$_.FullName+','+$kind+'.'+$_.Name}}})
 $taskIcon=Join-Path $taskInstaller 'art\app.ico'
 if(Test-Path -LiteralPath $taskIcon){$taskResources+=('/win32icon:'+$taskIcon)}
+if(-not (Test-Path -LiteralPath (Join-Path $taskProject 'build\library\library.json'))){& uv run --no-project --with numpy --with pillow python -X utf8 (Join-Path $taskProject 'tools\library_build.py');if($LASTEXITCODE -ne 0){throw 'The list of the library (tools/library_build.py) failed.'}}
 $taskKey=Get-InstallerKey
 if(-not $NoCache -and (Test-Path -LiteralPath $taskExe) -and (Test-Path -LiteralPath $taskCache)) {
     try {$taskPrev=Get-Content -LiteralPath $taskCache -Raw -Encoding UTF8 | ConvertFrom-Json} catch {$taskPrev=$null}
@@ -42,9 +43,12 @@ if($LASTEXITCODE -ne 0){throw 'Installer compilation failed.'}
 if($LASTEXITCODE -ne 0){throw 'Installer catalog check failed.'}
 & python -B -X utf8 (Join-Path $taskProject 'tests\verify_feature_switches.py')
 if($LASTEXITCODE -ne 0){throw 'Feature switch static check failed.'}
-$taskFixture=Join-Path $taskOut 'fixture'
-& powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File (Join-Path $taskProject 'tests\installer_gui_roundtrip.ps1') -Exe $taskExe -Fixture $taskFixture
-if($LASTEXITCODE -ne 0){throw 'Installer roundtrip check failed.'}
-foreach($dpi in 0,1){& powershell.exe -NoProfile -STA -ExecutionPolicy Bypass -File (Join-Path $taskProject 'tests\installer_report_check.ps1') -Exe $taskExe -Out (Join-Path $taskOut ('report'+$dpi)) -DpiAware $dpi
-if($LASTEXITCODE -ne 0){throw 'Installer report/skin check failed.'}}
+# The window checks do not share anything, so they run side by side (one process each, one core each).
+$taskRuns=@(foreach($r in @(@('roundtrip','installer_gui_roundtrip.ps1',"-Fixture `"$(Join-Path $taskOut 'fixture')`""),@('report0','installer_report_check.ps1',"-Out `"$(Join-Path $taskOut 'report0')`" -DpiAware 0"),
+    @('report1','installer_report_check.ps1',"-Out `"$(Join-Path $taskOut 'report1')`" -DpiAware 1"),@('library','installer_library_check.ps1',"-Out `"$(Join-Path $taskOut 'library')`""))){
+    $log=Join-Path $taskOut ('check_'+$r[0]+'.log')
+    $p=Start-Process powershell.exe -PassThru -WindowStyle Hidden -RedirectStandardOutput $log -RedirectStandardError ($log+'.err') -ArgumentList ("-NoProfile -STA -ExecutionPolicy Bypass -File `"$(Join-Path $taskProject ('tests\'+$r[1]))`" -Exe `"$taskExe`" "+$r[2])
+    $null=$p.Handle;[PSCustomObject]@{Name=$r[0];Log=$log;Process=$p}})
+$taskBad=@(foreach($r in $taskRuns){$r.Process.WaitForExit();Get-Content -LiteralPath $r.Log,($r.Log+'.err') | Out-Host;if($r.Process.ExitCode -ne 0){$r.Name}})
+if($taskBad.Count){throw ('Installer window check failed: '+($taskBad -join ', '))}
 [IO.File]::WriteAllText($taskCache,([PSCustomObject]@{key=$taskKey;exe=(Get-FileHash -LiteralPath $taskExe -Algorithm SHA256).Hash} | ConvertTo-Json -Compress))

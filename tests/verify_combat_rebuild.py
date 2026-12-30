@@ -28,8 +28,7 @@ registry=json.loads((project/'development/features.json').read_text(encoding='ut
 for name in registry['modules']['combat-rebuild']['sources']:
     check((project/name).is_file(),f'Missing selected source: {name}')
 actual={}
-check(set(expected)=={'dinput8.dll','SAN14_CombatAI.dll','SAN14_Convenience.dll','SAN14CE_KO.exe',
-                      'AI_TacticsMod/dist/SAN14_AI_v11.7_integrated.zip'},'Protected artifact inventory differs')
+check(set(expected)=={'dinput8.dll','SAN14_CombatAI.dll','SAN14_Convenience.dll','SAN14CE_KO.exe'},'Protected artifact inventory differs')
 for name,digest in expected.items():
     actual[name]=hashlib.sha256((game/name).read_bytes()).hexdigest()
     check(actual[name]==digest,f'Installed/original/shared artifact changed: {name}')

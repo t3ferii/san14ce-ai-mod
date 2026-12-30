@@ -34,7 +34,7 @@
 - **모드 탭에서 바로 바뀌게 만든다(2026-12-12 사용자 「가능하면 전부 시작화면에서 바꾸게하고 싶은데」).** 새 키는 처음부터 「바로 적용」 줄이 기본이다.
   - 방법은 [실행 중 설정 반영](SETTINGS_LIVE.md) 2-2절 중 하나: 훅 입구에서 매번 `mod_features` 스위치를 읽거나(A안), 훅을 행 단위 기록에 넣어 끄면 실제로 풀고 켜면 다시 건다. 시작 때 한 번만 읽는 파생 플래그·한 묶음 설치를 새로 만들지 않는다.
   - 키를 `tools/gen_installer_catalog.py`의 `LIVE_KEYS`와 `src/settings_live.h` `kLive`에 같이 넣는다(`tests/verify_settings_live.py`가 대조). 끈 뒤 원작, 다시 켠 뒤 같은 동작인지 검사에 넣는다.
-  - 바로 못 바꾸는 이유가 있으면(세이브 곁파일 소유, 바이트 패치, 다른 스레드 설치 등) 그 이유를 `development/not_live_keys.json`과 SETTINGS_LIVE.md 2-2-2 표에 적고 「다시 시작 후」 줄로 둔다. `tests/verify_settings_live.py`는 `LIVE_KEYS`에도 `not_live_keys.json`에도 없는 설치기 키를 실패시킨다(2026-12-12, local560 실수 뒤).
+  - 바로 못 바꾸는 이유가 있으면(세이브 곁파일 소유, 바이트 패치, 다른 스레드 설치 등) 먼저 사용자에게 역제안한다. 받아들이면 그 날짜와 말을 `development/not_live_keys.json`과 SETTINGS_LIVE.md 2-2-2 표에 적고 「다시 시작 후」 줄로 둔다. `tests/verify_settings_live.py`는 `LIVE_KEYS`에도 `not_live_keys.json`에도 없는 설치기 키를 실패시킨다(2026-12-12, local560 실수 뒤).
   - 새 키의 전체 순서(바로 적용·값 목록 설치기·픽스처·설명·로그·설치)는 [FEATURE_CHANGE_CHECKLIST](FEATURE_CHANGE_CHECKLIST.md) 2-1절 한 장에 있다. 「설치기에서만」 줄은 화면 레이아웃 기록을 고르는 키뿐이다.
   - 모든 키는 모드 탭에 보인다(시작 화면 호환 확인). 줄 모양: 바로 = 지금 색, 다시 시작 후 = 파란 표시, 설치기에서만 = 회색·고를 수 없음(compat1212-07).
 - 여러 기능이 쓰는 엔진 서비스(예: 지형 엔진 `terrain_core_on()`)는 쓰는 기능 스위치들의 OR로 켠다. 서비스 자체 스위치를 만들지 않는다([내부 호환 규칙](MOD_INTEROP_SPEC.md) 2절).
@@ -43,6 +43,7 @@
 
 - 원작 주소는 주소표 id(`GA(GA_...)`, `src/game_addresses.h`)로만 쓴다. 기능 코드에 RVA 숫자를 쓰지 않는다(`tools/check_addresses.py`). Steam 패치로 주소가 바뀌어도 주소표만 고치면 되게 한다([패치 대응](PATCH_RESILIENCE.md)).
 - 새 훅·바이트 패치·vtable 교체마다 **원래 바이트 가드**(`guards_match()`)를 둔다. 설치 줄로 켜지는 기능은 `install()` 첫 줄에서 가드를 보고, 안 맞으면 `<기능>_guard_rejected`를 남기고 `false`로 끝낸다. `src/native_split_install.inl`의 `split_disable` 줄은 전투 DLL 규칙과 Convenience 엔진처럼 설치 줄 없이 켜지는 것에만 쓴다. 다른 모드가 그 자리를 이미 고쳤으면 그 기능만 꺼지고 나머지는 동작한다. 전체 `.text` CRC를 동작 조건으로 쓰지 않는다.
+- 원작이 부르는 함수(훅)는 `int`(0/1) 이상으로 답한다. `bool`·`char`·`short` 답은 AL/AX만 채워 공개판에서 「거절」이 「허용」으로 읽힌다(2026-12-25 공개판 v19.1, [MOD_DEV_LESSONS](MOD_DEV_LESSONS.md) G19-1). `tools/check_hook_returns.py`가 빌드를 막는다. 예외 목록은 없다.
 - 훅 하나에는 소유자 하나. 훅 정책(chain·yield·refuse·refuse_if_changed·exclusive)을 정하고, vtable 슬롯은 `layout_registry.h` 행 + `ROUTE_VT(slot, original, repl, &next)`로 건다. 대체 함수는 원작 주소가 아니라 `next`를 부른다. 자리는 `development/hook_sites.json`에 적는다([내부 호환 규칙](MOD_INTEROP_SPEC.md) 1절).
 - 패치 기본 함수(`prepare_bytes`·`patch_pointer`·`replace_code16`·`modpack_write` 등)는 core 서비스로 부른다. 서비스 밖 직접 호출(feature_deps D6)은 늘리지 않는다.
 - 같은 자리를 두 모듈이 번갈아 쓰면 HOOK 기준선(`development/feature_deps_policy.json`)에 사유와 함께 적는다. 사유 없는 공유는 실패다.

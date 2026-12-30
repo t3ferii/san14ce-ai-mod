@@ -1,14 +1,16 @@
-// SAN14F_encircle.dll: the 포위점령 helper (encircle1218, 2026-12-18; docs/PACKAGE_RULES.md 2). No hook of its own: a map tick
+// SAN14F_encircle.dll: the 포위점령 helper (encircle1218, 2026-12-18; docs/PACKAGE_RULES.md 2). Three Layout hooks of its own
+// (the button in the row at the upper right, encirclebtn1224; the map's cell layers, uiview1226-13), a map tick
 // (core.map_tick), an overlay with input (core.overlay) and the convenience module's input hold (package_ui_links.h). The rules are the
 // shared header encircle_core.h. Without this DLL or with the switch off nothing is read or drawn.
 #define SPLIT_PACKAGE
 #include "native_core.inl"
 #include "package_core.h"
 #include "package_ui_links.h"
+#include "native_layout_client.inl"
 #include "native_encircle.inl"
 namespace {
 constexpr uint32_t kContext=1,kWindow=2;
-bool __cdecl active() {return package_core::ensure_bound() && (mod_features.encircle_helper || encircle::hold_mode);}   // switched off while holding: gate() lets go
+bool __cdecl active() {return package_core::ensure_bound() && (mod_features.encircle_helper || encircle::hold_mode || encircle::ground.any());}   // switched off while holding or painted: gate() lets go, the tick takes the areas back
 void __cdecl tick() {if(package_core::ensure_bound())encircle::map_tick();}
 bool __cdecl gate() {return package_core::ensure_bound() && encircle::gate();}
 void __cdecl draw(ID3D11Device *d,ID3D11DeviceContext *c,ID3D11Texture2D *back,const D3D11_TEXTURE2D_DESC *desc,bool) {

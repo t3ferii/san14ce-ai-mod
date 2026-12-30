@@ -1,0 +1,52 @@
+# Goes to .github/workflows/library.yml of a temporary branch library/<date> (docs/PUBLISH.md 1-4). New files first, the list last.
+name: Library
+on:
+  push:
+    branches: ['library/*']
+permissions:
+  contents: write
+jobs:
+  library:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Put the files up
+        env:
+          TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, os, traceback, urllib.request
+          TAG = 'SAN14_LIBRARY'
+          def call(url, data=None, ctype='application/json', method=None):
+              req = urllib.request.Request(url, data=data, method=method, headers={'Authorization': 'Bearer ' + os.environ['TOKEN'],
+                  'Accept': 'application/vnd.github+json', 'Content-Type': ctype, 'User-Agent': 'library'})
+              with urllib.request.urlopen(req, timeout=600) as r:
+                  body = r.read(); return json.loads(body) if body else None
+          try:
+              api = 'https://api.github.com/repos/' + os.environ['REPO']
+              rel = next((r for p in (1, 2, 3) for r in call(api + '/releases?per_page=100&page=%d' % p) if r['tag_name'] == TAG), None)
+              if rel is None:
+                  rel = call(api + '/releases', json.dumps({'tag_name': TAG, 'target_commitish': 'main', 'name': '자료실 (설치 관리자가 받는 파일)',
+                      'body': '설치 관리자의 「자료실」이 여기서 시나리오와 그림을 받습니다. 직접 받을 필요는 없습니다.\n\n모드는 [최신 배포](https://github.com/%s/releases/latest)에서 받으세요.' % os.environ['REPO'],
+                      'draft': True, 'prerelease': False, 'make_latest': 'false'}).encode())
+              up = rel['upload_url'].split('{')[0]
+              def assets(): return {a['name']: a for p in range(1, 11) for a in call(api + '/releases/%d/assets?per_page=100&page=%d' % (rel['id'], p))}
+              have = assets(); names = sorted(n for n in os.listdir('release_assets') if n != '.gitattributes'); names.remove('library.json')
+              for name in names + ['library.json']:
+                  data = open('release_assets/' + name, 'rb').read(); want = 'sha256:' + hashlib.sha256(data).hexdigest(); a = have.get(name)
+                  if a is not None and a.get('digest') != want:
+                      if name != 'library.json': raise SystemExit(name + ' is there with other contents; a file that is up is never changed')
+                      call(api + '/releases/assets/%d' % a['id'], method='DELETE'); a = None
+                  if a is None: a = call(up + '?name=' + name, data, 'application/json' if name.endswith('.json') else 'application/octet-stream')
+                  if a.get('size') != len(data) or a.get('digest') != want: raise SystemExit('asset mismatch ' + name)
+                  print('::notice::asset %s %s %s' % (name, a['size'], a['digest']))
+              shown = json.load(open('release_assets/library.json', encoding='utf-8')); there = {n: a.get('digest') for n, a in assets().items()}
+              gone = [r['file'] for r in shown['assets'] + shown['scenarios'] if there.get(r['file']) != 'sha256:' + r['sha256']]
+              if gone: raise SystemExit('the list names files that are not up: ' + ', '.join(gone))
+              if rel['draft']: rel = call(api + '/releases/%d' % rel['id'], json.dumps({'draft': False, 'prerelease': False, 'make_latest': 'false'}).encode(), method='PATCH')
+              print('::notice::library %s files, draft=%s %s' % (len(there), rel['draft'], rel['html_url']))
+          except BaseException as e:
+              detail = e.read().decode()[:400] if hasattr(e, 'read') else ''
+              print('::error::' + repr(e)[:300] + ' ' + ' '.join(detail.split())); print(traceback.format_exc()); raise SystemExit(1)
+          PY

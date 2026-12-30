@@ -178,7 +178,7 @@ std::wstring tile_tip(int id) {
     if(!valid(entry))return std::wstring();
     const wchar_t *caption[thp::kTacticFields]={},*value[thp::kTacticFields]={};
     if(!tip_fields(entry,caption,value))return std::wstring();
-    return thp::compose_tactic_text(caption,value);
+    return thp::with_written(host_links::written_tactic(static_cast<unsigned>(id)),thp::compose_tactic_text(caption,value));   // te1223
 }
 bool mouse_position(int &px,int &py) {
     __try {

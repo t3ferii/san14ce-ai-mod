@@ -38,7 +38,7 @@ using SetAction=void (__fastcall *)(Obj,int);
 using SetTarget=void (__fastcall *)(Obj,unsigned char,unsigned short);
 using FaceTexture=unsigned long long (__fastcall *)(Obj,Obj,int,unsigned);   // 8AD530(manager, zp1 bytes, image id, p4): 0 = failed
 using MaxMorale=unsigned (__fastcall *)(Obj);   // 230460(army): 26A600 of the army's force (22E690) = 100 + policy terms
-using Capture=bool (__fastcall *)(Obj,Obj);     // 2801C0(person, captor person): capture roll (rules_people.md 6.1)
+using Capture=int (__fastcall *)(Obj,Obj);      // 2801C0(person, captor person): capture roll, whole EAX (rules_people.md 6.1; hookret1225)
 using DuelDay=void (__fastcall *)();             // 2CCC60(): the once-a-day duel generator (rules_combat.md 9.5)
 struct Originals {ArmyForce army_force;UnitCall paint,supply;Remove remove;PaintWrite paint_write;Morale morale;DayMove day_move;SetAction set_action;SetTarget set_target;
                   FaceTexture face_texture;UnitCall unit_target;MaxMorale max_morale;Capture capture;DuelDay duel;};
@@ -220,7 +220,7 @@ static void apply_shocks(const Shock *s,unsigned n) {
         Obj u=s[i].unit;
         if(word(u,0x12)!=s[i].commander || !band_force(u) || !word(u,0x16) || !u[0x1A])continue;   // gone in an earlier chained rout
         const unsigned before=u[0x1A];
-        fn<void(__fastcall *)(Obj,int,int,int)>(GA(GA_271E70))(u,s[i].delta,0,1);
+        fn<void(__fastcall *)(Obj,int,Obj,int,int)>(GA(GA_271E70))(u,s[i].delta,nullptr,1,0);   // no cause cell, no event: as 25A880 hands on its own shocks
         // army = commander, value = why (1 killed an enemy, 2 enemy near, 3 host, 4 friend near) << 8 | chain depth, hex = before << 8 | after
         log_event("band_morale_shock",s[i].commander,(s[i].why<<8)|shock_depth,(before<<8)|u[0x1A]);
     }
@@ -256,7 +256,7 @@ static unsigned __fastcall hook_max_morale(Obj unit) {
 // commander serves F's corps (22E450 = F, not 51), so 2801C0 let the destruction 25A880 capture him (2E3020) instead of taking the
 // generic-deletion path (bVar2 -> 227D30). While his slot still holds the army (25A880 runs before the slot is cleared) the roll
 // answers no: 25A880 then deletes him like any bandit generic, the killer keeps every other reward (morale, merit, message).
-static bool __fastcall hook_capture(Obj person,Obj captor) {
+static int __fastcall hook_capture(Obj person,Obj captor) {
     if(person && valid(person)) {
         const unsigned id=word(person,0x10),c=id-kFirstGeneric;
         if(c<kSlots && slots[c] && person_of(id)==person) {
@@ -613,7 +613,7 @@ static void keep_ships(Band &b) {
 // 2026-11-20 user "의용병 무리 시작 사기를 60으로": through the original morale change 271E70 (cap and rout stay original).
 static void start_morale(Band &b) {
     const int now=b.unit[0x1A];
-    if(now!=60)fn<void(__fastcall *)(Obj,int,int,int)>(GA(GA_271E70))(b.unit,60-now,0,1);
+    if(now!=60)fn<void(__fastcall *)(Obj,int,Obj,int,int)>(GA(GA_271E70))(b.unit,60-now,nullptr,1,0);
     log_event("band_start_morale",b.commander,static_cast<unsigned>(now),b.unit[0x1A]);
 }
 static void follow(Band &b,bool fresh) {
@@ -1328,7 +1328,7 @@ static void awe(Band &b) {
         Obj u=unit_at(i);if(!u || u==b.unit || !valid(u) || u[0x10]!=1 || !word(u,0x16) || !u[0x1A])continue;
         if(hex_distance(t,word(u,0x2A))!=1)continue;
         const unsigned f=seen_force(u);if(!f || f==b.force || !hostile(f,b.force))continue;
-        fn<void(__fastcall *)(Obj,int,int,int)>(GA(GA_271E70))(u,-3,0,1);++hit;
+        fn<void(__fastcall *)(Obj,int,Obj,int,int)>(GA(GA_271E70))(u,-3,nullptr,1,0);++hit;
     }
     if(hit)log_event("band_awe",b.commander,hit,t);
 }

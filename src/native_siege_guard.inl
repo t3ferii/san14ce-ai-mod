@@ -1321,7 +1321,7 @@ static bool publish() { COST_SCOPE("retake_tree:publish");
 // [combat] ranged_facility_kill (user 2026-11-13 "원작의 안행진으로 원거리에서 망루나 투석대 요새등 군사시설 타격하면 체력이 1에서
 // 더 안떨어지는 문제 ... 근접해서 공격하지 않아도 시설물 파괴하도록"). The original facility damage 2A0750(building, damage,
 // attacker army) caps the damage at durability - 1 unless the attacker stands exactly at the touching distance
-// (1 for a facility, 2 for a city/gate: 233FF0 -> EDI = 2 : 1):
+// (1 for a facility or a gate, 2 for a city: 233FF0 -> EDI = 2 : 1):
 //   2A09A4  3B C7        cmp eax,edi            ; eax = distance(attacker, building)
 //           74 04        je  +4
 //           45 8D 7D FF  lea r15d,[r13-1]       ; r13d = durability, r15d = the damage cap

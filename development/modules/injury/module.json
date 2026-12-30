@@ -1,5 +1,5 @@
 {
- "schema": 2,
+ "schema": 3,
  "id": "injury",
  "title": "injury",
  "host": "convenience",
@@ -72,7 +72,8 @@
    "owner": "injury",
    "len": 8,
    "policy": "refuse_if_changed",
-   "src": "src/native_injury_links.inl"
+   "src": "src/native_injury_links.inl",
+   "rva": "0x13487B8"
   },
   {
    "key": "GA_1349B20",
@@ -82,7 +83,8 @@
    "owner": "injury",
    "len": 8,
    "policy": "refuse_if_changed",
-   "src": "src/native_injury_links.inl"
+   "src": "src/native_injury_links.inl",
+   "rva": "0x1349B20"
   },
   {
    "key": "GA_1349BC8",
@@ -92,7 +94,8 @@
    "owner": "injury",
    "len": 8,
    "policy": "refuse_if_changed",
-   "src": "src/native_injury_links.inl"
+   "src": "src/native_injury_links.inl",
+   "rva": "0x1349BC8"
   },
   {
    "key": "GA_1349C78",
@@ -102,7 +105,8 @@
    "owner": "injury",
    "len": 8,
    "policy": "refuse_if_changed",
-   "src": "src/native_injury_links.inl"
+   "src": "src/native_injury_links.inl",
+   "rva": "0x1349C78"
   },
   {
    "key": "GA_134A340",
@@ -112,7 +116,8 @@
    "owner": "injury",
    "len": 8,
    "policy": "refuse_if_changed",
-   "src": "src/native_injury_links.inl"
+   "src": "src/native_injury_links.inl",
+   "rva": "0x134A340"
   },
   {
    "key": "GA_134A550",
@@ -122,7 +127,8 @@
    "owner": "injury",
    "len": 8,
    "policy": "refuse_if_changed",
-   "src": "src/native_injury_links.inl"
+   "src": "src/native_injury_links.inl",
+   "rva": "0x134A550"
   },
   {
    "key": "GA_134AA50",
@@ -132,7 +138,8 @@
    "owner": "injury",
    "len": 8,
    "policy": "refuse_if_changed",
-   "src": "src/native_injury_links.inl"
+   "src": "src/native_injury_links.inl",
+   "rva": "0x134AA50"
   },
   {
    "key": "GA_134AF48",
@@ -142,7 +149,8 @@
    "owner": "injury",
    "len": 8,
    "policy": "refuse_if_changed",
-   "src": "src/native_injury_links.inl"
+   "src": "src/native_injury_links.inl",
+   "rva": "0x134AF48"
   },
   {
    "key": "GA_134BCF8",
@@ -152,7 +160,8 @@
    "owner": "injury",
    "len": 8,
    "policy": "refuse_if_changed",
-   "src": "src/native_injury_links.inl"
+   "src": "src/native_injury_links.inl",
+   "rva": "0x134BCF8"
   },
   {
    "key": "GA_134BDB8",
@@ -162,7 +171,8 @@
    "owner": "injury",
    "len": 8,
    "policy": "refuse_if_changed",
-   "src": "src/native_injury_links.inl"
+   "src": "src/native_injury_links.inl",
+   "rva": "0x134BDB8"
   },
   {
    "key": "GA_134C110",
@@ -172,7 +182,8 @@
    "owner": "injury",
    "len": 8,
    "policy": "refuse_if_changed",
-   "src": "src/native_injury_links.inl"
+   "src": "src/native_injury_links.inl",
+   "rva": "0x134C110"
   },
   {
    "key": "GA_134C580",
@@ -182,7 +193,8 @@
    "owner": "injury",
    "len": 8,
    "policy": "refuse_if_changed",
-   "src": "src/native_injury_links.inl"
+   "src": "src/native_injury_links.inl",
+   "rva": "0x134C580"
   },
   {
    "key": "GA_134CEB0",
@@ -192,7 +204,8 @@
    "owner": "injury",
    "len": 8,
    "policy": "refuse_if_changed",
-   "src": "src/native_injury_links.inl"
+   "src": "src/native_injury_links.inl",
+   "rva": "0x134CEB0"
   },
   {
    "key": "GA_1355B18",
@@ -202,7 +215,8 @@
    "owner": "injury",
    "len": 8,
    "policy": "refuse_if_changed",
-   "src": "src/native_injury_links.inl"
+   "src": "src/native_injury_links.inl",
+   "rva": "0x1355B18"
   },
   {
    "key": "GA_2F849",
@@ -212,7 +226,8 @@
    "owner": "injury",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_injury_links.inl"
+   "src": "src/native_injury_links.inl",
+   "rva": "0x2F849"
   },
   {
    "key": "GA_53CB2",
@@ -222,7 +237,8 @@
    "owner": "injury",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_injury_links.inl"
+   "src": "src/native_injury_links.inl",
+   "rva": "0x53CB2"
   }
  ],
  "registry": {
@@ -250,5 +266,6 @@
   "unity": [],
   "flags": []
  },
+ "address_build": "1a4a447d",
  "notes": ""
 }

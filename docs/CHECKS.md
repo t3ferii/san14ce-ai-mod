@@ -36,9 +36,9 @@ python -B -X utf8 AI_TacticsMod/tools/run_checks.py --routes split-module --keep
 
 - 한 번의 실행 전체가 하나의 풀(`--jobs`, 기본·상한 8, 게임이 켜져 있으면 4, CPU 절반 이하; 2026-12-17)을 공유한다. 자식 프로세스는 BELOW_NORMAL(`-Priority idle`이면 IDLE; 환경변수 `SAN14_CHECK_PRIORITY`).
 - 단계(step) 종류: `{"py","args"}`(python -B -X utf8) / `{"ps1","args"}`(powershell -File) / `{"exe","args","cwd","save"}`(`save`는 마지막 stdout 줄을 BOM 없이 저장) / `{"cl":{flags,defs,inc,src,out,dll,link},"cwd"}`(MSVC 경로·`flags:"split"`은 `tools/build_split.ps1`에서 읽음, 오브젝트는 `cwd/obj/<out>/`로 분리). 인자 `@split_image`는 build_split.ps1이 fixture exe에 넘기는 이미지 경로.
-- 단계 키: `id`, `needs`(같은 경로의 단계 id, 기본 = 바로 앞 단계, `[]` = 바로 시작), `lock`(같은 lock 단계는 동시에 안 돎), `prio`(경로 안 시작 순서, 클수록 먼저), `cwd`. 경로 키: `parallel_safe`(true인 경로만 풀을 나눠 쓴다. 아니거나 없으면 그 경로 단계가 도는 동안 다른 것이 시작하지 않는다), `est_s`, `budget_s`(없으면 est_s; 마지막 실행이 1.5배를 넘으면 `-List`·계획에 경고).
-- 순서: always 경로 먼저 → 단계 `prio` → 추정 시간 긴 순. 실패하면 그 경로의 남은 단계는 건너뛰고 새 단계를 더 시작하지 않는다(`--keep-going`이면 다른 경로 계속). 통과한 경로만 캐시에 기록한다(계획 JSON의 키, 실행 중 입력이 바뀌면 기록 안 함).
-- 병렬 안전 근거: `parallel_safe:true`인 경로는 서로 다른 소스 이름·출력 이름만 쓴다(`native`·`sortie`는 둘 다 `tests/native_fixture.cpp`를 `build/`에서 컴파일하므로 컴파일 단계에 lock `native-fixture-obj`). `split-module`의 layout fixture 실행 3개는 모듈 폴더 상태를 공유해 겹치면 실패하므로(`no FPS120 module`) lock `layout-runtime`. 새 경로를 병렬로 하려면 출력 파일·임시 폴더·전역 이름 충돌부터 확인한다.
+- 단계 키: `id`, `needs`(같은 경로의 단계 id, 기본 = 바로 앞 단계, `[]` = 바로 시작), `lock`(같은 lock 단계는 동시에 안 돎), `prio`(경로 안 시작 순서, 클수록 먼저), `cwd`, `est_s`(이 단계만의 시간), `slots`(단계가 스스로 여러 프로그램을 띄울 때 차지하는 칸 수), `retry_alone`(시간을 재는 단계: 다른 것과 함께 돌다 떨어지면 끝에 혼자 한 번 더 돌고, 혼자서도 떨어질 때만 실패). 경로 키: `parallel_safe`(true인 경로만 풀을 나눠 쓴다. 아니거나 없으면 그 경로 단계가 도는 동안 다른 것이 시작하지 않는다), `est_s`, `budget_s`(없으면 est_s; 마지막 실행이 1.5배를 넘으면 `-List`·계획에 경고).
+- 순서: always 경로 먼저 → 단계 `prio` → 추정 시간 긴 순. 실패하면 그 경로의 남은 단계는 건너뛰고 새 단계를 더 시작하지 않는다(`--keep-going`이면 다른 경로 계속. `check_feature.ps1`은 2026-12-28부터 늘 이것을 준다). 통과한 경로만 캐시에 기록한다(계획 JSON의 키, 실행 중 입력이 바뀌면 기록 안 함).
+- 병렬 안전 근거: `parallel_safe:true`인 경로는 서로 다른 소스 이름·출력 이름만 쓴다(`native`·`sortie`는 둘 다 `tests/native_fixture.cpp`를 `build/`에서 컴파일하므로 컴파일 단계에 lock `native-fixture-obj`). `split-module`의 layout fixture 실행 3개는 모듈 폴더 상태를 공유해 겹치면 실패하므로(`no FPS120 module`) lock `layout-runtime`. 새 경로를 병렬로 하려면 출력 파일·임시 폴더·전역 이름 충돌부터 확인한다. 2026-12-28에 `parallel_safe:false`였던 50개를 하나씩 보고 47개를 함께 돌게 바꿨다. 혼자 도는 것은 시간을 재는 `cpu-trace`·`progress`와 설치 폴더를 되돌리는 `layout-restore`뿐이다. 새 경로도 까닭이 없으면 `true`로 둔다. `original-bench`와 `hook-shapes`는 같은 프로그램 그림을 만들어 lock `image-host`를 쓴다.
 - 자체 검사: `python -B -X utf8 AI_TacticsMod/tests/verify_run_checks.py`(단계 그래프, 칸 수 상한, lock, 단독 경로, fail-fast, save, 캐시 기록, cl 명령 조립, 실제 features.json 검증).
 
 ## 항상 도는 검사
@@ -75,6 +75,10 @@ python -B -X utf8 AI_TacticsMod/tools/run_checks.py --routes split-module --keep
 ## 훅 지도 규칙 요약 (패키지 A, `tools/hook_map.py`)
 
 소스에서 정적으로 지점(VT 칸·COM·CALL/JMP·블록·스팬·바이트)을 뽑아 규칙 위반을 찾는다. 요약(자세히는 계획서 4절): R1 VT·COM 칸 owner 공유 / R2 바이트 범위 겹침 / R3 같은 16바이트 블록에 다른 owner / R4 블록 제약 / R5 차단 입구 / R6 관찰점 접두부 겹침 / R7 외부 모드 겹침과 relations / R8 화이트리스트 등록 / R9 owner별 등록 파일 / R10 두 DLL이 같은 지점 / R11 Layout 용량 / R12 종류 일관성 / R13 EXE 바이트 검증(`--no-exe`로 끔) / R14 가드. 겹침 결정은 `development/hook_policy.json`·`foreign_hooks.json`에 이유·날짜. 새 모듈 작성 전 `tools/hook_map.py --probe GA_<site>`.
+
+빠짐 막기(2026-12-23, manifest1223-1): 뿌리는 `build_split.ps1`이 만드는 모든 DLL의 소스다(편집기·Host 포함). Layout API 사용, 직접 패치 함수, 보호된 메모리를 쓸 수 있는 함수는 모두 훅 자리로 읽히거나 `development/hook_sites.json`에 이유와 함께 적혀 있어야 한다. 읽지 못한 자리, 맞는 코드가 없는 줄, 수가 달라진 줄은 경고가 아니라 오류다. 빠뜨린 경우를 하나씩 넣는 시험은 `tests/verify_hook_map.py`의 `closed_world`.
+
+실게임 대조: `python -X utf8 tools/hook_log_check.py`(진단판 로그의 `layout_installed`·`layout_chained`와 선언을 소유자·주소로 비교). 0 = 모두 선언됨, 1 = 선언 안 된 훅, 3 = 비교 못 함(통과 아님). 설치본과 같은 소스에서 돌린다. 한계: DLL이 직접 거는 훅에는 이 로그 줄이 없고, 시작 때 Layout 대기열(256줄)을 넘친 줄은 사라진다(`layout_log_lost`).
 
 ## 중복 검사 쌍과 퇴역 (W3-4, 2026-11-07, 계획서 D-2 일괄 퇴역일)
 
@@ -169,3 +173,40 @@ W8은 코드 동작을 바꾸지 않는 재기준·엄격 모드·측정 웨이�
 | `-Feature dll-split -Build` | 144.1초 | always 경로에 매니페스트/카탈로그 검사 포함 |
 
 런타임 소스·DLL 코드는 바꾸지 않았다. 설치기 카탈로그만 `development/installer_map.json`에서 생성되므로, 다음 배포 빌드에서 설치기 EXE만 새로 만들어지고 게임 DLL은 같은 코드다.
+
+## 오래 걸리던 검사 줄이기 (2026-12-25, hookret1225-9)
+
+검사는 하나도 빼지 않았다. 같은 검사를 덜 기다리게 했다. 같은 PC에서 한 번씩 잰 값이다.
+
+| 항목 | 전 | 뒤 | 무엇을 바꿨나 |
+|---|---|---|---|
+| `check_hook_returns.py` | 48초 | 4초 | 파일마다 되풀이하던 읽기를 한 번으로 |
+| `hook-map` 경로 | 119초 | 34초 | 위와 같음 |
+| 편집기 화면 시험 한 부분(`old 1`) | 62초 | 22초 | 잰 글자 크기를 기억하고, 지울 그림을 쓰지 않음(`SEDIT_NO_PICTURES`, 남기려면 `-KeepPictures`) |
+| 편집기 화면 시험 한 부분(`screen 1`) | 88초 | 36초 | 위와 같음 |
+| `scenario-editor` 경로 전체 | 1,264초 | 746초 | 화면 시험 542 → 273초, 공개판 화면 시험 510 → 278초 |
+| `terrain_render_build.ps1` | 255초 | 199초 | 24개 프로그램을 함께 컴파일(`tools/ClParallel.ps1`), 실행은 그대로 하나씩 |
+| 주소표 시험 프로그램 컴파일 | 약 75초 | 29초 | 셋을 함께 컴파일 |
+
+- 해 보고 되돌린 것: `build_split.ps1`에서 긴 컴파일부터 시작하기. 계산으로는 146초 → 116초였지만 실제로 163초와 180초가 나왔다. 여덟 개가 함께 돌면 하나하나가 두 배쯤 느려져서(편집기 55초 → 105초) 순서로는 줄지 않는다.
+- `build_split.ps1`과 `ClParallel.ps1`은 게임이 켜져 있으면 세 개씩만 컴파일한다.
+
+## 편집기 화면 검사를 함께 돌리기 (2026-12-28, edui1228-31)
+
+사용자 결정: **공개할 때는 늘 전체 검사를 돈다.** 검사를 빼지 않고 같은 검사를 빨리 끝낸다.
+
+- 까닭: Windows의 글자 함수(`DrawTextW`)는 여러 프로그램이 함께 부르면 서로 기다린다. 화면 한 부분이 글자를 약 22만 번 찍고, 그 95%는 이미 찍은 글자였다.
+- 진단판(`scenario_editor_panel_harness.ps1`)은 글자를 재기만 하고 찍지 않는다(`SEDIT_NO_INK`). 칸을 넘는 글자, 배치, 누를 자리의 판정은 그대로다. 글자 자리에는 글자 내용으로 만든 점 하나를 찍어, 글자만 바뀐 화면도 다른 그림이 된다. 찍힌 글자를 보는 판정은 `Ink`를 켠다.
+- 공개판(`-Public`)은 옛 화면과 새 화면의 여섯 부분을 글자까지 모두 그린다. 같은 글자를 같은 색·글꼴로 같은 배경에 다시 찍을 때는 처음 결과를 그대로 놓는다(`ink_again`, 전체의 약 95%). 그래서 여섯도 나란히 돈다. `SEDIT_INK_CHECK=1`은 되풀이도 실제로 그려 견주고, 하나라도 다르면 떨어진다(2026-12-28: 옛 화면에서 66,127개 가운데 0개). 진단판, 공개판, 누르기 검사는 폴더가 모두 다르다.
+- 저장 시험은 경우를 세 갈래로 나눈다(세 갈래의 합 = 전부). 깨진 파일은 30초가 아니라 4,893개, `walk`는 10줄을 다 돌아야 통과한다. PC가 바빠도 덜 검사하지 않는다.
+- **공개용 빌드는 모든 경로를 돈다**(`tools/build_release.ps1` → `run_checks.py --routes all`). 전에는 `dll-split`의 17개만 돌아서 나머지는 사람이 따로 돌려야 했고, 낡은 검사 둘이 v20 뒤에야 드러났다.
+- `editor-press` 경로: 편집기의 모든 자리를 누르고(`-Press`), 예전에 되던 일이 사라졌는지 `tools/editor_parity.py`로 견준다.
+- **부분은 실행기가 직접 늘어놓는다**(2026-12-29, edui1228-34, 자문 `development/CHECK_STRUCTURE_FABLE_1229.md`). 전에는 스크립트 셋이 자리를 5개씩 잡고 차례로 돌았고, 컴파일하는 70초에도 그 자리를 잡고 있었다. 지금은 `-BuildOnly`(프로그램만) → `-Part '<이름>'`(부분 하나) → `-Press -Lane <0~5>` → `-Press -Gather`(여섯을 모아 판정)이다.
+  - 부분 목록은 `tests/scenario_editor_panel_parts.json` 한 곳에만 있다. 손으로 돌릴 때(인자 없이)도 같은 목록을 읽는다.
+  - 진단판 프로그램은 `scenario-editor`와 `editor-press`가 나눠 쓴다. 실행기가 실행마다 정하는 번호(`SAN14_CHECK_RUN`)가 같을 때만 다시 쓰고, 지난 실행의 프로그램은 거절한다.
+- 단계 하나를 여러 개로 펼치기: `"each"`에 목록이나 JSON 파일을 적으면 항목마다 단계가 하나씩 생긴다(`{name}`이 항목 이름으로 바뀐다). 그 단계를 `needs`로 적은 단계는 전부를 기다린다.
+- 단계마다 쓴 CPU 초는 `build/check_cpu.json`, 걸린 초는 `build/check_times.json`에 남는다. CPU 초가 걸린 초보다 훨씬 작으면 기다리는 단계이고, 훨씬 크면 `slots`를 늘린다.
+- 컴파일러 스레드(`/cgthreads`)는 기본값으로 둔다. 큰 파일 넷을 함께 컴파일하면 4개 설정이 89초, 2개 설정이 107초다(2026-12-29).
+- `original-bench`는 이 폴더에 빌드된 DLL을 쓴다. 병합한 뒤에는 `build_split.ps1 -Both`를 먼저 돌린다. 옛 DLL이면 새 기능의 시험이 떨어진다.
+- 스크립트를 손으로 돌리면 부분 하나가 떨어질 때 나머지를 바로 멈추고 그 부분의 글을 보여 준다.
+- 새 화면 검사에서 점을 견줄 때는 `picture()`처럼 그림 전체를 보거나 `Ink`를 켠다. 글자 없는 그림을 글자 있는 그림과 견주지 않는다.

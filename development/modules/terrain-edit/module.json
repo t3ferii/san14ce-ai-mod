@@ -1,5 +1,5 @@
 {
- "schema": 2,
+ "schema": 3,
  "id": "terrain-edit",
  "title": "terrain-edit",
  "host": "convenience",
@@ -18,7 +18,16 @@
   "src/native_terrain_edit.inl",
   "src/native_terrain_edit_save.inl",
   "src/native_terrain_foam.inl",
+  "src/native_terrain_rocks.inl",
+  "src/terrain_rock_sites.h",
   "src/native_terrain_render.inl",
+  "src/native_terrain_shade.inl",
+  "src/native_small_map.inl",
+  "src/native_start_backdrop.inl",
+  "src/start_picture.h",
+  "src/native_terrain_shape.inl",
+  "src/native_terrain_known.inl",
+  "src/terrain_shape.h",
   "src/native_terrain_trees.inl",
   "src/native_season_bake.inl",
   "src/native_season_probe.inl",
@@ -49,16 +58,25 @@
   "tests/terrain_foam_extract.py",
   "tests/terrain_foam_fixture.cpp",
   "tests/terrain_foam_verify.py",
+  "tests/terrain_rocks_build.ps1",
+  "tests/terrain_rocks_fixture.cpp",
+  "tools/gen_rock_sites.py",
   "tests/terrain_render_build.ps1",
+  "tests/terrain_render_bulk_fixture.cpp",
   "tests/terrain_render_cliff_fixture.cpp",
   "tests/terrain_render_early_fixture.cpp",
   "tests/terrain_render_fixture.cpp",
   "tests/terrain_render_overlay_fixture.cpp",
   "tests/terrain_render_r2_fixture.cpp",
   "tests/terrain_render_r2b_fixture.cpp",
+  "tests/terrain_render_shade_fixture.cpp",
+  "tests/terrain_render_small_map_fixture.cpp",
+  "tests/terrain_render_backdrop_fixture.cpp",
   "tests/terrain_render_site_fixture.cpp",
   "tests/terrain_render_verify.py",
   "tests/terrain_render_water_mask_fixture.cpp",
+  "tests/terrain_shape_build.ps1",
+  "tests/terrain_shape_fixture.cpp",
   "tests/terrain_trees_build.ps1",
   "tests/terrain_trees_fixture.cpp",
   "tests/terrain_trees_verify.py",
@@ -77,6 +95,15 @@
   "src/terrain_edit_bridge.h",
   "src/native_terrain_edit.inl",
   "src/native_terrain_render.inl",
+  "src/native_terrain_shade.inl",
+  "src/native_small_map.inl",
+  "src/native_start_backdrop.inl",
+  "src/start_picture.h",
+  "src/native_terrain_shape.inl",
+  "src/native_terrain_known.inl",
+  "src/terrain_shape.h",
+  "tests/terrain_shape_fixture.cpp",
+  "tests/terrain_shape_build.ps1",
   "src/native_season_bake.inl",
   "src/native_season_probe.inl",
   "src/season_dxbc.h",
@@ -101,6 +128,9 @@
   "tests/terrain_render_fixture.cpp",
   "tests/terrain_render_r2_fixture.cpp",
   "tests/terrain_render_overlay_fixture.cpp",
+  "tests/terrain_render_shade_fixture.cpp",
+  "tests/terrain_render_small_map_fixture.cpp",
+  "tests/terrain_render_backdrop_fixture.cpp",
   "tests/terrain_render_site_fixture.cpp",
   "tests/terrain_render_early_fixture.cpp",
   "tests/terrain_render_verify.py",
@@ -142,6 +172,7 @@
   "terrain-trees",
   "water-diag",
   "terrain-foam",
+  "terrain-rocks",
   "terrain-diag"
  ],
  "hook_owners": [
@@ -155,6 +186,7 @@
   "terrain-trees",
   "water-diag",
   "terrain-foam",
+  "terrain-rocks",
   "terrain-diag"
  ],
  "ini": [
@@ -265,6 +297,83 @@
  "uses": [],
  "hooks": [
   {
+   "key": "GA_16CD480",
+   "kind": "vt",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "terrain_rocks",
+   "len": 8,
+   "policy": "refuse_if_changed",
+   "src": "src/native_terrain_rocks.inl",
+   "rva": "0x16CD480"
+  },
+  {
+   "key": "GA_16CD498",
+   "kind": "vt",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "terrain_rocks",
+   "len": 8,
+   "policy": "refuse_if_changed",
+   "src": "src/native_terrain_rocks.inl",
+   "rva": "0x16CD498"
+  },
+  {
+   "key": "GA_16DD190",
+   "kind": "vt",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "terrain_foam",
+   "len": 8,
+   "policy": "refuse_if_changed",
+   "src": "src/native_terrain_foam.inl",
+   "rva": "0x16DD190"
+  },
+  {
+   "key": "GA_16DD1C0",
+   "kind": "vt",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "terrain_foam",
+   "len": 8,
+   "policy": "refuse_if_changed",
+   "src": "src/native_terrain_foam.inl",
+   "rva": "0x16DD1C0"
+  },
+  {
+   "key": "GA_16DD5E8",
+   "kind": "vt",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "terrain_foam",
+   "len": 8,
+   "policy": "refuse_if_changed",
+   "src": "src/native_terrain_foam.inl",
+   "rva": "0x16DD5E8"
+  },
+  {
+   "key": "GA_16DD5F0",
+   "kind": "vt",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "terrain_foam",
+   "len": 8,
+   "policy": "refuse_if_changed",
+   "src": "src/native_terrain_foam.inl",
+   "rva": "0x16DD5F0"
+  },
+  {
+   "key": "GA_16DD608",
+   "kind": "vt",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "terrain_foam",
+   "len": 8,
+   "policy": "refuse_if_changed",
+   "src": "src/native_terrain_foam.inl",
+   "rva": "0x16DD608"
+  },
+  {
    "key": "GA_44E7D0",
    "kind": "call",
    "via": "direct",
@@ -272,7 +381,223 @@
    "owner": "modpack_dll",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_modpack_dll.inl"
+   "src": "src/native_modpack_dll.inl",
+   "rva": "0x44E7D0"
+  },
+  {
+   "key": "com:ID3D11Device#12",
+   "kind": "com",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "season_probe",
+   "len": 8,
+   "policy": "chain",
+   "src": "src/native_season_probe.inl",
+   "diagnostic": true
+  },
+  {
+   "key": "com:ID3D11Device#12",
+   "kind": "com",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "water_diag",
+   "len": 8,
+   "policy": "chain",
+   "src": "src/native_water_diag.inl",
+   "diagnostic": true
+  },
+  {
+   "key": "com:ID3D11Device#15",
+   "kind": "com",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "season_bake",
+   "len": 8,
+   "policy": "chain",
+   "src": "src/native_season_bake.inl"
+  },
+  {
+   "key": "com:ID3D11Device#15",
+   "kind": "com",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "season_probe",
+   "len": 8,
+   "policy": "chain",
+   "src": "src/native_season_probe.inl",
+   "diagnostic": true
+  },
+  {
+   "key": "com:ID3D11Device#15",
+   "kind": "com",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "water_diag",
+   "len": 8,
+   "policy": "chain",
+   "src": "src/native_water_diag.inl",
+   "diagnostic": true
+  },
+  {
+   "key": "com:ID3D11Device#3",
+   "kind": "com",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "season_bake",
+   "len": 8,
+   "policy": "chain",
+   "src": "src/native_season_bake.inl"
+  },
+  {
+   "key": "com:ID3D11Device#7",
+   "kind": "com",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "season_bake",
+   "len": 8,
+   "policy": "chain",
+   "src": "src/native_season_bake.inl"
+  },
+  {
+   "key": "com:ID3D11DeviceContext#11",
+   "kind": "com",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "water_diag",
+   "len": 8,
+   "policy": "chain",
+   "src": "src/native_water_diag.inl",
+   "diagnostic": true
+  },
+  {
+   "key": "com:ID3D11DeviceContext#12",
+   "kind": "com",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "season_bake",
+   "len": 8,
+   "policy": "chain",
+   "src": "src/native_season_bake.inl"
+  },
+  {
+   "key": "com:ID3D11DeviceContext#13",
+   "kind": "com",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "season_bake",
+   "len": 8,
+   "policy": "chain",
+   "src": "src/native_season_bake.inl"
+  },
+  {
+   "key": "com:ID3D11DeviceContext#14",
+   "kind": "com",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "season_bake",
+   "len": 8,
+   "policy": "chain",
+   "src": "src/native_season_bake.inl"
+  },
+  {
+   "key": "com:ID3D11DeviceContext#15",
+   "kind": "com",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "season_bake",
+   "len": 8,
+   "policy": "chain",
+   "src": "src/native_season_bake.inl"
+  },
+  {
+   "key": "com:ID3D11DeviceContext#16",
+   "kind": "com",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "season_bake",
+   "len": 8,
+   "policy": "chain",
+   "src": "src/native_season_bake.inl"
+  },
+  {
+   "key": "com:ID3D11DeviceContext#20",
+   "kind": "com",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "season_bake",
+   "len": 8,
+   "policy": "chain",
+   "src": "src/native_season_bake.inl"
+  },
+  {
+   "key": "com:ID3D11DeviceContext#21",
+   "kind": "com",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "season_bake",
+   "len": 8,
+   "policy": "chain",
+   "src": "src/native_season_bake.inl"
+  },
+  {
+   "key": "com:ID3D11DeviceContext#33",
+   "kind": "com",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "season_bake",
+   "len": 8,
+   "policy": "chain",
+   "src": "src/native_season_bake.inl"
+  },
+  {
+   "key": "com:ID3D11DeviceContext#39",
+   "kind": "com",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "season_bake",
+   "len": 8,
+   "policy": "chain",
+   "src": "src/native_season_bake.inl"
+  },
+  {
+   "key": "com:ID3D11DeviceContext#40",
+   "kind": "com",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "season_bake",
+   "len": 8,
+   "policy": "chain",
+   "src": "src/native_season_bake.inl"
+  },
+  {
+   "key": "com:ID3D11DeviceContext#48",
+   "kind": "com",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "season_bake",
+   "len": 8,
+   "policy": "chain",
+   "src": "src/native_season_bake.inl"
+  },
+  {
+   "key": "com:ID3D11DeviceContext#8",
+   "kind": "com",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "season_bake",
+   "len": 8,
+   "policy": "chain",
+   "src": "src/native_season_bake.inl"
+  },
+  {
+   "key": "com:ID3D11DeviceContext#9",
+   "kind": "com",
+   "via": "direct",
+   "dll": "convenience",
+   "owner": "season_bake",
+   "len": 8,
+   "policy": "chain",
+   "src": "src/native_season_bake.inl"
   }
  ],
  "registry": {
@@ -298,6 +623,17 @@
     "refused": "",
     "after": [],
     "seq": 30
+   },
+   {
+    "name": "terrain_rocks",
+    "module": "terrain-edit",
+    "cond": "defined(SAN14_TERRAIN_ROCKS_INCLUDED)",
+    "off_id": 0,
+    "wanted": "true",
+    "install": "(terrain_rocks::install(),true)",
+    "refused": "",
+    "after": [],
+    "seq": 31
    },
    {
     "name": "terrain_height_link",
@@ -337,5 +673,6 @@
   "unity": [],
   "flags": []
  },
+ "address_build": "1a4a447d",
  "notes": ""
 }

@@ -7,9 +7,18 @@
       "sites": ["GA_1EDC30"],
       "owners": ["sortie", "district_intercept"],
       "kind": "mutex",
-      "reason": "Both patch the 1EC890 entry (E9 + NOP, six bytes). sortie belongs to SAN14_CombatAI.dll; district_intercept (SAN14_Convenience.dll) installs only when SAN14_CombatAI.dll is not loaded, so the entry has exactly one writer at run time. (The sortie code is also compiled into the convenience DLL but prepare_sortie runs only under SPLIT_COMBAT.) tactic_priority's CALL row at 7EBBC4 only calls this entry; it has no byte overlap with either patch.",
+      "reason": "Both patch the 1EC890 entry (E9 + NOP, six bytes). sortie belongs to SAN14_CombatAI.dll; district_intercept (SAN14_Convenience.dll) publishes only when the combat module does not have its hooks (off, missing or refused; combat_standin::owner, decided after the combat publish), so the entry has exactly one writer at run time. (The sortie code is also compiled into the convenience DLL but prepare_sortie runs only under SPLIT_COMBAT.) tactic_priority's CALL row at 7EBBC4 only calls this entry; it has no byte overlap with either patch.",
       "decided": "2026-11-06",
-      "evidence": "src/native_district_intercept_link.inl:1-2,16-18 (combat_module_loaded() check, entry_hook_skipped_combat_module_loaded); src/native_split_install.inl CodeLink intercept comment '1EC890 entry -> district_intercept::dispatch (only without the combat module)'; src/native_sortie_links.inl:107-116"
+      "evidence": "src/native_split_install.inl split_intercept_publish (owned_by()==kOurs); tests/split_module_fixture.cpp --owner-* (one owner in every case); src/native_sortie_links.inl:107-116"
+    },
+    {
+      "rule": ["R2", "R3", "R10"],
+      "sites": ["GA_184FF9", "GA_185B21", "GA_186462", "GA_18793A", "GA_1CBA11", "GA_25537B", "GA_25539D", "GA_267EE2", "GA_26AB48", "GA_342F96", "GA_343099", "GA_68A74", "GA_712BB", "GA_715AC", "GA_715F2", "GA_74006", "GA_744B4", "GA_744F9", "GA_74D11", "GA_74D56", "GA_87DA0", "GA_9262EB", "GA_92630D", "GA_982F6", "GA_9830F", "GA_9A05B", "GA_9B334", "GA_9BA2D", "GA_9C48C", "GA_9FB56", "GA_A0F02", "GA_A197A", "GA_A1F24", "GA_A3EC5", "GA_B805D", "GA_B8EF", "GA_B95A", "GA_C0305", "GA_CDF5B", "GA_CE4DB", "GA_CE51C", "GA_CE6B4", "GA_CE70A", "GA_CEB24", "GA_CF1C3", "GA_CF1E4", "GA_CF3ED", "GA_D17DF", "GA_D1821"],
+      "owners": ["sortie", "combat_standin"],
+      "kind": "mutex",
+      "reason": "The 49 movement CALLs (src/movement_sites.inl). SAN14_CombatAI.dll takes them with its own hooks; the convenience module takes the ones its switches need only when the combat module does not have its hooks (combat_standin::owner == kOurs, decided once after the combat publish), so each CALL has one writer.",
+      "decided": "2026-12-22",
+      "evidence": "src/native_combat_standin.inl sync() (owned_by()!=kOurs returns); tests/split_module_fixture.cpp --owner-none/refused/in/late-in/late-refused (the module each CALL leads to)"
     },
     {
       "rule": ["R2", "R3", "R10"],
@@ -64,6 +73,114 @@
       "reason": "종군 중립군 stage 0 links the 186E60 (hex owner writer) and 278290 (army supply) entries, which the San14Sim observer also traces. The observer is a research build only; when it is loaded, prepare_link's observer_conflict refuses the link, the band install publishes nothing and [ccz] bands stays off (observer_hook_conflict + band_prepare_rejected logs). Without the observer the band feature is the single writer of both entries.",
       "decided": "2026-11-17",
       "evidence": "src/native_patch_core.inl prepare_link/observer_conflict; src/native_ccz_bands.inl install() (all-or-nothing preparation); tools/check_observer_hooks.py KNOWN_ROW_OVERLAPS; docs/NEUTRAL_BANDITS.md section 11"
+    },
+    {
+      "rule": "R1",
+      "sites": [
+        "GA_13D9438",
+        "GA_13D9440",
+        "GA_13D9458"
+      ],
+      "owners": [
+        "advisor_briefing",
+        "scenario_editor"
+      ],
+      "kind": "accepted",
+      "reason": "The scenario editor and the advisor briefing both follow the user phase (enter, leave, update). Both register through SAN14_Layout.dll with LAYOUT_CHAIN_OK and call the next function, so the manager puts them in one chain.",
+      "decided": "2026-12-23",
+      "evidence": "src/layout_registry.h:361-366 (LF_C); src/scenario_editor_dll.cpp init (flags LAYOUT_CHAIN_OK|LAYOUT_ALL_OR_NONE); SAN14_AITactics.log 2026-12-23 13:07 has both owners"
+    },
+    {
+      "rule": "R1",
+      "sites": [
+        "GA_141EAD8"
+      ],
+      "owners": [
+        "expert_links",
+        "scenario_editor"
+      ],
+      "kind": "accepted",
+      "reason": "Start setup screen, update slot: the expert settings and the scenario editor both draw on it. Both register through SAN14_Layout.dll with LAYOUT_CHAIN_OK and call the next function.",
+      "decided": "2026-12-23",
+      "evidence": "src/layout_registry.h:124 (LF_C); src/native_expert_settings.inl:652; src/scenario_editor_dll.cpp hook_rows su_update"
+    },
+    {
+      "rule": "R1",
+      "sites": [
+        "GA_1463090",
+        "GA_14630A8",
+        "GA_1463570",
+        "GA_1463588"
+      ],
+      "owners": [
+        "trait_hover",
+        "traits9_screens"
+      ],
+      "kind": "mutex",
+      "reason": "traits9_screens takes the four duel screen slots only while the tooltip feature (trait_hover) is not installed and no other mod shows the tooltips; otherwise trait_hover owns them.",
+      "decided": "2026-12-23",
+      "evidence": "src/native_traits9_screens.inl install(), if(!hover) with t9s::own_duel; src/traits9_screens.h:17"
+    },
+    {
+      "rule": [
+        "R2",
+        "R3",
+        "R10"
+      ],
+      "sites": [
+        "GA_26AB61"
+      ],
+      "owners": [
+        "path_fast",
+        "face_timing"
+      ],
+      "kind": "mutex",
+      "reason": "face_timing (diagnostic cost profile) takes a CALL of kDay only while it still leads to the original function, and path_fast has its own link there first, so the CALL has one writer.",
+      "decided": "2026-12-23",
+      "evidence": "src/native_face_timing.inl day_timing (day_timing_site_skipped when the target differs); src/native_path_fast.inl:1394 comment and :1537-1542"
+    },
+    {
+      "rule": "R12",
+      "sites": [
+        "GA_235090"
+      ],
+      "owners": [
+        "scenario_editor_texts"
+      ],
+      "kind": "accepted",
+      "reason": "235090 is the start of a function: a leaf without a .pdata row, which is why the address table calls it mid. The CALL at 169BA5 leads there (compared with the EXE by R13).",
+      "decided": "2026-12-23",
+      "evidence": "src/ai_trace_turn_hooks.h:1507 (function entry, 7 bytes mov rax,[rip+..]); hook_map R13 of GA_169BA5"
+    },
+    {
+      "rule": "R12",
+      "sites": [
+        "GA_22D810"
+      ],
+      "owners": [
+        "scenario_editor_councils"
+      ],
+      "kind": "accepted",
+      "reason": "22D810 is the start of a function: a leaf without a .pdata row, which is why the address table calls it mid. The 15 CALLs the editor takes lead there (compared with the EXE by R13).",
+      "decided": "2026-12-24",
+      "evidence": "src/scenario_editor_force_hooks.inl site[] (15 CALL E8 whose target is 22D810)"
+    },
+    {
+      "rule": "R3",
+      "sites": [
+        "GA_16DD04",
+        "GA_16DD0F",
+        "GA_2CCAC1",
+        "GA_2CCACC"
+      ],
+      "owners": [
+        "scenario_editor_ship_looks",
+        "expert"
+      ],
+      "kind": "accepted",
+      "reason": "Two CALLs of one 16-byte block, no byte in common. Convenience's call_publish builds its block from the bytes of that moment (native_patch_core.inl, two sites in one block) and swaps it with cmpxchg16b, so it keeps the editor's CALL whether it comes before or after; the editor's goes through Layout hook_call, a swap of the block as it is then. Convenience takes its CALLs out only when its own start fails, long before the editor puts its own in (the first edit about a formation), or when the process ends.",
+      "decided": "2026-12-26",
+      "evidence": "src/native_patch_core.inl call_publish; src/native_split_install.inl restore_expert callers (failed publish, split_disable); src/scenario_editor_dll.cpp start_forms; tests/patch_journal_fixture.cpp (two swaps in one block)"
     }
   ]
 }

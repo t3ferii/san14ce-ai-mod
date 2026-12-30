@@ -31,7 +31,7 @@ def check(value, label):
 
 check(struct.unpack_from('<I', d, pe+8)[0] == 0x6AD06F53, 'matching timestamp')
 check(zlib.crc32(text) == 0xD59CF9F8, 'matching complete text CRC')
-source = (P/'src/native_sortie_links.inl').read_text(encoding='utf-8')
+source = (P/'src/native_sortie_links.inl').read_text(encoding='utf-8') + (P/'src/movement_sites.inl').read_text(encoding='utf-8')   # the 49 movement calls: shared with the stand-in
 
 
 def sites(name):

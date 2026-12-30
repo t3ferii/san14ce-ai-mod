@@ -1,5 +1,5 @@
 {
- "schema": 2,
+ "schema": 3,
  "id": "modpack-v16",
  "title": "modpack-v16",
  "host": "convenience",
@@ -24,7 +24,7 @@
  "sources": [
   "src/native_modpack.inl",
   "src/modpack_tables.h",
-  "src/stat_growth.h",
+  "src/native_stats200.inl",
   "src/package_modpack.cpp",
   "src/modpack_stage.h",
   "src/modpack_parts.h",
@@ -48,8 +48,7 @@
  ],
  "hook_owners": [
   "collab",
-  "scenery",
-  "stats200"
+  "scenery"
  ],
  "checks": [
   "trait-hover",
@@ -61,14 +60,6 @@
   {
    "section": "extensions",
    "key": "scenery_skip"
-  },
-  {
-   "section": "extensions",
-   "key": "stats200"
-  },
-  {
-   "section": "extensions",
-   "key": "stats200_growth"
   }
  ],
  "installer": {
@@ -76,16 +67,6 @@
    {
     "section": "extensions",
     "key": "scenery_skip",
-    "retired": true
-   },
-   {
-    "section": "extensions",
-    "key": "stats200",
-    "retired": true
-   },
-   {
-    "section": "extensions",
-    "key": "stats200_growth",
     "retired": true
    }
   ]
@@ -102,7 +83,8 @@
    "owner": "collab",
    "len": 8,
    "policy": "yield",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13A9E28"
   },
   {
    "key": "GA_13AA260",
@@ -112,7 +94,8 @@
    "owner": "collab",
    "len": 8,
    "policy": "yield",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13AA260"
   },
   {
    "key": "GA_13D5F90",
@@ -122,17 +105,8 @@
    "owner": "scenery",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
-  },
-  {
-   "key": "GA_142FC70",
-   "kind": "bytes",
-   "via": "layout",
-   "dll": "layout",
-   "owner": "stats200",
-   "len": 1,
-   "policy": "yield",
-   "src": "src/native_modpack.inl"
+   "src": "src/layout_registry.h",
+   "rva": "0x13D5F90"
   },
   {
    "key": "GA_144A278",
@@ -142,147 +116,8 @@
    "owner": "scenery",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
-  },
-  {
-   "key": "GA_20B7C5",
-   "kind": "bytes",
-   "via": "layout",
-   "dll": "layout",
-   "owner": "stats200",
-   "len": 1,
-   "policy": "yield",
-   "src": "src/native_modpack.inl"
-  },
-  {
-   "key": "GA_20BFDA",
-   "kind": "bytes",
-   "via": "layout",
-   "dll": "layout",
-   "owner": "stats200",
-   "len": 1,
-   "policy": "yield",
-   "src": "src/native_modpack.inl"
-  },
-  {
-   "key": "GA_211F0D",
-   "kind": "bytes",
-   "via": "layout",
-   "dll": "layout",
-   "owner": "stats200",
-   "len": 1,
-   "policy": "yield",
-   "src": "src/native_modpack.inl"
-  },
-  {
-   "key": "GA_226E2A",
-   "kind": "bytes",
-   "via": "layout",
-   "dll": "layout",
-   "owner": "stats200",
-   "len": 1,
-   "policy": "yield",
-   "src": "src/native_modpack.inl"
-  },
-  {
-   "key": "GA_226E7F",
-   "kind": "bytes",
-   "via": "layout",
-   "dll": "layout",
-   "owner": "stats200",
-   "len": 1,
-   "policy": "yield",
-   "src": "src/native_modpack.inl"
-  },
-  {
-   "key": "GA_22AE26",
-   "kind": "bytes",
-   "via": "layout",
-   "dll": "layout",
-   "owner": "stats200",
-   "len": 1,
-   "policy": "yield",
-   "src": "src/native_modpack.inl"
-  },
-  {
-   "key": "GA_22AE99",
-   "kind": "bytes",
-   "via": "layout",
-   "dll": "layout",
-   "owner": "stats200",
-   "len": 1,
-   "policy": "yield",
-   "src": "src/native_modpack.inl"
-  },
-  {
-   "key": "GA_23C458",
-   "kind": "bytes",
-   "via": "layout",
-   "dll": "layout",
-   "owner": "stats200",
-   "len": 1,
-   "policy": "yield",
-   "src": "src/native_modpack.inl"
-  },
-  {
-   "key": "GA_23C4B6",
-   "kind": "bytes",
-   "via": "layout",
-   "dll": "layout",
-   "owner": "stats200",
-   "len": 1,
-   "policy": "yield",
-   "src": "src/native_modpack.inl"
-  },
-  {
-   "key": "GA_2BC14A",
-   "kind": "bytes",
-   "via": "layout",
-   "dll": "layout",
-   "owner": "stats200",
-   "len": 1,
-   "policy": "yield",
-   "src": "src/native_modpack.inl"
-  },
-  {
-   "key": "GA_2BC30A",
-   "kind": "span",
-   "via": "layout",
-   "dll": "layout",
-   "owner": "stats200",
-   "len": 5,
-   "policy": "yield",
-   "src": "src/native_modpack.inl"
-  },
-  {
-   "key": "GA_321F3E",
-   "kind": "bytes",
-   "via": "layout",
-   "dll": "layout",
-   "owner": "stats200",
-   "len": 1,
-   "policy": "yield",
-   "src": "src/native_modpack.inl"
-  },
-  {
-   "key": "GA_5DFB83",
-   "kind": "bytes",
-   "via": "layout",
-   "dll": "layout",
-   "owner": "stats200",
-   "len": 1,
-   "policy": "yield",
-   "src": "src/native_modpack.inl"
-  },
-  {
-   "key": "GA_5DFD18",
-   "kind": "bytes",
-   "via": "layout",
-   "dll": "layout",
-   "owner": "stats200",
-   "len": 1,
-   "policy": "yield",
-   "src": "src/native_modpack.inl"
+   "src": "src/layout_registry.h",
+   "rva": "0x144A278"
   }
  ],
  "registry": {
@@ -291,5 +126,6 @@
   "unity": [],
   "flags": []
  },
+ "address_build": "1a4a447d",
  "notes": ""
 }

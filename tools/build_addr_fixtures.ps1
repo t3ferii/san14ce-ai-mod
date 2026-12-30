@@ -5,6 +5,7 @@ $ErrorActionPreference='Stop'
 $taskProject=if($Project){$Project}else{Split-Path -Parent $PSScriptRoot}
 $taskOut=if($Out){$Out}else{Join-Path $taskProject 'build\development\addr'}
 [void][IO.Directory]::CreateDirectory($taskOut)
+. (Join-Path $PSScriptRoot 'ClParallel.ps1')
 $taskVc='C:\Program Files\Microsoft Visual Studio\18\Community\VC\Tools\MSVC\14.51.36231'
 $taskSdk='C:\Program Files (x86)\Windows Kits\10';$taskVersion='10.0.26100.0'
 $taskSavedPath=$env:PATH;$taskSavedInclude=$env:INCLUDE;$taskSavedLib=$env:LIB
@@ -18,20 +19,19 @@ try {
         $taskSources=@((Join-Path $taskProject 'src\game_addresses.h'),(Join-Path $taskProject 'src\game_addresses_data.inl'),(Join-Path $taskProject 'src\game_addresses_gates.inl'),(Join-Path $taskProject 'tests\address_guard_fixture.cpp'),(Join-Path $taskProject 'tests\addr_resolver_fixture.cpp'))
         $taskNewest=($taskSources+(Get-ChildItem -LiteralPath (Join-Path $taskProject 'src') -Filter '*.inl' | ForEach-Object {$_.FullName})+(Get-ChildItem -LiteralPath (Join-Path $taskProject 'src') -Filter 'native_adapter.cpp' | ForEach-Object {$_.FullName})+(Get-ChildItem -LiteralPath (Join-Path $taskProject 'src') -Filter '*.h' | ForEach-Object {$_.FullName})+(Get-ChildItem -LiteralPath (Join-Path $taskProject 'tools') -Filter 'guard_windows.json' | ForEach-Object {$_.FullName}) | ForEach-Object {(Get-Item $_).LastWriteTimeUtc} | Measure-Object -Maximum).Maximum
         function Need($exe) {$Force -or -not (Test-Path $exe) -or (Get-Item $exe).LastWriteTimeUtc -lt $taskNewest}
-        if(Need 'addr_resolver_fixture.exe') {
-            & cl.exe /nologo /W4 /WX /wd4505 /utf-8 /O2 /MT /std:c++17 /EHsc (Join-Path $taskProject 'tests\addr_resolver_fixture.cpp') /Feaddr_resolver_fixture.exe /link kernel32.lib user32.lib
-            if($LASTEXITCODE -ne 0){throw 'Address resolver fixture build failed.'}
-        }
+        $taskJobs=@()   # hookret1225-9: side by side (the two guard fixtures are the longest)
         if(Need 'address_guard_convenience.exe') {
             # 2026-11-05 local3: the convenience variant also compiles the imported-code units (modpack, traits9) and the split_activate()
             # installers' guards. The generated payload headers come from the same tools as the production build.
-            & cl.exe @taskFlags /DSPLIT_BASE /DSPLIT_FIXTURE_MODPACK /DSPLIT_FIXTURE_ACTIVATE (Join-Path $taskProject 'tests\address_guard_fixture.cpp') /Feaddress_guard_convenience.exe /link kernel32.lib user32.lib gdi32.lib
-            if($LASTEXITCODE -ne 0){throw 'Address guard fixture (convenience) build failed.'}
+            $taskJobs+=@{Out='address_guard_convenience.exe';Args=$taskFlags+@('/DSPLIT_BASE','/DSPLIT_FIXTURE_MODPACK','/DSPLIT_FIXTURE_ACTIVATE',(Join-Path $taskProject 'tests\address_guard_fixture.cpp'),'/link','kernel32.lib','user32.lib','gdi32.lib')}
         }
         if(Need 'address_guard_combat.exe') {
-            & cl.exe @taskFlags /DSPLIT_COMBAT (Join-Path $taskProject 'tests\address_guard_fixture.cpp') /Feaddress_guard_combat.exe /link kernel32.lib user32.lib
-            if($LASTEXITCODE -ne 0){throw 'Address guard fixture (combat) build failed.'}
+            $taskJobs+=@{Out='address_guard_combat.exe';Args=$taskFlags+@('/DSPLIT_COMBAT',(Join-Path $taskProject 'tests\address_guard_fixture.cpp'),'/link','kernel32.lib','user32.lib')}
         }
+        if(Need 'addr_resolver_fixture.exe') {
+            $taskJobs+=@{Out='addr_resolver_fixture.exe';Args=@('/nologo','/W4','/WX','/wd4505','/utf-8','/O2','/MT','/std:c++17','/EHsc',(Join-Path $taskProject 'tests\addr_resolver_fixture.cpp'),'/link','kernel32.lib','user32.lib')}
+        }
+        if($taskJobs.Count){Invoke-ClParallel $taskJobs}
     } finally {Pop-Location}
 } finally {
     $env:PATH=$taskSavedPath;$env:INCLUDE=$taskSavedInclude;$env:LIB=$taskSavedLib

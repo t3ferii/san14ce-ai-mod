@@ -36,7 +36,8 @@ from build_patch import idrk_entry,lcsk_sections,index_entry
 from build_main_buttons import parse_body,table_entries,build_table,table_names
 from build_layouts import parse_layout,decompress
 sys.path.insert(0,str(P/'tools'))   # this checkout's own copy: the research folders put the main checkout's tools first
-import prepare_ccz_title_layout as title_layout   # compat1210: the title record (45 nodes, 「모드」 and 「고용무장 편집기」 rows) is rebuilt with the panels
+import form_window_layout as form_window   # formrules1228: the places of the 「진형 규칙」 window
+import prepare_ccz_title_layout as title_layout   # compat1210: the title record (49 nodes, 「모드」 and 「고용무장 편집기」 rows) is rebuilt with the panels
 TITLE_KTID=title_layout.K
 sha=lambda b:hashlib.sha256(b).hexdigest()
 
@@ -529,6 +530,7 @@ IMAGE_SPECS={b'Preset_zzmod_awd_frame_mid':(3,736),b'Preset_zzmod_awd_picf_':(3,
              b'Preset_zzmod_awd_frame_':(24,736),b'Preset_zzmod_awd_chipf_':(24,736),
              b'Preset_zzmod_mod_track':(36,736),b'Preset_zzmod_mod_thumb':(24,736),b'Preset_zzmod_mod_frame_':(24,736),
              b'Preset_zzmod_mod_chipf_':(24,736),b'Preset_zzmod_mod_hthumb':(35,144),**{b'Preset_zzmod_mod_'+k:(10,144) for k,v in HIRE_PIECE},
+             b'Preset_zzmod_frw_back':(3,736),b'Preset_zzmod_fra_back':(3,736),   # formrules1228: the frame twice more, so the title does not show through
              b'Preset_zzmod_dom_frame':(24,736),b'Preset_zzmod_dom_picf':(3,736),b'Preset_zzmod_dom_pic0':(22,144),b'Preset_zzmod_dom_pic1':(29,144)}
 def image_spec(name):   # the longest matching prefix wins (pic_taker before pic_)
     for k in sorted(IMAGE_SPECS,key=len,reverse=True):
@@ -648,6 +650,8 @@ TEXT_SPECS={   # preset name -> (template, alignment, colour[, vertical]); every
 def text_spec(name):
     if name in TEXT_SPECS:return TEXT_SPECS[name]
     if name.startswith(b'Preset_zzmod_pick_head'):return ('cap',1,CAPTION)
+    if name in form_window.SPECS:   # formrules1228: the size stands in the record as a part of 32
+        q=form_window.SPECS[name];return ('cap' if q[7]==form_window.GOLD else 'txt',q[8],q[7],1,q[6]/32)
     if name in (b'Preset_zzmod_lrn_title',b'Preset_zzmod_awd_title'):return ('cap',0,GOLD)
     if name==b'Preset_zzmod_lrn_note':return ('txt',0,HINT)
     if name==b'Preset_zzmod_lrn_hint':return ('txt',0,BODY)
@@ -681,6 +685,7 @@ def make_text(spec,node_id,parent,x,y,w,h):
     assert len(b)==224 and struct.unpack_from('<H',b,56)[0]==2
     b[150]=(align<<4)|vert
     struct.pack_into('<I',b,116,0)
+    if len(spec)>4:struct.pack_into('<ff',b,136,spec[4],spec[4])
     for k in range(4):b[120+4*k:124+4*k]=bytes((rgb[0],rgb[1],rgb[2],255))
     return b
 def node_record(src,name,node_id,parent,x,y,w,h):   # a text record for text-only names, else a copy of src
@@ -971,7 +976,7 @@ def check_panel_pins():
         'kPanelName=pick_window::kPanelLayout;' in dw_ and 'kChipName=pick_window::kChipLayout;' in dw_,'본성 panel layout names'
     # local587 verified by the user (2026-12-13 「잘되네」, ui1213-12/14), restored by ui1213-40 (「결정버튼 두번눌러서 월드맵으로복귀하는건
     # 유지하기로 했어」): area 지역내정 = no camera move, the 지역담당 picker first, after 결정 the original flow; nothing hidden.
-    assert 'return fake_camera;' in dw_ and 'if(ours) {p->area=area;pending_area=area;}' in dw_ and dw_.count('GA(GA_772350))(state);')==2 and 'uint64_t __fastcall area_enter(Obj state)' in dw_ and 'GA_76B9C0' not in dw_ and 'area_pick=600;' in dw_,'area path: camera skip + picker first (local587)'
+    assert 'return fake_camera;' in dw_ and 'GA_76B9C0' not in dw_ and 'area_enter' not in dw_ and 'area_pick' not in dw_,'area path: the camera skip alone stays (march1227-1: the button and its picker retired)'
     # ui1213-55: the area screen hidden only while its picker is up, shown again by any of five signals (ui1213-30: never stay blank)
     assert 'ui_show(layout,0)' not in dw_ and 'ui_move(layout' not in dw_ and 'hold_' not in dw_ ,'area: original screen at once with its own picker in the same frame, nothing hidden or moved (ui1213-59)'
     assert 'GA_14501E0' not in dw_ and 'GA_14416A8' not in dw_ and 'GA(GA_743290)' not in dw_,'area path: original flow after 결정 (ui1213-14, local587)'
@@ -1116,6 +1121,7 @@ def check_panel_pins():
 
 def main():
     check_panel_pins()
+    assert (P/'src/form_window_layout.h').read_text(encoding='utf-8')==form_window.header(),'src/form_window_layout.h: python -X utf8 tools/form_window_layout.py --apply'
     # ui1213-17 (2026-12-13): the staged bank is the installed runtime's (install_local.py writes RT/build/input_package); the
     # checkout's own build/input_package may be an old copy (main had a 2026-12-11 folder, not a junction, so local588's record
     # 0x11A26016 was missing there and the original index read pointed at our bank).
@@ -1124,11 +1130,19 @@ def main():
     sj=json.loads((src/'traits9_layout.json').read_text(encoding='utf-8'));sb=(src/'traits9_layout.bin').read_bytes()
     assert sha(sb)==sj['bank_sha256']
     records=[dict(x) for x in sj['records']]
-    ours=(LIST_KTID,PANEL_KTID,TEST_KTID,DELEGATE_KTID,PICK_KTID,FACE_ROW_KTID,LEARN_KTID,BOARD_KTID,MOD_KTID,DOM_KTID,MRK_KTID,TITLE_KTID,BACK_KTID,HIRE_KTID)
+    ours=(LIST_KTID,PANEL_KTID,TEST_KTID,DELEGATE_KTID,PICK_KTID,FACE_ROW_KTID,LEARN_KTID,BOARD_KTID,MOD_KTID,DOM_KTID,MRK_KTID,TITLE_KTID,BACK_KTID,HIRE_KTID,form_window.KTID,form_window.ASK_KTID)
     # compat1210: one --layout folder carries the title row 「모드」 and its window. An earlier install left the title record inside the
     # bank: its row goes and its bytes stay (as prepare_ccz_title_layout.py does); the new title record joins our tail.
     titles=sorted((r for r in records if r['ktid']==TITLE_KTID),key=lambda r:r['offset'])
     records=[r for r in records if r['ktid']!=TITLE_KTID]
+    # Records another tool added behind ours (encirclebtn1224: the 포위점령 도우미 button's layout, icon table and picture): set aside with
+    # their bytes and joined again after our new records, so a rebuild neither fails nor loses them.
+    later=[]
+    if any(r['ktid'] in ours for r in records) and records[-1]['ktid'] not in ours:
+        last=max(i for i,r in enumerate(records) if r['ktid'] in ours)
+        behind=records[last+1:];records=records[:last+1]
+        assert all(a['offset']+a['size']==b['offset'] for a,b in zip(behind,behind[1:])) and behind[-1]['offset']+behind[-1]['size']==len(sb),'records behind ours: one run to the end of the bank'
+        later=[(r,sb[r['offset']:r['offset']+r['size']]) for r in behind];sb=sb[:behind[0]['offset']]
     # Rebuild from a package that already holds this script's output: drop our records at the bank tail. compat1210g: that output ends
     # with the title record right after our records (it joined our tail), so its bytes count as part of the cut.
     if records and records[-1]['ktid'] in ours:
@@ -1142,7 +1156,7 @@ def main():
     assert all(r['offset']+r['size']<=len(sb) for r in records)
     # The panel name must hash to a registered key whose final layout is PANEL_KTID (no new registry rows).
     reg=json.loads((P.parent/'San14Library/docs/orig/ui_layouts.json').read_text(encoding='utf-8'))['layouts']
-    for ktid,name in ((PANEL_KTID,PANEL_NAME),(TEST_KTID,TEST_NAME),(DELEGATE_KTID,DELEGATE_NAME),(PICK_KTID,PICK_NAME),(LEARN_KTID,LEARN_NAME),(BOARD_KTID,BOARD_NAME),(MOD_KTID,MOD_NAME),(DOM_KTID,DOM_NAME),(MRK_KTID,MRK_NAME)):
+    for ktid,name in ((PANEL_KTID,PANEL_NAME),(TEST_KTID,TEST_NAME),(DELEGATE_KTID,DELEGATE_NAME),(PICK_KTID,PICK_NAME),(LEARN_KTID,LEARN_NAME),(BOARD_KTID,BOARD_NAME),(MOD_KTID,MOD_NAME),(DOM_KTID,DOM_NAME),(MRK_KTID,MRK_NAME),(form_window.KTID,form_window.NAME),(form_window.ASK_KTID,form_window.ASK_NAME)):
         row=next(r for r in reg if r['layout']=='%08X'%ktid)
         assert int(row['key_hash'],16)==h31(name),('name hash',name)
         assert sum(1 for r in reg if r['layout']==row['layout'])==1 and not row.get('pe_literals')
@@ -1168,7 +1182,8 @@ def main():
     assert all(n[LIST_NODES+i]['parent_id']==1 for i in range(len(PICK_PRESETS)))
     for name,x,y,pw,ph in PICK_PRESETS:assert 0<=x and x+pw<=PICK_W and y<=0 and -y+ph<=PICK_H,name
     windows={}
-    for ktid,(w,h,presets) in ((LEARN_KTID,(LEARN_W,LEARN_H,LEARN_PRESETS)),(BOARD_KTID,(BOARD_W,BOARD_H,BOARD_PRESETS)),(MOD_KTID,(MOD_W,MOD_H,MOD_PRESETS)),(DOM_KTID,(DOM_W,DOM_H,DOM_PRESETS))):
+    for ktid,(w,h,presets) in ((LEARN_KTID,(LEARN_W,LEARN_H,LEARN_PRESETS)),(BOARD_KTID,(BOARD_W,BOARD_H,BOARD_PRESETS)),(MOD_KTID,(MOD_W,MOD_H,MOD_PRESETS)),(DOM_KTID,(DOM_W,DOM_H,DOM_PRESETS)),
+            (form_window.KTID,(form_window.W,form_window.H,form_window.PRESETS)),(form_window.ASK_KTID,(form_window.AW,form_window.AH,form_window.ASK_PRESETS))):
         body=build_panel(list_old,w,h,presets,h+47)
         i144=sum(1 for p in presets if image_spec(p[0]) and image_spec(p[0])[1]==144);i736=sum(1 for p in presets if image_spec(p[0]) and image_spec(p[0])[1]==736)
         n=check_body(body,list_old,len(presets)-i144-i736,[p[0] for p in presets],i144,i736,
@@ -1192,21 +1207,24 @@ def main():
     assert all(bytes(a)[:8]==bytes(b)[:8] and bytes(a)[48:]==bytes(b)[48:] for a,b in zip(mr,mo)),'only xywh change'
     title_new=title_layout.patch(pristine_body(TITLE_KTID,sj['records']))
     lay,_=parse_layout(title_new,TITLE_KTID)
-    assert lay['node_count']==47 and lay['parent_tree_status']=='all_indices_and_child_counts_consistent','title 47 nodes'
+    assert lay['node_count']==49 and lay['parent_tree_status']=='all_indices_and_child_counts_consistent','title 49 nodes'
     pictures={}
     for ktid,table_ktid,art,file,size in ((BACK_KTID,BACK_TABLE,BACK_ART,BACK_FILE,BACK_SIZE),(HIRE_KTID,HIRE_TABLE,HIRE_ITEM,HIRE_FILE,HIRE_SHEET)):
         table=decompress(original_raw(table_ktid,sj['records']))
         assert table[4:68].split(bytes(1))[0]==b'sti_item%03d'%art and struct.unpack_from('<I8fI',table,68)==(0,0,0,1,0,0,1,1,1,1),('the picture shows its whole texture',art)
         pictures[ktid]=build_picture(decompress(original_raw(ktid,sj['records'])),file,size)
-    for ktid,body in ((LIST_KTID,list_new),(PANEL_KTID,panel_new),(TEST_KTID,test_new),(DELEGATE_KTID,dlg_new),(PICK_KTID,pick_new),(FACE_ROW_KTID,face_new),(LEARN_KTID,windows[LEARN_KTID]),(BOARD_KTID,windows[BOARD_KTID]),(MOD_KTID,windows[MOD_KTID]),(TITLE_KTID,title_new),(DOM_KTID,windows[DOM_KTID]),(MRK_KTID,mrk_new),*pictures.items()):   # records already public keep their offsets; new ones go last (prepare_public_release)
+    for ktid,body in ((LIST_KTID,list_new),(PANEL_KTID,panel_new),(TEST_KTID,test_new),(DELEGATE_KTID,dlg_new),(PICK_KTID,pick_new),(FACE_ROW_KTID,face_new),(LEARN_KTID,windows[LEARN_KTID]),(BOARD_KTID,windows[BOARD_KTID]),(MOD_KTID,windows[MOD_KTID]),(TITLE_KTID,title_new),(DOM_KTID,windows[DOM_KTID]),(MRK_KTID,mrk_new),*pictures.items(),*((k,windows[k]) for k in (form_window.KTID,form_window.ASK_KTID))):   # records already public keep their offsets; new ones go last (prepare_public_release)
         index=original_index(ktid,sj['records'])
         e=idrk_entry(original_raw(ktid,sj['records']),body);off=len(bank);bank+=e
         records.append(dict(ktid=ktid,offset=off,size=len(e),dsz=len(body),original_entry=base64.b64encode(index).decode()))
+    assert set(ours)<=set(r['ktid'] for r in records),'every layout of ours is in the bank'   # formrules1228: two windows were built and left out
+    for r,raw in later:
+        records.append(dict(r,offset=len(bank)));bank+=raw
     meta=dict(list_layout=hex(LIST_KTID),list_nodes=LIST_NODES+1,anchor=LIST_NODES,panel_layout=hex(PANEL_KTID),
               panel_name=PANEL_NAME,panel_nodes=DELEGATE_NODES+len(PANEL_ALL),panel_first=DELEGATE_NODES,panel_source=hex(DELEGATE_SOURCE),
               panel_size=[PANEL_W,PANEL_H],presets=[p[0].decode() for p in PANEL_ALL])
-    j=dict(sj);j['ccz_title']=dict(layout=TITLE_KTID,node=37,art=38,nodes=47,original_sha256=title_layout.ORIGINAL,native_position=[1360,940],
-        original_menu_preserved=True,editor_node=39,editor_art=40,editor_position=[1360,855.5],mod_node=41,mod_art=42,mod_position=[1360,771],hire_node=43,hire_art=44,hire_position=[1360,686.5],top_node=45,top_art=46,top_position=[1360,602])
+    j=dict(sj);j['ccz_title']=dict(layout=TITLE_KTID,node=37,art=38,nodes=49,original_sha256=title_layout.ORIGINAL,native_position=[1360,940],
+        original_menu_preserved=True,editor_node=39,editor_art=40,editor_position=[1360,855.5],mod_node=41,mod_art=42,mod_position=[1360,771],hire_node=43,hire_art=44,hire_position=[1360,686.5],top_node=45,top_art=46,top_position=[1360,602],forms_node=47,forms_art=48,forms_position=[1360,517.5])
     j.update(bank_sha256=sha(bank),bank_size=len(bank),records=records,
         replaces_ktids=sorted(set(sj.get('replaces_ktids',[]))|set(ours)),native_panels=dict(officer_filter=meta,panel_test=dict(
             layout=hex(TEST_KTID),name=TEST_NAME,nodes=LIST_NODES+len(TEST_PRESETS),first=LIST_NODES,size=[TEST_W,TEST_H],
@@ -1217,7 +1235,9 @@ def main():
         sortie_learn=dict(layout=hex(LEARN_KTID),name=LEARN_NAME,nodes=LIST_NODES+len(LEARN_PRESETS),first=LIST_NODES,size=[LEARN_W,LEARN_H]),
         award_board=dict(layout=hex(BOARD_KTID),name=BOARD_NAME,nodes=LIST_NODES+len(BOARD_PRESETS),first=LIST_NODES,size=[BOARD_W,BOARD_H],back=dict(texture=hex(BACK_KTID),item_picture=BACK_ART,size=list(BACK_SIZE))),
         mod_window=dict(layout=hex(MOD_KTID),name=MOD_NAME,nodes=LIST_NODES+len(MOD_PRESETS),first=LIST_NODES,size=[MOD_W,MOD_H],hire_bar=dict(texture=hex(HIRE_KTID),item_picture=HIRE_ITEM,size=list(HIRE_SHEET))),
-        domestic_panel=dict(layout=hex(DOM_KTID),name=DOM_NAME,nodes=LIST_NODES+len(DOM_PRESETS),first=LIST_NODES,size=[DOM_W,DOM_H])))
+        domestic_panel=dict(layout=hex(DOM_KTID),name=DOM_NAME,nodes=LIST_NODES+len(DOM_PRESETS),first=LIST_NODES,size=[DOM_W,DOM_H]),
+        form_window=dict(layout=hex(form_window.KTID),name=form_window.NAME,nodes=LIST_NODES+len(form_window.PRESETS),first=LIST_NODES,size=[form_window.W,form_window.H]),
+        form_window_ask=dict(layout=hex(form_window.ASK_KTID),name=form_window.ASK_NAME,nodes=LIST_NODES+len(form_window.ASK_PRESETS),first=LIST_NODES,size=[form_window.AW,form_window.AH])))
     out=P/'build/native_panels';out.mkdir(parents=True,exist_ok=True)
     (out/'traits9_layout.bin').write_bytes(bank)
     (out/'traits9_layout.json').write_text(json.dumps(j,indent=1)+'\n',encoding='utf-8')

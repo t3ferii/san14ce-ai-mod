@@ -11,6 +11,8 @@ tools/mod_compat.py and (next stage) the installer catalog. Nothing here is comp
 Standard library only.
 """
 import argparse
+import fnmatch
+import glob
 import json
 import os
 import re
@@ -24,7 +26,9 @@ OUT_DIR = os.path.join(ROOT, 'development', 'modules')
 CATALOG = os.path.join(ROOT, 'development', 'module_catalog.json')
 LAYERS = os.path.join(ROOT, 'development', 'module_layers.json')
 FOREIGN = os.path.join(ROOT, 'development', 'foreign_hooks.json')
-SCHEMA = 2      # 2026-11-16 interop S2: hooks (site, kind, policy, foreign overlaps) and provides/uses
+SCHEMA = 3      # 2026-11-16 interop S2: hooks (site, kind, policy, foreign overlaps) and provides/uses
+                # 2026-12-23 schema 3 (manifest1223-1): hooks carry the address in the game build the manifest names (address_build),
+                # `diagnostic` (only in the diagnostic build, no player has it) and `dynamic` (address known only at run time)
 
 
 # hook policy (docs/MOD_INTEROP_SPEC.md section 2): what our hook does when the site already holds another module's code
@@ -43,22 +47,27 @@ def hook_policy(site):
         if 'YIELD_IF_PEER' in flags:
             return 'yield'
         return 'exclusive'
-    if site['kind'] == 'wndproc' or 'native_sortie_links' in (site.get('src') or ''):
+    if site['kind'] == 'wndproc' or (site.get('method') == 'raw_write' and 'CHAIN_OK' in flags) or 'native_sortie_links' in (site.get('src') or ''):
         return 'chain'
     return 'refuse_if_changed'
 
 
 _HOOKS = None
+_GAPS = []       # why the hook lists are not complete (hook_sites fills it)
+BUILD = ''       # the current game build, whose addresses the manifests hold
 
 
 def hook_sites():
     """{module: [hook]} from tools/hook_map.py (address analysis only, no EXE read; deterministic for a source tree)."""
-    global _HOOKS
+    global _HOOKS, BUILD
     if _HOOKS is not None:
         return _HOOKS
     sys.path.insert(0, os.path.join(ROOT, 'tools'))
     import hook_map as H
     res = H.analyse(ROOT, nexe=True)
+    BUILD = res['mp'].ga.builds[-1]
+    # what the hook map could not read is missing in the manifests: never written or accepted as if it were complete
+    _GAPS.extend('hook list incomplete: ' + f['msg'] for f in res['findings'] if f['rule'] == 'sites' and f['severity'] == 'error')
     try:
         fmods = {s['id']: s.get('mods') or [s.get('mod')] for s in read(FOREIGN).get('sites', [])}
     except (OSError, ValueError):
@@ -85,12 +94,23 @@ def hook_sites():
         if s.get('dll') == 'unreached':
             continue
         if s.get('feature') not in feats or feats[s['feature']].get('alias_of'):
-            s = dict(s, feature=by_file.get((s.get('src') or '').split(':')[0], ''))
+            f = (s.get('src') or '').split(':')[0]
+            s = dict(s, feature=by_file.get(f) or next((mid for pat, mid in by_file.items() if '*' in pat and fnmatch.fnmatch(f, pat)), ''))
         h = {'key': s['key'], 'kind': s['kind'], 'via': s['via'], 'dll': s['dll'], 'owner': s.get('owner', ''),
              'len': s.get('len') or 0, 'policy': hook_policy(s), 'src': (s.get('src') or '').split(':')[0]}
+        if s['rva'].get(BUILD) is not None:
+            h['rva'] = '0x%X' % s['rva'][BUILD]
+        if s.get('diag'):
+            h['diagnostic'] = True
+        if s.get('dynamic'):
+            h['dynamic'] = s['dynamic']
+        elif 'rva' not in h and s['kind'] not in ('com', 'wndproc', 'winhook'):
+            _GAPS.append('hook %s (%s) has no address in build %s and is not declared dynamic' % (s['key'], h['owner'], BUILD))
         if s['id'] in over:
             h['foreign'] = sorted(over[s['id']])
         out.setdefault(s.get('feature') or '', []).append(h)
+    for h in out.get('', []):
+        _GAPS.append('hook %s of owner %s (%s) belongs to no module: add the owner to hook_owners in features.json' % (h['key'], h['owner'], h['src']))
     for v in out.values():
         v.sort(key=lambda h: (h['key'], h['owner'], h['src']))
     _HOOKS = out
@@ -200,6 +220,7 @@ def module_manifest(mid, features, registry):
             'unity': [u for u in registry.get('unity', {}).get('entries', []) if u.get('file') in owns_set],
             'flags': [],
         },
+        'address_build': BUILD,
         'notes': '',
     }
 
@@ -243,6 +264,68 @@ def save_matrix(data):
         f.write('\n')
 
 
+# ---- the declaration other modders compare with: the common format of the public library (MOD_MANIFEST.md in its docs, schema 2) ----
+PUBLIC = os.path.join(ROOT, 'development', 't3ferii.ai-mod.san14mod.json')
+PUBLIC_KIND = {'vt': 'vtable', 'call': 'call', 'jump': 'code', 'block': 'code', 'span': 'code', 'bytes': 'code'}
+# What the code does when somebody else's value stands there. Layout refuses a site that is not original unless the row says CHAIN_OK
+# (native_layout_core.inl install_slot / install_call / install_block), so our own word "exclusive" is a "yield" to others.
+PUBLIC_POLICY = {'chain': 'chain', 'yield': 'yield', 'refuse': 'yield', 'refuse_if_changed': 'yield', 'exclusive': 'yield'}
+
+
+def public_manifest(data):
+    with open(os.path.join(ROOT, 'docs', 'RELEASE_NOTES.md'), encoding='utf-8-sig') as f:
+        version = re.search(r'^# v(\d[\w.]*)', f.read(), re.M).group(1)          # the notes are written first in every release (PUBLISH.md)
+    with open(os.path.join(ROOT, 'tools', 'install_local.py'), encoding='utf-8-sig') as f:
+        text = f.read()
+    names = dict(re.findall(r"'([\w-]+)':'(\w+\.dll)'", re.search(r'^NAMES=\{(.*?)\}', text, re.M).group(1)))
+    dlls = sorted(v for k, v in names.items() if not k.startswith('retired-'))
+    dlls += sorted('SAN14F_%s.dll' % os.path.basename(p)[len('package_'):-len('.cpp')] for p in glob.glob(os.path.join(ROOT, 'src', 'package_*.cpp')))
+    shipped = [(mid, h) for mid, m in sorted(data.items()) for h in m['hooks'] if not h.get('diagnostic')]     # no player has the others
+    tables = min(int(h['rva'], 16) for _m, h in shipped if h['kind'] == 'vt' and h.get('rva'))
+    hooks, settings = set(), set()
+    for mid, h in shipped:
+        policy = PUBLIC_POLICY[h['policy']]
+        if h.get('rva'):
+            kind = PUBLIC_KIND[h['kind']]
+            if kind == 'code' and int(h['rva'], 16) >= tables:
+                kind = 'data'
+            hooks.add((int(h['rva'], 16), h['len'], kind, policy, mid, ''))
+        else:
+            hooks.add((0, 0, 'runtime', policy, mid, h['key']))
+    for m in data.values():
+        settings |= {(i['section'], i['key']) for i in m['ini']}
+    with open(os.path.join(ROOT, 'development', 'index_entries.json'), encoding='utf-8') as f:
+        entries = ['%s:entry:%d' % (k, n) for k, v in json.load(f).items() if k != '_' for n in v]
+    rows = [dict({'feature': f, 'kind': k, 'policy': p}, **({'where': w} if k == 'runtime' else {'rva': '0x%X' % r, 'length': n}))
+            for r, n, k, p, f, w in sorted(hooks)]
+    return {'$schema': 'https://raw.githubusercontent.com/t3ferii/san14-grand-library/main/schemas/mod-manifest.v2.schema.json',
+            'schema': 2, 'id': 't3ferii.ai-mod', 'name': '삼14CE AI교정 모드', 'version': version,
+            'homepage': 'https://github.com/t3ferii/san14ce-ai-mod',
+            'game': {'exe': 'SAN14CE_KO.exe', 'steam_build': '25953386'}, 'complete': True,
+            'files': dlls + ['SAN14_AI_PreviousInput.dll', 'AI_TacticsMod/기능설정.ini', 'AI_TacticsMod/load_list.ini'],
+            'hooks': rows,
+            'settings': [{'file': 'AI_TacticsMod/기능설정.ini', 'section': s, 'key': k} for s, k in sorted(settings)],
+            'resources': ['0002/screenlayout.rdb:bank:%d' % n for n in range(24, 32)]
+            + ['0002/kidssystemresource.rdb:bank:30', '0002/rrpreview.rdb:bank:30'] + entries,
+            'depends': [], 'conflicts': [], 'provides': [], 'uses': [],
+            'off_behavior': '기능마다 기능설정.ini의 스위치로 끈다. 끈 기능은 훅을 걸지 않고 원작 동작으로 돌아간다.',
+            'uninstall': '설치 관리자의 해제가 넣은 파일과 화면 자료를 되돌린다.',
+            'notes': 'feature는 소스의 모듈 이름이다. 뜻은 docs/MODULES.md에 있다. 소스에서 자동으로 만든다(tools/gen_module_manifests.py). 화면 자료는 bank 24~31 가운데 비어 있는 하나만 쓰고, 다른 모드가 쓰는 bank는 건드리지 않는다. 그래서 이 bank에서만 겹치면 실제로는 피해 갈 수 있다. 같은 entry가 겹치면 한쪽 화면만 나올 수 있다.'}
+
+
+def dump_public(data):
+    """one hook / setting per line: a changed site is one changed line"""
+    m = public_manifest(data)
+    line = lambda v: json.dumps(v, ensure_ascii=False)
+    out = []
+    for k, v in m.items():
+        if isinstance(v, list) and v:
+            out.append(' %s: [\n%s\n ]' % (line(k), ',\n'.join('  ' + line(x) for x in v)))
+        else:
+            out.append(' %s: %s' % (line(k), line(v)))
+    return '{\n' + ',\n'.join(out) + '\n}\n'
+
+
 def manifest_path(mid):
     return os.path.join(OUT_DIR, mid, 'module.json')
 
@@ -269,6 +352,7 @@ def load_existing():
 def check(features, registry, existing):
     errs = []
     expected = manifests(features, registry)
+    errs.extend(sorted(set(_GAPS)))
     for mid in sorted(expected):
         if mid not in existing:
             errs.append('missing manifest: %s' % mid)
@@ -288,6 +372,13 @@ def check(features, registry, existing):
         curm = None
     if curm != matrix(expected):
         errs.append('foreign compat matrix is stale or missing: development/compat_matrix.json')
+    try:
+        with open(PUBLIC, encoding='utf-8') as f:
+            curp = f.read()
+    except OSError:
+        curp = None
+    if curp != dump_public(expected):
+        errs.append('the declaration for other modders is stale or missing: development/%s' % os.path.basename(PUBLIC))
     return errs
 
 
@@ -300,11 +391,18 @@ def main(argv=None):
     registry = read(REGISTRY)
     if a.apply:
         data = manifests(features, registry)
+        if _GAPS:
+            for e in sorted(set(_GAPS))[:40]:
+                print('ERROR', e)
+            print('nothing written: %d hook(s) are not declared completely' % len(set(_GAPS)))
+            return 1
         for mid, manifest in data.items():
             save(mid, manifest)
         save_catalog(data)
         save_matrix(data)
-        print('wrote %d manifests under development/modules/, development/module_catalog.json and development/compat_matrix.json' % len(data))
+        with open(PUBLIC, 'w', encoding='utf-8', newline='\n') as f:
+            f.write(dump_public(data))
+        print('wrote %d manifests under development/modules/, development/module_catalog.json, development/compat_matrix.json and %s' % (len(data), os.path.basename(PUBLIC)))
         return 0
     errs = check(features, registry, load_existing())
     for e in errs[:40]:

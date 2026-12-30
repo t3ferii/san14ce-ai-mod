@@ -19,6 +19,7 @@
 // Never touches the game; no game image is needed.
 #define HOST_FIXTURE
 #define HOST_SERVICES_TEST
+#include "../src/attack_reach.h"
 #include "../src/host_main.cpp"
 #include <stdio.h>
 #include <stdlib.h>
@@ -252,12 +253,21 @@ int main() {
     {
         const auto l=host_links::combat_fn(&San14CombatLinksV1::describe_army);
         check(!l.loaded && !l.fn,"combat.links, Host without provider: not loaded, nothing");
-        static const San14CombatLinksV1 full={sizeof(San14CombatLinksV1),nullptr,nullptr,&new_describe,nullptr,nullptr,nullptr,nullptr};
+        static const San14CombatLinksV1 full={sizeof(San14CombatLinksV1),nullptr,nullptr,&new_describe,nullptr,nullptr,nullptr,nullptr,nullptr};
         broker().svc_provide("combat",SAN14_SVC_COMBAT_LINKS,san14_combat_links_version,&full,sizeof(full));
         const auto m=host_links::combat_fn(&San14CombatLinksV1::describe_army);
         check(m.loaded && m.fn && m.fn(1,0,nullptr,0)==2,"combat.links, Host + provider: the table's function");
         const auto n=host_links::combat_fn(&San14CombatLinksV1::trace_step);
         check(n.loaded && !n.fn,"combat.links, a build without the function: loaded, none");
+        check(!host_links::combat_marches(),"march_relays, a build without the function: the editor does it");
+    }
+    for(const bool on:{true,false}) {   // te1222-40: whoever has the hook does it, never both
+        fresh(true);
+        check(!host_links::combat_marches(),"march_relays_absent: no combat module, the editor does it");
+        static bool yes;yes=on;
+        static const San14CombatLinksV1 has={sizeof(San14CombatLinksV1),nullptr,nullptr,nullptr,nullptr,nullptr,nullptr,nullptr,[]() {return yes;}};
+        broker().svc_provide("combat",SAN14_SVC_COMBAT_LINKS,san14_combat_links_version,&has,sizeof(has));
+        check(host_links::combat_marches()==on,"march_relays: the combat module's answer (off or refused = the editor does it)");
     }
     fresh(false);
     {
@@ -282,6 +292,92 @@ int main() {
     fresh(false);
     check(host_links::overlay_first()==0,"overlay.first, no Host (0)");
 
+    // ===== combat.reach v2 (ships1226-16, 24): the scenario editor's 사거리 of what stands in a formation's place, asked by Convenience where the original makes a reach =====
+    {
+        using Answer=uint32_t (__cdecl *)();static int sets;static bool holds;static Answer given;static const Answer mine=[]() -> uint32_t {return 3u|(15u<<8);};
+        const auto ask=[&]() {return host_links::combat_reach(mine);};
+        sets=0;given=nullptr;check(ask()==0 && !sets,"combat_reach_absent: no Host, three cells stay two and the editor says so (0)");
+        fresh(true);check(ask()==0 && !sets,"combat_reach_absent: Host without Convenience (0)");
+        static const San14CombatReachV2 none={sizeof(San14CombatReachV2),nullptr,nullptr};
+        const int h=broker().svc_provide("battle_rules",SAN14_SVC_COMBAT_REACH,san14_combat_reach_version,&none,sizeof(none));
+        check(ask()==0,"combat.reach, a provider without its functions (0)");broker().svc_withdraw(h);
+        static const San14CombatReachV2 has={sizeof(San14CombatReachV2),[]() {return holds?1:0;},[](Answer a) {++sets;given=a;}};
+        broker().svc_provide("battle_rules",SAN14_SVC_COMBAT_REACH,san14_combat_reach_version,&has,sizeof(has));
+        holds=false;check(ask()==1 && sets==1 && given==mine && given()==(3u|(15u<<8)),"combat.reach, 숙련 모드 공방 설정 off: the answer is handed over all the same (1)");
+        holds=true;check(ask()==2,"combat.reach, switched on later: three cells work at once (2)");
+        using attack_reach::cells;
+        for(int n=0;n<=33;++n)check(cells(false,n,true,true)==1 && cells(true,n,false,false)==2 && cells(true,n,false,true)==3 && cells(true,n,true,false)==(n==3?3:2),"one cell stays one, 안행 사거리 is 안행's own, three only where it is said");
+    }
+    fresh(false);
+
+    // ===== editor.forms (ships1226-24): what stands in the place of a troop's formation, asked by the group board, the helm and the sorties =====
+    {
+        static int troop;void *const army=&troop;
+        check(host_links::form_look(army,13)==13 && host_links::form_reach(army)==0 && host_links::form_value(1,3,1,30)==30,"editor.forms, no Host: the original's answers");
+        fresh(true);check(host_links::form_look(army,13)==13 && host_links::form_reach(army)==0 && host_links::form_value(1,3,1,30)==30,"editor.forms, no editor: the original's answers");
+        static bool lit;
+        static const San14EditorFormsV1 forms={sizeof(San14EditorFormsV1),[](void *a) -> uint32_t {return lit && a==&troop?0x10Fu:13u;},[](void *a) {return lit && a==&troop?3:0;},[](uint32_t f,uint32_t p,uint32_t s) {return lit && f==1 && p==3 && s==1?44:-1;}};
+        broker().svc_provide("scenario_editor",SAN14_SVC_EDITOR_FORMS,san14_editor_forms_version,&forms,sizeof(forms));
+        lit=false;check(host_links::form_look(army,13)==13 && host_links::form_reach(army)==0 && host_links::form_value(1,3,1,30)==30,"editor.forms, a game without such an edit: the original's answers");
+        lit=true;check(host_links::form_look(army,13)==0x10F && host_links::form_reach(army)==3 && host_links::form_value(1,3,1,30)==44 && host_links::form_value(1,3,4,30)==30 && host_links::form_value(2,3,1,30)==30,"editor.forms, 판옥선 in the place of 누선");
+    }
+    fresh(false);
+
+    // ===== title.forms (formrules1228): the 「진형 규칙」 window of the start menu =====
+    {
+        check(!host_links::title_forms(),"title.forms, no Host: no row");fresh(true);check(!host_links::title_forms(),"title.forms, no editor: no row");
+        static San14TitleFormsV1 table={sizeof(San14TitleFormsV1),[]() {return true;},[](void *) {return true;},[]() {return false;},[](void *,unsigned,bool) {},nullptr};
+        broker().svc_provide("scenario_editor",SAN14_SVC_TITLE_FORMS,san14_title_forms_version,&table,sizeof(table));check(!host_links::title_forms(),"title.forms, a table with a hole: no row");
+        table.leave=[](void *,void *) {};check(host_links::title_forms()==&table,"title.forms, the editor's table");
+    }
+    fresh(false);
+
+    // ===== editor.matchup (traits1227-2): the damage 예상 피해량 shows between two troops =====
+    {
+        static int from,to;
+        check(host_links::matchup_damage(&from,&to,300)==300,"editor.matchup, no Host: the original's number");
+        fresh(true);check(host_links::matchup_damage(&from,&to,300)==300,"editor.matchup, no editor: the original's number");
+        static const San14EditorMatchupV1 table={sizeof(San14EditorMatchupV1),[](void *a,void *b,int was) {return a==&from && b==&to?was*13/10:was;}};
+        broker().svc_provide("scenario_editor",SAN14_SVC_EDITOR_MATCHUP,san14_editor_matchup_version,&table,sizeof(table));
+        check(host_links::matchup_damage(&from,&to,300)==390 && host_links::matchup_damage(&to,&from,300)==300 && host_links::matchup_damage(nullptr,&to,300)==300 && host_links::matchup_damage(&from,nullptr,300)==300,"editor.matchup: one way of one pair, two troops");
+    }
+    fresh(false);
+
+    // ===== editor.strikes (formrules1228-19): whether a troop could attack one cell from another =====
+    {
+        static int troop;
+        check(host_links::form_strikes(&troop,1,2)==-1,"editor.strikes, no Host: as before");fresh(true);check(host_links::form_strikes(&troop,1,2)==-1,"editor.strikes, no editor: as before");
+        static const San14EditorStrikesV1 table={sizeof(San14EditorStrikesV1),[](void *a,uint32_t from,uint32_t to) {return a!=&troop?-1:from==7 && to==9?1:0;}};
+        broker().svc_provide("scenario_editor",SAN14_SVC_EDITOR_STRIKES,san14_editor_strikes_version,&table,sizeof(table));
+        check(host_links::form_strikes(&troop,7,9)==1 && host_links::form_strikes(&troop,9,7)==0 && host_links::form_strikes(nullptr,7,9)==-1,"editor.strikes: from and to in their order, nobody is as before");
+    }
+    fresh(false);
+
+    // ===== editor.rivers (audit1226-24): what the scenario says about 조타 ships =====
+    {
+        check(!host_links::editor_rivers().castle && !host_links::editor_rivers().helped,"editor.rivers, no Host: nothing is said");
+        fresh(true);check(!host_links::editor_rivers().castle,"editor.rivers, no editor: nothing is said");
+        static volatile uint8_t castle[128],closed[128];static volatile uint32_t helped=28,stamp=7;castle[28]=1;closed[33]=1;
+        static const San14EditorRiversV1 half={sizeof(San14EditorRiversV1),castle,nullptr,&helped,&stamp};const int h=broker().svc_provide("scenario_editor",SAN14_SVC_EDITOR_RIVERS,san14_editor_rivers_version,&half,sizeof(half));
+        check(!host_links::editor_rivers().castle && !host_links::editor_rivers().stamp,"editor.rivers, half a table: nothing is said");broker().svc_withdraw(h);
+        static const San14EditorRiversV1 all={sizeof(San14EditorRiversV1),castle,closed,&helped,&stamp};broker().svc_provide("scenario_editor",SAN14_SVC_EDITOR_RIVERS,san14_editor_rivers_version,&all,sizeof(all));
+        const host_links::Rivers r=host_links::editor_rivers();check(r.castle && r.castle[28]==1 && r.closed[33]==1 && r.helped==28 && r.stamp==7,"editor.rivers: the scenario's own list");
+        stamp=8;check(host_links::editor_rivers().stamp==8,"editor.rivers: a change is seen");
+    }
+    fresh(false);
+
+    // ===== editor.faces (audit1226-1): where the small picture of a face that came with a scenario lies =====
+    {
+        check(host_links::shared_face(7003).empty(),"editor.faces, no Host: no file");
+        fresh(true);check(host_links::shared_face(7003).empty(),"editor.faces, no editor: no file");
+        static const San14EditorFacesV1 none={sizeof(San14EditorFacesV1),nullptr};const int h=broker().svc_provide("scenario_editor",SAN14_SVC_EDITOR_FACES,san14_editor_faces_version,&none,sizeof(none));
+        check(host_links::shared_face(7003).empty(),"editor.faces, a provider without its function: no file");broker().svc_withdraw(h);
+        static const San14EditorFacesV1 has={sizeof(San14EditorFacesV1),[](uint32_t face,wchar_t *out,uint32_t room) -> uint32_t {if(face!=7003 || room<4)return 0;wmemcpy(out,L"a_S",4);return 3;}};
+        broker().svc_provide("scenario_editor",SAN14_SVC_EDITOR_FACES,san14_editor_faces_version,&has,sizeof(has));
+        check(host_links::shared_face(7003)==L"a_S" && host_links::shared_face(7004).empty(),"editor.faces: the editor's file, none for another number");
+    }
+    fresh(false);
+
     // ===== base.roster (baseid-10): the editor's table of new cities and gates =====
 #ifndef NO_RUNTIME_LOG
     fresh(true);
@@ -295,6 +391,16 @@ int main() {
     }
     fresh(false);check(!base_roster::extended() && !base_roster::base(126),"base.roster, no Host");
 #endif
+
+    // ===== editor.texts (te1223): the texts of the scenario, none without an editor =====
+    fresh(true);
+    check(!host_links::written_tactic(27) && !host_links::written_officer(13),"editor.texts, no editor");
+    {
+        static const San14EditorTextsV1 texts={sizeof(San14EditorTextsV1),[](unsigned id)->const wchar_t * {return id==27?L"t27":nullptr;},[](unsigned n)->const wchar_t * {return n==13?L"o13":nullptr;}};
+        broker().svc_provide("scenario_editor",SAN14_SVC_EDITOR_TEXTS,san14_editor_texts_version,&texts,sizeof(texts));
+        check(host_links::written_tactic(27) && !wcscmp(host_links::written_tactic(27),L"t27") && !host_links::written_tactic(28) && host_links::written_officer(13) && !host_links::written_officer(14),"editor.texts, both functions");
+    }
+    fresh(false);check(!host_links::written_tactic(27),"editor.texts, no Host");
 
     // ===== core.module / core.runtime (stage 2 pilots, PACKAGE_RULES 1.6): the moved rows of the convenience table =====
     fresh(true);
@@ -350,45 +456,53 @@ int main() {
     // ===== core.stage (s57, PACKAGE_RULES 1.12): the 능력치 200 · 개성 9칸 prepare and publish in SAN14F_modpack.dll =====
     {
         const auto all_on=[]{mod_features={true,true,true,true,true};};
-        const unsigned row_h=package_rows::hash("modpack"),t9_h=package_rows::hash("traits9");
+        const unsigned stats_h=package_rows::hash("stats200"),row_h=package_rows::hash("modpack"),t9_h=package_rows::hash("traits9");
         const auto missed=[](unsigned h){unsigned n=0;for(auto &e:events)if(e.kind=="package_row_missing" && e.a==h)++n;return n;};
         fresh(true);
         package_rows::log=&log_event;package_rows::provided=false;   // a new broker
         package_rows::runtime={};package_rows::runtime.size=sizeof(San14CoreRuntimeV1);
-        static const San14CoreRuntimeV1 *seen;static uint32_t prepared,published,answer;static int calls;
-        struct S {static uint32_t __cdecl prepare(const San14CoreRuntimeV1 *r,uint32_t p) {++calls;seen=r;prepared=p;return answer;}
-                  static uint32_t __cdecl publish(const San14CoreRuntimeV1 *r,uint32_t p) {++calls;seen=r;published=p;return answer;}};
-        static const San14CoreStageV1 pack={sizeof(San14CoreStageV1),"modpack-v16","modpack",&S::prepare,&S::publish},
+        static const San14CoreRuntimeV1 *seen;static uint32_t prepared,published,answer,stats_prepared,stats_published,stats_answer;static int calls;static std::string order;
+        struct T {static uint32_t __cdecl prepare(const San14CoreRuntimeV1 *r,uint32_t p) {++calls;order+='s';seen=r;stats_prepared=p;return stats_answer;}
+                  static uint32_t __cdecl publish(const San14CoreRuntimeV1 *r,uint32_t p) {++calls;order+='S';seen=r;stats_published=p;return stats_answer;}};
+        struct S {static uint32_t __cdecl prepare(const San14CoreRuntimeV1 *r,uint32_t p) {++calls;order+='m';seen=r;prepared=p;return answer;}
+                  static uint32_t __cdecl publish(const San14CoreRuntimeV1 *r,uint32_t p) {++calls;order+='M';seen=r;published=p;return answer;}};
+        static const San14CoreStageV1 stats={sizeof(San14CoreStageV1),"modpack-v16","stats200",&T::prepare,&T::publish},pack={sizeof(San14CoreStageV1),"modpack-v16","modpack",&S::prepare,&S::publish},
             nine={sizeof(San14CoreStageV1),"traits9-captive","traits9",&S::prepare,&S::publish},
             dup={sizeof(San14CoreStageV1),"other","modpack",&S::publish,&S::prepare},
             half={sizeof(San14CoreStageV1),"other","half",&S::prepare,nullptr};
-        for(const San14CoreStageV1 *s:{&pack,&dup,&half})
+        for(const San14CoreStageV1 *s:{&stats,&pack,&dup,&half})
             check(broker().ext_add(s->owner,SAN14_EXT_CORE_STAGE,san14_core_stage_version,s,sizeof(*s))>0,"core.stage: ext_add accepted");
-        // one stage only: the other feature goes off, the first one is untouched
-        check(package_rows::take(&broker())==0 && package_rows::stage_count==1 && package_rows::refused==2 && package_rows::stage("modpack")==&pack && !package_rows::stage("traits9"),
-              "core.stage: one stage taken; a second entry of a name and an entry without publish refused");
+        // without the traits9 stage: that feature goes off, the others are untouched
+        check(package_rows::take(&broker())==0 && package_rows::stage_count==2 && package_rows::refused==2 && package_rows::stage("stats200")==&stats && package_rows::stage("modpack")==&pack && !package_rows::stage("traits9"),
+              "core.stage: two stages taken; a second entry of a name and an entry without publish refused");
         check(package_rows::provided && broker().svc_get(SAN14_SVC_CORE_RUNTIME,san14_core_runtime_version,nullptr)==&package_rows::runtime,
               "core.stage: a package with stages only is offered core.runtime too");
         all_on();modpack_stage::switch_off_missing();
         check(mod_features.stats200 && mod_features.stats200_growth && mod_features.tooltip_collab && mod_features.scenery_skip && !mod_features.traits9
               && missed(row_h)==0 && missed(t9_h)==1,"core.stage: only the feature without a stage goes off, logged once");
-        check(broker().ext_add(nine.owner,SAN14_EXT_CORE_STAGE,san14_core_stage_version,&nine,sizeof(nine))>0 && package_rows::take(&broker())==0 && package_rows::stage_count==2,
-              "core.stage: both stages taken");
+        check(broker().ext_add(nine.owner,SAN14_EXT_CORE_STAGE,san14_core_stage_version,&nine,sizeof(nine))>0 && package_rows::take(&broker())==0 && package_rows::stage_count==3,
+              "core.stage: all three stages taken");
         all_on();modpack_stage::switch_off_missing();
-        check(mod_features.stats200 && mod_features.traits9 && missed(row_h)==0 && missed(t9_h)==1,"core.stage: with both stages no switch changes");
+        check(mod_features.stats200 && mod_features.traits9 && missed(row_h)==0 && missed(stats_h)==0 && missed(t9_h)==1,"core.stage: with every stage no switch changes");
         // the parts and the failed parts pass unchanged, prepare and publish each reach their own function
         using namespace modpack_parts;
-        calls=0;answer=0;
-        check(prepare_modpack(true,false,false,false)==0 && prepared==kStats && seen==&package_rows::runtime,"core.stage: prepare, the editor-only part");
-        answer=3;
-        check(prepare_modpack(true,true,true,true)==3 && prepared==(kStats|kGrowth|kCollab|kScenery),"core.stage: prepare returns the failed parts");
-        answer=6;
-        check(publish_modpack(false,true,false,true)==6 && published==(kGrowth|kScenery),"core.stage: publish returns the failed parts");
+        calls=0;answer=stats_answer=0;order.clear();
+        check(prepare_modpack(true,false,false,false)==0 && stats_prepared==kStats && prepared==0 && order=="sm" && seen==&package_rows::runtime,"core.stage: prepare, the editor-only part");
+        stats_answer=1;
+        check(prepare_modpack(true,true,true,true)==1 && stats_prepared==(kStats|kGrowth) && prepared==(kCollab|kScenery),"core.stage: a failed part of stats200 is its own");
+        stats_answer=0;answer=3;
+        check(prepare_modpack(true,true,true,true)==3,"core.stage: changed guards of either one answer 3");
+        stats_answer=1;answer=6;order.clear();
+        check(publish_modpack(false,true,false,true)==7 && stats_published==kGrowth && published==kScenery && order=="SM","core.stage: publish joins the failed parts, stats200 first");
+        stats_answer=0;
         answer=0;check(prepare_traits9() && prepared==1 && publish_traits9(false)==0 && published==0,"core.stage: traits9, nothing failed, slots off");
-        answer=1;check(!prepare_traits9() && publish_traits9(true)==1 && published==1 && calls==7,"core.stage: traits9 failed, slots on");
+        answer=1;check(!prepare_traits9() && publish_traits9(true)==1 && published==1 && calls==12,"core.stage: traits9 failed, slots on");
         check(mod_features.stats200 && mod_features.traits9,"core.stage: a failed part leaves the switches to the hub's own feature_off");
         // a package built for another core.runtime: nothing failed, its switches go off, the hover stays
-        answer=san14_core_stage_refused;
+        stats_answer=san14_core_stage_refused;answer=0;
+        check(prepare_modpack(true,true,true,true)==0 && !mod_features.stats200 && !mod_features.stats200_growth && mod_features.scenery_skip && missed(stats_h)==1 && missed(row_h)==0,
+              "core.stage: a refusing stats200 stage takes only its two switches");
+        all_on();answer=san14_core_stage_refused;
         check(prepare_modpack(true,true,true,true)==0 && !mod_features.stats200 && !mod_features.stats200_growth && !mod_features.scenery_skip
               && mod_features.tooltip_collab && mod_features.traits9 && missed(row_h)==1,"core.stage: a refusing modpack stage counts as missing, the trait hover stays on");
         check(prepare_traits9() && !mod_features.traits9 && publish_traits9(false)==0 && missed(t9_h)==1,"core.stage: a refusing traits9 stage counts as missing");

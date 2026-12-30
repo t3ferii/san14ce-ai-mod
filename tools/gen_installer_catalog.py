@@ -45,11 +45,12 @@ LAYOUT_KEYS = {'groups.convenience', 'groups.ccz', 'groups.diagnostics', 'ccz.cc
                'officer_ui.officer_filter', 'compat.speed_buttons'}
 # compat1211-13 (docs/SETTINGS_LIVE.md): keys the in-game mod window changes in the running game (src/settings_live.h kLive,
 # tests/verify_settings_live.py keeps the two equal). Every other key waits for the next launch.
-LIVE_KEYS = {'combat.morale', 'combat.retake_adjacent', 'combat.gate_intercept', 'combat.helm_intercept', 'combat.no_tribe_target', 'combat.tribe_full_sortie',
+LIVE_KEYS = {'scenario_editor.pack_seungrii', 'combat.morale', 'combat.retake_adjacent', 'combat.gate_intercept', 'combat.helm_intercept', 'combat.no_tribe_target', 'combat.tribe_full_sortie',
              'combat.ai_tactic_order', 'combat.ai_tactic_rate', 'combat.siege_detachments', 'combat.officer_rotation',
              # compat1211-20: hook entries / services read these switches on every use
-             'domestic.area_direct', 'domestic.officer_quick', 'officer_ui.move_estimate', 'game_flow.speed_buttons', 'officer_ui.officer_filter', 'officer_ui.lord_change',
+             'domestic.officer_quick', 'officer_ui.move_estimate', 'game_flow.speed_buttons', 'officer_ui.officer_filter', 'officer_ui.lord_change',
              'officer_ui.stat_exp', 'officer_ui.dispatch_days', 'officer_ui.damage_preview', 'officer_ui.route_display', 'officer_ui.encircle_helper',
+             'officer_ui.group_board', 'officer_ui.board_routes',
              'domestic.region_officers', 'game_flow.occupy_fast', 'game_flow.caravan_stay', 'game_flow.hire_editor', 'game_flow.district_policy',
              'personnel.governor_lead', 'stratagem.building_destruction_all',
              'stratagem.building_destruction_boost', 'diplomacy.diplomacy_counterturn',
@@ -62,7 +63,7 @@ LIVE_KEYS = {'combat.morale', 'combat.retake_adjacent', 'combat.gate_intercept',
              'personnel.recruit', 'personnel.recruit_ai', 'personnel.awards', 'personnel.awards_ai', 'officer_ui.loyalty',
              'domestic.domestic', 'domestic.population',
              # compat1211-25: injury (shared slots in their own rows)
-             'personnel.injury', 'personnel.merit', 'battle_rules.battle_rules',
+             'personnel.injury', 'personnel.merit', 'battle_rules.battle_rules', 'battle_rules.adjacency_ramp',
              # compat1211-25: the combat module's folded keys (its journal rows, combat.links live)
              'combat.aggression', 'combat.neutral_wall', 'combat.computer_trade'}
 # Keys that hold a number, not 0/1, and have no list in the installer (FeatureSelect.ps1 reads them as numbers): 0 = off, N = the value.
@@ -127,8 +128,8 @@ OVERRIDE = {
     'domestic.region_officers': 'region-officers', 'domestic.region_officer_traits': 'region-officers',
     'domestic.population': 'domestic', 'domestic.population_rate': 'domestic',
     'extensions.battle_deaths': 'battle-deaths', 'extensions.tooltip_collab': 'trait-hover',
-    'extensions.traits9': 'traits9-captive', 'extensions.stats200': 'modpack-v16',
-    'extensions.stats200_growth': 'modpack-v16', 'extensions.scenery_skip': 'modpack-v16',
+    'extensions.traits9': 'traits9-captive', 'extensions.stats200': 'stats200',
+    'extensions.stats200_growth': 'stats200', 'extensions.scenery_skip': 'modpack-v16',
     'officer_ui.loyalty': 'personnel', 'officer_ui.damage_preview': 'damage-preview',
     'officer_ui.stat_exp': 'stat-exp', 'officer_ui.dispatch_days': 'dispatch-days',
     'officer_ui.mediation_plus': 'mediation-plus', 'officer_ui.drag_learn': 'drag_learn',

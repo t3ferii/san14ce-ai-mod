@@ -44,7 +44,7 @@ def main():
         print(json.dumps({'army':a['army_id'],'name':a['name'],'changed':[{'offset':hex(i),'from':x[i],'to':y[i]} for i in range(len(x)) if x[i]!=y[i]]},ensure_ascii=False))
         return
     name,label=sys.argv[2],sys.argv[3]
-    base,rd=attach();q=lambda a:struct.unpack('<Q',rd(a,8))[0];world=q(base+0x277DF18)
+    base,rd=attach();q=lambda a:struct.unpack('<Q',rd(a,8))[0];world=q(base+0x2780F60)
     def person(i):
         p=q(world+0x158+i*8)
         if not p:return ''

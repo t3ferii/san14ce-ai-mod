@@ -1,5 +1,5 @@
 {
- "schema": 2,
+ "schema": 3,
  "id": "terrain-edit-ui",
  "title": "terrain-edit-ui",
  "host": "convenience",
@@ -76,7 +76,8 @@
    "owner": "terrain_edit",
    "len": 8,
    "policy": "refuse_if_changed",
-   "src": "src/native_terrain_edit_stage.inl"
+   "src": "src/native_terrain_edit_stage.inl",
+   "rva": "0x143F950"
   },
   {
    "key": "GA_1444140",
@@ -86,7 +87,8 @@
    "owner": "terrain_edit",
    "len": 8,
    "policy": "refuse_if_changed",
-   "src": "src/native_terrain_edit_stage.inl"
+   "src": "src/native_terrain_edit_stage.inl",
+   "rva": "0x1444140"
   },
   {
    "key": "GA_1444148",
@@ -96,7 +98,8 @@
    "owner": "terrain_edit",
    "len": 8,
    "policy": "refuse_if_changed",
-   "src": "src/native_terrain_edit_stage.inl"
+   "src": "src/native_terrain_edit_stage.inl",
+   "rva": "0x1444148"
   },
   {
    "key": "GA_14503D8",
@@ -106,7 +109,8 @@
    "owner": "terrain_edit",
    "len": 8,
    "policy": "refuse_if_changed",
-   "src": "src/native_terrain_edit_stage.inl"
+   "src": "src/native_terrain_edit_stage.inl",
+   "rva": "0x14503D8"
   },
   {
    "key": "GA_1450DB0",
@@ -116,7 +120,8 @@
    "owner": "terrain_edit",
    "len": 8,
    "policy": "refuse_if_changed",
-   "src": "src/native_terrain_edit_stage.inl"
+   "src": "src/native_terrain_edit_stage.inl",
+   "rva": "0x1450DB0"
   },
   {
    "key": "GA_1450DE8",
@@ -126,7 +131,8 @@
    "owner": "terrain_edit",
    "len": 8,
    "policy": "refuse_if_changed",
-   "src": "src/native_terrain_edit_stage.inl"
+   "src": "src/native_terrain_edit_stage.inl",
+   "rva": "0x1450DE8"
   }
  ],
  "registry": {
@@ -135,5 +141,6 @@
   "unity": [],
   "flags": []
  },
+ "address_build": "1a4a447d",
  "notes": ""
 }

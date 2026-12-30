@@ -1,13 +1,20 @@
 // Mock check of the scenario editor model (src/scenario_editor_model.h) on a fake world. Not an in-game check.
 #include "../src/scenario_editor_model.h"
+#include "../src/scenario_editor_march.h"
 #include "../src/scenario_editor_audit.h"
 #include "../src/scenario_start_model.h"
 #include "../src/area_shape_model.h"
 #include "../src/scenario_editor_search.h"
 #include "../src/scenario_editor_names.h"
+#include "../src/editor_save_mark.h"
+#include <chrono>
+#include <unordered_set>
 #include <stdio.h>
 #include <stdlib.h>
 #include <array>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <memory>
 using namespace sedit;
 static int failures=0,checks=0;
@@ -169,6 +176,10 @@ static void test_base_owner() {
         field<uint8_t>(hex_at(w,5),off::HexTerrain)=static_cast<uint8_t>(TerrainCity);
         CHECK(!apply_structure_op(w,ops[0]) && recompute_owners(w,&ops)==1 && field<uint8_t>(hex_at(w,5),off::HexOwner)==2);
         field<uint8_t>(hex_at(w,5),off::HexTerrain)=1;
+        {   // te1222-52 (found by the mixed rows): a gate made a town and then 무소속 is no refusal at the new game, though the gate still stands when the list begins
+            uint8_t &t=field<uint8_t>(hex_at(w,field<uint16_t>(area_at(w,3),off::AreaCenter)),off::HexTerrain);const uint8_t was=t;t=TerrainGate;
+            EditSet e;e.put(ops[0]);CHECK(apply_structure(w,e).refused==1);CHECK(e.put({OpKind::AreaKind,3,TerrainTown,8}));std::vector<Op> left;CHECK(!apply_structure(w,e,static_cast<size_t>(-1),&left).refused && left.empty());t=was;
+        }
         EditSet n,back;unsigned skipped=9;CHECK(n.put(ops[0]) && n.put({OpKind::AreaNeutral,3,0,0}) && n.ops.size()==1 && n.ops[0].c==0);
         CHECK(serialize(n).find("areaneutral 3 0 0")!=std::string::npos && parse(serialize(n),back,&skipped) && !skipped && back.ops.size()==1 && back.ops[0].kind==OpKind::AreaNeutral);
     }
@@ -193,7 +204,8 @@ static void test_base_owner() {
         uint8_t *cell=hex_at(w,1);const unsigned old_area=field<uint16_t>(cell,off::HexArea);
         field<uint8_t>(cell,off::HexTerrain)=22;field<uint16_t>(cell,off::HexArea)=0;
         CHECK(repaintable_terrain(22) && !paintable_terrain(22) && impassable_terrain(22) && impassable_terrain(19) && !impassable_terrain(1));
-        CHECK(!apply_map_op(w,{OpKind::HexArea,1,old_area,0},false));   // still 통행불가: no area
+        CHECK(!apply_map_op(w,{OpKind::HexArea,1,old_area,0},true) && !field<uint16_t>(cell,off::HexArea));   // still 통행불가: no area
+        CHECK(apply_map_op(w,{OpKind::HexArea,1,old_area,0},false) && !field<uint16_t>(cell,off::HexArea));   // te1222-28: replayed, kept for later
         CHECK(apply_map_op(w,{OpKind::Terrain,1,1,0},false) && field<uint8_t>(cell,off::HexTerrain)==1);
         const unsigned joined_area=nearest_area(w,1);CHECK(joined_area && area_at(w,joined_area));
         CHECK(apply_map_op(w,{OpKind::HexArea,1,joined_area,0},false) && field<uint16_t>(cell,off::HexArea)==joined_area);
@@ -204,6 +216,51 @@ static void test_base_owner() {
     Fake g;build(g);World v=g.world();
     EditSet t;CHECK(t.put({OpKind::BaseOwner,52,2,0}));CHECK(t.put({OpKind::ForceDisband,2,0,0}));
     Counts d=apply_structure(v,t);CHECK(d.applied==2 && d.refused==0);CHECK(base_force(v,52)==0);CHECK(!force_alive(v,2));
+}
+// te1222-28·29: impassable ground has no area, both ways round in the list, and opens and closes the borders of the areas
+static void test_walls() {
+    const auto world=[](Fake &f) {   // rows 0..9: area 1 | a column of walls | area 3; the lists of the areas are empty
+        const World w=f.world();
+        for(unsigned h=0;h<HexCount;++h)if(uint8_t *x=hex_at(w,h)) {
+            const unsigned col=h%MapSide,row=h/MapSide;const bool in=row<10 && col<20;
+            field<uint8_t>(x,off::HexTerrain)=static_cast<uint8_t>(!in || col==10?19:1);field<uint16_t>(x,off::HexArea)=static_cast<uint16_t>(!in || col==10?0:col<10?1:3);field<uint16_t>(x,off::HexFacility)=0;
+        }
+        for(unsigned a:{1u,3u}) {uint8_t *x=area_at(w,a);for(unsigned i=0;i<8;++i)field<uint16_t>(x,off::AreaAdjacent+i*2)=0;field<uint16_t>(x,off::AreaCenter)=static_cast<uint16_t>(a==1?0:19);field<uint16_t>(x,off::AreaTiles)=a==1?100:90;}
+        return w;
+    };
+    const auto linked=[](const World &w,const EditSet &s) {std::vector<Adjacency> out;std::vector<uint8_t> changed;compute_adjacency(w,s,out,changed);bool a=false;for(unsigned i=0;i<8;++i)a=a || out[1].slot[i]==3;return changed[1]?a?2:1:0;};
+    const unsigned pass=5*MapSide+10,land=5*MapSide+9;
+    {   // open the wall: the areas become neighbours; close it again
+        Fake f;build(f);const World w=world(f);EditSet s;
+        for(const Op &o:{Op{OpKind::Terrain,pass,1,0},Op{OpKind::HexArea,pass,1,0}})CHECK(apply_map_op(w,o,true) && s.put(o));
+        CHECK(field<uint16_t>(hex_at(w,pass),off::HexArea)==1 && field<uint16_t>(area_at(w,1),off::AreaTiles)==101 && linked(w,s)==2);
+        field<uint8_t>(hex_at(w,pass),off::HexOwner)=2;CHECK(apply_map_op(w,{OpKind::Terrain,pass,20,0},true) && s.put({OpKind::Terrain,pass,20,0}));
+        CHECK(!field<uint16_t>(hex_at(w,pass),off::HexArea) && !field<uint8_t>(hex_at(w,pass),off::HexOwner) && field<uint16_t>(area_at(w,1),off::AreaTiles)==100 && linked(w,s)==0);
+    }
+    {   // the scenario's own pass closed: the link goes. The ops in either order, and an older file without the area op
+        for(unsigned way=0;way<3;++way) {
+            Fake f;build(f);const World w=world(f);uint8_t *x=hex_at(w,pass);field<uint8_t>(x,off::HexTerrain)=1;field<uint16_t>(x,off::HexArea)=1;field<uint16_t>(area_at(w,1),off::AreaTiles)=101;
+            field<uint16_t>(area_at(w,1),off::AreaAdjacent)=3;field<uint16_t>(area_at(w,3),off::AreaAdjacent)=1;
+            std::fill(walled_areas().begin(),walled_areas().end(),static_cast<uint16_t>(0));
+            EditSet s;const Op wall{OpKind::Terrain,pass,21,0},kept{OpKind::HexArea,pass,1,1};
+            if(way==1)s.put(kept);
+            s.put(wall);if(way==0)s.put(kept);
+            const Counts c=apply_map(w,s,false);CHECK(!c.refused && !field<uint16_t>(x,off::HexArea) && field<uint16_t>(area_at(w,1),off::AreaTiles)==100);
+            std::vector<Adjacency> out;std::vector<uint8_t> changed;CHECK(compute_adjacency(w,s,out,changed)==2 && !out[1].slot[0] && !out[3].slot[0]);
+            std::vector<Expect> e;fixed_expect(s,e);for(const Expect &q:e)CHECK(probe_value(w,q.p,nullptr)==q.v);
+            CHECK(without_followers(s.ops).size()==1 && moves_cells(s));
+        }
+    }
+    {   // 격류 can be sailed: it keeps its area; an area's centre never leaves it
+        Fake f;build(f);const World w=world(f);
+        CHECK(apply_map_op(w,{OpKind::Terrain,land,24,0},true) && field<uint16_t>(hex_at(w,land),off::HexArea)==1);
+        CHECK(apply_map_op(w,{OpKind::Terrain,0,19,0},false) && field<uint16_t>(hex_at(w,0),off::HexArea)==1);
+    }
+    {   // a preset's drawn cell on the original terrain takes this scenario's own terrain away first
+        const std::vector<uint8_t> first(HexCount,14);
+        const std::vector<Op> preset={{OpKind::TerrainCell,7,0,1},{OpKind::TerrainPaint,8,0,1},{OpKind::Terrain,8,3,0},{OpKind::TerrainCorner,9,0,500}},here={{OpKind::Terrain,7,1,0},{OpKind::Terrain,8,1,0},{OpKind::Terrain,9,1,0}};
+        const std::vector<Op> back=ground_resets(preset,here,first);CHECK(back.size()==1 && back[0].kind==OpKind::Terrain && back[0].a==7 && back[0].b==14);
+    }
 }
 static void test_scenario_file() {
     Scenario s;s.name=L"황건의 난 편집 1";s.intro=L"첫 줄\n둘째 줄 \\ 끝";s.base=1;s.base_check=0x0123456789ABCDEFull;
@@ -216,6 +273,17 @@ static void test_scenario_file() {
     CHECK(back.edits.find(OpKind::BaseOwner,52) && back.edits.find(OpKind::BaseOwner,52)->b==2);
     std::string crlf="\xEF\xBB\xBF" "san14-scenario 1\r\n# memo\r\nname 손으로 고친 이름\r\nbase 3\r\nbogus 1\r\nterrain 7 13 0\r\n";
     CHECK(parse_scenario(crlf,back,&skipped));CHECK(skipped==1);CHECK(back.name==L"손으로 고친 이름");CHECK(back.base==3);CHECK(back.edits.ops.size()==1);
+    {   // map1223-73: the land around a preset's map goes through a save as it is; a broken one is left out and counted
+        const std::string whole="500 375 b100000ca87499";std::vector<uint8_t> cells;
+        CHECK(decode_around(whole,cells) && cells.size()==187500 && cells[0]==1 && cells[99999]==1 && cells[100000]==2 && cells[100001]==0 && cells[187499]==0);
+        CHECK(!decode_around("500 375 b187499",cells) && !decode_around("500 375 b187501",cells) && !decode_around("500 374 b187500",cells) && !decode_around("500 375 q187500",cells) && !decode_around("500 375 b0a187500",cells) && !decode_around("500 375 b99999999999999999999",cells) && !decode_around("",cells));
+        Scenario a,b;a.name=L"둘레";a.base=3;a.around=whole;unsigned lost=9;CHECK(parse_scenario(serialize_scenario(a),b,&lost) && !lost && b.around==whole);
+        CHECK(parse_scenario("san14-scenario 2\nname x\nbase 1\naround 500 375 b5\n",b,&lost) && lost==1 && b.around.empty());
+        CHECK(serialize_scenario(Scenario{}).find("around")==std::string::npos);
+        a.picture="/9j/4AAQSkZJRg== iVBORw0KGgo=";CHECK(parse_scenario(serialize_scenario(a),b,&lost) && !lost && b.picture==a.picture && b.around==whole);   // map1223-82
+        CHECK(parse_scenario("san14-scenario 2\nname x\nbase 1\npicture /9j/4AAQSkZJRgABAQ==\n",b,&lost) && lost==1 && b.picture.empty());
+        CHECK(!picture_line("/9j/4AAQSkZJRg== iVBORw0K Ggo=") && !picture_line("/9j/4AAQ<kZJRg== iVBORw0KGgo=") && serialize_scenario(Scenario{}).find("picture")==std::string::npos);
+    }
     CHECK(!parse_scenario("san14-scenario 1\nname x\nbase 105\n",back));   // a base must be an original scenario
     CHECK(!parse_scenario("san14-scenario-edit 1\nname x\nbase 1\n",back));
     // header patch on a synthetic original header
@@ -230,11 +298,27 @@ static void test_scenario_file() {
     CHECK(!patch_scenario_header(h,104,L"x",L"y"));CHECK(!patch_scenario_header(h,150,L"x",L"y"));
     std::string bad=h;bad[0]=0x5C;CHECK(!patch_scenario_header(bad,105,L"x",L"y"));CHECK(header_name(bad).empty());
     CHECK(file_check("a")!=file_check("b"));
+    {   // dlc1224: a DLC scenario as a base - read plain, header changed, written back under the same stream
+        std::string zero(4,'\0');dlc_stream(zero,1);CHECK(zero=="\x6b\xcf\xd2\x30");
+        std::string plain(0x300,'\0');plain[0]=0x66;memcpy(&plain[4],"SN14SCEXVER0001",15);plain[HeaderNumberAt]=10;plain[HeaderCategoryAt]=1;
+        for(unsigned i=HeaderSize+1;i<plain.size();++i)plain[i]=static_cast<char>(i*7);
+        put_header_text(plain,HeaderNameAt,NameChars,L"이릉 전투");
+        std::string file=plain;dlc_stream(file,1198840);
+        CHECK(!scenario_header_ok(file) && header_name(file).empty() && !patch_scenario_header(file,105,L"x",L"y"));   // as it lies on disk
+        dlc_stream(file,1198840);CHECK(file==plain && header_name(file)==L"이릉 전투");
+        CHECK(patch_scenario_header(file,105,L"내 이릉",L"소개"));
+        dlc_stream(file,1198840);CHECK(!scenario_header_ok(file));   // the copy
+        dlc_stream(file,1198840);CHECK(header_number(file)==105 && header_name(file)==L"내 이릉" && file.substr(HeaderSize+1)==plain.substr(HeaderSize+1));
+        std::string wrong=plain;dlc_stream(wrong,1198840);dlc_stream(wrong,1198841);CHECK(!scenario_header_ok(wrong));
+    }
     // v6 year / fact (header bytes; the body is compressed)
     h[HeaderYearAt]=static_cast<char>(194);h[HeaderYearAt+1]=0;h[HeaderFactAt]=1;
     CHECK(header_year(h)==194 && header_fact(h)==1);
     CHECK(patch_scenario_header(h,105,L"n",L"i",200,0));CHECK(header_year(h)==200 && header_fact(h)==0);
     CHECK(patch_scenario_header(h,105,L"n",L"i"));CHECK(header_year(h)==200 && header_fact(h)==0);   // 0 / -1 keep them
+    h[HeaderMonthAt]=1;CHECK(header_month(h)==1 && patch_scenario_header(h,105,L"n",L"i",0,-1,nullptr,0,8) && header_month(h)==8 && patch_scenario_header(h,105,L"n",L"i") && header_month(h)==8);
+    {Scenario m;m.name=L"m";m.base=3;m.month=8;m.body="0123456789abcdef 0123456789abcdef 1:ff";Scenario r;CHECK(parse_scenario(serialize_scenario(m),r) && r.month==8 && r.body==m.body);
+     m.month=13;m.body="x";unsigned wrong_lines=0;CHECK(parse_scenario(serialize_scenario(m)+"body x\nmonth 0\n",r,&wrong_lines) && !r.month && r.body.empty() && wrong_lines);}
     Scenario y;y.name=L"y";y.base=3;y.year=210;y.fact=0;Scenario yb;
     CHECK(parse_scenario(serialize_scenario(y),yb) && yb.year==210 && yb.fact==0);
     s.year=0;s.fact=-1;CHECK(serialize_scenario(s).find("\nyear ")==std::string::npos);
@@ -243,8 +327,9 @@ static void test_scenario_file() {
     std::vector<std::wstring> files={L"a.s14scn",L"b.s14scn",L"c.s14scn"};
     std::vector<unsigned> n=assign_numbers(files,{{107,L"b.s14scn"},{105,L"x.s14scn"},{200,L"c.s14scn"}});
     CHECK(n.size()==3 && n[0]==105 && n[1]==107 && n[2]==106);
-    std::vector<std::wstring> many;for(unsigned i=0;i<46;++i)many.push_back(std::to_wstring(i));
-    n=assign_numbers(many,{});CHECK(n[0]==FirstNumber && n[44]==LastNumber && n[45]==0);
+    std::vector<std::wstring> many;for(unsigned i=0;i<90;++i)many.push_back(std::to_wstring(i));
+    n=assign_numbers(many,{});CHECK(n[0]==FirstNumber && n[44]==149 && n[45]==155 && n[88]==LastNumber && n[89]==0);   // map1224-58: 150..154 are the original's
+    CHECK(!list_number(104) && !list_number(150) && !list_number(154) && list_number(155) && list_number(198) && !list_number(199) && !list_number_extra(149) && list_number_extra(155));
     std::vector<std::pair<unsigned,std::wstring>> rows={{105,L"황건 편집.s14scn"},{120,L"b.s14scn"}};
     auto parsed=parse_numbers(serialize_numbers(rows));CHECK(parsed.size()==2 && parsed[0].first==105 && parsed[0].second==rows[0].second && parsed[1].first==120);
     CHECK(parse_numbers("junk\n105 a\n").empty());
@@ -275,7 +360,7 @@ static void test_fields_and_new_force() {
     CHECK(apply_person_field(w,{OpKind::PersonFieldSet,13,FieldInner+1,5}));CHECK(field<int16_t>(p,0x16C)==-15);CHECK(read_person_field(p,*person_field(FieldInner+1))==5);
     CHECK(apply_person_field(w,{OpKind::PersonFieldSet,13,FieldInner+9,40}));CHECK(field<int16_t>(p,0x17C)==20);
     CHECK(apply_person_field(w,{OpKind::PersonFieldSet,13,FieldInner+11,40}));CHECK(field<int16_t>(p,0x180)==20);
-    CHECK(!op_valid({OpKind::PersonFieldSet,13,FieldInner+1,41}));CHECK(person_field(FieldInner+11) && std::wcscmp(person_field(FieldInner+11)->label,L"건설")==0 && !person_field(FieldInner+12));
+    CHECK(!op_valid({OpKind::PersonFieldSet,13,FieldInner+1,41}));CHECK(person_field(FieldInner+11) && std::wcscmp(person_field(FieldInner+11)->label,L"건설")==0 && !person_field(FieldEnd+1));
     // local409 공로·랭크·지휘병사/담당지역 선택지 (free choice, non-ruler only)
     CHECK(!person_field_allowed(w,10,FieldMerit) && !person_field_allowed(w,10,FieldMeritRank));   // ruler disallowed
     CHECK(person_field_allowed(w,13,FieldMerit) && person_field_allowed(w,30,FieldMeritRank) && person_field_allowed(w,30,FieldMeritTroops));
@@ -416,6 +501,20 @@ static void test_people_v5() {
     CHECK(apply_structure_op(w,{OpKind::PersonRevive,40,2,0}));CHECK(field<uint8_t>(d,off::PersonStatus)==StFree);
     CHECK(field<uint16_t>(d,off::PersonHome)==2 && field<uint16_t>(d,off::PersonLocation)==2 && field<uint8_t>(d,off::PersonPost)==FreePost);
     CHECK(!apply_structure_op(w,{OpKind::PersonRevive,13,2,0}));   // a serving officer is not revived
+    {   // map1224-80: he comes back without the dead he knew, but keeps the living and those the same list brings back after him
+        Fake fresh;build(fresh);tribe(fresh);const World v=fresh.world();uint8_t *one=P(fresh,40),*two=P(fresh,41),*three=P(fresh,42);
+        for(uint8_t *x:{one,two,three})field<uint8_t>(x,off::PersonStatus)=StDead;
+        for(unsigned k=0;k<16;++k)field<uint16_t>(one,relation_offset(k))=0;
+        const unsigned ids[3]={42,41,13};for(unsigned k=0;k<3;++k)field<uint16_t>(one,relation_offset(k))=static_cast<uint16_t>(ids[k]);
+        field<uint16_t>(one,relation_offset(8))=42;field<uint16_t>(one,off::PersonSpouse)=42;
+        EditSet s2;CHECK(s2.put({OpKind::PersonRevive,40,2,0}) && s2.put({OpKind::PersonRevive,41,2,0}));CHECK(apply_structure(v,s2).applied==2);
+        CHECK(field<uint16_t>(one,relation_offset(0))==41 && field<uint16_t>(one,relation_offset(1))==13 && !field<uint16_t>(one,relation_offset(2)));
+        CHECK(!field<uint16_t>(one,relation_offset(8)) && !field<uint16_t>(one,off::PersonSpouse));
+        for(const unsigned now:{0u,14u}) {   // the living one names him again, unless there is another by now
+            field<uint8_t>(one,off::PersonStatus)=StDead;field<uint16_t>(one,off::PersonSpouse)=13;field<uint16_t>(P(fresh,13),off::PersonSpouse)=static_cast<uint16_t>(now);
+            CHECK(apply_structure(v,s2).applied==2);CHECK(field<uint16_t>(P(fresh,13),off::PersonSpouse)==(now?now:40u) && field<uint16_t>(one,off::PersonSpouse)==(now?0u:13u));
+        }
+    }
     // 빈 성으로: base 1 is force 1's ruler home -> the ruler moves to gate 52 first; base 2 is force 2's last; 47 is a tribe's
     unsigned to=9;
     CHECK(empty_base_check(w,1,to)==EmptyRulerHome && to==52);CHECK(empty_base_check(w,2,to)==EmptyLast);CHECK(empty_base_check(w,47,to)==EmptyTribe);
@@ -454,7 +553,7 @@ static void test_definitions() {
     EditSet s;
     CHECK(s.put({OpKind::TraitDef,5,1,static_cast<uint32_t>(-3000)}));CHECK(s.put({OpKind::TraitDef,5,2,21}));CHECK(s.put({OpKind::TraitDef,5,7,40}));
     CHECK(s.put({OpKind::TraitDef,5,8,static_cast<uint32_t>(-15)}));CHECK(s.put({OpKind::TraitDef,5,TraitFieldSelf,static_cast<uint32_t>(-1)}));
-    CHECK(!s.put({OpKind::TraitDef,5,0,256}));CHECK(!s.put({OpKind::TraitDef,5,TraitFieldSelf,3}));CHECK(!s.put({OpKind::TraitDef,356,0,1}));
+    CHECK(!s.put({OpKind::TraitDef,5,0,256}));CHECK(!s.put({OpKind::TraitDef,5,TraitFieldSelf,3}));CHECK(!s.put({OpKind::TraitDef,LastTrait+1,0,1}));
     CHECK(s.put({OpKind::TraitDef,5,2,22}));CHECK(s.ops.size()==5);   // keyed replace
     for(const Op &o:trait_name_ops(300,L"신개성이름길다"))CHECK(s.put(o));
     CHECK(s.put({OpKind::TacticDef,3,4,77}));CHECK(s.put({OpKind::TacticDef,3,TacticFieldMask,0x7E}));CHECK(!s.put({OpKind::TacticDef,3,TacticFieldMask,0x7F}));
@@ -566,8 +665,10 @@ static void test_v6() {
     CHECK(!op_valid({OpKind::PersonFieldSet,21,FieldFormation,0x7F}));CHECK(!op_valid({OpKind::PersonFieldSet,21,FieldPrinciple,7}));
     CHECK(apply_person_field(w,{OpKind::PersonFieldSet,21,FieldPolicyLevel,5}));CHECK(field<uint16_t>(P(f,21),0x182)==5);
     CHECK(apply_person_field(w,{OpKind::PersonFieldSet,21,FieldPolicy,37}));CHECK(field<uint8_t>(P(f,21),0x14D)==37);
-    // treasures
-    for(unsigned id=1;id<=MaxTreasure;++id)f.make(off::TreasureTable,id,0x80);
+    // treasures. map1224-84: the game calls only a held one alive (235AD0), so the fake does too
+    static std::vector<uint8_t *> goods;goods.clear();
+    for(unsigned id=1;id<=MaxTreasure;++id)goods.push_back(f.make(off::TreasureTable,id,0x80));
+    w.valid=[](uint8_t *o)->bool {for(uint8_t *g:goods)if(g==o)return field<uint8_t>(o,off::TreasureState)==1;return true;};
     uint8_t *horse=treasure_at(w,1),*seal=treasure_at(w,123),*spare=treasure_at(w,201);
     field<uint8_t>(horse,off::TreasureKind)=11;field<uint8_t>(horse,off::TreasureState)=1;field<uint16_t>(horse,off::TreasureOwner)=10;field<uint8_t>(horse,off::TreasurePicture)=7;field<uint8_t>(horse,0x4F)=1;
     field<uint8_t>(seal,off::TreasureKind)=SealTreasure;field<uint8_t>(seal,off::TreasureState)=1;
@@ -576,12 +677,23 @@ static void test_v6() {
     CHECK(!treasure_movable(w,201));   // an empty spare slot has no kind yet
     CHECK(apply_treasure_set(w,{OpKind::TreasureSet,201,TreasureFieldKind,11}));CHECK(apply_treasure_set(w,{OpKind::TreasureSet,201,TreasureFieldTemplate,1}));
     CHECK(field<uint8_t>(spare,off::TreasurePicture)==7 && field<uint8_t>(spare,0x4F)==1);
+    // map1224-81 양도: one bit of +0x4F; the same-kind button leaves an original treasure's own bit
+    CHECK(op_valid({OpKind::TreasureSet,201,TreasureFieldGive,0}) && !op_valid({OpKind::TreasureSet,201,TreasureFieldGive,2}) && !op_valid({OpKind::TreasureSet,201,TreasureFields,0}));
+    field<uint8_t>(spare,0x4F)=0x89;CHECK(apply_treasure_set(w,{OpKind::TreasureSet,201,TreasureFieldGive,0}) && field<uint8_t>(spare,0x4F)==0x88 && !read_treasure_field(spare,TreasureFieldGive));
+    CHECK(apply_treasure_set(w,{OpKind::TreasureSet,201,TreasureFieldGive,1}) && field<uint8_t>(spare,0x4F)==0x89 && read_treasure_field(spare,TreasureFieldGive)==1);field<uint8_t>(spare,0x4F)=1;
+    CHECK(apply_treasure_set(w,{OpKind::TreasureSet,1,TreasureFieldGive,0}) && apply_treasure_set(w,{OpKind::TreasureSet,1,TreasureFieldTemplate,201}) && !read_treasure_field(horse,TreasureFieldGive));field<uint8_t>(horse,0x4F)=1;
+    CHECK(!apply_treasure_set(w,{OpKind::TreasureSet,123,TreasureFieldGive,1}));
     for(const Op &o:treasure_name_ops(201,L"한혈보마이름"))CHECK(apply_treasure_name(w,o));
     CHECK(treasure_name(w,201)==L"한혈보마이름");CHECK(field<uint16_t>(spare,off::TreasureNameCopy)==L'한' && field<uint16_t>(spare,off::TreasureNameCopy+12)==0);
     // local378: the ops the panel sends (owner in c); local377 put the owner in b and op_valid refused every 주기 / 빼앗기
     CHECK(op_valid(treasure_give_op(201,21)) && treasure_give_op(201,21).c==21 && treasure_give_op(201,21).b==0);
     CHECK(op_valid(treasure_hide_op(1,2)) && treasure_hide_op(1,2).c==TreasureHidden+2);
     CHECK(!op_valid(Op{OpKind::TreasureOwner,201,21,0}));   // the local377 shape stays refused
+    for(unsigned st=0;st<=6;++st) {   // map1224-84: what the original itself hands over (325F80), and the two it never does
+        uint8_t *x=treasure_at(w,5);const bool can=st>=1 && st<=5;field<uint8_t>(x,off::TreasureKind)=1;field<uint8_t>(x,off::TreasureState)=static_cast<uint8_t>(st);field<uint16_t>(x,off::TreasureOwner)=static_cast<uint16_t>(st==1?10:0);
+        CHECK(treasure_movable(w,5)==can && apply_treasure_owner(w,treasure_give_op(5,21))==can && (field<uint8_t>(x,off::TreasureState)==1)==can && (field<uint16_t>(x,off::TreasureOwner)==21)==can);
+    }
+    memset(treasure_at(w,5),0,0x80);
     CHECK(treasure_movable(w,201));CHECK(apply_treasure_owner(w,treasure_give_op(201,21)));
     CHECK(field<uint8_t>(spare,off::TreasureState)==1 && field<uint16_t>(spare,off::TreasureOwner)==21);
     CHECK(apply_treasure_owner(w,treasure_hide_op(1,2)));
@@ -596,7 +708,7 @@ static void test_v6() {
     Counts c=apply_structure(v,t,first_deferred(t));CHECK(c.applied==1);CHECK(field<uint16_t>(treasure_at(v,5),off::TreasureOwner)==13);CHECK(field<uint8_t>(P(g,13),off::PersonStatus)==StPlain);
     // formations
     for(unsigned id=0;id<=MaxFormation;++id)f.make(off::FormationTable,id,0xC8);
-    CHECK(op_valid({OpKind::FormationDef,5,1,45}));CHECK(op_valid({OpKind::FormationDef,5,1,FormationCap}));CHECK(!op_valid({OpKind::FormationDef,5,1,FormationCap+1}));CHECK(!op_valid({OpKind::FormationDef,21,0,10}));CHECK(!op_valid({OpKind::FormationDef,5,4,0}));
+    CHECK(op_valid({OpKind::FormationDef,5,1,45}));CHECK(op_valid({OpKind::FormationDef,5,1,FormationCap}));CHECK(!op_valid({OpKind::FormationDef,5,1,FormationCap+1}));CHECK(op_valid({OpKind::FormationDef,20,0,10}));CHECK(op_valid({OpKind::FormationDef,21,0,10}));CHECK(op_valid({OpKind::FormationDef,32,0,10}));CHECK(!op_valid({OpKind::FormationDef,LastForm+1,0,10}));CHECK(!op_valid({OpKind::FormationDef,5,4,0}));
     CHECK(apply_formation_plain(w,{OpKind::FormationDef,5,4,33}));CHECK(field<uint8_t>(formation_at(w,5),0x86)==33);
     CHECK(load_level({OpKind::FormationDef,5,4,33}) && keyed(OpKind::FormationDef));
     // area centre cells never move; area transfer from the border inward
@@ -625,6 +737,10 @@ static void test_v6() {
     CHECK(patch_world_data(wd.data(),L"군웅할거 편집 1",200,194)==3);
     CHECK(field<uint16_t>(wd.data(),off::WorldStartYear)==200 && field<uint16_t>(wd.data(),off::WorldNowYear)==200);
     CHECK(field<uint16_t>(wd.data(),off::WorldName)==L'군' && field<uint16_t>(wd.data(),off::WorldName+16)==0);
+    {   // map1224-50 the month it starts in: written only over the original's own
+        std::vector<uint8_t> m(0x80,0);field<uint8_t>(m.data(),off::WorldStartMonth)=1;field<uint8_t>(m.data(),off::WorldNowMonth)=1;
+        CHECK(patch_world_data(m.data(),L"",0,194,7,1)==4 && m[off::WorldStartMonth]==7 && m[off::WorldNowMonth]==7 && patch_world_data(m.data(),L"",0,194,9,1)==0 && patch_world_data(m.data(),L"",0,194,13,7)==0);
+    }
     CHECK(patch_world_data(wd.data(),L"",210,194)==0);   // the years no longer hold the original: nothing
 }
 // v7 지역이점: op checks, the table walk (city -> 주 -> advantage), the description limit and the edit file round trip
@@ -768,7 +884,7 @@ static void test_v9() {
     Fake f;build(f);World w=f.world();
     // force colour: 0..59, tail-joined, scenario data
     CHECK(op_valid({OpKind::ForceSet,1,ForceFieldColor,0}) && op_valid({OpKind::ForceSet,51,ForceFieldColor,59}) && !op_valid({OpKind::ForceSet,1,ForceFieldColor,60}));
-    CHECK(!op_valid({OpKind::ForceSet,0,ForceFieldColor,3}) && !op_valid({OpKind::ForceSet,1,ForceFields,3}) && tail_joined(OpKind::ForceSet) && !keyed(OpKind::ForceSet));
+    CHECK(!op_valid({OpKind::ForceSet,0,ForceFieldColor,3}) && !op_valid({OpKind::ForceSet,1,5,3}) && tail_joined(OpKind::ForceSet) && !keyed(OpKind::ForceSet));
     CHECK(apply_structure_op(w,{OpKind::ForceSet,2,ForceFieldColor,17}) && field<uint8_t>(force_at(w,2),off::ForceColor)==17 && read_force_field(w,2,ForceFieldColor)==17);
     // diplomacy: both sides; the alliance keeps bit 7 and raises 우호도 to 50
     CHECK(op_valid({OpKind::ForceDiplo,1,diplo_b(2,DiploFriend),200}) && !op_valid({OpKind::ForceDiplo,1,diplo_b(2,DiploFriend),201}));
@@ -795,7 +911,26 @@ static void test_v9() {
     for(unsigned c=1;c<=CapClasses;++c)for(unsigned k=0;k<CapFields;++k)if(cap_cell_on(c,k))CHECK(op_valid({OpKind::CapDef,c,k,cap_original(c,k)}));
     // gate cap: gates only, ≤ 9999; a current durability above it comes down
     CHECK(op_valid({OpKind::BaseFieldSet,52,BaseFieldGateCap,9999}) && !op_valid({OpKind::BaseFieldSet,52,BaseFieldGateCap,10000}) && !op_valid({OpKind::BaseFieldSet,52,BaseFieldGateCap,0}));
-    CHECK(!op_valid({OpKind::BaseFieldSet,1,BaseFieldGateCap,3000}) && read_base_field(w,1,BaseFieldGateCap)==0 && read_base_field(w,52,BaseFieldGateCap)==5000);
+    CHECK(read_base_field(w,52,BaseFieldGateCap)==5000);
+    {   // map1224-50: a city's own cap stands in the table the cap hook answers from, 0 = the size's again; the city's bytes stay
+        memset(city_caps(),0,(LastCity+1)*sizeof(uint16_t));const Op cap{OpKind::BaseFieldSet,1,BaseFieldGateCap,7300},none{OpKind::BaseFieldSet,1,BaseFieldGateCap,0};
+        uint8_t *city=base_at(w,1);const uint32_t before=read_base_field(w,1,BaseFieldGateCap);const uint16_t raw=field<uint16_t>(city,off::BaseDurabilityCap);
+        CHECK(before==city_cap_of(city) && op_valid(cap) && op_valid(none) && !op_valid({OpKind::BaseFieldSet,1,BaseFieldGateCap,10000}));
+        CHECK(apply_base_field(w,cap) && city_caps()[1]==7300 && read_base_field(w,1,BaseFieldGateCap)==7300 && base_field_limit(w,1,BaseFieldDurability)==7300 && field<uint16_t>(city,off::BaseDurabilityCap)==raw);
+        CHECK(apply_base_field(w,none) && !city_caps()[1] && read_base_field(w,1,BaseFieldGateCap)==before);
+        // edui1227: the walls can be built up to what the page calls the largest, whatever size the city has now (+0x46 keeps the number of the size it began with)
+        const uint32_t size_was=read_base_field(w,1,BaseFieldSize);
+        for(unsigned size=1;size<=CitySizeMax;++size) {
+            CHECK(apply_base_field(w,{OpKind::BaseFieldSet,1,BaseFieldSize,size}));const uint32_t largest=read_base_field(w,1,BaseFieldGateCap);
+            CHECK(largest==cap_original(size,CapDurability) && base_field_limit(w,1,BaseFieldDurability)==largest && apply_base_field(w,{OpKind::BaseFieldSet,1,BaseFieldDurability,largest}) && read_base_field(w,1,BaseFieldDurability)==largest);
+        }
+        field<uint8_t>(base_at(w,1),base_field(BaseFieldSize).offset)=static_cast<uint8_t>(size_was);
+        // 거점 전법: a city and a gate, a tactic of the scenario's own is renumbered with it
+        for(const unsigned b:{1u,52u}) {const Op hit{OpKind::BaseFieldSet,b,BaseFieldTactic,17};CHECK(op_valid(hit) && apply_base_field(w,hit) && field<uint8_t>(base_at(w,b),0x48)==17 && read_base_field(w,b,BaseFieldTactic)==17);}
+        for(unsigned any=0;any<=MaxTactic;++any)CHECK(op_valid({OpKind::BaseFieldSet,1,BaseFieldTactic,any}));   // map1224-55: any tactic
+        CHECK(!op_valid({OpKind::BaseFieldSet,1,BaseFieldTactic,MaxTactic+1}) && preset_kind({OpKind::BaseFieldSet,1,BaseFieldTactic,17})==PresetPlaces);
+        Numbers n;n.tactic[190]=195;std::vector<Op> ops{{OpKind::BaseFieldSet,1,BaseFieldTactic,190},{OpKind::BaseFieldSet,1,BaseFieldGold,190}};renumber(ops,n);CHECK(ops[0].c==195 && ops[1].c==190);
+    }
     CHECK(apply_base_field(w,{OpKind::BaseFieldSet,52,BaseFieldGateCap,8000}) && field<uint16_t>(base_at(w,52),off::BaseDurabilityCap)==8000 && field<uint16_t>(building_at(w,52),off::BuildingDurability)==3000);
     CHECK(base_field_limit(w,52,BaseFieldDurability)==8000 && apply_base_field(w,{OpKind::BaseFieldSet,52,BaseFieldDurability,7000}));
     CHECK(apply_base_field(w,{OpKind::BaseFieldSet,52,BaseFieldGateCap,2500}) && read_base_field(w,52,BaseFieldDurability)==2500 && read_base_field(w,52,BaseFieldGateCap)==2500);
@@ -835,7 +970,7 @@ static void test_v9() {
      CHECK(extra_trait_at(full,9,extra_first_slot(9,true),ex,2,8)==31 && extra_trait_at(full,9,extra_first_slot(9,true),ex,2,1)==68);
      CHECK(extra_trait_at(s,9,5,ex,2,9)==0 && extra_trait_at(s,9,5,ex,0,6)==0 && extra_trait_at(s,9,5,ex,2,-1)==0);}
     // v12 PostSet: post a, field b (0 지휘병사 .. 4 정치 가산), value c; keyed, load level
-    CHECK(op_valid({OpKind::PostSet,1,PostFieldTroops,PostTroopsMax}) && !op_valid({OpKind::PostSet,1,PostFieldTroops,PostTroopsMax+1}) && op_valid({OpKind::PostSet,1,4,PostStatMax}));
+    CHECK(op_valid({OpKind::PostSet,1,PostFieldTroops,PostTroopsMax}) && !op_valid({OpKind::PostSet,1,PostFieldTroops,PostTroopsMax+1}) && !op_valid({OpKind::PostSet,1,PostFieldTroops,0}) && op_valid({OpKind::PostSet,1,1,0}) && op_valid({OpKind::PostSet,1,4,PostStatMax}));
     CHECK(!op_valid({OpKind::PostSet,1,PostFields,1}) && !op_valid({OpKind::PostSet,1,1,PostStatMax+1}) && !op_valid({OpKind::PostSet,0,1,1}) && keyed(OpKind::PostSet) && load_level({OpKind::PostSet,2,0,5000}));
     // v12 상업·농업·병영 기준 (area +0x44/+0x46/+0x48, u16): common data like the build cap; 인구·치안 stay scenario data
     CHECK(load_level({OpKind::AreaFieldSet,1,AreaFieldCommerce,500}) && load_level({OpKind::AreaFieldSet,1,AreaFieldBarracks,1}) && !load_level({OpKind::AreaFieldSet,1,AreaFieldSecurity,50}));
@@ -1035,6 +1170,31 @@ static void test_follow_scenario() {
     CHECK(live.find(OpKind::HexArea,5) && !live.find(OpKind::HexArea,6));
     {unsigned owner=0,kills=0,forms=0;for(const Op &o:live.ops) {owner+=o.kind==OpKind::BaseOwner && o.b==1;kills+=o.kind==OpKind::PersonKill || o.kind==OpKind::PersonMove || o.kind==OpKind::TreasureOwner;forms+=o.kind==OpKind::FormationDef;}CHECK(owner==1 && kills==0 && forms==1);}
     CHECK(live.find_keyed(OpKind::FormationDef,1,0) && live.find_keyed(OpKind::FormationDef,1,0)->c==75);
+    // map1225-27: the scenario's places were laid out anew after the save. What hangs on the ground stays the save's, everything else follows; again and again
+    {EditSet old=live,made=now;const auto name=[](unsigned area,const wchar_t *t){return place_name_ops(area,t)[0];};
+     for(EditSet *s:{&old,&made})CHECK(s->put({OpKind::AreaMove,2,s==&old?7u:9u,1}) && s->put(name(2,s==&old?L"가":L"나")) && s->put({OpKind::CityProvince,1,0,s==&old?3u:4u}) && s->put({OpKind::GeoDef,3,0,s==&old?1u:2u}) &&
+        s->put({OpKind::Text,3,TextStateName,intern_text(s==&old?L"옛주":L"새주")}) && s->put({OpKind::Text,300,TextTraitDesc,intern_text(s==&old?L"옛 글":L"새 글")}));
+     CHECK(!same_ground(old.ops,made.ops) && same_ground(old.ops,old.ops));
+     for(unsigned turn=0;turn<2;++turn) {
+        const Followed g=follow_scenario(w,old,made);CHECK(!g.ground && (g.common!=0)==(turn==0));
+        CHECK(old.find_keyed(OpKind::CityProvince,1,0)->c==3 && old.find_keyed(OpKind::GeoDef,3,0)->c==1 && text_of(old.find_keyed(OpKind::Text,3,TextStateName)->c)==L"옛주");
+        CHECK(text_of(old.find_keyed(OpKind::Text,300,TextTraitDesc)->c)==L"새 글" && old.find_keyed(OpKind::FormationDef,1,0)->c==75);
+        unsigned moves=0;for(const Op &o:old.ops)moves+=o.kind==OpKind::AreaMove?o.b:0u;CHECK(moves==7);
+     }
+     EditSet same=made;for(Op &o:same.ops)if(o.kind==OpKind::CityProvince)o.c=5;   // the places are the same: these follow too
+     const Followed g=follow_scenario(w,same,made);CHECK(g.ground && g.common==2 && same.find_keyed(OpKind::CityProvince,1,0)->c==4);}
+    // imjin1226-36: the scenario was drawn anew on another map and force 35 is somebody else there; 3092 is no longer in it. The save keeps its own forces and what it says of him
+    {EditSet old=live,made=now;const uint32_t gone=3092;
+     for(EditSet *s:{&old,&made})CHECK(s->put({OpKind::AreaMove,2,s==&old?7u:9u,1}) && s->put({OpKind::Text,48,TextKingdomName,intern_text(s==&old?L"왜":L"북위")}) && s->put({OpKind::FlagLetter,35,0,static_cast<uint32_t>(s==&old?L'왜':L'위')|13u<<16}) && s->put({OpKind::PaletteDef,40,0,s==&old?21u:22u})
+        && s->put({OpKind::ForceShip,35,2,s==&old?18u:15u}) && s->put({OpKind::ForceForm,35,1,s==&old?3u:2u}) && s->put({OpKind::Text,35,TextNavyDesc,intern_text(s==&old?L"왜선":L"위선")}) && s->put({OpKind::TraitShip,300,0,s==&old?16u:17u}));
+     old.ops.push_back({OpKind::PersonNew,gone,0,2});CHECK(old.put({OpKind::Text,gone,TextBio,intern_text(L"왜왕")}));CHECK(old.put({OpKind::Text,13,TextBio,intern_text(L"지운 글")}));
+     for(unsigned turn=0;turn<2;++turn) {
+        const Followed g=follow_scenario(w,old,made);CHECK(!g.ground);
+        CHECK(text_of(old.find_keyed(OpKind::Text,48,TextKingdomName)->c)==L"왜" && old.find_keyed(OpKind::FlagLetter,35,0)->c==(static_cast<uint32_t>(L'왜')|13u<<16) && old.find_keyed(OpKind::PaletteDef,40,0)->c==21);
+        CHECK(old.find_keyed(OpKind::ForceShip,35,2)->c==18 && old.find_keyed(OpKind::ForceForm,35,1)->c==3 && text_of(old.find_keyed(OpKind::Text,35,TextNavyDesc)->c)==L"왜선" && old.find_keyed(OpKind::TraitShip,300,0)->c==17);   // what a trait puts there is told by the trait: it follows
+        const Op *bio=old.find_keyed(OpKind::Text,gone,TextBio);CHECK(bio && text_of(bio->c)==L"왜왕");
+        CHECK(!old.find_keyed(OpKind::Text,13,TextBio));   // an original officer whose text the scenario gave up gets the original one back, as before
+     }}
     // save and load again: the marker read back differs in nothing but what could not be written
     {EditSet back;CHECK(parse(serialize(live),back) && back.file==L"B.s14scn" && back.ops.size()==live.ops.size());const Followed again=follow_scenario(w,back,now);
      CHECK(!again.officers.applied && !again.things.applied && !again.common && again.officers.refused==1 && again.things.refused==1 && field<uint8_t>(p,0xEC)==98);}
@@ -1059,11 +1219,22 @@ static void test_follow_scenario() {
     live_stat_cap()=cap;
 }
 // 지역 추가 (area_ext_model.h): the original alive test of an area (235470: number != 0 and +0x34 in 1..51) on the area objects only.
-static std::vector<uint8_t *> area_objects,base_objects,building_objects;
+// The list with an index beside it: a world is asked "is this one in use" for every cell and area, and walking the list each time was most of the time of the whole fixture (edui1228-34).
+struct Objects {
+    void clear() {list.clear();index.clear();}
+    void push_back(uint8_t *o) {list.push_back(o);index.insert(o);}
+    bool has(uint8_t *o) const {return index.count(o)!=0;}
+    size_t size() const {return list.size();}
+    std::vector<uint8_t *>::const_iterator begin() const {return list.begin();}
+    std::vector<uint8_t *>::const_iterator end() const {return list.end();}
+private:
+    std::vector<uint8_t *> list;std::unordered_set<uint8_t *> index;
+};
+static Objects area_objects,base_objects,building_objects;
 static bool alive_like_original(uint8_t *o) {
-    for(uint8_t *a:area_objects)if(a==o) {const unsigned b=field<uint8_t>(o,off::AreaInitBase);return b>=1 && b<=51;}
-    for(uint8_t *b:base_objects)if(b==o)return !field<uint8_t>(o,BaseDead);   // 2355E0 / 2359B0
-    for(uint8_t *b:building_objects)if(b==o)return field<uint8_t>(o,off::BuildingType)!=0;
+    if(area_objects.has(o)) {const unsigned b=field<uint8_t>(o,off::AreaInitBase);return b>=1 && b<=51;}
+    if(base_objects.has(o))return !field<uint8_t>(o,BaseDead);   // 2355E0 / 2359B0
+    if(building_objects.has(o))return field<uint8_t>(o,off::BuildingType)!=0;
     return true;
 }
 static void test_area_create() {
@@ -1125,6 +1296,7 @@ static void test_base_create() {
     EditSet s;CHECK(s.put(o));
     EditSet mark=s;base_state_ops(62,gate.data(),mark.ops);CHECK(mark.ops.size()==17);
     {EditSet back;unsigned skipped=9;CHECK(parse(serialize(mark),back,&skipped) && !skipped && back.ops.size()==17 && back.ops[0].a==o.a && back.ops[0].b==o.b && back.ops[0].c==344 && base_state_at(back.ops[16])==StateLast);}
+    {EditSet beside;CHECK(!editor_mark::needs_editor(serialize(beside)));beside.ops.push_back(o);CHECK(editor_mark::needs_editor(serialize(beside)));}   // audit1226-13: the save asks for the editor
     CHECK(op_valid(o) && map_level(o.kind) && !op_valid(base_create_op(61,0,centre,0,344)) && !op_valid(base_create_op(62,64,centre,0,344)) && !op_valid(base_create_op(62,0,centre,360,344)) && op_valid(base_create_op(101,0,centre,0,2)) && !op_valid(base_create_op(102,0,centre,0,344)) && !op_valid(base_create_op(62,0,centre,0,500)));
     CHECK(!op_valid({OpKind::BaseCreate,62|(5u<<8),centre,344}));   // a city comes later
     CHECK(!op_valid({OpKind::BaseState,62|(0x2A<<8),0,0}) && !op_valid({OpKind::BaseState,62|(0x6C<<8),0,0}) && !op_valid({OpKind::BaseState,61|(0x2C<<8),0,0}) && op_valid({OpKind::BaseState,255|(0x68<<8),0,0}));
@@ -1166,7 +1338,7 @@ static bool gate_made(const World &w,const Op &o) {   // what the DLL's maker do
     if(base_create_check(w,o,true))return false;
     static std::vector<uint8_t> gate(0xC0);base_create(w,o,gate.data(),true);return true;
 }
-struct AreaObjects {std::vector<uint8_t *> before=area_objects,bases=base_objects,buildings=building_objects;~AreaObjects(){area_objects=before;base_objects=bases;building_objects=buildings;}};   // the area list of a world that ends with the block
+struct AreaObjects {Objects before=area_objects,bases=base_objects,buildings=building_objects;~AreaObjects(){area_objects=before;base_objects=bases;building_objects=buildings;}};   // the area list of a world that ends with the block
 // a session's edit on a fake map, as the DLL does it
 static void do_ops(const World &w,EditSet &e,const std::vector<Op> &ops) {
     for(const Op &o:ops) {
@@ -1182,7 +1354,7 @@ static unsigned replay_differs(const World &w,const EditSet &e) {
     for(const Op &o:e.ops)if(o.kind==OpKind::AreaCreate)CHECK(area_prepare(x,o,true)==AreaCreateOk);
     base_maker=&gate_made;const Counts c=apply_map(x,e,false);base_maker=nullptr;CHECK(!c.refused);
     unsigned wrong=0;for(unsigned h=0;h<HexCount;++h)wrong+=field<uint8_t>(hex_at(w,h),off::HexTerrain)!=field<uint8_t>(hex_at(x,h),off::HexTerrain) || field<uint16_t>(hex_at(w,h),off::HexArea)!=field<uint16_t>(hex_at(x,h),off::HexArea);
-    area_objects.insert(area_objects.end(),keep.before.begin(),keep.before.end());
+    for(uint8_t *o:keep.before)area_objects.push_back(o);
     for(unsigned a=1;a<=MaxArea;++a) {wrong+=(area_at(w,a)!=nullptr)!=(area_at(x,a)!=nullptr);if(area_at(w,a) && area_at(x,a))wrong+=field<uint16_t>(area_at(w,a),off::AreaCenter)!=field<uint16_t>(area_at(x,a),off::AreaCenter);}
     delete g;return wrong;
 }
@@ -1259,6 +1431,31 @@ static void test_gate_people() {
         for(unsigned n:{21u,40u,41u,42u})CHECK(field<uint8_t>(person_num(x,n),off::PersonStatus)==field<uint8_t>(person_num(w,n),off::PersonStatus) && field<uint8_t>(person_num(x,n),off::PersonCorps)==field<uint8_t>(person_num(w,n),off::PersonCorps));
         people_gates[0]=session;
     }
+    {   // te1222 (user 「관문도 빈세력으로 만들기」): the same new game with the gate left to nobody - its officers stand there as 재야, its ground has no owner
+        const Op free{OpKind::GateFree,62,0,1};CHECK(op_valid(free) && keyed(OpKind::GateFree) && preset_kind(free)==PresetPlaces && !op_valid({OpKind::GateFree,52,0,1}));
+        EditSet set=e;CHECK(set.put(free) && gate_free(set.ops,62) && !gate_free(e.ops,62) && !gate_free(set.ops,63));
+        CHECK(gate_free({{OpKind::BaseOwner,52,0,0}},52) && !gate_free({{OpKind::BaseOwner,52,0,0},{OpKind::BaseOwner,52,1,0}},52));
+        Scenario s,back;s.name=L"관문";s.base=3;s.edits=set;CHECK(parse_scenario(serialize_scenario(s),back) && back.edits.ops.size()==set.ops.size() && gate_free(back.edits.ops,62));
+        std::vector<Op> t=set.ops;for(Op &o:t)if(o.kind==OpKind::BaseCreate)o.a=(o.a&~0xFFu)|63;else if(o.kind==OpKind::GateFree)o.a=63;
+        compact_gates(t);CHECK(gate_free(t,62) && !gate_free(t,63));   // it keeps the gate it was written for
+        AreaObjects inner;area_objects.clear();Fake g;World x;place_world(g,x);const std::vector<uint8_t> session=people_gates[0];people_gates[0].clear();
+        CHECK(!apply_structure(x,set).refused);base_maker=&people_maker;apply_map(x,set,false);base_maker=nullptr;CHECK(base_at(x,62));
+        field<uint8_t>(people_gates[0].data(),off::BaseCorps)=0;field<uint8_t>(building_at(x,62),off::BuildingOwner)=0;   // gate_owner
+        CHECK(people_to_gates(x,set.ops)==3);settle_world(x);CHECK(!field<uint16_t>(base_at(x,62),off::BaseGovernor));
+        for(unsigned n:{21u,40u,41u})CHECK(field<uint8_t>(person_num(x,n),off::PersonStatus)==StFree && !field<uint8_t>(person_num(x,n),off::PersonCorps) && field<uint16_t>(person_num(x,n),off::PersonLocation)==62);
+        recompute_owners(x,&set.ops);const unsigned land=gate_area(x,62);CHECK(land);unsigned held=0,others=0;
+        for(unsigned h=0;h<HexCount;++h)if(uint8_t *c=hex_at(x,h))(field<uint16_t>(c,off::HexArea)==land?held:others)+=field<uint8_t>(c,off::HexOwner)!=0;
+        CHECK(!held && others);
+        // and back to its city: the session (x) and a new game of the longer list agree, the officers stay 재야 in both
+        const std::vector<Op> stay=gate_stayers(x,set.ops,62);CHECK(stay.size()==5);   // two came in as officers
+        EditSet again=e;for(const Op &o:stay) {CHECK(op_valid(o) && again.put(o));}
+        field<uint8_t>(people_gates[0].data(),off::BaseCorps)=field<uint8_t>(base_at(x,2),off::BaseCorps);CHECK(base_force(x,62)==2 && !settle_gate_people(x,62));
+        {   AreaObjects deep;area_objects.clear();Fake k;World y;place_world(k,y);people_gates[0].clear();
+            CHECK(!apply_structure(y,again).refused);base_maker=&people_maker;apply_map(y,again,false);base_maker=nullptr;CHECK(base_force(y,62)==2 && people_to_gates(y,again.ops)==3);
+            for(unsigned n:{21u,40u,41u})for(const Fake *q:{&g,&k}) {const World at=const_cast<Fake *>(q)->world();CHECK(field<uint8_t>(person_num(at,n),off::PersonStatus)==StFree && field<uint16_t>(person_num(at,n),off::PersonHome)==62 && !field<uint8_t>(person_num(at,n),off::PersonCorps));}
+        }
+        recompute_owners(x,&e.ops);people_gates[0]=session;
+    }
     {   // numbers: the gate is 63 with another before it, then that one goes
         std::vector<Op> t=e.ops;for(Op &o:t) {if(o.kind==OpKind::BaseCreate)o.a=(o.a&~0xFFu)|63;else if(o.kind==OpKind::PersonMove)o.c=63;else if(o.kind==OpKind::PersonRevive && o.b==62)o.b=63;}
         CHECK(compact_gates(t)==1 && t.size()==e.ops.size());for(size_t i=0;i<t.size();++i)CHECK(t[i].a==e.ops[i].a && t[i].b==e.ops[i].b && t[i].c==e.ops[i].c);
@@ -1331,6 +1528,7 @@ static void test_gate_of_resettled_city() {
 }
 // baseid-114·115 (the demo of 2026-12-19: 임성 held the whole land of 소패 and 하비): a city that goes leaves each place to the nearest city of its owner, a city that
 // is built takes the places next door that no other city is next door to, and where several are the player is asked. baseid-116: names.
+static std::vector<unsigned> march_road;static unsigned march_shut;   // te1222-44: the road the army walks, and a cell it finds none to
 static void link_areas(const World &w,std::initializer_list<std::pair<unsigned,unsigned>> pairs) {
     for(unsigned a=1;a<=6;++a) {for(unsigned k=0;k<8;++k)field<uint16_t>(area_slot(w,a),off::AreaAdjacent+2*k)=0;field<uint8_t>(area_slot(w,a),off::AreaAdjMask)=0xFF;}
     const auto put=[&](unsigned a,unsigned b){for(unsigned k=0;k<8;++k) {uint16_t &s=field<uint16_t>(area_slot(w,a),off::AreaAdjacent+2*k);if(!s) {s=static_cast<uint16_t>(b);return;}}};
@@ -1403,6 +1601,10 @@ static void test_gate_links() {
     {const std::vector<BaseLinks> l=compute_base_links(w,one);CHECK(l[62].to[0]==2 && l[62].has(1) && l[62].has(3) && !l[62].has(52) && l[1].has(62));}
     touch(2,{5});
     {const std::vector<BaseLinks> l=compute_base_links(w,one);CHECK(l[62].to[0]==2 && !l[62].to[1] && l[2].has(62) && !l[1].has(62));}
+    // siegepath1224-9: a pair made by hand with a new gate and undone: the gate's own bytes still hold it (nothing puts them back), the lists do not take it over
+    {uint8_t *g=base_at(w,62)+BaseAdjacent,held[BaseLinkMax];memcpy(held,g,BaseLinkMax);std::vector<Op> tied=one;tied.push_back(base_link_op(1,62,true));
+     const std::vector<BaseLinks> plain=compute_base_links(w,one),on=compute_base_links(w,tied);CHECK(!plain[62].has(1) && on[62].has(1) && on[1].has(62));
+     memcpy(g,on[62].to,BaseLinkMax);const std::vector<BaseLinks> off=compute_base_links(w,one);bool same=true;for(unsigned b=1;b<=LastCity;++b)same=same && !memcmp(off[b].to,plain[b].to,BaseLinkMax);CHECK(same);memcpy(g,held,BaseLinkMax);}
     // two new gates side by side know each other (동관, 함곡관)
     gate(63,6,220*100+190);touch(5,{6});touch(6,{5});
     {const std::vector<BaseLinks> l=compute_base_links(w,{one[0],base_create_op(63,0,220*100+190,0,6)});CHECK(l[62].has(63) && l[63].has(62) && l[62].has(3) && l[63].has(2));}
@@ -1410,6 +1612,140 @@ static void test_gate_links() {
     touch(5,{2});touch(2,{5,6});touch(6,{2});
     {const std::vector<BaseLinks> l=compute_base_links(w,{one[0],base_create_op(63,0,220*100+190,0,6)});CHECK(l[62].has(63) && l[63].has(62) && l[63].to[0]==3 && l[63].has(2));}
     touch(5,{6});touch(2,{5});touch(6,{5});
+    {   // te1222-37 the way of an attack: 1, 2, 3 are cities, 4 a gate, 5 and 6 towns
+        using V=std::vector<uint16_t>;const auto way=[&](unsigned a,unsigned b,bool over=false){return march_way(w,march_tree(w,a,over),b);};
+        uint8_t lines[7][0x11];for(unsigned a=1;a<=6;++a)memcpy(lines[a],area_slot(w,a)+off::AreaAdjacent,0x11);
+        const uint8_t kinds[7]={0,16,16,16,17,15,15};uint8_t was[7];for(unsigned a=1;a<=6;++a) {uint8_t &t=field<uint8_t>(hex_at(w,field<uint16_t>(area_slot(w,a),off::AreaCenter)),off::HexTerrain);was[a]=t;t=kinds[a];}
+        CHECK(area_castle(w,1)==1 && area_castle(w,2)==2 && area_castle(w,3)==3 && area_kind_now(w,4)==TerrainGate);
+        link_areas(w,{{1,2},{2,3},{1,5},{5,6},{6,3}});   // over city 2 it is shorter: the way goes round it
+        CHECK(way(1,3).areas==V({1,5,6,3}) && !way(1,3).city && !way(1,3).gates && way(3,1).areas==V({3,6,5,1}) && way(1,2).areas==V({1,2}));   // whoever owns them (city 1: force 1, 2 and 3: force 2)
+        link_areas(w,{{1,2},{2,3}});
+        CHECK(way(1,3).areas.empty() && way(1,3,true).areas==V({1,2,3}) && way(1,3,true).city==2);
+        link_areas(w,{{1,4},{4,3},{1,5},{5,3},{5,6},{6,3}});
+        CHECK(way(1,3).areas==V({1,5,3}));   // as long as the one through the gate
+        const auto ways=[&](unsigned a,unsigned b){std::vector<V> r;for(const MarchWay &x:march_ways(w,a,b))r.push_back(x.areas);return r;};
+        // te1222-41 every way of the pair: the shortest (without the gate first), then those one area longer
+        CHECK(ways(1,3)==std::vector<V>({{1,5,3},{1,4,3},{1,5,6,3}}) && march_ways(w,1,3)[1].gates==1 && ways(3,1)==std::vector<V>({{3,5,1},{3,4,1}}));   // back: 5 lies next to 3, so 3-6-5-1 is 3-5-1
+        link_areas(w,{{1,5},{5,6},{6,3},{1,6}});CHECK(ways(1,3)==std::vector<V>({{1,6,3}}));   // 6 lies next to 1: round over 5 is no way of its own
+        link_areas(w,{{1,2},{2,3},{1,5},{5,6},{6,3}});CHECK(ways(1,3)==std::vector<V>({{1,5,6,3}}) && ways(1,2)==std::vector<V>({{1,2}}));   // never over city 2
+        link_areas(w,{{1,2},{2,3},{1,4},{4,5},{5,6},{6,3}});CHECK(ways(1,3).empty());   // two areas more than over the city: the original gives up first
+        link_areas(w,{{1,4},{4,5},{5,6},{6,3}});CHECK(ways(1,3)==std::vector<V>({{1,4,5,6,3}}));
+        for(unsigned a:{4u,5u,6u})field<uint8_t>(hex_at(w,field<uint16_t>(area_slot(w,a),off::AreaCenter)),off::HexTerrain)=TerrainPort;
+        CHECK(ways(1,3).empty());for(unsigned a:{4u,5u,6u})field<uint8_t>(hex_at(w,field<uint16_t>(area_slot(w,a),off::AreaCenter)),off::HexTerrain)=kinds[a];   // three ports
+        CHECK(ways(0,3).empty() && ways(1,1).empty());
+        link_areas(w,{{1,4},{4,3},{1,5},{5,6},{6,3}});CHECK(way(1,3).areas==V({1,4,3}) && way(1,3).gates==1);
+        {   // te1222-50 the places a sortie can take: three areas at most, no castle, no gate, over both; the mod's detachments: next door to the goal
+            const auto places=[&](const std::vector<TakePlace> &v) {V r;for(const TakePlace &t:v)r.push_back(static_cast<uint16_t>(t.area));return r;};
+            link_areas(w,{{1,4},{4,5},{5,6},{6,3}});CHECK(places(sortie_places(w,1))==V({5,6}) && sortie_places(w,1)[0].steps==2 && sortie_places(w,1)[1].steps==3);
+            CHECK(places(detachment_places(w,1,3))==V({6}) && detachment_places(w,1,1).size()==0 && places(sortie_places(w,3))==V({6,5}));
+            link_areas(w,{{1,2},{2,4},{4,5},{5,6}});CHECK(places(sortie_places(w,1))==V({5}) && detachment_places(w,1,3).empty());
+        }
+        link_areas(w,{{1,5},{5,3}});CHECK(way(1,3).areas==V({1,5,3}));
+        for(unsigned k=0;k<8;++k)if(field<uint16_t>(area_slot(w,3),off::AreaAdjacent+2*k)==5)field<uint16_t>(area_slot(w,3),off::AreaAdjacent+2*k)=0;   // the line is cut
+        CHECK(way(1,3).areas.empty() && way(1,3,true).areas.empty() && way(0,3).areas.empty() && ways(1,3).empty());
+        {   // te1222-39 the bases beside the road of an attack: force 1 from city 1 to city 3 of force 2
+            link_areas(w,{{1,5},{5,6},{6,3},{5,4},{4,3},{1,2},{2,3}});
+            uint8_t held[7];const uint8_t now[7]={0,1,2,2,2,0,2};
+            for(unsigned a=1;a<=6;++a) {uint8_t &o=field<uint8_t>(hex_at(w,field<uint16_t>(area_slot(w,a),off::AreaCenter)),off::HexOwner);held[a]=o;o=now[a];}
+            uint8_t *&data=field<uint8_t *>(w.root,off::WorldData);uint8_t *const kept=data;uint8_t mine[0x400]={};data=mine;
+            const auto player=[&](unsigned who){field<uint8_t>(mine,off::WorldPlayerForce)=static_cast<uint8_t>(who);};player(2);
+            uint8_t *g=f.make(off::TroopsTable,7,0x80),*small=f.make(off::ArmyTable,30),*big=f.make(off::ArmyTable,31),*other=f.make(off::ArmyTable,32);
+            for(uint8_t *a:{small,big,other}) {field<uint16_t>(a,ArmyTroops)=a==other?8:7;field<uint16_t>(a,ArmyMen)=a==small?2000:9000;field<uint16_t>(a,off::ArmyCell)=field<uint16_t>(area_slot(w,1),off::AreaCenter);a[0x1F]=1;}
+            f.make(off::TroopsTable,8,0x80);
+            field<uint16_t>(small,ArmyLeader)=11;field<uint16_t>(big,ArmyLeader)=10;
+            MarchAsk ask={[](uint8_t *a){return static_cast<unsigned>(a[0x1F]);},[](unsigned a,unsigned b){return a!=b;},
+                [](uint8_t *a){return field<uint8_t>(a,off::AreaInitBase)<=3 && a[0xF0]==1;},[](const World &,uint8_t *){return 0u;},
+                [](uint8_t *,unsigned to,std::vector<unsigned> &cells){cells=march_road;return !march_road.empty() && to!=march_shut;}};
+            for(unsigned a:{1u,2u,3u})area_slot(w,a)[0xF0]=1;   // castles
+            const auto centre=[&](unsigned a){return field<uint16_t>(area_slot(w,a),off::AreaCenter);};
+            uint16_t *road=reinterpret_cast<uint16_t *>(g+TroopsRoad);
+            MarchState state;unsigned group=0,shortest=0,next=0;march_road.clear();march_shut=0;
+            const auto run=[&](unsigned kind,unsigned goal,unsigned first=48400u){for(unsigned i=0;i<10;++i)road[i]=48400;road[0]=static_cast<uint16_t>(first);field<uint16_t>(g,TroopsKind)=static_cast<uint16_t>(kind);field<uint16_t>(g,TroopsGoal)=static_cast<uint16_t>(goal);return march_relays(w,g,ask,state,group,shortest,next);};
+            CHECK(run(8,3,40000)==3 && group==7 && shortest==3 && road[0]==40000 && road[1]==centre(5) && road[2]==centre(4) && road[3]==centre(6) && road[4]==48400);   // the original's own stays first; no castle
+            CHECK(run(8,3)==0 && road[0]==48400);   // once for a goal
+            state=MarchState{};CHECK(run(3,3)==0 && run(12,3)==0 && run(10,1)==0 && run(10,0)==0);   // not such an attack, an own castle, no goal
+            player(1);CHECK(run(9,3)==0 && road[0]==48400);player(0);CHECK(run(9,3)==3);   // the player's corps never; a demo has no player
+            state=MarchState{};player(2);data=nullptr;CHECK(run(9,3)==0);data=mine;
+            for(uint8_t v:{uint8_t(46),uint8_t(50),uint8_t(0),uint8_t(52)}) {small[0x1F]=big[0x1F]=v;CHECK(run(9,3)==0);}   // the tribes
+            small[0x1F]=big[0x1F]=1;for(uint8_t *a:{small,big})field<uint16_t>(a,ArmyLeader)=4033;CHECK(run(9,3)==0);   // a band
+            for(uint8_t *a:{small,big}) {field<uint16_t>(a,ArmyLeader)=10;field<uint16_t>(a,ArmyMen)=999;}
+            CHECK(run(9,3)==0);field<uint16_t>(big,ArmyMen)=1000;CHECK(run(22,3)==3);
+            state=MarchState{};field<uint8_t>(hex_at(w,centre(5)),off::HexOwner)=1;CHECK(run(8,3)==2 && road[0]==centre(4) && road[1]==centre(6));   // an own one is walked, not listed
+            state=MarchState{};link_areas(w,{{1,2},{2,3}});CHECK(run(8,3)==0 && shortest==255);   // only over a castle
+            {   // te1222-44 the next hostile area on the leading army's own road goes to the head, every time, as the combat module does it
+                link_areas(w,{{1,5},{5,6},{6,3}});field<uint8_t>(hex_at(w,centre(5)),off::HexOwner)=2;state=MarchState{};
+                march_road={centre(1),centre(5),centre(6),centre(3)};
+                CHECK(run(8,3,centre(6))==1 && next==march_relay::NoHex && road[0]==centre(6) && road[1]==centre(5));   // listed already: stays where it is
+                CHECK(run(8,3,40000)==0 && next==centre(5) && road[0]==centre(5) && road[1]==40000 && road[2]==48400);   // not once for a goal
+                march_shut=centre(5);CHECK(run(8,3)==0 && next==centre(6) && road[0]==centre(6));march_shut=0;   // no road to it: the one after
+                field<uint8_t>(hex_at(w,centre(5)),off::HexOwner)=field<uint8_t>(hex_at(w,centre(6)),off::HexOwner)=1;CHECK(run(8,3)==0 && next==march_relay::NoHex && road[0]==48400);   // all its own: the castle is never listed
+                field<uint8_t>(hex_at(w,centre(6)),off::HexOwner)=2;player(1);CHECK(run(8,3)==0 && road[0]==48400);player(2);march_road.clear();
+            }
+            {   // siegepath1224-7/8: the next group of the same castle takes another road; one that is on its way keeps its own
+                link_areas(w,{{1,5},{5,3},{1,6},{6,3}});state=MarchState{};march_road.clear();
+                for(unsigned a:{5u,6u})field<uint8_t>(hex_at(w,centre(a)),off::HexOwner)=2;
+                const auto group_of=[&](unsigned leader){field<uint16_t>(big,ArmyLeader)=static_cast<uint16_t>(leader);field<uint16_t>(small,ArmyLeader)=static_cast<uint16_t>(leader+1);};
+                march_road={centre(1),centre(5),centre(3)};
+                group_of(20);run(8,3,centre(5));CHECK(state.given.pick && !state.given.changed && road[0]==centre(5));   // the first: what the original drew
+                run(8,3,centre(5));CHECK(!state.given.ways);   // the same group again: nothing
+                group_of(30);run(8,3,centre(5));CHECK(state.given.changed && !state.given.common && road[0]==centre(6) && road[1]==centre(5));   // the number of the group used again, the same goal: the other road, what lies beside it after
+                field<uint16_t>(big,off::ArmyCell)=field<uint16_t>(small,off::ArmyCell)=static_cast<uint16_t>(centre(3));
+                CHECK(hex_distance(centre(1),centre(3))>march_relay::HomeHexes);
+                {ask.origin=[](const World &,uint8_t *){return 1u;};march_road={centre(6),centre(3)};group_of(40);run(8,3,centre(6));CHECK(!state.given.changed && road[0]==centre(6));}   // far from home (a save loaded): left as it is
+                field<uint16_t>(big,off::ArmyCell)=field<uint16_t>(small,off::ArmyCell)=static_cast<uint16_t>(centre(1));march_road.clear();ask.origin=[](const World &,uint8_t *){return 0u;};
+            }
+            for(unsigned a:{1u,2u,3u})area_slot(w,a)[0xF0]=0;
+            data=kept;for(unsigned i:{30u,31u,32u})*reinterpret_cast<uint8_t **>(w.root+off::ArmyTable+i*8)=nullptr;
+            for(unsigned a=1;a<=6;++a)field<uint8_t>(hex_at(w,field<uint16_t>(area_slot(w,a),off::AreaCenter)),off::HexOwner)=held[a];
+        }
+        for(unsigned a=1;a<=6;++a)field<uint8_t>(hex_at(w,field<uint16_t>(area_slot(w,a),off::AreaCenter)),off::HexTerrain)=was[a];
+        for(unsigned a=1;a<=6;++a)memcpy(area_slot(w,a)+off::AreaAdjacent,lines[a],0x11);
+    }
+    {   // siegepath1224-7 the roads round 양평 as the original map has them (areas 1..13, 27, 53..55 by their own numbers): 북평 7 -> 양평 1
+        struct Map {
+            std::map<unsigned,std::vector<unsigned>> l={{1,{4,5,3}},{2,{8,4,3,53}},{3,{1,4,2}},{4,{6,5,1,3,2}},{5,{6,4,1}},{6,{5,9,4}},{7,{9,13,11}},{8,{2,13,11,27}},{9,{13,7,6}},{11,{7,13,8}},{13,{9,7,8,11}},{27,{8}},{53,{2}}};
+            std::set<unsigned> own={7,8,9,11,13};unsigned wall=0,foe=0;
+            unsigned next(unsigned a,unsigned i) const {const auto x=l.find(a);return x!=l.end() && i<x->second.size()?x->second[i]:0u;}
+            bool castle(unsigned a) const {return a==1 || a==7;}bool gate(unsigned a) const {return a==wall;}bool port(unsigned a) const {return a==2 || a==8 || a==27 || a==53;}
+            bool open(unsigned) const {return true;}bool mine(unsigned a) const {return own.count(a)!=0;}bool take(unsigned a) const {return !mine(a);}bool threat(unsigned a) const {return a==foe;}
+            unsigned centre(unsigned a) const {return a*10;}unsigned area(unsigned c) const {return c/10;}unsigned span(unsigned,unsigned) const {return 1;}
+        } g;
+        using namespace march_relay;const auto any=[](unsigned){return true;};
+        const std::vector<Road> all=roads(g,7,1,any);CHECK(all.size()==9 && all[0].areas.size()==5);
+        for(const Road &r:all) {unsigned ports=0;for(unsigned short a:r.areas)ports+=g.port(a);CHECK(ports<3 && r.areas.front()==7 && r.areas.back()==1 && r.areas.size()<=6);}
+        Book book;unsigned short list[Slots];const auto fill_list=[&](std::initializer_list<unsigned> a){std::fill(list,list+Slots,static_cast<unsigned short>(NoHex));unsigned n=0;for(unsigned x:a)list[n++]=static_cast<unsigned short>(g.centre(x));};
+        const auto walk=[]{return std::vector<unsigned short>{13,8,2,4};};unsigned shut=0;const auto reach=[&](unsigned c){return c!=shut;};int root=0;
+        const auto send=[&](bool home=true){return share(g,book.at(&root,10,7,1,1),list,home,reach,walk);};
+        fill_list({13,8,4,1});Given v=send();CHECK(!v.changed && v.pick && list[0]==130 && list[1]==80);
+        CHECK(book.pairs.size()==1 && book.pairs[0].roads.back()==(std::vector<unsigned short>{13,8,2,4}));   // the whole road, 답씨항 too, which the original leaves out
+        std::set<unsigned> land;for(unsigned k2=0;k2<6;++k2) {   // by land over 창려 (6) and by sea over 답씨항 (2) in turn
+            fill_list({13,8,4,1});v=send();const bool over_land=list[0]==60;CHECK(v.changed && over_land==(k2%2==0) && (over_land || list[0]==20));if(over_land)land.insert(list[1]);
+        }
+        CHECK(land==(std::set<unsigned>{40,50}) && book.pairs[0].roads.size()==Kept);   // 평곽 and 요양 both
+        fill_list({13,8,4,1});v=send(false);CHECK(!v.changed && list[0]==130);   // on its way already
+        book=Book{};fill_list({13,8,4,1});send();shut=60;fill_list({13,8,4,1});v=send();CHECK(v.changed && list[0]!=60);shut=0;   // walled off: the next best
+        {   // everything walled off: each first base is looked for once, whatever the number of roads
+            book=Book{};fill_list({13,8,4,1});send();std::map<unsigned,unsigned> looked;fill_list({13,8,4,1});
+            const Given none=share(g,book.at(&root,10,7,1,1),list,true,[&](unsigned c){++looked[c];return false;},walk);
+            CHECK(!none.changed && none.ways==9 && !looked.empty() && looked.size()<none.ways);for(const auto &x:looked)CHECK(x.second==1);
+        }
+        book=Book{};fill_list({13,8,4,1});send();g.wall=6;fill_list({13,8,4,1});v=send();CHECK(list[0]!=60);g.wall=0;   // a gate of others
+        g.foe=9;for(const unsigned a:{6u,13u})CHECK(g.next(a,0)!=0);fill_list({13,8,4,1});book=Book{};send();fill_list({13,8,4,1});v=send();CHECK(list[0]!=60);g.foe=0;   // beside the castle of a third force
+        book=Book{};fill_list({});v=send();CHECK(!v.changed && book.pairs[0].roads.back().size()==4);   // no list at all: its walking road is written down
+        CHECK(book.at(&root,20,7,1,1).roads.size()==1 && book.at(&root,20,7,1,2).roads.empty());   // another owner of the castle
+        book.at(&root,20,7,1,2).roads.push_back({5});CHECK(book.at(&root,9,7,1,2).roads.empty() && book.at(&root,9,8,1,2).roads.empty());   // a day gone back: a save was loaded
+        Seen seen;const unsigned short a1[2]={11,12},a2[2]={12,13},a3[2]={20,21};
+        CHECK(seen.fresh(&root,10,3,a1,2) && !seen.fresh(&root,20,3,a1,2) && !seen.fresh(&root,30,3,a2,2) && seen.fresh(&root,40,3,a3,2) && seen.fresh(&root,40,4,a3,2) && seen.fresh(&root,70,4,a3,2) && seen.fresh(&root,60,4,a3,2));
+        fill_list({13,7,4,1});CHECK(aim(g,list,1)==40);fill_list({13,1});CHECK(aim(g,list,1)==NoHex);
+        // 북해 -> 양평: over 황 and two ports, which the original does not find (it starts from 임치 alone)
+        g.l[52]={55,56};g.l[55]={53,52};g.l[53]={2,55,54};g.l[54]={53,56,27};g.l[56]={52,54};g.l[27]={8,54};
+        const std::vector<Road> sea=roads(g,52,1,any);CHECK(!sea.empty() && std::any_of(sea.begin(),sea.end(),[](const Road &r){return r.areas==std::vector<unsigned short>{52,55,53,2,4,1};}));
+    }
+    {   // te1222-32: how many areas away, by the lines both sides know; and the list as it stands in the object
+        touch(5,{2,6});for(unsigned a:{2u,5u,6u})field<uint8_t>(area_slot(w,a),off::AreaAdjMask)=0xFF;
+        const std::vector<uint16_t> way=area_steps(w,2);CHECK(way[2]==1 && way[5]==2 && way[6]==3 && !way[3] && area_steps(w,0)[2]==0);
+        field<uint16_t>(area_slot(w,6),off::AreaAdjacent)=0;CHECK(!area_steps(w,2)[6]);field<uint16_t>(area_slot(w,6),off::AreaAdjacent)=5;
+        CHECK(base_links_now(w,2).to[0]==base_slot(w,2)[BaseAdjacent]);touch(5,{6});}
     // a full list of a city keeps its cities; a gate that does not stand is in no list
     for(unsigned i=0;i<BaseLinkMax;++i)base_slot(w,3)[BaseAdjacent+i]=static_cast<uint8_t>(20+i);
     {const std::vector<BaseLinks> l=compute_base_links(w,one);CHECK(!l[3].has(62) && l[3].has(29) && l[62].has(3));}
@@ -1430,7 +1766,7 @@ static void test_new_cities() {
     CHECK(act(6)==127 && base_at(w,127) && city_number(127) && next_base(MaxBase)==127 && next_city(51)==127 && area_city(w,6)==127 && building_on(w,kVoidCentre[6])==127);
     uint8_t *c=base_at(w,127);
     CHECK(field<uint32_t>(c,CityCapGold)==777 && c[0xCE]==9 && field<uint16_t>(c,BaseNumber)==127 && base_force(w,127)==2 && field<uint8_t>(building_at(w,127),off::BuildingOwner)==2 && cities_of(w,2)==3);
-    CHECK(base_field_on(127,BaseFieldSize) && !base_field_on(127,BaseFieldGateCap) && apply_structure_op(w,{OpKind::BaseFieldSet,127,BaseFieldSize,3}) && read_base_field(w,127,BaseFieldSize)==3);
+    CHECK(base_field_on(127,BaseFieldSize) && base_field_on(127,BaseFieldGateCap) && apply_structure_op(w,{OpKind::BaseFieldSet,127,BaseFieldSize,3}) && read_base_field(w,127,BaseFieldSize)==3);
     // gates stop where the cities begin, and a city never takes a gate's number
     CHECK(free_city(w,e.ops)==126 && free_new_gate(e.ops)==62);
     {std::vector<Op> t;for(unsigned n=62;n<=100;++n)t.push_back(base_create_op(n,0,100,0,344));t.push_back(Op{OpKind::BaseFound,101,1,5});CHECK(!free_new_gate(t));t.pop_back();CHECK(free_new_gate(t)==101);}
@@ -1491,6 +1827,82 @@ static void tribe_world(Fake &f,World &w) {
     for(unsigned k=0;k<7;++k) {uint8_t *x=hex_at(w,k<6?hex_step(c,k):c);field<uint8_t>(x,off::HexTerrain)=16;field<uint16_t>(x,off::HexFacility)=47;}
     tribe(f);
 }
+// map1224-16·18: the rules of one tribe, the shown years, the tribe set down on other land
+static void test_tribe_rules() {
+    CHECK(op_valid({OpKind::TribeDef,46,TribeTroops,30000}) && op_valid({OpKind::TribeDef,50,TribeRate,0}) && !op_valid({OpKind::TribeDef,45,TribeTroops,30000}) && !op_valid({OpKind::TribeDef,51,TribeTroops,30000}));
+    CHECK(!op_valid({OpKind::TribeDef,46,TribeTroops,999}) && !op_valid({OpKind::TribeDef,46,TribeRate,101}) && !op_valid({OpKind::TribeDef,46,TribeFields,1}) && !op_valid({OpKind::TribeDef,46,TribeReach,31}));
+    CHECK(op_valid({OpKind::YearShown,0,0,1300}) && !op_valid({OpKind::YearShown,0,0,ShownAddMax+1}) && !op_valid({OpKind::YearShown,1,0,1300}));
+    CHECK(keyed(OpKind::TribeDef) && keyed(OpKind::YearShown) && load_level({OpKind::TribeDef,46,1,30000}) && load_level({OpKind::YearShown,0,0,1300}));
+    EditSet e;CHECK(e.put({OpKind::TribeDef,46,TribeTroops,30000}) && e.put({OpKind::TribeDef,47,TribeTroops,50000}) && e.put({OpKind::TribeDef,46,TribeTroops,20000}) && e.put({OpKind::YearShown,0,0,1300}) && e.ops.size()==3);
+    EditSet back;unsigned skipped=9;CHECK(parse(serialize(e),back,&skipped) && !skipped && back.ops.size()==3 && back.ops[0].c==20000 && shown_add_of(back.ops)==1300 && !tribe_settled(back.ops,46));
+    TribeRule none,r;
+    CHECK(tribe_recovery(none,12345,100,300000,false)==12345 && tribe_recovery(none,0,100,300000,true)==0);   // nothing chosen = the original's answer, for every area
+    r.value[TribeRate]=5;r.has[TribeRate]=1;r.value[TribeLeast]=200;r.has[TribeLeast]=1;r.value[TribeMost]=1500;r.has[TribeMost]=1;
+    CHECK(tribe_recovery(r,9000,10000,30000,true)==1000 && tribe_recovery(r,9000,10000,30000,false)==0 && tribe_recovery(r,0,10000,30000,true)==0);
+    CHECK(tribe_recovery(r,9000,0,30000,true)==1500 && tribe_recovery(r,9000,29000,30000,true)==200 && tribe_recovery(r,9000,29900,30000,true)==100);   // most, least, never over the cap
+    CHECK(tribe_recovery(r,9000,30000,30000,true)==0 && tribe_recovery(r,9000,31000,30000,true)==0);
+    {TribeRule c;c.value[TribeRate]=0;c.has[TribeRate]=1;c.value[TribeLeast]=0;c.has[TribeLeast]=1;CHECK(tribe_recovery(c,9000,0,30000,true)==0);}
+    for(int chance=3;chance<=6;++chance)for(int roll=0;roll<100;++roll) {   // the original's test after the hook: goes when chance > roll
+        TribeRule c;CHECK(tribe_sortie_roll(c,roll)==roll);
+        for(uint32_t want:{0u,1u,10u,50u,100u}) {c.value[TribeChance]=want;c.has[TribeChance]=1;CHECK((chance>tribe_sortie_roll(c,roll))==(roll<static_cast<int>(want)));}
+    }
+    {TribeRule c;CHECK(tribe_reach_roll(c,3,5)==3);c.has[TribeReach]=1;for(uint32_t v:{1u,5u,12u,30u}) {c.value[TribeReach]=v;CHECK(5+tribe_reach_roll(c,2,5)==static_cast<int>(v));}}
+    {   // report1226-2: the check before 군단신설 (6BE7D0 counts 1..51) against the places a new corps can take (2D9A50: 1..45)
+        const auto original=[](unsigned wanted,const std::vector<char> &live) {unsigned n=0;for(unsigned s=1;s<0x34;++s)if(!live[s] && ++n>=wanted)return true;return false;};
+        for(unsigned tribes=0;tribes<32;++tribes)for(unsigned used=0;used<=45;++used)for(unsigned wanted=1;wanted<=2;++wanted) {
+            std::vector<char> live(52,0);live[51]=1;for(unsigned s=1;s<=used;++s)live[s]=1;for(unsigned t=0;t<5;++t)live[46+t]=(tribes>>t)&1;
+            const bool room=corps_room(wanted,[&](unsigned s){return live[s]!=0;}),was=original(wanted,live);
+            CHECK(room==(45-used>=wanted) && (!room || was));if(tribes==31)CHECK(room==was);   // all five tribes stand: the original's own answer
+            if(tribes==3 && used==45)CHECK(was && !room);   // the europe scenario (바이킹 and 훈족 only), every place taken: the reported end of the game
+        }
+    }
+    CHECK(shown_year(292,1300)==1592 && shown_year(292,0)==292 && shown_year(99,1300)==99 && shown_year(351,1300)==351 && shown_year(350,9000)==9350);
+    CHECK(first_is_number(L"%d년") && first_is_number(L"%3d년 %d월") && first_is_number(L"100%% %04d") && !first_is_number(L"%s %d") && !first_is_number(L"년") && !first_is_number(nullptr));
+    CHECK(year_sentence(10797) && year_sentence(70766) && !year_sentence(10798) && !year_sentence(0));
+    const std::vector<NamedAdd> names={{L"임진왜란",1300},{L"삼국과 가야",100},{L"같은 이름",1},{L"같은 이름",2},{L"여덟글자넘는이름입니다",7}};
+    CHECK(save_shown_add(names,L"임진왜란",L"")==1300 && save_shown_add(names,L"",L"삼국과 가야")==100 && save_shown_add(names,L"관도대전",L"관도대전")==0 && save_shown_add(names,L"같은 이름",L"")==0 && save_shown_add(names,L"임진",L"")==0);
+    CHECK(save_shown_add(names,nullptr,L"여덟글자넘는이름")==7);
+    // the years of an officer: shown and typed with the difference, kept as the game's own
+    const PersonField *birth=person_field(FieldYear+1),*stat=person_field(FieldStat);
+    CHECK(birth && stat && person_field_bias(*birth)==0);shown_add_now()=1300;CHECK(person_field_bias(*birth)==-1300 && person_field_bias(*stat)==0);shown_add_now()=0;
+}
+static void test_tribe_settle() {
+    AreaObjects keep;area_objects.clear();base_objects.clear();building_objects.clear();Fake f;World w;tribe_world(f,w);EditSet e;
+    const unsigned old=kVoidCentre[6];unsigned done=0,refused=0;
+    CHECK(plan_tribe_settle(w,{},45,old,2).why==PlaceNoTribe && plan_tribe_settle(w,{},47,old,2).why==PlaceNoTribe && plan_tribe_settle(w,{},46,old+1,2).why==PlaceSame && plan_tribe_settle(w,{},46,HexCount,2).why==PlaceBadOp);
+    CHECK(plan_tribe_settle(w,{},46,kVoidCentre[2],2).why==PlaceCentre);
+    for(unsigned cell=0;cell<HexCount && done<40;cell+=(done?1777u:7u))for(unsigned radius=1;radius<=3;++radius) {
+        const TribeSettlePlan p=plan_tribe_settle(w,e.ops,46,cell,radius);if(p.why) {++refused;continue;}
+        if(!done) {   // inside another tribe's land nobody is next door to fight
+            uint8_t *l=area_at(w,p.source);const uint8_t home=field<uint8_t>(l,off::AreaInitBase);field<uint8_t>(l,off::AreaInitBase)=48;
+            const bool there=base_at(w,48)!=nullptr;CHECK((plan_tribe_settle(w,e.ops,46,cell,radius).why==PlaceTribeLand)==there);
+            field<uint8_t>(l,off::AreaInitBase)=home;printf("another tribe there: %d\n",there?1:0);
+            // map1224-20: a tribe that had a 국호 loses it with the move (its flag then shows the new ruler), one without gets no such op
+            uint8_t *t=force_at(w,46);if(!t)t=f.make(off::ForceTable,46,0x268);const uint8_t name=field<uint8_t>(t,off::ForceKingdom);
+            field<uint8_t>(t,off::ForceKingdom)=41;const TribeSettlePlan q=plan_tribe_settle(w,e.ops,46,cell,radius);
+            CHECK(!q.why && q.ops.size()>1 && q.ops.back().kind==OpKind::ForceSet && q.ops.back().a==46 && q.ops.back().b==ForceFieldKingdom && !q.ops.back().c);
+            field<uint8_t>(t,off::ForceKingdom)=0;const TribeSettlePlan r=plan_tribe_settle(w,e.ops,46,cell,radius);bool any=false;for(const Op &o:r.ops)any=any || o.kind==OpKind::ForceSet;CHECK(!r.why && !any);
+            field<uint8_t>(t,off::ForceKingdom)=name;
+        }
+        AreaObjects more;Fake g;World x;tribe_world(g,x);EditSet n;
+        for(const Op &o:p.ops) {CHECK(load_level(o) || apply_map_op(x,o,false));CHECK(n.put(o));}
+        const unsigned a=p.area;CHECK(a==6 && p.city==47 && p.into && p.into!=a);
+        CHECK(field<uint16_t>(building_at(x,47),off::BuildingCell)==cell && field<uint16_t>(area_at(x,a),off::AreaCenter)==cell && force_alive(x,46) && base_force(x,47)==46);
+        for(unsigned k=0;k<7;++k) {const unsigned h=k<6?hex_step(cell,k):cell;CHECK(field<uint8_t>(hex_at(x,h),off::HexTerrain)==16 && field<uint16_t>(hex_at(x,h),off::HexArea)==a);}
+        CHECK(field<uint8_t>(hex_at(x,old),off::HexTerrain)!=16 && field<uint16_t>(hex_at(x,old),off::HexArea)==p.into);
+        unsigned left=0;for(unsigned h=0;h<HexCount;++h)if(field<uint16_t>(hex_at(x,h),off::HexArea)==a) {++left;CHECK(hex_distance(h,cell)<=60);}
+        CHECK(left>=7);
+        const unsigned s=p.source;CHECK(area_cut(x,s,field<uint16_t>(area_at(x,s),off::AreaCenter),std::vector<uint8_t>(HexCount,0)).empty());   // the giver is still in one piece
+        CHECK(tribe_settled(n.ops,46) && !tribe_settled(n.ops,47));
+        // the file makes the same map in a new game
+        EditSet back;unsigned skipped=9;CHECK(parse(serialize(n),back,&skipped) && !skipped);
+        {AreaObjects again;Fake h;World y;tribe_world(h,y);CHECK(!apply_structure(y,back).refused && !apply_map(y,back,false).refused);
+         for(unsigned c=0;c<HexCount;++c)CHECK(field<uint8_t>(hex_at(y,c),off::HexTerrain)==field<uint8_t>(hex_at(x,c),off::HexTerrain) && field<uint16_t>(hex_at(y,c),off::HexArea)==field<uint16_t>(hex_at(x,c),off::HexArea));
+         CHECK(field<uint16_t>(building_at(y,47),off::BuildingCell)==cell && field<uint16_t>(area_at(y,a),off::AreaCenter)==cell);}
+        ++done;
+    }
+    printf("tribe settled: %u places, %u refused\n",done,refused);CHECK(done>=5);
+}
 static void test_tribe_void() {
     AreaObjects keep;area_objects.clear();base_objects.clear();building_objects.clear();Fake f;World w;tribe_world(f,w);EditSet e;
     CHECK(tribe_of_officer(4001)==46 && tribe_of_officer(4006)==46 && tribe_of_officer(4007)==47 && tribe_of_officer(4030)==50 && !tribe_of_officer(4031) && tribe_of_officer(4101)==46 && tribe_of_officer(4120)==46 && tribe_of_officer(4121)==47 && tribe_of_officer(4200)==50 && !tribe_of_officer(4201) && !tribe_of_officer(4000));
@@ -1515,6 +1927,54 @@ static void test_tribe_void() {
     {   AreaObjects more;Fake g;World x;tribe_world(g,x);field<uint8_t>(base_at(x,47),off::BaseCorps)=3;
         for(unsigned n:{4101u,41u}) {field<uint16_t>(person_num(x,n),off::PersonHome)=2;field<uint16_t>(person_num(x,n),off::PersonLocation)=2;}
         const PlaceKindPlan q=plan_area_void(x,{},6);CHECK(!q.why && q.heir==3 && q.ops[0].kind==OpKind::BaseVoid);}
+}
+// edui1228-30 (user 2026-12-28 「원작에 있는 거점도 지워야 편집기 의미가있짢아」): every place of the original goes: a town, a port in the water, a force's last city with the force.
+// The new game of the written list makes the same map, and who stood in the place stands in the land that took it.
+static void test_original_places() {
+    const auto hide=[](Fake &f,const World &at) {for(unsigned id:{7u,8u})if(!entry(at,off::TreasureTable,id))f.make(off::TreasureTable,id,0x80);uint8_t *t=entry(at,off::TreasureTable,7);field<uint8_t>(t,off::TreasureState)=2;field<uint16_t>(t,off::TreasureOwner)=0;field<uint16_t>(t,off::TreasureLocation)=5;t=entry(at,off::TreasureTable,8);field<uint8_t>(t,off::TreasureState)=2;field<uint8_t>(t,off::TreasureKind)=1;};   // one of the original's in area 5, one more somewhere
+    const auto game=[&](const World &w,const EditSet &e) {
+        EditSet back;unsigned skipped=9;CHECK(parse(serialize(e),back,&skipped) && !skipped && back.ops.size()==e.ops.size());
+        AreaObjects more;Fake g;World x;void_world(g,x);field<uint8_t>(hex_at(x,kVoidCentre[6]),off::HexTerrain)=TerrainPort;for(unsigned h:hex_disc(kVoidCentre[6],2))if(h!=kVoidCentre[6])field<uint8_t>(hex_at(x,h),off::HexTerrain)=13;
+        field<uint8_t>(person_num(x,41),off::PersonStatus)=StFree;field<uint16_t>(person_num(x,41),off::PersonLocation)=FirstAreaLocation+5;
+        hide(g,x);const Counts s=apply_structure(x,back),m=apply_map(x,back,false);CHECK(!s.refused && !m.refused);
+        for(unsigned t:{7u,8u})CHECK(field<uint16_t>(entry(w,off::TreasureTable,t),off::TreasureLocation)==field<uint16_t>(entry(x,off::TreasureTable,t),off::TreasureLocation));
+        for(const World &at:{w,x})each_person(at,[&](unsigned,uint8_t *q) {uint16_t &loc=field<uint16_t>(q,off::PersonLocation);if(loc>FirstAreaLocation && loc<=FirstAreaLocation+3u)loc=static_cast<uint16_t>(loc-FirstAreaLocation);});   // in a city's land or in the city: the same place here
+        const unsigned wrong=same_world(w,x);if(wrong)printf("original places: %u wrong\n",wrong);
+        if(wrong)for(unsigned n=1;n<=MaxPerson;++n)for(unsigned i=0;i<0x100;++i)if(person_slot(w,n)[i]!=person_slot(x,n)[i])printf("   officer %u +%X: %u/%u\n",n,i,person_slot(w,n)[i],person_slot(x,n)[i]);CHECK(!wrong);
+    };
+    const auto start=[&](Fake &f,World &w) {area_objects.clear();base_objects.clear();building_objects.clear();void_world(f,w);field<uint8_t>(hex_at(w,kVoidCentre[6]),off::HexTerrain)=TerrainPort;for(unsigned h:hex_disc(kVoidCentre[6],2))if(h!=kVoidCentre[6])field<uint8_t>(hex_at(w,h),off::HexTerrain)=13;
+        field<uint8_t>(person_num(w,41),off::PersonStatus)=StFree;field<uint16_t>(person_num(w,41),off::PersonLocation)=FirstAreaLocation+5;hide(f,w);};
+    {   AreaObjects keep;Fake f;World w;start(f,w);EditSet e;
+        for(const Op &o:{Op{OpKind::AreaNeutral,5,0,1},Op{OpKind::PlaceName,5,0,0xAC00}})if(op_valid(o))e.put(o);
+        const Op mine=treasure_hide_op(8,5);CHECK(apply_structure_op(w,mine) && e.put(mine));
+        void_ops(w,e,{area_home_op(5,1,false)});   // another city's, then away
+        PlaceKindPlan p=plan_area_void(w,e.ops,5);CHECK(!p.why && !p.gone && !p.drop && p.into && p.ops[0].kind==OpKind::AreaVoid);void_ops(w,e,p.ops);
+        CHECK(!area_at(w,5) && !place_is_new(e.ops,5) && field<uint16_t>(person_num(w,41),off::PersonLocation)==FirstAreaLocation+p.into);
+        for(unsigned t:{7u,8u})CHECK(field<uint16_t>(entry(w,off::TreasureTable,t),off::TreasureLocation)==p.into);
+        for(const Op &o:e.ops)CHECK(!(o.kind==OpKind::TreasureOwner && o.c==TreasureHidden+5u) && o.kind!=OpKind::AreaNeutral && o.kind!=OpKind::PlaceName);
+        CHECK(plan_area_void(w,e.ops,5).why==PlaceNoArea);   // not twice
+        p=plan_area_void(w,e.ops,6);CHECK(!p.why && p.into==3 && centre_ground(p.ops[0].c));void_ops(w,e,p.ops);CHECK(!area_at(w,6) && field<uint8_t>(hex_at(w,kVoidCentre[6]),off::HexTerrain)!=TerrainPort);
+        for(unsigned h=0;h<HexCount;++h) {const unsigned a=field<uint16_t>(hex_at(w,h),off::HexArea);CHECK(a!=5 && a!=6);}
+        game(w,e);
+    }
+    {   AreaObjects keep;Fake f;World w;start(f,w);EditSet e;CHECK(cities_of(w,1)==1 && plan_area_void(w,e.ops,1).why==PlaceLastCity);   // force 1 has city 1 only
+        const PlaceKindPlan p=plan_area_void(w,e.ops,1,true);CHECK(!p.why && p.gone==1 && p.ops[0].kind==OpKind::ForceDisband && p.ops[0].a==1 && p.ops[1].kind==OpKind::BaseVoid);
+        std::vector<unsigned> men;each_person(w,[&](unsigned n,uint8_t *q){const unsigned st=field<uint8_t>(q,off::PersonStatus);if(person_force_of(w,q)==1 && st>=StRuler && st<=StPlain)men.push_back(n);});CHECK(men.size()>1);
+        void_ops(w,e,p.ops);CHECK(!force_alive(w,1) && force_alive(w,2) && !base_at(w,1) && !area_at(w,1));
+        for(unsigned n:men)CHECK(field<uint8_t>(person_num(w,n),off::PersonStatus)==StFree && field<uint16_t>(person_num(w,n),off::PersonHome)!=1 && base_at(w,field<uint16_t>(person_num(w,n),off::PersonHome)));   // his gate, or the heir
+        // every other place too, until nothing is left that could take the land
+        for(unsigned a:{5u,6u,4u,2u})if(area_at(w,a)) {const PlaceKindPlan q=plan_area_void(w,e.ops,a,true);if(q.why)printf("area %u stays: %u\n",a,q.why);CHECK(!q.why);if(!q.why)void_ops(w,e,q.ops);}
+        CHECK(plan_area_void(w,e.ops,3,true).why);   // the last city of the map stays
+        game(w,e);
+    }
+    {   // a force that falls with its city in front of a new force: right before the void, also when an officer who waits stands in front of both
+        EditSet s;for(const Op &o:{Op{OpKind::NewForce,30,2,1}})s.ops.push_back(o);CHECK(put_first(s,{OpKind::ForceDisband,1,0,0}) && put_placed(s,base_void_op(1,2,1)));
+        CHECK(s.ops.size()==3 && s.ops[0].kind==OpKind::ForceDisband && s.ops[1].kind==OpKind::BaseVoid && s.ops[2].kind==OpKind::NewForce);
+        AreaObjects keep;Fake f;World w;start(f,w);Split k=split_of(w,s);k.officer=0;CHECK(!k.later(s.ops[0],0) && !k.later(s.ops[1],1) && k.later(s.ops[2],2));
+        // its number would be the new force's: 38..45, or the officer's own
+        field<uint16_t>(force_at(w,1),0x11E)=30;CHECK(force_number_taken(w,s.ops,1) && plan_area_void(w,{{OpKind::NewForce,30,2,1}},1,true).why==PlaceAfterForce);
+        field<uint16_t>(force_at(w,1),0x11E)=9999;CHECK(!force_number_taken(w,s.ops,1) && force_number_taken(w,s.ops,38) && force_number_taken(w,s.ops,45) && !force_number_taken(w,{},38));
+    }
 }
 // 2026-12-19: a new town out of area 4 is taken away after area 4 itself was removed: its cells go to the area that took the ground of 4, and the
 // list says so (a new game left them in the area that is no more).
@@ -1562,8 +2022,8 @@ static void play(const World &x,const EditSet &back) {
         else if(!apply_structure_op(x,o))++late_refused;}
     settle_choices(x,back.ops);
 }
-static std::vector<uint8_t *> corps_objects;   // a corps without a force is out of use, as 331780 says
-static bool late_alive(uint8_t *o) {for(uint8_t *c:corps_objects)if(c==o)return field<uint8_t>(o,off::CorpsForce)!=0;return alive_like_original(o);}
+static Objects corps_objects;   // a corps without a force is out of use, as 331780 says
+static bool late_alive(uint8_t *o) {if(corps_objects.has(o))return field<uint8_t>(o,off::CorpsForce)!=0;return alive_like_original(o);}
 static void late_world(Fake &f,World &w) {   // void_world with more cities: 4, 5 (force 2's corps 4), 6, 7 without an owner; officers for all of them
     void_world(f,w);
     const auto city=[&](unsigned b,unsigned corps,unsigned c) {f.make(off::AreaTable,300+b,0x100);area_objects.push_back(area_slot(w,300+b));   // an original area: its number is never free
@@ -1574,7 +2034,7 @@ static void late_world(Fake &f,World &w) {   // void_world with more cities: 4, 
         for(unsigned k=0;k<7;++k) {uint8_t *x=hex_at(w,k<6?hex_step(c,k):c);field<uint8_t>(x,off::HexTerrain)=16;field<uint16_t>(x,off::HexFacility)=static_cast<uint16_t>(b);}};
     corps_objects.clear();for(unsigned i=1;i<=MaxCorps;++i)corps_objects.push_back(corps_raw(w,i));w.valid=&late_alive;
     for(unsigned b=102;b<=LastCity;++b) {f.make(off::BuildingTable,b,0x100);field<uint16_t>(building_slot(w,b),off::BuildingCell)=0xFFFF;building_objects.push_back(building_slot(w,b));}
-    for(auto &x:new_cities)x.clear();extra_city=&test_new_city;
+    for(auto &x:new_cities)x.clear();extra_city=&test_new_city;for(unsigned i=1;i<=MaxForce;++i)if(uint8_t *o=raw_entry(w,off::ForceTable,i))field<uint16_t>(o,0x11E)=static_cast<uint16_t>(9000+i);   // whose number it is by the game's table (2AB710)
     uint8_t *c4=corps_raw(w,4);field<uint8_t>(c4,off::CorpsForce)=2;field<uint8_t>(c4,off::CorpsOrder)=2;field<uint16_t>(c4,off::CorpsLeader)=24;
     city(4,3,220*20+20);city(5,4,220*20+100);city(6,0,220*20+180);city(7,0,220*50+20);city(8,1,220*76+100);city(9,3,220*50+200);
     unsigned id=100;const auto man=[&](unsigned n,unsigned corps,unsigned st,unsigned at) {uint8_t *p=person_num(w,n);field<uint8_t>(p,off::PersonCorps)=static_cast<uint8_t>(corps);field<uint8_t>(p,off::PersonStatus)=static_cast<uint8_t>(st);
@@ -1584,7 +2044,7 @@ static void late_world(Fake &f,World &w) {   // void_world with more cities: 4, 
     field<uint16_t>(person_num(w,13),off::PersonLocation)=1;   // no armies: an officer put somewhere by the list would leave his
     settle_world(w);
 }
-struct LateHold {AreaObjects keep;std::vector<uint8_t *> corps=corps_objects;std::shared_ptr<const LateState> late=late_state();std::vector<uint8_t> cities[128];uint8_t *(*extra)(unsigned)=extra_city;
+struct LateHold {AreaObjects keep;Objects corps=corps_objects;std::shared_ptr<const LateState> late=late_state();std::vector<uint8_t> cities[128];uint8_t *(*extra)(unsigned)=extra_city;
     LateHold() {for(unsigned i=0;i<128;++i)cities[i]=new_cities[i];area_objects.clear();base_objects.clear();building_objects.clear();}
     ~LateHold() {corps_objects=corps;for(unsigned i=0;i<128;++i)new_cities[i]=cities[i];extra_city=extra;late_state()=late;}
 };
@@ -1594,13 +2054,15 @@ static LateSeen late_seen(const World &w) {
     LateSeen s;s.who=late_view(w);for(unsigned c=1;c<=MaxCorps;++c)s.number.push_back(late_corps(w,c));for(unsigned h=0;h<HexCount;++h) {s.land.push_back(field<uint16_t>(hex_at(w,h),off::HexArea));s.ground.push_back(field<uint8_t>(hex_at(w,h),off::HexTerrain));}
     for(unsigned a=0;a<=MaxArea;++a)s.city.push_back(a?area_city(w,a):0u);for(unsigned b=0;b<=LastCity;++b)s.stands.push_back(b && base_at(w,b));return s;
 }
+static void test_fall_after_force();
 static bool late_why;    // print why a city stays (LATE_WHY)
 static bool late_tell;   // print what differs (LATE_SEED)
 static unsigned late_wrong(const LateSeen &s,const LateSeen &x) {
     unsigned n=late_differs(s.who,x.who,0);const LateView &a=s.who,&b=x.who;
     for(size_t c=0;c<s.number.size();++c)if(s.number[c]!=x.number[c]) {++n;if(late_tell)printf("   corps number %zu: %u/%u\n",c+1,s.number[c],x.number[c]);}
     for(unsigned h=0;h<HexCount;++h)if(s.land[h]!=x.land[h] || s.ground[h]!=x.ground[h]) {++n;if(late_tell)printf("   cell %u: area %u/%u terrain %u/%u\n",h,s.land[h],x.land[h],s.ground[h],x.ground[h]);}
-    for(unsigned i=1;i<=MaxArea;++i)if(s.city[i]!=x.city[i]) {++n;if(late_tell)printf("   area %u: city %u/%u\n",i,s.city[i],x.city[i]);}
+    const auto lord=[](const LateSeen &z,unsigned b){return b && b<=LastCity?z.who.corps[b]/16u:0u;};bool gate_land[MaxArea+1]={};gate_land[4]=true;   // area 4 = the land of gate 52: any city of the gate's owner will do (which one is nearest depends on when it was asked, edui1228-30)
+    for(unsigned i=1;i<=MaxArea;++i)if(s.city[i]!=x.city[i] && !(gate_land[i] && lord(s,s.city[i]) && lord(s,s.city[i])==lord(x,x.city[i]))) {++n;if(late_tell)printf("   area %u: city %u/%u\n",i,s.city[i],x.city[i]);}
     for(unsigned i=1;i<=LastCity;++i)if(s.stands[i]!=x.stands[i]) {++n;if(late_tell)printf("   base %u stands %d/%d\n",i,(int)s.stands[i],(int)x.stands[i]);}
     if(!late_tell)return n;
     for(size_t i=0;i<a.people.size();++i)if(!late_same(a.people[i],b.people[i]))printf("   officer %zu: screen st %u corps %u home %u loc %u, game st %u corps %u home %u loc %u\n",i,a.people[i].status,a.people[i].corps,a.people[i].home,a.people[i].loc,b.people[i].status,b.people[i].corps,b.people[i].home,b.people[i].loc);
@@ -1613,6 +2075,28 @@ static unsigned late_replay(const World &w,const EditSet &e) {   // save, read, 
     EditSet back;unsigned skipped=9;if(!parse(serialize(e),back,&skipped) || skipped || back.ops.size()!=e.ops.size())return 9999;
     if(late_tell)for(size_t i=0;i<e.ops.size();++i)if(structural_op(e.ops[i].kind) || map_level(e.ops[i].kind) && e.ops[i].kind!=OpKind::HexArea)printf("   %s %u %u %u\n",op_word(e.ops[i].kind),e.ops[i].a,e.ops[i].b,e.ops[i].c);
     const LateSeen want=late_seen(w);LateHold hold;Fake g;World x;late_world(g,x);new_games(x,back);play(x,back);return late_wrong(want,late_seen(x))+1000*late_refused;
+}
+// edui1228-30: a force falls with its last city while the list has a new force already: the save, read by a new game, makes the world the screen shows; the new force and what was done to it stay
+static void test_fall_after_force() {
+    for(const bool built:{false,true}) {
+        LateHold hold;Fake f;World w;late_world(f,w);EditSet e;late_state().reset();
+        CHECK(live_op(w,e,Op{OpKind::NewForce,109,4,0}));const unsigned nf=base_force(w,4);CHECK(nf && nf!=1 && nf!=2);
+        for(const Op &o:{Op{OpKind::BaseOwner,9,nf,0},Op{OpKind::PersonMove,110,nf,9},Op{OpKind::PersonMove,101,nf,4},Op{OpKind::BaseFieldSet,6,BaseFieldGold,500}})CHECK(live_op(w,e,o));
+        CHECK(!late_replay(w,e));
+        const auto area_of=[&](unsigned b){for(unsigned a=1;a<=MaxArea;++a)if(area_at(w,a) && building_on(w,field<uint16_t>(area_at(w,a),off::AreaCenter))==b)return a;return 0u;};
+        if(built) {const PlaceKindPlan p=plan_place_kind(w,e.ops,6,TerrainCity);CHECK(!p.why);if(!p.why) {if(p.city>MaxBase) {if(!test_new_city(p.city))found_city(w,p.city,p.heir);field<uint8_t>(test_new_city(p.city),BaseDead)=1;}CHECK(live_plan(w,e,p) && !late_replay(w,e));}}
+        while(cities_of(w,1)>1) {unsigned b=0;for(unsigned c=1;c<=LastCity;c=next_city(c))if(base_at(w,c) && base_force(w,c)==1 && !leader_home(w,c,StRuler))b=c;const PlaceKindPlan p=plan_area_void(w,e.ops,area_of(b));CHECK(!p.why);if(p.why || !live_plan(w,e,p))break;CHECK(!late_replay(w,e));}
+        unsigned last=0;for(unsigned c=1;c<=LastCity;c=next_city(c))if(base_at(w,c) && base_force(w,c)==1)last=c;
+        const LateShot raw=late_shot(w);const EditSet was=e;const auto state=late_state();CHECK(plan_area_void(w,e.ops,area_of(last)).why==PlaceLastCity);
+        const PlaceKindPlan p=plan_area_void(w,e.ops,area_of(last),true);if(p.why)printf("the last city %u stays: %u\n",last,p.why);CHECK(!p.why && late_shot(w).bytes==raw.bytes);
+        CHECK(live_plan(w,e,p) && !force_alive(w,1) && force_alive(w,nf) && force_alive(w,2) && !base_at(w,last) && base_force(w,4)==nf && base_force(w,9)==nf);
+        size_t end=e.ops.size(),first=first_deferred(e);for(size_t i=0;i<e.ops.size();++i)if(e.ops[i].kind==OpKind::ForceDisband)end=i;
+        CHECK(end+1<first && e.ops[end+1].kind==OpKind::BaseVoid && e.ops[end+1].a==last);
+        const unsigned n=late_replay(w,e);if(n)printf("fall after a new force: %u differ\n",n);CHECK(!n);(void)was;(void)state;
+        // an officer who waits in front of it: the two still go before the map does; a 멸망 of another force does not
+        LateHold hold2;Fake g;World x;late_world(g,x);Split k=split_of(x,e);CHECK(k.ends.size()==1 && k.ends[0]==end);k.officer=0;CHECK(!k.later(e.ops[end],end) && !k.later(e.ops[end+1],end+1));
+        EditSet other;other.ops={{OpKind::ForceDisband,2,0,0},base_void_op(1,8,1)};CHECK(split_of(x,other).ends.empty());
+    }
 }
 static void test_void_after_force() {
     LateHold hold;Fake f;World w;late_world(f,w);EditSet e;late_state().reset();
@@ -1655,14 +2139,14 @@ static void test_void_after_force() {
 #define LATE_RUNS 120
 #endif
 static void test_any_order() {
-    unsigned voids=0,built=0,places=0,stray=0,late=0,refusals[64]={},wrong=0,done=0;
-    unsigned from=1,to=LATE_RUNS;
+    unsigned fall_no[64]={},falls=0,towns=0,voids=0,built=0,places=0,stray=0,late=0,refusals[64]={},wrong=0,done=0;
+    unsigned from=1,to=LATE_RUNS;const unsigned more[2]={377,410};   // edui1228-30: lists that named a city built further down
 #ifdef LATE_ONLY
     late_why=getenv("LATE_WHY")!=nullptr;
     if(const char *s=getenv("LATE_SEED")) {from=to=static_cast<unsigned>(atoi(s));late_tell=true;}else if(const char *n=getenv("LATE_TO"))to=static_cast<unsigned>(atoi(n));if(const char *n=getenv("LATE_FROM"))from=static_cast<unsigned>(atoi(n));
 #endif
-    for(unsigned seed=from;seed<=to;++seed) {
-        LateHold hold;Fake f;World w;late_world(f,w);EditSet e;late_state().reset();unsigned r=seed*2654435761u;
+    for(unsigned run=from;run<=to+(from==1?2u:0u);++run) {
+        const unsigned seed=run>to?more[run-to-1]:run;LateHold hold;Fake f;World w;late_world(f,w);EditSet e;late_state().reset();unsigned r=seed*2654435761u;
         const auto pick=[&](unsigned n){r^=r<<13;r^=r>>17;r^=r<<5;return r%n;};
         const auto force=[&]{unsigned v[MaxForce+1],n=0;for(unsigned i=1;i<=MaxForce;++i)if(force_alive(w,i))v[n++]=i;return n?v[pick(n)]:1u;};
         const auto who=[&]{return pick(6)?100+pick(23):pick(2)?10+pick(5):20+pick(5);};const auto where=[&]{return pick(8)?1+pick(9):52u;};
@@ -1680,10 +2164,11 @@ static void test_any_order() {
             case 8:o={OpKind::ForceAbsorb,force(),force(),0};break;
             case 9:o={OpKind::GovernorSet,where(),who(),0};break;
             case 10:{unsigned b=pick(3)?1+pick(9):127-pick(3),a=0;for(unsigned x=1;x<=MaxArea && !a;++x)if(area_at(w,x) && building_on(w,field<uint16_t>(area_at(w,x),off::AreaCenter))==b)a=x;if(!a)continue;
-                const PlaceKindPlan p=plan_area_void(w,e.ops,a);++refusals[p.why];if(late_why && p.why==PlaceAfterForce) {const std::shared_ptr<const LateState> s=late_state();PlaceKindPlan q;q.gone=b;q.heir=void_heir(w,b,a,base_force(w,b));const LatePlan l=plan_late_void(w,e.ops,{base_void_op(b,q.heir,a)},b,q.heir);printf("   seed %u city %u (heir %u) stays: refused %u/%u, differs %u/%u, state %d, ops now:\n",seed,b,q.heir,l.refused,l.base_refused,l.differs,l.base_differs,s?(int)s->made.size():-1);for(const Op &z:e.ops)if(structural_op(z.kind))printf("      %s %u %u %u\n",op_word(z.kind),z.a,z.b,z.c);}if(p.why)continue;CHECK(live_plan(w,e,p));++voids;late+=!p.list.empty();last="void "+std::to_string(b);continue;}
+                const PlaceKindPlan p=plan_area_void(w,e.ops,a,(e.ops.size()&1)==0 || pick(4)!=0);if(p.why && p.fall)++fall_no[p.why];falls+=!p.why && std::any_of(p.ops.begin(),p.ops.end(),[](const Op &z){return z.kind==OpKind::ForceDisband;});++refusals[p.why];if(late_why && p.why==PlaceAfterForce) {const std::shared_ptr<const LateState> s=late_state();PlaceKindPlan q;q.gone=b;q.heir=void_heir(w,b,a,base_force(w,b));const LatePlan l=plan_late_void(w,e.ops,{base_void_op(b,q.heir,a)},b,q.heir);printf("   seed %u city %u (heir %u) stays: refused %u/%u, differs %u/%u, state %d, ops now:\n",seed,b,q.heir,l.refused,l.base_refused,l.differs,l.base_differs,s?(int)s->made.size():-1);for(const Op &z:e.ops)if(structural_op(z.kind))printf("      %s %u %u %u\n",op_word(z.kind),z.a,z.b,z.c);}if(p.why)continue;CHECK(live_plan(w,e,p));++voids;late+=!p.list.empty();last="void "+std::to_string(b);continue;}
             case 11:o={OpKind::RulerMove,force(),where(),0};break;
             case 12:o={OpKind::PersonKill,who(),0,0};break;
-            case 13:{const unsigned a=pick(2)?5u:6u,kind=pick(3)?TerrainCity:TerrainTown;const PlaceKindPlan p=plan_place_kind(w,e.ops,a,kind);if(p.why || p.drop || p.gate)continue;
+            case 13:if(!pick(4)) {const unsigned a=pick(2)?5u:6u;const PlaceKindPlan p=plan_area_void(w,e.ops,a,pick(2)!=0);if(p.why || p.gate || p.drop)continue;CHECK(live_plan(w,e,p));++towns;last="original place gone";continue;}   // edui1228-30
+                {const unsigned a=pick(2)?5u:6u,kind=pick(3)?TerrainCity:TerrainTown;const PlaceKindPlan p=plan_place_kind(w,e.ops,a,kind);if(p.why || p.drop || p.gate)continue;
                 if(p.city>MaxBase && !test_new_city(p.city))found_city(w,p.city,p.heir);if(p.city>MaxBase)field<uint8_t>(test_new_city(p.city),BaseDead)=1;
                 CHECK(live_plan(w,e,p));++built;last=kind==TerrainCity?"city built":"city made a town";continue;}
             case 14:case 15: {   // a new place, a city or a town on one, and away with one
@@ -1708,15 +2193,11 @@ static void test_any_order() {
         ++done;if(const unsigned n=late_replay(w,e)) {++wrong;if(wrong<=12)printf("order seed %u: %u differ, %zu ops, last %s\n",seed,n,e.ops.size(),last.c_str());}
     }
     printf("any order: %u lists, %u voids (%u behind a new force), %u built, %u places changed, %u wrong; refused: after force %u, seat %u, last city %u, leader %u, no home %u, split %u\n",done,voids,late,built,places,wrong,refusals[PlaceAfterForce],refusals[PlaceForceSeat],refusals[PlaceLastCity],refusals[PlaceLeader],refusals[PlaceNoHome],refusals[PlaceSplit]);
+    for(unsigned i=0;i<64;++i)if(fall_no[i])printf("   with fall refused %u: %u\n",i,fall_no[i]);
+    printf("original towns gone %u, forces gone with their last city %u\n",towns,falls);CHECK(from>1 || (towns && falls));
     printf("lists with an officer in no force: %u\n",stray);CHECK(!wrong && !stray);
 }
 static void test_base_void() {
-    test_void_after_force();test_any_order();
-    test_tribe_void();
-    test_remove_after_void();
-    test_gate_links();test_homes();test_new_cities();
-    test_city_added();
-    test_gate_of_resettled_city();
     AreaObjects keep;area_objects.clear();base_objects.clear();building_objects.clear();Fake f;World w;void_world(f,w);EditSet e;
     for(const Op &o:{base_void_op(1,2,0),base_void_op(52,1,4),base_found_op(46,2,5),base_stand_op(1,5),Op{OpKind::AreaVoid,4,1,2},area_kind_op(5,16,63,1)}) {
         CHECK(op_valid(o));EditSet t,back;CHECK(t.put(o) && parse(serialize(t),back) && back.ops.size()==1 && back.ops[0].kind==o.kind && back.ops[0].a==o.a && back.ops[0].b==o.b && back.ops[0].c==o.c);}
@@ -1757,12 +2238,65 @@ static void test_base_void() {
         for(unsigned n=1;n<=MaxPerson;++n)memcpy(person_num(x,n),person_num(w,n),0x100);
         for(unsigned a=1;a<=6;++a)field<uint8_t>(area_slot(x,a),off::AreaHomeBase)=field<uint8_t>(area_slot(w,a),off::AreaHomeBase);
         settle_homes(x,back.ops);const Counts m=apply_map(x,back,false);CHECK(!m.refused);const unsigned d=same_world(w,x);if(d)printf("base void load differs %u\n",d);CHECK(!d);}
+    // map1223-61: a long run of one kind is one packed line, in the marker and in the scenario file; a short one stays plain; a cut line gives nothing
+    {   EditSet s;OpPlaces seen;for(unsigned h=0;h<PackFrom+500;++h)CHECK(s.put_read({OpKind::Terrain,HexCount-1-h,1+h%14,0},seen));
+        for(unsigned h=0;h<PackFrom-1;++h)CHECK(s.put_read({OpKind::HexArea,h,1+h*7%343,h%344},seen));
+        for(unsigned h=0;h<PackFrom;++h)CHECK(s.put_read({OpKind::TerrainCell,h,0,terrain_shape::cell_word(static_cast<float>(h*13%9000),h*31%HexCount,false)},seen));
+        const std::string text=serialize(s);size_t packs=0,plain=0;for(size_t at=text.find("\npack ");at!=std::string::npos;at=text.find("\npack ",at+1))++packs;for(size_t at=text.find("\nhexarea ");at!=std::string::npos;at=text.find("\nhexarea ",at+1))++plain;
+        const auto same=[&](const std::vector<Op> &b){if(b.size()!=s.ops.size())return false;for(size_t i=0;i<b.size();++i)if(b[i].kind!=s.ops[i].kind || b[i].a!=s.ops[i].a || b[i].b!=s.ops[i].b || b[i].c!=s.ops[i].c)return false;return true;};
+        EditSet packed;unsigned lost=9;CHECK(packs==2 && plain==PackFrom-1 && parse(text,packed,&lost) && !lost && same(packed.ops));
+        Scenario from,to;from.base=4;from.edits=s;lost=9;CHECK(parse_scenario(serialize_scenario(from),to,&lost) && !lost && same(to.edits.ops));
+        std::vector<Op> run;const size_t at=text.find("\npack ")+6,end=text.find('\n',at);const std::string line=text.substr(at,end-at);
+        CHECK(unpack_ops(line,run) && run.size()==PackFrom+500 && !unpack_ops(line.substr(0,line.size()-9),run) && run.empty() && !unpack_ops("terrain 3",run) && !unpack_ops("nothing 3 AAAA",run));}
+    // ships1226-19: reading a file gives the list put() gives op by op, whatever the kinds, repeated targets and sealed ops between them
+    {   unsigned both=0,pushed=0,replaced=0,sealed=0,refused=0,wrong=0;for(int k=1;k<=OpKindLast;++k)if(map_level(static_cast<OpKind>(k)) && keyed(static_cast<OpKind>(k)))++both;
+        CHECK(!both);uint32_t r=20261226;const auto roll=[&](uint32_t n) {r=r*1664525u+1013904223u;return (r>>8)%n;};
+        for(unsigned round=0;round<400;++round) {EditSet a,b;OpPlaces at;const unsigned few=1+roll(round%2?6:60);
+            for(unsigned n=0;n<600;++n) {const OpKind k=static_cast<OpKind>(1+roll(static_cast<uint32_t>(OpKindLast)));if(frozen_op(k) && roll(8))continue;
+                const Op o{k,roll(few+1),roll(4),roll(12)};if(op_valid(o) && a.joins_tail(o))continue;const size_t was=a.ops.size();const bool x=a.put(o),y=b.put_read(o,at);
+                if(x!=y)++wrong;if(!x)++refused;else if(frozen_op(k))++sealed;else if(a.ops.size()==was)++replaced;else ++pushed;}
+            if(a.ops.size()!=b.ops.size())++wrong;else for(size_t i=0;i<a.ops.size();++i)if(a.ops[i].kind!=b.ops[i].kind || a.ops[i].a!=b.ops[i].a || a.ops[i].b!=b.ops[i].b || a.ops[i].c!=b.ops[i].c) {++wrong;break;}}
+        printf("put_read: pushed %u, replaced %u, sealed %u, refused %u, wrong %u\n",pushed,replaced,sealed,refused,wrong);CHECK(!wrong && pushed>1000 && replaced>1000 && sealed>100 && refused>1000);}
+    // edui1227-35: two values of one field side by side in a file stay two; typed ones are one
+    {   EditSet typed,from_file;OpPlaces places;const Op first_value{OpKind::PersonFieldSet,10,2,200},second_value{OpKind::PersonFieldSet,10,2,55};CHECK(typed.put(first_value) && typed.put(second_value) && typed.ops.size()==1);CHECK(from_file.put_read(first_value,places) && from_file.put_read(second_value,places) && from_file.ops.size()==2);
+        EditSet reread;unsigned unknown=0;CHECK(parse(serialize(from_file),reread,&unknown) && !unknown && reread.ops.size()==2 && reread.ops[0].c==200 && reread.ops[1].c==55);}
+    // map1223-61: the lines of a new city are read before the city is made
+    {   const auto made=extra_city;extra_city=nullptr;EditSet s;unsigned lost=9;CHECK(!city_number(127) && op_valid({OpKind::CityProvince,127,0,9}) && !op_valid({OpKind::CityProvince,52,0,9}) && !op_valid({OpKind::CityProvince,47,0,9}));
+        CHECK(parse(std::string(FileHeader)+"\nbase 4\ncityprovince 127 0 9\npersoncapture 20 0 126\n",s,&lost) && !lost && s.ops.size()==2);extra_city=made;}
+    // map1223-61: a map preset lifts every city and sets it down again: only cities whose lands touch know each other, whatever the heirs gathered
+    {   AreaObjects more;Fake g;World x;void_world(g,x);for(unsigned a=1;a<=6;++a)write_adjacency(x,a,Adjacency{});
+        write_adjacency(x,1,Adjacency{{2,0,0,0,0,0,0,0},0});write_adjacency(x,2,Adjacency{{1,3,0,0,0,0,0,0},0});write_adjacency(x,3,Adjacency{{2,0,0,0,0,0,0,0},0});
+        const std::vector<Op> all={{OpKind::BaseVoid,1,2,BaseStays},{OpKind::BaseVoid,2,3,BaseStays},{OpKind::BaseVoid,3,1,BaseStays},{OpKind::BaseFound,1,3,1|BaseStays},{OpKind::BaseFound,2,1,2|BaseStays},{OpKind::BaseFound,3,1,3|BaseStays}};
+        const std::vector<BaseLinks> l=compute_base_links(x,all);CHECK(l[1].has(2) && l[2].has(1) && l[2].has(3) && l[3].has(2) && !l[1].has(3) && !l[3].has(1));}
     // an empty city may always go; and the city that stands again may go again
     p=plan_place_kind(w,e.ops,5,TerrainGate);CHECK(!p.why && p.gone==2 && p.gate==62);
 }
 // baseid-33: joined and parted pairs stand in both lists, on top of what the cells make; eight are the most.
 static void test_area_links() {
     AreaObjects keep;area_objects.clear();Fake f;World w;place_world(f,w);EditSet e;
+    {   // siegepath1224-9 the neighbours of the bases by hand: both lists or neither, the other lists untouched, ten at most, a gate as a city
+        CHECK(op_valid(base_link_op(3,1,true)) && base_link_op(3,1,true).a==(1u|3u<<16) && !op_valid({OpKind::BaseLink,3u|1u<<16,0,1}) && !op_valid({OpKind::BaseLink,2u|2u<<16,0,1}) && !op_valid({OpKind::BaseLink,1u|2u<<16,0,2}) && !op_valid({OpKind::BaseLink,1u|128u<<16,0,1}));
+        CHECK(load_level(base_link_op(1,2,true)) && keyed(OpKind::BaseLink) && !map_level(OpKind::BaseLink) && links_bases({base_link_op(1,2,true)}) && !remakes_links({base_link_op(1,2,true)}));
+        EditSet s,back;unsigned skipped=9;CHECK(s.put(base_link_op(1,3,true)) && s.put(base_link_op(3,1,false)) && s.ops.size()==1 && !s.ops[0].c);
+        CHECK(serialize(s).find("baselink")!=std::string::npos && parse(serialize(s),back,&skipped) && !skipped && back.ops.size()==1 && back.ops[0].kind==OpKind::BaseLink && back.ops[0].a==s.ops[0].a);
+        uint8_t held[3][BaseLinkMax];for(unsigned b=1;b<=3;++b)memcpy(held[b-1],base_at(w,b)+BaseAdjacent,BaseLinkMax);
+        const auto lists=[&](std::initializer_list<uint8_t> x,std::initializer_list<uint8_t> y,std::initializer_list<uint8_t> z){unsigned b=0;for(const auto &l:{x,y,z}) {uint8_t *to=base_at(w,++b)+BaseAdjacent;memset(to,0,BaseLinkMax);std::copy(l.begin(),l.end(),to);}};
+        lists({2},{1,3},{});   // 2 knows 3, 3 does not know 2: such a list of the original stays as it is
+        {const std::vector<BaseLinks> l=compute_base_links(w,{base_link_op(1,3,true)});CHECK(l[1].has(2) && l[1].has(3) && l[3].has(1) && l[2].has(3) && !l[3].has(2));}
+        {const std::vector<BaseLinks> l=compute_base_links(w,{base_link_op(1,2,false)});CHECK(!l[1].to[0] && !l[2].has(1) && l[2].to[0]==3);}
+        lists({2,41,42,43,44,45,46,47,48,49},{1},{});
+        {const std::vector<BaseLinks> l=compute_base_links(w,{base_link_op(1,3,true)});CHECK(!l[1].has(3) && !l[3].has(1));}   // ten already: on neither side
+        {const std::vector<BaseLinks> l=compute_base_links(w,{base_link_op(1,3,true),base_link_op(1,2,false)});CHECK(l[1].has(3) && l[3].has(1) && !l[1].has(2) && !l[2].has(1));}   // the one taken out makes room
+        lists({2},{1},{});if(base_at(w,52)) {const std::vector<BaseLinks> l=compute_base_links(w,{base_link_op(52,3,true)});CHECK(l[52].has(3) && l[3].has(52));}
+        for(unsigned b=1;b<=3;++b)memcpy(base_at(w,b)+BaseAdjacent,held[b-1],BaseLinkMax);
+        {EditSet v;CHECK(v.put(base_link_op(2,3,true)) && v.put(base_link_op(1,3,true)) && put_placed(v,{OpKind::BaseVoid,2,1,2}));unsigned left=0;for(const Op &o:v.ops)left+=o.kind==OpKind::BaseLink;CHECK(left==1);}   // the pairs of a base that goes, go
+        {   // new gates are numbered without a gap when saved; a gate undone takes its pairs along
+            std::vector<Op> t={base_create_op(64,0,100,0,344),base_link_op(64,3,true),base_link_op(63,3,true),base_link_op(1,3,false)};
+            CHECK(compact_gates(t)==1 && t.size()==3 && t[1].kind==OpKind::BaseLink && t[1].a==(3u|62u<<16) && t[2].a==(1u|3u<<16));
+            drop_gate_ops(t,62,2);CHECK(t.size()==1 && t[0].a==(1u|3u<<16));
+        }
+        CHECK(renumbered(base_link_op(3,62,true),[](unsigned a){return a;},[](unsigned b){return b==62?2u:b;}).a==(2u|3u<<16));
+    }
     CHECK(op_valid(area_link_op(3,1,true)) && area_link_op(3,1,true).a==(1u|3u<<16) && !op_valid({OpKind::AreaLink,3u|1u<<16,0,1}) && !op_valid({OpKind::AreaLink,1u|2u<<16,0,2}) && !op_valid({OpKind::AreaLink,2u|2u<<16,0,1}));
     CHECK(load_level(area_link_op(1,2,true)) && keyed(OpKind::AreaLink) && !map_level(OpKind::AreaLink));
     auto links=[&]{std::vector<Adjacency> a;std::vector<uint8_t> c;unsigned lost=0;compute_links(w,e,a,c,&lost);for(unsigned i=1;i<=MaxArea;++i)if(c[i])write_adjacency(w,i,a[i]);return lost;};
@@ -1829,7 +2363,6 @@ static void test_place_add() {
      PlaceAddPlan q=plan_place_add(x,none,5000+17*220,TerrainTown,1,0);CHECK(!q.why && q.cells.size()==4);
      CHECK(plan_place_add(x,none,5000+6*220,TerrainTown,3,0).why==PlaceSplit);}
     CHECK(!op_valid(area_kind_op(344,16,0,1)) && !op_valid(area_kind_op(344,15,1,1)) && !op_valid(area_kind_op(344,17,64,1)) && !op_valid(area_kind_op(344,15,0,15)) && !op_valid(area_kind_op(500,15,0,1)));
-    test_place_shore();test_place_remove();test_area_links();test_gate_people();test_base_void();
     {std::vector<Op> all;for(unsigned n=62;n<=101;++n)all.push_back(base_create_op(n,0,n,0,344));CHECK(!free_new_gate(all) && plan_place_add(w,all,220*120+120,TerrainGate,1,0).why==PlaceGatesFull);}
 }
 // 이름 바꾸기·중심 옮기기 (local builds only, place_edit_model.h, baseid-17·18).
@@ -1843,19 +2376,35 @@ static void put_place(const World &w,unsigned area,unsigned centre,unsigned kind
 }
 static void test_place_edit() {
     Fake f;build(f);World w=f.world();
-    // names: area 4 + terminator (reading the same), base 3 + terminator (reading u16[10] cleared after it)
+    // names: up to 4 / 3 characters in the name field with a reading of the same; a longer one runs on into the reading
     uint8_t *ar=area_at(w,2),*city=base_at(w,1);
     for(unsigned i=0;i<5;++i) {field<uint16_t>(ar,off::AreaName+i*2)=L'x';field<uint16_t>(ar,PlaceReading+i*2)=L'y';}
     for(unsigned i=0;i<10;++i)field<uint16_t>(city,PlaceReading+i*2)=L'y';
     EditSet s;for(const Op &o:place_name_ops(2,L"새이름다섯"))CHECK(s.put(o));
     for(const Op &o:place_name_ops(PlaceBase|1,L"한단성시"))CHECK(s.put(o));
-    CHECK(s.ops.size()==4 && keyed(OpKind::PlaceName) && load_level(s.ops[0]) && !map_level(OpKind::PlaceName));
-    {EditSet back;unsigned skipped=9;CHECK(parse(serialize(s),back,&skipped) && !skipped && back.ops.size()==4 && back.ops[2].a==(PlaceBase|1) && back.ops[1].c==s.ops[1].c);}
+    CHECK(s.ops.size()==6 && keyed(OpKind::PlaceName) && load_level(s.ops[0]) && !map_level(OpKind::PlaceName));
+    {EditSet back;unsigned skipped=9;CHECK(parse(serialize(s),back,&skipped) && !skipped && back.ops.size()==6 && back.ops[4].a==(PlaceBase|1) && back.ops[1].c==s.ops[1].c);}
     for(const Op &o:s.ops)CHECK(apply_place_name(w,o));
-    CHECK(place_name(w,2)==L"새이름다" && field<uint16_t>(ar,off::AreaName+8)==0 && field<uint16_t>(ar,PlaceReading)==L'새' && field<uint16_t>(ar,PlaceReading+6)==L'다' && field<uint16_t>(ar,PlaceReading+8)==0);
-    CHECK(place_name(w,PlaceBase|1)==L"한단성" && field<uint16_t>(city,off::BaseName+6)==0 && field<uint16_t>(city,PlaceReading+4)==L'성' && field<uint16_t>(city,PlaceReading+6)==0 && field<uint16_t>(city,PlaceReading+18)==0);
+    CHECK(place_name(w,2)==L"새이름다섯" && std::wstring(reinterpret_cast<const wchar_t *>(ar+off::AreaName))==L"새이름다섯" && field<uint16_t>(ar,PlaceReading+8)==0);   // map1223-28: the fifth character runs on
+    CHECK(place_name(w,PlaceBase|1)==L"한단성시" && field<uint16_t>(city,PlaceReading)==0 && field<uint16_t>(city,PlaceReading+18)==0);   // four characters: the terminator is the reading's first unit
+    // map1223-28: every length 1..8 on an area and a base, as the game reads it (start address to the terminator), nothing written past the two fields; back to
+    // a short one through the pairs that empty the long one, live and from the file; 9 characters are cut to 8.
+    for(uint32_t t:{2u,PlaceBase|1u}) {
+        uint8_t *o=t==2u?ar:city;const unsigned at=place_name_at(t),all=place_name_bytes(t);const std::wstring full=L"론세스바예스고개길";
+        const std::vector<uint8_t> before(o+at-2,o+at),after(o+at+all,o+at+all+2);EditSet file;size_t was=place_name(w,t).size();
+        for(size_t n:{size_t(1),size_t(3),size_t(4),size_t(5),size_t(6),size_t(7),size_t(8),size_t(9),size_t(2),size_t(8),size_t(3)}) {
+            const std::wstring want=full.substr(0,(std::min)(n,size_t(8)));
+            for(const Op &p:place_name_ops(t,full.substr(0,n),was)) {CHECK(op_valid(p) && file.put(p) && apply_place_name(w,p));}
+            CHECK(place_name(w,t)==want && std::wstring(reinterpret_cast<const wchar_t *>(o+at))==want);was=want.size();
+            for(unsigned u=0;u<all;++u)o[at+u]=0xEE;   // the file alone writes the same name
+            EditSet back;CHECK(parse(serialize(file),back));for(const Op &p:back.ops)CHECK(apply_place_name(w,p));
+            CHECK(std::wstring(reinterpret_cast<const wchar_t *>(o+at))==want);
+            if(n<=3)CHECK(std::wstring(reinterpret_cast<const wchar_t *>(o+PlaceReading))==want);   // a short name still has its reading
+            CHECK(std::equal(before.begin(),before.end(),o+at-2) && std::equal(after.begin(),after.end(),o+at+all));
+        }
+    }
     CHECK(place_name_bytes(2)==20 && place_name_bytes(PlaceBase|1)==28);
-    CHECK(op_valid({OpKind::PlaceName,PlaceBase|62,0,0}) && !op_valid({OpKind::PlaceName,PlaceBase|256,0,0}) && !op_valid({OpKind::PlaceName,501,0,0}) && !op_valid({OpKind::PlaceName,2,2,0}) && !op_valid({OpKind::PlaceName,0x20002,0,0}) && op_valid({OpKind::PlaceName,PlaceBase|61,1,0}));
+    CHECK(op_valid({OpKind::PlaceName,PlaceBase|62,0,0}) && !op_valid({OpKind::PlaceName,PlaceBase|256,0,0}) && !op_valid({OpKind::PlaceName,501,0,0}) && op_valid({OpKind::PlaceName,2,3,0}) && !op_valid({OpKind::PlaceName,2,4,0}) && !op_valid({OpKind::PlaceName,0x20002,0,0}) && op_valid({OpKind::PlaceName,PlaceBase|61,1,0}));
     {EditSet one;for(const Op &o:place_name_ops(2,L"갑"))one.put(o);for(const Op &o:place_name_ops(2,L"을병"))one.put(o);CHECK(one.ops.size()==2 && one.ops[0].c==(L'을'|(static_cast<uint32_t>(L'병')<<16)));}   // keyed: a rename replaces
     // ---- village: within its area only, onto walkable ground; the old centre takes the ground of the cell it went to
     put_place(w,2,5000,TerrainTown,0,0,0,false);field<uint8_t>(hex_at(w,5002),off::HexTerrain)=5;
@@ -2080,6 +2629,22 @@ static void test_follow() {
         field<uint8_t>(building_at(v,52),off::BuildingOwner)=1;lines.clear();b.look(v,70020,say);CHECK(hit(audit::Captive,audit::New,14));}
 }
 #endif
+// te1222-52 (found by presets laid over edited scenarios): whose the land is after a preset's cities.
+static void test_preset_land() {
+    const auto plant=[](const World &w,EditSet &s,const std::vector<Op> &ops) {
+        std::vector<uint8_t> ground(HexCount,0);std::vector<uint16_t> land(HexCount,0);
+        for(unsigned h=0;h<HexCount;++h)if(uint8_t *x=hex_at(w,h)) {ground[h]=field<uint8_t>(x,off::HexTerrain);land[h]=field<uint16_t>(x,off::HexArea);}
+        return plant_places(w,s,ops,{},ground,land,[](const Op &){return true;},false);
+    };
+    AreaObjects keep;
+    {area_objects.clear();base_objects.clear();building_objects.clear();Fake g;World w;void_world(g,w);EditSet s;   // the preset makes city 2 a town and does not name area 5, a town of city 2 here
+     std::vector<Op> ops=plan_place_kind(w,{},2,TerrainTown).ops;ops.erase(std::remove_if(ops.begin(),ops.end(),[](const Op &o){return o.kind==OpKind::AreaBase && o.a==5;}),ops.end());
+     CHECK(!ops.empty() && area_city(w,5)==2);const Plant p=plant(w,s,ops);const Op *o=s.find(OpKind::AreaBase,5);
+     CHECK(p.failed==PlantOk && !base_at(w,2) && area_city(w,5)==3 && o && o->b==3);}
+    {area_objects.clear();base_objects.clear();building_objects.clear();Fake g;World w;void_world(g,w);EditSet s;   // an older place list says the area of a city that stands is another city's
+     const Plant p=plant(w,s,{{OpKind::AreaBase,2,1,0},{OpKind::AreaBase,5,1,0}});
+     CHECK(area_castle(w,2)==2 && p.failed==PlantOk && p.kept.size()==1 && !p.refused[0] && area_city(w,2)==2 && !s.find(OpKind::AreaBase,2) && area_city(w,5)==1 && s.find(OpKind::AreaBase,5));}
+}
 static void test_preset() {
     Fake f;build(f);const World w=f.world();
     // made where force 7 is officer 20's and force 9 is officer 10's, 30 is nobody's ruler here
@@ -2088,7 +2653,7 @@ static void test_preset() {
         {OpKind::CorpsMerge,2,0,0},{OpKind::Terrain,500,5,0},{OpKind::TraitDef,3,1,9}};
     for(const Op &o:made)CHECK(s.edits.put(o));
     Scenario back;CHECK(parse_scenario(serialize_scenario(s),back));CHECK(back.rulers==s.rulers && back.edits.ops.size()==s.edits.ops.size());
-    CHECK(preset_ops(back.edits.ops,1u<<PresetPeople).size()==3 && preset_ops(back.edits.ops,1u<<PresetGround).size()==1 && preset_ops(back.edits.ops,1u<<PresetData).size()==1 && preset_ops(back.edits.ops,31u).size()==made.size());
+    CHECK(preset_ops(back.edits.ops,1u<<PresetData).size()==2 && preset_ops(back.edits.ops,1u<<PresetGround).size()==1 && preset_ops(back.edits.ops,1u<<PresetScene).size()==7 && preset_ops(back.edits.ops,15u).size()==made.size());
     std::vector<Drop> drops;const std::vector<Op> ops=fit_ops(w,back.edits.ops,back.rulers,drops);CHECK(drops.size()==2 && drops[0].why==DropForce && drops[1].why==DropCorps);   // the owner who rules nothing here, the corps number
     const auto find=[&](OpKind k,unsigned a)->const Op *{for(const Op &o:ops)if(o.kind==k && o.a==a)return &o;return nullptr;};
     const Op *a=find(OpKind::PersonMove,13),*b=find(OpKind::PersonMove,14),*c=find(OpKind::BaseOwner,1);
@@ -2099,11 +2664,11 @@ static void test_preset() {
     const std::vector<Op> empty=fit_ops(w,{{OpKind::PersonMove,13,9,2}},{},drops);CHECK(drops.empty() && empty.size()==2 && empty[0].kind==OpKind::PersonFree && empty[1].kind==OpKind::PersonRevive && empty[1].b==2);
     // baseid-94: a city that is not here takes nobody, and the land of made or ended cities goes with them or not at all
     {const std::vector<Op> whole={base_found_op(46,1,2),{OpKind::AreaBase,2,46,0},{OpKind::PersonMove,13,1,46},{OpKind::PersonCapture,14,0,46},{OpKind::BaseFieldSet,46,BaseFieldGold,5},{OpKind::PersonFieldSet,13,1,90},{OpKind::AreaBase,3,2,0}};
-     CHECK(builds_places(whole) && preset_ops(whole,1u<<PresetPlaces).size()==3 && preset_ops(whole,1u<<PresetBases).size()==1 && preset_ops(whole,1u<<PresetPeople).size()==3);
-     const std::vector<Op> part=preset_ops(whole,31u&~(1u<<PresetPlaces)),left=fit_ops(w,part,{{1,10}},drops,&whole);
+     CHECK(builds_places(whole) && preset_ops(whole,1u<<PresetPlaces).size()==3 && preset_ops(whole,1u<<PresetData).size()==1 && preset_ops(whole,1u<<PresetScene).size()==3);
+     const std::vector<Op> part=preset_ops(whole,15u&~(1u<<PresetPlaces)),left=fit_ops(w,part,{{1,10}},drops,&whole);
      CHECK(left.size()==1 && left[0].kind==OpKind::PersonFieldSet && drops.size()==3 && drops[0].why==DropBase && drops[0].op.a==13 && drops[2].op.kind==OpKind::BaseFieldSet);
      {const std::vector<Op> all=fit_ops(w,whole,{{1,10}},drops);CHECK(all.size()==whole.size() && drops.empty() && all[2].kind==OpKind::PersonMove && all[2].b==1);}   // with the city itself they all go
-     CHECK(!builds_places({{OpKind::AreaBase,3,2,0}}) && preset_kind(OpKind::AreaBase)==PresetBases);
+     CHECK(!builds_places({{OpKind::AreaBase,3,2,0}}) && preset_kind({OpKind::AreaBase,3,2,0})==PresetPlaces);
      CHECK(makes_base({base_create_op(101,0,100,0,344)},101) && !makes_base({base_create_op(101,0,100,0,344)},102));}
     // baseid-99: a city taken off and set up again moves with all it has where the one that takes over is another force's (or it is the only one); gone for good, its force ends first
     {Fake g;build(g);const World v=g.world();const std::vector<Op> there={{OpKind::BaseVoid,2,1,2},{OpKind::BaseFound,2,1,2}};
@@ -2118,9 +2683,31 @@ static void test_preset() {
     {Fake g;build(g);const World v=g.world();const auto post=[&](unsigned n)->uint8_t & {return field<uint8_t>(person_num(v,n),off::PersonPost);};
      post(14)=5;post(21)=5;CHECK(apply_person_field(v,{OpKind::PersonFieldSet,13,FieldPost,5}) && post(13)==5 && post(14)==FreePost && post(21)==5);}
     CHECK(serialize_scenario(Scenario{}).find("ruler")==std::string::npos);          // an ordinary file has no such line
+    // te1222-34: the end of a tribe goes with the places, the end of another force with the scenario
+    CHECK(preset_kind({OpKind::ForceExtinct,46,0,0})==PresetPlaces && preset_kind({OpKind::ForceExtinct,2,0,0})==PresetScene && preset_kind({OpKind::BaseVoid,47,1,2})==PresetPlaces && preset_kind({OpKind::Terrain,100,3,0})==PresetGround);
+    {   // te1222-31: a number this scenario has given to another place already is changed everywhere in the preset; the same place keeps its number
+        const std::vector<Op> now={base_create_op(62,0,100,0,344),base_found_op(127,1,2)},mine={base_create_op(62,0,200,0,345),{OpKind::GateFree,62,0,1},base_found_op(127,1,3),{OpKind::AreaBase,3,127,0},{OpKind::BaseFieldSet,127,BaseFieldGold,5}};
+        *reinterpret_cast<uint8_t **>(f.root.data()+off::BuildingTable+126*8)=nullptr;   // no building of that number: free, as in the game
+        const std::vector<Op> out=settle_numbers(w,now,mine);
+        CHECK(out.size()==5 && new_base(out[0])==63 && out[1].a==63 && out[2].a==126 && out[3].b==126 && out[4].a==126 && out[2].b==1 && out[3].a==3);
+        const std::vector<Op> same=settle_numbers(w,now,now);CHECK(same.size()==2 && new_base(same[0])==62 && same[1].a==127);
+        {   // 126 is a building of the game: the next free number, as free_city gives
+         uint8_t *&slot=*reinterpret_cast<uint8_t **>(f.root.data()+off::BuildingTable+126*8);uint8_t *&next=*reinterpret_cast<uint8_t **>(f.root.data()+off::BuildingTable+125*8);uint8_t *const was=next;
+         slot=was;next=nullptr;CHECK(building_at(w,126) && settle_numbers(w,now,mine)[2].a==125);slot=nullptr;next=was;}
+        CHECK(without_done_places(w,{{OpKind::Terrain,100,3,0}},{{OpKind::Terrain,100,3,0},{OpKind::Terrain,101,3,0}}).size()==1);
+        const PlaceGroups g=place_groups(w,mine);CHECK(g.of[0] && g.of[0]==g.of[1] && g.of[2] && g.of[2]==g.of[3] && g.of[3]==g.of[4] && g.of[0]!=g.of[2]);}
 }
 // baseid-95: what an edit leaves behind, put right the way the game does it.
 static void test_settle() {
+    {   // map1224-68: the officers of another time come after the scenario is read: their seats stand till then, those of a number nobody has do not
+        Fake f;build(f);World w=f.world();settle_world(w);unsigned b=0;for(unsigned i=1;i<=45 && !b;++i)if(base_force(w,i)==1)b=i;CHECK(b && !person_num(w,2010) && !person_num(w,2022) && !person_num(w,2500));
+        uint16_t &adviser=field<uint16_t>(force_at(w,1),off::ForceAdvisor),&seat=field<uint16_t>(base_at(w,b),off::BaseGovernor);adviser=2022;seat=2010;settle_world(w);CHECK(adviser==2022 && seat==2010);
+        adviser=2500;seat=2500;settle_world(w);CHECK(!adviser && seat!=2500);
+        field<uint16_t>(force_at(w,1),off::ForceRuler)=2010;   // led by one who waits: what ends or splits his force waits with him, and so does everything behind it, but for a place that goes
+        EditSet late;late.ops={{OpKind::PersonFieldSet,13,0,70},{OpKind::ForceDisband,1,0,0},{OpKind::PersonFieldSet,13,0,77},{OpKind::BaseVoid,3,0,0},{OpKind::TreasureOwner,5,0,2022}};
+        Split k=split_of(w,late);CHECK(k.force==late.ops.size() && k.officer==1 && !k.later(late.ops[0],0) && k.later(late.ops[1],1) && k.later(late.ops[2],2) && !k.later(late.ops[3],3) && !k.later(late.ops[4],4));
+        CHECK(op_waits(w,{OpKind::BaseOwner,b,2,0}) && op_waits(w,{OpKind::ForceAbsorb,2,1,0}) && op_waits(w,{OpKind::PersonFieldSet,2010,0,77}) && op_waits(w,{OpKind::GovernorSet,b,2022,0}) && !op_waits(w,{OpKind::PersonFieldSet,2500,0,77}) && !op_waits(w,{OpKind::ForceDisband,2,0,0}));
+    }
     {   // the city of a 도독 taken away: his corps has no base and ends, he is a plain officer of the first corps
         Fake f;build(f);World w=f.world();CHECK(apply_structure_op(w,{OpKind::BaseOwner,52,2,0}));settle_world(w);
         CHECK(!corps_force(w,2) && field<uint8_t>(P(f,11),off::PersonStatus)!=StViceroy && field<uint8_t>(P(f,11),off::PersonCorps)==1 && field<uint16_t>(P(f,11),off::PersonHome)==1);
@@ -2170,21 +2757,90 @@ static void test_settle() {
         CHECK(apply_area_field(w,{OpKind::AreaFieldSet,1,AreaFieldEdge,0}) && flags==0x95 && !read_area_field(w,1,AreaFieldEdge));
         EditSet s,back;unsigned skipped=9;CHECK(s.put({OpKind::AreaFieldSet,1,AreaFieldEdge,1}) && s.put({OpKind::AreaFieldSet,1,AreaFieldPopulation,5}) && parse(serialize(s),back,&skipped) && !skipped && back.ops.size()==2);}
 }
-int main() {setvbuf(stdout,nullptr,_IONBF,0);
-#ifdef LATE_ONLY
-    test_void_after_force();test_any_order();printf("%d checks, %d failures\n",checks,failures);return failures?1:0;
-#else
-    test_area_shape();test_adjacency_random();test_sums_and_capture();
-#ifndef NO_RUNTIME_LOG
-    test_follow();   // the audit is in diagnostic builds only
+#include "scenario_editor_trait_text_checks.inl"
+#include "scenario_editor_people_checks.inl"
+#include "scenario_editor_extra_checks.inl"   // traits1227
+#ifdef GUEST_ONLY
+int main() {setvbuf(stdout,nullptr,_IONBF,0);test_scenario_guests();printf("%d checks, %d failures\n",checks,failures);return failures?1:0;}
+#define main guest_other_main
 #endif
-    test_preset();
-    test_direct_start();test_settle();
-    test_area_create();test_base_create();test_place_add();test_place_edit();
-    test_follow_scenario();
-    test_text();test_geometry();test_map();test_disband();test_absorb();test_corps_and_people();test_base_owner();test_scenario_file();test_fields_and_new_force();
-    test_numbers();test_people_v5();test_definitions();test_transfer_and_brush();test_search();test_v6();test_geo();test_v8();test_v9();test_v10();test_corps_v11();test_posts_v11();test_corps_move_v11();test_local379();
-    printf("{\"fixture\":\"scenario_editor\",\"checks\":%d,\"failures\":%d}\n",checks,failures);
+#ifdef SEAT_ONLY
+int main() {test_scenario_seat();printf("%d checks, %d failures\n",checks,failures);return failures?1:0;}
+#define main other_main
+#endif
+#include "scenario_editor_force_checks.inl"
+#include "scenario_editor_scenic_checks.inl"   // map1224-85
+#include "scenario_editor_ship_checks.inl"   // ships1226
+#include "scenario_editor_extreme_checks.inl"   // traits1227-6
+#include "scenario_editor_tactic_checks.inl"   // traits1227-9
+#ifdef FOLLOW_FILES
+// docs/PUBLISH.md 1-4: the served file of a battle and the one that is to be served, as a save and its scenario: what hangs on the ground stays the save's, the rest is the new file's
+static int follow_files(int count,char **file) {
+    for(int i=1;i+1<count;i+=2) {
+        Fake f;build(f);World w=f.world();EditSet s[2];
+        for(unsigned k=0;k<2;++k) {
+            FILE *h=nullptr;fopen_s(&h,file[i+k],"rb");CHECK(h!=nullptr);if(!h)return 1;std::string t;char part[4096];size_t n;while((n=fread(part,1,sizeof(part),h))!=0)t.append(part,n);fclose(h);
+            unsigned skipped=0;Scenario one;CHECK(parse_scenario(t,one,&skipped) && !skipped);s[k]=one.edits;
+        }
+        using Row=std::tuple<unsigned,uint32_t,uint32_t,uint32_t>;const auto rows=[](const EditSet &e,bool ground) {std::vector<Row> v;for(const Op &o:e.ops)if(load_level(o) && ground_bound(o)==ground)v.push_back(Row(static_cast<unsigned>(o.kind),o.a,o.b,o.c));std::sort(v.begin(),v.end());return v;};
+        EditSet live=s[0];const Followed r=follow_scenario(w,live,s[1]),again=follow_scenario(w,live,s[1]);
+        CHECK(rows(live,true)==rows(s[r.ground?1:0],true));CHECK(rows(live,false)==rows(s[1],false));CHECK(!again.common && !again.no_place && live.ops.size()>1000);
+        printf("%s: ground %s, %zu lines of the ground, %zu others, %u changed\n",file[i+1],r.ground?"the same":"new",rows(live,true).size(),rows(live,false).size(),r.common);
+    }
+    printf("%d checks, %d failures\n",checks,failures);return failures?1:0;
+}
+int main(int count,char **file) {return follow_files(count,file);}
+#define main other_main
+#endif
+int main(int count,char **word) {setvbuf(stdout,nullptr,_IONBF,0);(void)count;(void)word;
+#ifdef EXTRA_ONLY
+    test_tactic_numbers();test_tactic_slots();test_tactic_moves();test_tactic_guests();test_extra_traits();test_extra_words();test_extra_moves();test_extra_follow();test_extreme_numbers();test_extreme_rows();test_extreme_files();test_extreme_match();printf("%d checks, %d failures\n",checks,failures);return failures?1:0;
+#endif
+#ifdef TRAIT_ONLY
+    test_trait_order();test_readable_traits();test_given_traits_in_order();test_follow_ordered_traits();test_follow_scenario();test_newcomers();printf("%d checks, %d failures\n",checks,failures);return failures?1:0;
+#endif
+#ifdef SHIP_ONLY
+    test_ships();test_form_numbers();test_river_rule();test_trait_show();printf("%d checks, %d failures\n",checks,failures);return failures?1:0;
+#endif
+#ifdef SCENIC_ONLY
+    test_scenic();printf("%d checks, %d failures\n",checks,failures);return failures?1:0;
+#endif
+#ifdef PEOPLE_ONLY
+    test_people_te1223();printf("%d checks, %d failures\n",checks,failures);return failures?1:0;
+#endif
+#ifdef LATE_ONLY
+    test_original_places();test_fall_after_force();test_void_after_force();test_any_order();printf("%d checks, %d failures\n",checks,failures);return failures?1:0;
+#else
+    // edui1228-34: every test by name. No argument = all of them; "share <k> <n>" = every n-th from k, so n processes together run each test once ("times" prints the seconds of each).
+    static const struct {const char *name;void(*run)();} All[]={
+    {"test_ships",test_ships},{"test_form_numbers",test_form_numbers},{"test_river_rule",test_river_rule},{"test_trait_show",test_trait_show},{"test_face_breath",test_face_breath},{"test_scenic",test_scenic},
+    {"test_trait_text",test_trait_text},{"test_people_te1223",test_people_te1223},{"test_extra_traits",test_extra_traits},{"test_extra_words",test_extra_words},
+    {"test_extra_moves",test_extra_moves},{"test_extra_follow",test_extra_follow},{"test_tactic_numbers",test_tactic_numbers},{"test_tactic_slots",test_tactic_slots},
+    {"test_tactic_moves",test_tactic_moves},{"test_tactic_guests",test_tactic_guests},{"test_extreme_numbers",test_extreme_numbers},{"test_extreme_rows",test_extreme_rows},
+    {"test_extreme_files",test_extreme_files},{"test_extreme_match",test_extreme_match},{"test_area_shape",test_area_shape},{"test_adjacency_random",test_adjacency_random},
+    {"test_sums_and_capture",test_sums_and_capture},
+#ifndef NO_RUNTIME_LOG
+    {"test_follow",test_follow},   // the audit is in diagnostic builds only
+#endif
+    {"test_preset",test_preset},{"test_preset_land",test_preset_land},{"test_direct_start",test_direct_start},{"test_settle",test_settle},{"test_area_create",test_area_create},
+    {"test_base_create",test_base_create},{"test_place_add",test_place_add},
+    {"test_place_shore",test_place_shore},{"test_place_remove",test_place_remove},{"test_area_links",test_area_links},{"test_gate_people",test_gate_people},
+    {"test_void_after_force",test_void_after_force},{"test_any_order",test_any_order},{"test_tribe_void",test_tribe_void},{"test_original_places",test_original_places},
+    {"test_fall_after_force",test_fall_after_force},{"test_remove_after_void",test_remove_after_void},{"test_gate_links",test_gate_links},{"test_homes",test_homes},
+    {"test_new_cities",test_new_cities},{"test_city_added",test_city_added},{"test_gate_of_resettled_city",test_gate_of_resettled_city},{"test_base_void",test_base_void},
+    {"test_place_edit",test_place_edit},{"test_follow_scenario",test_follow_scenario},{"test_text",test_text},
+    {"test_geometry",test_geometry},{"test_map",test_map},{"test_disband",test_disband},{"test_absorb",test_absorb},{"test_corps_and_people",test_corps_and_people},
+    {"test_base_owner",test_base_owner},{"test_walls",test_walls},{"test_scenario_file",test_scenario_file},{"test_fields_and_new_force",test_fields_and_new_force},
+    {"test_tribe_rules",test_tribe_rules},{"test_tribe_settle",test_tribe_settle},{"test_numbers",test_numbers},{"test_people_v5",test_people_v5},{"test_definitions",test_definitions},
+    {"test_transfer_and_brush",test_transfer_and_brush},{"test_search",test_search},{"test_v6",test_v6},{"test_geo",test_geo},{"test_v8",test_v8},{"test_v9",test_v9},
+    {"test_force_edits",test_force_edits},{"test_v10",test_v10},{"test_corps_v11",test_corps_v11},{"test_posts_v11",test_posts_v11},{"test_corps_move_v11",test_corps_move_v11},
+    {"test_local379",test_local379},
+    };
+    unsigned share=0,of=1;bool times=false;
+    for(int i=1;i<count;++i){if(!strcmp(word[i],"times"))times=true;else if(!strcmp(word[i],"share")&&i+2<count){share=atoi(word[++i]);of=atoi(word[++i]);}else{printf("unknown word %s\n",word[i]);return 2;}}
+    if(!of || share>=of){printf("no such share\n");return 2;}
+    unsigned ran=0;for(unsigned i=0;i<std::size(All);++i)if(i%of==share){const auto t=std::chrono::steady_clock::now();const int before=checks;All[i].run();++ran;if(times)printf("%7lld ms %9d checks %s\n",static_cast<long long>(std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now()-t).count()),checks-before,All[i].name);}
+    printf("{\"fixture\":\"scenario_editor\",\"tests\":%u,\"of\":%zu,\"checks\":%d,\"failures\":%d}\n",ran,std::size(All),checks,failures);
     return failures?1:0;
 #endif
 }

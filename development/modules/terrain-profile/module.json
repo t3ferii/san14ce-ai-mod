@@ -1,5 +1,5 @@
 {
- "schema": 2,
+ "schema": 3,
  "id": "terrain-profile",
  "title": "terrain-profile",
  "host": "tool",
@@ -56,5 +56,6 @@
   "unity": [],
   "flags": []
  },
+ "address_build": "1a4a447d",
  "notes": ""
 }

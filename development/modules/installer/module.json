@@ -1,5 +1,5 @@
 {
- "schema": 2,
+ "schema": 3,
  "id": "installer",
  "title": "installer",
  "host": "tool",
@@ -21,6 +21,7 @@
   "tests/verify_installer_layout.ps1",
   "tests/verify_installer_speed.py",
   "tests/verify_layout_restore.ps1",
+  "tests/verify_retired_packages.ps1",
   "tests/verify_share.py",
   "tests/verify_split_install_failure.py",
   "tools/build_share.py",
@@ -32,6 +33,7 @@
   "distribution/SplitManage.ps1",
   "tests/verify_installer_layout.ps1",
   "tests/verify_layout_restore.ps1",
+  "tests/verify_retired_packages.ps1",
   "distribution/Manage.ps1",
   "tests/installer_atomic_fixture.ps1"
  ],
@@ -60,5 +62,6 @@
   "unity": [],
   "flags": []
  },
+ "address_build": "1a4a447d",
  "notes": ""
 }

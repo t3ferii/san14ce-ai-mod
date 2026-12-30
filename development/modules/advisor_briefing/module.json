@@ -1,5 +1,5 @@
 {
- "schema": 2,
+ "schema": 3,
  "id": "advisor_briefing",
  "title": "advisor_briefing",
  "host": "convenience",
@@ -54,5 +54,6 @@
   "unity": [],
   "flags": []
  },
+ "address_build": "1a4a447d",
  "notes": ""
 }

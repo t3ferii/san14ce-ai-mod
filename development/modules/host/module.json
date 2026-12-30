@@ -1,5 +1,5 @@
 {
- "schema": 2,
+ "schema": 3,
  "id": "host",
  "title": "host",
  "host": "host",
@@ -62,5 +62,6 @@
   "unity": [],
   "flags": []
  },
+ "address_build": "1a4a447d",
  "notes": ""
 }

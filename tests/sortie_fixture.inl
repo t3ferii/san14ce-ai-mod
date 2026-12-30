@@ -5,6 +5,9 @@ static unsigned sortie_last_command[30];
 static unsigned sortie_blocked_target=48400;
 static unsigned sortie_search_calls;
 static unsigned sortie_mock_gate_override=~0u;
+static bool sortie_mock_player=false;static unsigned sortie_mock_planned=0,sortie_mock_dry=0;
+static int __fastcall sortie_mock_player_corps(Obj) {return sortie_mock_player?1:0;}
+static uint64_t __fastcall sortie_mock_planner(Obj,Obj,Obj) {++sortie_mock_planned;sortie_mock_dry=sortie_probe?1:0;return 77;}
 static void __fastcall sortie_mock_people(Obj,GameList *out) {for(Obj p:sortie_people)list_add(*out,p);}
 static void __fastcall sortie_mock_filter(GameList *) {}
 static void __fastcall sortie_mock_filter2(GameList *,int,int,int) {}
@@ -167,12 +170,12 @@ static void sortie_tests() {
             unsigned h=y*220+x,n=sortie::neighbor(h,d);
             check(n==48400 || sortie::neighbor(n,(d+3)%6)==h,"even/odd column and edge neighbor reciprocity");
         }
-    sortie::Officer facts[7];unsigned selected[7],capacity[7],allocation[7];
+    sortie::Officer facts[7];unsigned selected[sortie::seats],capacity[sortie::seats]={},allocation[sortie::seats];
     sortie::Officer swift_pair[2]={{1,1u<<7,8000,0,90},{2,1u<<7,8000,0,80}};
     check(sortie::roster(swift_pair,2,selected,16000) && selected[0]<2 && selected[6]<2 &&
           sortie::formation(swift_pair[selected[0]],0)==7 && sortie::formation(swift_pair[selected[6]],6)==7,
         "formation-seven-only officers can fill front and center seats without exclusion");
-    for(unsigned i=0;i<7;++i) {facts[i]={i+1,0x1E,10000,i==3?3u:0u,80};capacity[i]=10000;}
+    for(unsigned i=0;i<7;++i) {facts[i]={i+1,0x1E,10000,i==3?3u:0u,80};capacity[i]=i==3?1000:10000;}
     check(sortie::roster(facts,7,selected),"overlapping role masks produce unique seven officer matching");
     bool used[7]={};for(unsigned i=0;i<7;++i) {check(!used[selected[i]],"commander cannot occupy two seats");used[selected[i]]=true;}
     check(sortie::allocate(capacity,40000,allocation),"40k boundary can be split");
@@ -186,10 +189,11 @@ static void sortie_tests() {
     check(sortie::roster(pair,2,selected) && selected[0]<2 && selected[6]<2 && sortie::formation(pair[selected[6]],6)==4,
         "two twenty thousand defensive units can move together without a mandatory ranged or seventh unit");
     check(sortie::roster(facts,7,selected,12000),"twelve thousand selects a smaller roster");
-    unsigned seats=0;for(unsigned i=0;i<7;++i) {capacity[i]=selected[i]<7?10000:0;seats+=capacity[i]!=0;}
-    // local101 (user 2026-11-13: 안행 seats first): 12,000 = front 0, center 6, rear 2 and the support seat.
-    check(seats==4 && selected[3]<7 && selected[2]<7 && selected[1]==128 && selected[4]==128 && selected[5]==128,
-        "small army keeps one front, two middle/rear and one support instead of seven underfilled units");
+    unsigned seats=0;for(unsigned i=0;i<7;++i) {capacity[i]=selected[i]<7?(i==3?1000:10000):0;seats+=capacity[i]!=0;}
+    // sortie1228-1: 12,000 = front 0, center 6 and the support seat (three main units from 15,000 on).
+    check(seats==3 && selected[3]<7 && selected[2]==128 && selected[1]==128 && selected[4]==128 && selected[5]==128,
+        "small army keeps one front, one center and one support instead of seven underfilled units");
+    check(sortie::roster(facts,7,selected,15000) && selected[2]<7 && selected[1]==128,"15,000 adds the third main seat");
     check(sortie::allocate(capacity,12000,allocation),"small army allocation remains valid");
     sum=0;for(unsigned i=0;i<7;++i)sum+=allocation[i];
     check(sum==12000 && allocation[3]==1000 && allocation[0]>allocation[6],"small budget conserves soldiers and protects a lighter rear");
@@ -206,20 +210,30 @@ static void sortie_tests() {
         list[12]={13,(1u<<1)|(1u<<3),1000,1,250};power[12].lead=50;
         const sortie::Coefficients coef=sortie::default_coefficients();
         struct Row {unsigned budget,fronts,wedges;bool support;const char *label;};
-        // 2026-12-07 (user: 응원·악주 go with the siege army): the support seat once the budget covers the seats + 1,000 (no six-unit budget)
-        const Row rows[]={{4500,1,1,false,"10.9: 2 units = 전열 1 + 안행 1 (4,500: no room for the support seat)"},{9000,2,1,true,"10.9: 3 units = 전열 2 + 안행 1 + 지원 1"},
-                          {16000,2,2,true,"10.9: 4 units = 전열 2 + 안행 2 + 지원 1"},{24000,2,3,true,"10.9: 5 units = 전열 2 + 안행 3 + 지원 1"},
-                          {40000,3,3,true,"10.9: 7 units = 전열 3 + 안행 3 + 지원 1"}};
+        // sortie1228-1 (user 2026-12-28 「5만명 6만명 기준으로 늘려서」): both sides of every step, 10,000 soldiers an officer. Units are added past
+        // the table only while its officers cannot lead every soldier. One support seat for the one woman there is.
+        const Row rows[]={{4500,1,1,false,"sortie1228: 4,500 = 2 units, no room for the support seat"},{5499,1,1,false,"sortie1228: 5,499 = still no support seat"},
+                          {5500,1,1,true,"sortie1228: 5,500 = 2 units + support"},{14999,1,1,true,"sortie1228: 14,999 = 2 units"},
+                          {15000,2,1,true,"sortie1228: 15,000 = 3 units"},{29999,2,1,true,"sortie1228: 29,999 = 3 units"},
+                          {30000,2,2,true,"sortie1228: 30,000 = 4 units"},{40000,2,2,true,"sortie1228: 40,000 = 4 units, all led"},
+                          {40001,2,3,true,"sortie1228: 40,001 = a fifth unit, four officers lead 40,000"},{49999,2,3,true,"sortie1228: 49,999 = 5 units"},
+                          {50000,2,3,true,"sortie1228: 50,000 = 5 units"},{50001,3,3,true,"sortie1228: 50,001 = a sixth unit, five officers lead 50,000"},
+                          {60000,3,3,true,"sortie1228: 60,000 = 6 units"},{200000,3,3,true,"sortie1228: never more than 6 main units"}};
+        const unsigned steps[][3]={{0,0,0},{4499,0,0},{4500,2,2},{8999,2,2},{9000,2,3},{14999,2,3},{15000,3,3},{15999,3,3},{16000,3,4},{23999,3,4},{24000,3,5},
+                                   {29999,3,5},{30000,4,5},{31999,4,5},{32000,4,6},{49999,4,6},{50000,5,6},{59999,5,6},{60000,6,6},{0xFFFFFFFFu,6,6}};
+        for(const auto &t:steps)check(sortie::unit_count(t[0])==t[1] && sortie::unit_count_most(t[0])==t[2] && t[1]<=t[2],"sortie1228: the table and the most units it may grow to");
+        check(sortie::support_count(4499)==0 && sortie::support_count(4500)==1 && sortie::support_count(15000)==2 && sortie::support_count(30000)==3 && sortie::support_count(60000)==3,
+              "sortie1228: 1, 2, 3 support seats with 2, 3, 4 main units");
         for(const Row &r:rows) {
             unsigned f=0,w=0;
-            const bool ok=sortie::power_roster(list,power,nullptr,13,13,coef,selected,r.budget,7,&f,&w);
+            const bool ok=sortie::power_roster(list,power,nullptr,13,13,13,coef,selected,r.budget,7,&f,&w);
             check(ok && f==r.fronts && w==r.wedges && (selected[3]<13)==r.support,r.label);
             for(unsigned s:{6u,2u,4u})if(selected[s]<13)check((list[selected[s]].mask&(1u<<3))!=0,"10.9: every wedge seat is an 안행 holder");
             for(unsigned s:{0u,1u,5u})if(selected[s]<13)check((list[selected[s]].mask&(1u<<3))==0 || list[selected[s]].mask&((1u<<1)|(1u<<4)),
                 "10.9: a front seat holds 어린 or 방원");
         }
         {   // the 안행 holder with 통솔 90 sits in a wedge seat although he also holds 방원 (안행 first)
-            unsigned f=0,w=0;sortie::power_roster(list,power,nullptr,13,13,coef,selected,16000,7,&f,&w);
+            unsigned f=0,w=0;sortie::power_roster(list,power,nullptr,13,13,13,coef,selected,16000,7,&f,&w);
             bool wedge_top=false;for(unsigned s:{6u,2u,4u})if(selected[s]==0)wedge_top=true;
             check(wedge_top,"10.9: the strongest 안행 holder goes to a wedge seat first");
         }
@@ -227,11 +241,70 @@ static void sortie_tests() {
             sortie::Officer two[4]={{1,1u<<3,10000,0,80},{2,1u<<4,10000,0,80},{3,1u<<4,10000,0,80},{4,1u<<3,10000,0,80}};
             sortie::Facts pf[4];for(auto &x:pf)x.lead=80;pf[2].self_steps=4;
             unsigned f=0,w=0;
-            check(sortie::power_roster(two,pf,nullptr,4,4,coef,selected,4500,7,&f,&w) && selected[0]==2,"10.9: a 방원 with defense trait steps takes the front");
+            check(sortie::power_roster(two,pf,nullptr,4,4,4,coef,selected,4500,7,&f,&w) && selected[0]==2,"10.9: a 방원 with defense trait steps takes the front");
             pf[2].self_steps=0;unsigned char likes[16]={};likes[1*4+0]=likes[0*4+1]=1;
-            check(sortie::power_roster(two,pf,likes,4,4,coef,selected,9000,7,&f,&w),"10.9: a roster with a 친애 pair forms");
+            check(sortie::power_roster(two,pf,likes,4,4,4,coef,selected,15000,7,&f,&w),"10.9: a roster with a 친애 pair forms");
         }
-        check(!sortie::power_roster(list,power,nullptr,13,13,coef,selected,4000,7),"10.9: under 4,500 soldiers no power roster (the original plan goes)");
+        {   // officers who lead more: the table alone decides
+            sortie::Officer big[13];for(unsigned i=0;i<13;++i) {big[i]=list[i];if(i<12)big[i].capacity=20000;}
+            unsigned f=0,w=0;
+            check(sortie::power_roster(big,power,nullptr,13,13,13,coef,selected,49999,7,&f,&w) && f+w==4,"sortie1228: 49,999 with 20,000 an officer = 4 units");
+            for(unsigned i=0;i<12;++i)big[i].capacity=3000;
+            check(sortie::power_roster(big,power,nullptr,13,13,13,coef,selected,40000,7,&f,&w) && f+w==6,"sortie1228: officers who lead 3,000 = the most units, the roster that leads the most");
+            check(sortie::power_roster(big,power,nullptr,13,13,13,coef,selected,15999,7,&f,&w) && f+w==3,"sortie1228: never past the number of the table before");
+        }
+        {   // too few officers for the number of the table: one unit fewer at a time, the weak ones before that
+            unsigned f=0,w=0;
+            for(unsigned have=2;have<=5;++have)
+                check(sortie::power_roster(list,power,nullptr,13,have,have,coef,selected,60000,7,&f,&w) && f+w==have,"sortie1228: as many units as there are officers");
+            check(sortie::power_roster(list,power,nullptr,13,3,12,coef,selected,60000,7,&f,&w) && f+w==6,"sortie1228: weaker officers join before the number goes down");
+            check(!sortie::power_roster(list,power,nullptr,13,1,1,coef,selected,60000,7),"sortie1228: one officer is no roster");
+        }
+        {   // sortie1228-4 (user 2026-12-28 「응원무장 자리를 늘려서 응원 보좌 악주 개성이 거기에 들어가게 해줘」)
+            sortie::Officer crew[18];sortie::Facts lead[18];
+            for(unsigned i=0;i<12;++i) {crew[i]=list[i];lead[i]=power[i];}
+            auto add=[&](unsigned at,unsigned support,unsigned aid,int l) {crew[at]={at+1,(1u<<1)|(1u<<3),support?1000u:10000u,support,l};crew[at].aid=aid;lead[at]={};lead[at].lead=l;};
+            add(12,1,sortie::aid_cheer,60);add(13,1,sortie::aid_cheer,55);add(14,1,sortie::aid_music,40);add(15,0,sortie::aid_assist,50);add(16,1,0,75);add(17,0,sortie::aid_assist,45);
+            unsigned f=0,w=0;
+            auto three=[&](unsigned a,unsigned b,unsigned c) {return selected[3]==a && selected[7]==b && selected[8]==c;};
+            check(sortie::power_roster(crew,lead,nullptr,18,12,18,coef,selected,40000,7,&f,&w) && f+w==4 && three(12,15,14),"sortie1228: 응원, 보좌, 악주 one each, 통솔 first");
+            check(sortie::power_roster(crew,lead,nullptr,18,12,18,coef,selected,15000,7,&f,&w) && f+w==3 && three(12,15,128),"sortie1228: two support seats with three units");
+            check(sortie::power_roster(crew,lead,nullptr,18,12,18,coef,selected,14999,7,&f,&w) && three(12,128,128),"sortie1228: one support seat with two units");
+            crew[14].aid=crew[15].aid=crew[17].aid=0;crew[14].support=0;
+            check(sortie::power_roster(crew,lead,nullptr,18,12,18,coef,selected,40000,7,&f,&w) && three(12,13,16),"sortie1228: the same trait again after that, 경국 last");
+            for(unsigned i=12;i<18;++i) {crew[i].aid=0;crew[i].support=0;}
+            check(sortie::power_roster(crew,lead,nullptr,18,12,18,coef,selected,40000,7,&f,&w) && three(128,128,128),"sortie1228: nobody with the traits = no support unit");
+            crew[0].aid=sortie::aid_assist;   // the strongest 안행 holder has 보좌: he leads a main unit, not 1,000 soldiers
+            check(sortie::power_roster(crew,lead,nullptr,18,12,18,coef,selected,40000,7,&f,&w) && three(128,128,128) &&
+                  (selected[6]==0 || selected[2]==0 || selected[4]==0),"sortie1228: a strong man with 보좌 keeps his main seat");
+            unsigned cap[sortie::seats]={10000,10000,10000,1000,0,0,10000,1000,1000},out[sortie::seats];
+            check(sortie::allocate(cap,40000,out) && out[3]==1000 && out[7]==1000 && out[8]==1000 && out[0]+out[1]+out[2]+out[6]==37000,"sortie1228: 1,000 in every support seat, the rest to the main units");
+            check(!sortie::allocate(cap,3000*2+1500*2+2999,out),"sortie1228: no room for the third support unit");
+            {   // sortie1228-11 (user 2026-12-28 「1000명 고정하지말고 통솔 80이상 보좌 악주 응원 장수들」)
+                sortie::Officer he={1,1u<<3,9000,0,97};he.led=9000;
+                check(sortie::seat_capacity(he,97,3)==1000,"sortie1228-11: 통솔 97 without the traits stays at 1,000 in a support seat");
+                for(unsigned aid:{sortie::aid_cheer,sortie::aid_music,sortie::aid_assist}) {
+                    he.aid=aid;
+                    check(sortie::seat_capacity(he,79,3)==1000 && sortie::seat_capacity(he,80,3)==9000 && sortie::seat_capacity(he,97,8)==9000,"sortie1228-11: 통솔 79 = 1,000, 80 = what he can lead, each trait");
+                    check(sortie::seat_capacity(he,97,6)==9000 && sortie::seat_capacity(he,50,0)==9000,"sortie1228-11: main seats keep their capacity");
+                }
+                he.led=1000;check(sortie::seat_capacity(he,97,3)==1000,"sortie1228-11: never under 1,000");he.led=0;check(sortie::seat_capacity(he,97,3)==1000,"sortie1228-11: unknown capacity = 1,000");
+                sortie::Officer she={2,1u<<3,1000,1,85};she.aid=sortie::aid_cheer;she.led=8000;
+                check(sortie::seat_capacity(she,85,7)==8000 && she.capacity==1000,"sortie1228-11: a woman of 통솔 85 too, and no main seat takes her");
+                const unsigned mains[4]={0,1,2,6};
+                for(unsigned stock:{10000u,10001u,15000u,20000u,30000u,40000u,41000u,49000u,50000u,65535u}) {
+                    unsigned plain[sortie::seats]={10000,10000,10000,1000,0,0,10000,0,0},strong[sortie::seats]={10000,10000,10000,9000,0,0,10000,0,0},a[sortie::seats],b[sortie::seats];
+                    const bool one=sortie::allocate(plain,stock,a),two=sortie::allocate(strong,stock,b);
+                    check(one==two && one,"sortie1228-11: the same armies can leave as with 1,000");
+                    unsigned placed=0,least=~0u;for(unsigned n:b)placed+=n;for(unsigned i:mains)least=(std::min)(least,b[i]);
+                    check(placed==(std::min)(stock,49000u) && b[3]>=1000 && b[3]<=9000 && b[3]<=least,"sortie1228-11: every soldier placed once, the support unit is never above a main unit");
+                    if(stock>=15000)check(b[3]>1000 && a[3]==1000,"sortie1228-11: more than 1,000 for 통솔 80");
+                }
+                unsigned few[sortie::seats]={10000,0,0,9000,0,0,10000,0,0};
+                check(sortie::allocate(few,5500,out) && out[3]==1000 && !sortie::allocate(few,5499,out),"sortie1228-11: the smallest army is as before");
+            }
+        }
+        check(!sortie::power_roster(list,power,nullptr,13,13,13,coef,selected,4000,7),"10.9: under 4,500 soldiers no power roster (the original plan goes)");
     }
     BIND(0x330B50,sortie_mock_manual);BIND(0x2D9530,sortie_mock_people);BIND(0x2A26B0,sortie_mock_filter);
     BIND(0xD4350,sortie_mock_filter2);BIND(0x232C00,sortie_mock_capacity);BIND(0x231770,sortie_mock_ability);
@@ -264,6 +337,12 @@ static void sortie_tests() {
     check(sortie_support(support)==3,"three support traits and native female field decoded");
     support[0xA9]=0;check(sortie_support(support)==0,"male traits do not fill the female support seat");support[0xA9]=1;
     // local174: the cap needs a female 응원/악주 holder with 통솔 below 60 (mock ability = person +0xEC).
+    {   // sortie1228-4: the traits of anyone, in the original five slots only
+        Obj man=sortie_people[4];check(sortie_aid(support)==(sortie::aid_cheer|sortie::aid_music) && sortie_aid(man)==0,"응원 and 악주 are support traits, 경국 alone is not");
+        put16(man,0x118,192);check(sortie_aid(man)==sortie::aid_assist && sortie_support(man)==0,"a man with 보좌 can support and stays a main candidate");
+        put16(man,0x118,0);put16(man,0x118+5*2,192);check(sortie_aid(man)==0,"the sixth slot does not count");put16(man,0x118+5*2,0);
+        put16(man,0x120,96);check(sortie_aid(man)==sortie::aid_cheer,"a man with 응원 in the fifth slot can support");put16(man,0x120,0);
+    }
     support[0xEC]=59;check(sortie_female_capped(support),"female 응원/악주 support seat under 통솔 60 keeps the 1,000-soldier rule");
     support[0xEC]=60;check(!sortie_female_capped(support),"female 응원/악주 with 통솔 60 leaves with a full unit");
     support[0xEC]=59;put16(support,0x118,94);put16(support,0x11C,0);
@@ -294,7 +373,7 @@ static void sortie_tests() {
         "friendly relief target cannot trigger the custom offensive cohort or spend resources");
     putptr(node,0x60,goal);
     support[0x161]=1;
-    check(sortie_departure(node) && sortie_issued==6,"wounded support excluded while six units can mobilize 40k");
+    check(sortie_departure(node) && sortie_issued==5,"wounded support excluded while five units mobilize 42k");
     SortieGroup six=sortie_groups[150];check(six.army[3]==nullptr && six.army[6] && six.army[0],"variable roster tracks actual seats");
     check(dword(sortie_city,0x3C)==4000,"cohort retains exactly four thousand city soldiers");
     for(Obj a:six.army)if(a)check(word(a,0x12)!=203,"injured commander never dispatched");
@@ -303,7 +382,7 @@ static void sortie_tests() {
     sortie_issued=0;support[0x161]=0;sortie_district[0x14]=1;
     check(!sortie_departure(node) && sortie_issued==0,"fewer than two command points falls through before mutation");
     sortie_district[0x14]=6;
-    check(sortie_departure(node) && sortie_issued==6,"six command points selects an affordable six-unit roster instead of rejecting the whole army");
+    check(sortie_departure(node) && sortie_issued==6,"six command points are enough for five units and the support");
     SortieGroup affordable=sortie_groups[150];sortie_mock_cancel(affordable.group);sortie_groups[150]={};
     for(unsigned i=0;i<7;++i)slot(0x7E838,60+i,nullptr);sortie_issued=0;
     sortie_district[0x14]=20;money=0;
@@ -314,16 +393,61 @@ static void sortie_tests() {
     check(dword(sortie_city,0x3C)==46000,"partial cancellation returns actual soldiers");
     sortie_fail_at=0;sortie_issued=0;sortie_district[0x14]=20;
     for(unsigned i=0;i<7;++i)slot(0x7E838,60+i,nullptr);
+    {   // sortie1228-4: a real departure with three support units (42,000 leave, 12,000 an officer = four main units; the woman and two men with 보좌 / 악주)
+        Obj one=sortie_people[5],two=sortie_people[6];one[0xEC]=two[0xEC]=72;put16(one,0x118,192);put16(two,0x118,23);
+        const unsigned saved_two=two[0xE0];
+        auto lead=[&](unsigned most) {for(Obj p:sortie_people)*reinterpret_cast<unsigned *>(p+0x1D0)=most;};lead(12000);
+        auto again=[&](unsigned stock) {if(sortie_groups[150].group)sortie_mock_cancel(sortie_groups[150].group);sortie_groups[150]={};
+            for(unsigned i=0;i<9;++i)slot(0x7E838,60+i,nullptr);sortie_issued=0;sortie_district[0x14]=20;*reinterpret_cast<unsigned *>(sortie_city+0x3C)=stock;};
+        auto small=[&] {unsigned n=0;for(unsigned i=0;i<9;++i) {Obj a=table(0x7E838,60+i,500);if(valid(a) && word(a,0x16)==1000)++n;}return n;};
+        support[0xEC]=79;
+        again(46000);check(sortie_departure(node) && sortie_issued==7 && small()==3 && dword(sortie_city,0x3C)==4000,"four main units and three support units leave together, 4,000 stay");
+        again(46000);sortie_district[0x14]=5;check(sortie_departure(node) && sortie_issued==5 && small()==1,"short of command points: the added support units stay first");
+        again(46000);const int saved_money=money;money=500;for(unsigned f=1;f<=14;++f)put16(table(0x77428,f,20),0x9A,50);
+        check(sortie_departure(node) && sortie_issued==5 && small()==1,"short of gold: the added support units stay, the army leaves");
+        for(unsigned f=1;f<=14;++f)put16(table(0x77428,f,20),0x9A,100);money=saved_money;
+        again(46000);two[0xE0]=3;check(sortie_departure(node) && small()==2,"a support officer of another corps stays, the army leaves");
+        two[0xE0]=static_cast<unsigned char>(saved_two);
+        {   // sortie1228-11: the woman with 통솔 80 leaves with more than 1,000, the two men of 72 with 1,000
+            auto hers=[&] {for(unsigned i=0;i<9;++i) {Obj a=table(0x7E838,60+i,500);if(valid(a) && word(a,0x12)==203)return static_cast<unsigned>(word(a,0x16));}return 0u;};
+            support[0xEC]=80;again(46000);
+            check(sortie_departure(node) && sortie_issued==7 && small()==2 && hers()>1000 && hers()<=12000 && dword(sortie_city,0x3C)==4000,"통솔 80 support unit leaves with more than 1,000, 4,000 stay");
+            const unsigned saved_mask=dword(support,0x118);put16(support,0x118,94);put16(support,0x11C,0);again(46000);
+            check(sortie_departure(node) && (hers()==0 || hers()==1000),"경국 alone with 통솔 80 stays at 1,000");
+            *reinterpret_cast<unsigned *>(support+0x118)=saved_mask;put16(support,0x11C,96);support[0xEC]=79;
+        }
+        support[0xEC]=79;one[0xEC]=two[0xEC]=80;put16(one,0x118,0);put16(two,0x118,0);again(46000);lead(6900);   // six main units are needed to lead the 42,000: every seat of the formation is filled below
+    }
     check(sortie_departure(node) && sortie_issued==7,"native creation and group registration for seven eligible officers");
+    for(Obj p:sortie_people)*reinterpret_cast<unsigned *>(p+0x1D0)=10000;
     SortieGroup g=sortie_groups[150];check(g.commander[3]==203 && word(g.group,0x14)==8 && word(g.group,0x16)==1,"female support role and strategic campaign retained");
     check(sortie_member(g.army[6]),"delegated district is eligible even if its force is player owned");
     {   // local18 delegated_exclude: the same delegated district inside the player force (mock force = army+0x150)
         const unsigned char saved_force=g.army[6][0x150];g.army[6][0x150]=static_cast<unsigned char>(player_force());
         check(player_force() && sortie_member(g.army[6]),"off: a player delegated corps keeps the v15.7.1 sortie rules");
+        Obj context=pointer(world(),0x871E8);const unsigned char saved_player=context[0x3A];const auto saved_corps=functions[0x2350F0];
+        BIND(0x2350F0,sortie_mock_player_corps);context[0x3A]=1;sortie_mock_player=true;
         mod_features.delegated_exclude=true;
+        {   // report-12: no departure of a player delegated corps is formed or changed by the mod
+            Obj officer=table(0x158,word(g.army[6],0x12),6000),corps=table(0xE0D0,officer[0xE0],51);
+            check(sortie_player_corps(corps) && !sortie_auto_person(officer),"player delegated corps: its officers are no computer officers");
+            unsigned order[30]={};order[0]=200;order[2]=20000;order[3]=7;order[13]=5;order[14]=6;order[15]=52;
+            const unsigned issued=sortie_issued;sortie_dispatch(order,1);
+            check(sortie_issued==issued+1 && sortie_last_command[2]==20000 && sortie_last_command[3]==7,"player delegated corps: the original order leaves as it is");
+            for(unsigned n=issued;n<sortie_issued;++n) {slot(0x7E838,60+n,nullptr);slot(0x7F8D8,100+n,nullptr);}
+            sortie_issued=issued;*reinterpret_cast<unsigned *>(sortie_city+0x3C)+=20000;
+            const auto saved_planner=original_sortie_planners[0];sortie_mock_planned=0;
+            original_sortie_planners[0]=&sortie_mock_planner;
+            check(sortie_plan(node,nullptr,corps,0)==77 && sortie_mock_planned==1 && sortie_mock_dry==0,"player delegated corps: the original planner runs once, without the mod's dry run");
+            sortie_mock_player=false;sortie_mock_planned=0;
+            check(sortie_plan(node,nullptr,corps,0)==77 && sortie_mock_dry==1,"computer corps: the planner is still asked in a dry run");
+            sortie_mock_player=true;original_sortie_planners[0]=saved_planner;
+            context[0x3A]=0;check(!sortie_player_corps(corps),"demo play: every corps is a computer's");context[0x3A]=1;
+        }
         check(!sortie_member(g.army[6]) && !campaign_controlled(g.army[6]),"on: the player delegated corps leaves the sortie and campaign rules");
-        g.army[6][0x150]=saved_force;
+        g.army[6][0x150]=saved_force;sortie_mock_player=false;
         check(sortie_member(g.army[6]),"on: a computer force keeps the rules");
+        functions[0x2350F0]=saved_corps;context[0x3A]=saved_player;
         mod_features.delegated_exclude=false;
     }check(sortie_member(g.army[6]),"delegated_exclude off = v15.7.1 (delegated corps eligible again)");
     Obj p=table(0x158,word(g.army[6],0x12),6000);unsigned char saved_d=p[0xE0];p[0xE0]=1;slot(0xE0D0,1,district);district[0x14]=20;
@@ -712,6 +836,13 @@ static void sortie_tests() {
         "small army support follows consecutive relay points toward its strongest attacker's rear tile");
     put16(escort,0x16,499);check(!sortie_escort_member(escort),"heavily depleted support can use the original retreat policy");put16(escort,0x16,1000);
     sortie_escorts[army_id(escort)]={};check(sortie_escort_member(escort),"saved one thousand support escort also reconstructs from its native group");
+    {   // sortie1228-4: a man in a support seat is known by 보좌, 응원 or 악주; a plain man of 1,000 is not
+        Obj who=table(0x158,word(escort,0x12),6000);const unsigned char woman=who[0xA9];unsigned short had[5];
+        for(unsigned i=0;i<5;++i) {had[i]=word(who,0x118+i*2);put16(who,0x118+i*2,0);}
+        who[0xA9]=0;sortie_escorts[army_id(escort)]={};check(!sortie_escort_member(escort),"a man of 1,000 without the traits is no support unit");
+        put16(who,0x118,192);sortie_escorts[army_id(escort)]={};check(sortie_escort_member(escort),"a man with 보좌 in a siege group is a support unit");
+        who[0xA9]=woman;for(unsigned i=0;i<5;++i)put16(who,0x118+i*2,had[i]);sortie_escorts[army_id(escort)]={};
+    }
     unsigned after_support=sortie_issued;sortie_support_attach(node,g.group);
     check(sortie_issued==after_support,"existing support is not dispatched twice");
     lead[0x1B]=7;
@@ -725,10 +856,17 @@ static void sortie_tests() {
     check(sortie_departure(node),"forty thousand gate army can still form around native siege rear units");
     unsigned gate_command[30];Obj field_person=sortie_people[0];
     *reinterpret_cast<unsigned *>(field_person+0x12C)&=~(1u<<9);
-    sortie_command(node,goal,field_person,3,3000,gate_command,true);
-    check(gate_command[3]==1,"gate rear respects native field choice when the native planner prefers it");
-    sortie_mock_gate_override=7;sortie_command(node,goal,field_person,3,3000,gate_command,true);
-    check(gate_command[3]==7,"native gate rear formation seven is no longer overridden");
+    // report-12: the seat's own formation stands; the original's fastest formation (추행 7) no longer replaces it at a gate
+    sortie_mock_gate_override=7;sortie_command(node,goal,field_person,3,3000,gate_command);
+    check(gate_command[3]==3,"gate rear without an engine leaves in 안행, not in the original's 추행");
+    sortie_command(node,goal,field_person,8,3000,gate_command);
+    check(gate_command[3]==8,"gate rear with an engine keeps the engine");
+    {
+        sortie::Officer o={1,(1u<<7)|(1u<<3)|(1u<<9),8000,0,80,true};
+        check(sortie::formation(o,2)==9 && sortie::formation(o,6)==9,"gate middle and rear: the engine comes before 안행 and 추행");
+        o.mask=(1u<<7)|(1u<<3);check(sortie::formation(o,2)==3,"gate middle and rear: 안행 comes before 추행");
+        o.mask=1u<<7;check(sortie::formation(o,2)==7,"an officer with 추행 alone still leaves");
+    }
     sortie_mock_gate_override=~0u;
     *reinterpret_cast<unsigned *>(field_person+0x12C)|=(1u<<9);
     SortieGroup gate_group=sortie_groups[150];unsigned engines=0;

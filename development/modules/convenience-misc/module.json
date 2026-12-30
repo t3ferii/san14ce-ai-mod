@@ -1,5 +1,5 @@
 {
- "schema": 2,
+ "schema": 3,
  "id": "convenience-misc",
  "title": "convenience-misc",
  "host": "convenience",
@@ -73,7 +73,8 @@
    "owner": "occupy_fast",
    "len": 8,
    "policy": "refuse_if_changed",
-   "src": "src/native_occupy_fast.inl"
+   "src": "src/native_occupy_fast.inl",
+   "rva": "0x13D7038"
   },
   {
    "key": "GA_42D827",
@@ -83,7 +84,8 @@
    "owner": "occupy_fast",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_occupy_fast.inl"
+   "src": "src/native_occupy_fast.inl",
+   "rva": "0x42D827"
   },
   {
    "key": "GA_9361FB",
@@ -93,7 +95,8 @@
    "owner": "save_codec",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_save_codec.inl"
+   "src": "src/native_save_codec.inl",
+   "rva": "0x9361FB"
   }
  ],
  "registry": {
@@ -125,5 +128,6 @@
   "unity": [],
   "flags": []
  },
+ "address_build": "1a4a447d",
  "notes": ""
 }

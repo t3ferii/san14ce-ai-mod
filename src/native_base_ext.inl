@@ -34,9 +34,9 @@ static const unsigned kStub=320,kCode=64*1024,kData=80*1024,kSampleMask=0x3F;
 static_assert(SiteCount*kStub<=kCode,"relays fit their page");
 // The data pages, apart from the code pages (writes next to running code are slow). live: nonzero while extension blocks exist. city / known /
 // troop: what a number is for the compares of native_base_checks.inl, 0 = yes, 2 = no (a city; a base; an officer place that is a troop).
-// style: the 3D shape of each city (1A235A0 and the new ones). work: 32D90's table of base pairs, 127 wide.
+// style: the 3D shape of each city (1A235A0 and the new ones). work: 32D90's table of base pairs, 127 wide. district mark legion: native_base_side.inl.
 struct Data {volatile uint64_t live,wide;uint64_t base[256];volatile uint32_t calls[SiteCount],searched;uint16_t per_base[256];uint8_t far_any,far_base[sedit::MaxBase+1];
-    unsigned char city[256],known[256],troop[256];int style[128];unsigned work[128*128];int report[128][6];};   // base: object of an extension number (native_base_create.inl), 0 = none
+    unsigned char city[256],known[256],troop[256];int style[128];unsigned work[128*128];int report[128][6];unsigned district[128],mark[128];uint64_t legion[128];};   // base: object of an extension number (native_base_create.inl), 0 = none
 static_assert(sizeof(Data)<=kData && sizeof(Data::work)==64*1024,"the data fits its pages");
 static Obj relay;
 static Data *data;
@@ -61,7 +61,7 @@ static uint64_t answer(unsigned site,const Row &r,Obj world,uintptr_t p,uintptr_
     }
 }
 // true: the answer is in the frame. false: the relay runs the original instructions.
-static bool __fastcall slow(unsigned site,Frame *f) {
+static int __fastcall slow(unsigned site,Frame *f) {
     const Row &r=rows[site];
     const Obj world=pointer(image,GA(GA_2780F60));
     if(!world)return false;
@@ -168,7 +168,7 @@ static unsigned installed() {
     return bits;
 }
 #include "native_base_create.inl"
-static void emit_more_all() {for(unsigned i=0;i<MoreCount;++i)emit_more(i);emit_checks();}
+static void emit_more_all() {for(unsigned i=0;i<MoreCount;++i)emit_more(i);emit_checks();emit_sides();}
 static void install() {
     if(!layout || !layout->hook_span)return;
 #ifndef NO_RUNTIME_LOG
@@ -178,7 +178,7 @@ static void install() {
     }
 #endif
     unsigned bad=0;
-    if(!prepare(bad)) {editor_log("base_ext_rejected",bad,bad<SiteCount?GA(rows[bad].id):0u);return;}
+    if(!prepare(bad)) {fail_note::add("editor.gates","ext bad=%u at=%X",bad,bad<SiteCount?GA(rows[bad].id):0u);editor_log("base_ext_rejected",bad,bad<SiteCount?GA(rows[bad].id):0u);return;}
     unsigned registered=0;
     for(unsigned i=0;i<SiteCount;++i) {
         unsigned char want[9];const unsigned rva=GA(rows[i].id);

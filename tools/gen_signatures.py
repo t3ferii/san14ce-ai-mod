@@ -729,7 +729,8 @@ def cmd_addid(a):
                 T.files.append(f)
     if a.apply and new:
         hdr = open(INL, encoding='utf-8').read().split('enum GaId')[0].rstrip('\n').split('\n')
-        open(INL, 'w', encoding='utf-8', newline='\n').write(G.emit(T, hdr))
+        text = G.emit(T, hdr)   # first: a failure here must not leave an empty table
+        open(INL, 'w', encoding='utf-8', newline='\n').write(text)
         print('wrote', INL, '(%d ids added or changed; rebuild the fixtures and run tools/check_addresses.py)' % len(new))
     elif new:
         print('dry run: pass --apply to write src/game_addresses_data.inl')

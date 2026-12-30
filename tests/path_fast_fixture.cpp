@@ -437,6 +437,13 @@ static void path_core_fixture() {
         }
     }
     check(pairs>10000 && useful*2>pairs,"path_core fixture covers many pairs with useful bounds");
+    {   // te1222-29: a closed pocket around the first cell of the map does not catch the landmarks
+        const unsigned w=20,h=20,n=w*h;std::vector<std::uint32_t> cost(n,300);std::vector<unsigned> nb(static_cast<std::size_t>(n)*6,n);
+        for(unsigned y=0;y<h;++y)for(unsigned x=0;x<w;++x) {const int d[4][2]={{1,0},{-1,0},{0,1},{0,-1}};for(unsigned k=0;k<4;++k) {const int nx=static_cast<int>(x)+d[k][0],ny=static_cast<int>(y)+d[k][1];if(nx>=0 && ny>=0 && nx<static_cast<int>(w) && ny<static_cast<int>(h))nb[(y*w+x)*6+k]=static_cast<unsigned>(ny)*w+static_cast<unsigned>(nx);}}
+        for(unsigned i=0;i<3;++i)cost[2*w+i]=cost[i*w+2]=0;
+        path_core::Landmarks lm;check(lm.build(cost.data(),nb.data(),n,8),"landmarks with a closed pocket");
+        check(lm.bound(n-1,10*w)>0 && lm.bound(w-1,n-w)>0,"the open part of the map keeps its bounds");
+    }
     std::printf("{\"path_core_pairs\":%u,\"path_core_useful\":%u}\n",pairs,useful);
     // 2026-12-09 path_city_ring, 2026-12-10 hl1210-21: every castle cell refused (own castles too) except the goal cell, the goal
     // castle (centre as goal) and the castle the search starts on (cell, centre, goal, start)

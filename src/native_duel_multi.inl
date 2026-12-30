@@ -15,6 +15,7 @@
 //     37D600 runs the state machine and, per slot, 37D810(slot+0x128) and 37D930(slot). 37D040 releases each slot.
 // local274-292 history (chain, background duel, segment playback, its effects and 1/5 damage cut): docs/MULTI_DUEL.md (retired; last commit in docs/HISTORY.md).
 #include "game_addresses.h"
+#include "host_links.h"   // traits.extra (traits1227)
 #include "duel_manual_script.h"   // local313 join_accepts (pure)
 // [extensions] duel_relay (docs/MANUAL_DUEL.md section 10; local298-308 [diagnostics] duel_manual_test): the San11-style relay duel lives in native_duel_manual.inl (included
 // right after this file, no-ops in release builds); these are its dispatch points in the hooks below.
@@ -794,7 +795,7 @@ static unsigned duel_traits(Obj person,int ids[9],int slots[9]) {
     if(!valid(person))return 0;
     for(int i=0;i<9;++i) {
         const int id=fn<int(__fastcall *)(Obj,int)>(GA(GA_232030))(person,i);
-        if(static_cast<unsigned>(id-1)>=0x163u || id==0x57 || !fn<int(__fastcall *)(int,int)>(GA(GA_89D800))(0x10,id))continue;
+        if(id<=0 || !host_links::trait_record(world(),static_cast<unsigned>(id)) || id==0x57 || !fn<int(__fastcall *)(int,int)>(GA(GA_89D800))(0x10,id))continue;
         ids[n]=id;slots[n]=i;++n;
     }
     return n;
@@ -815,7 +816,7 @@ static unsigned trait_refresh(Obj layout,unsigned block,Obj person,Obj first,uns
         const int node=kTraitNode[block][k],id=ids[k];
         copy_text(hud_trait[block][k],fn<const wchar_t *(__fastcall *)(int)>(GA(GA_30E1B0))(id));
         fn<void(__fastcall *)(Obj,int,const wchar_t *,int)>(kTextSet)(layout,node,hud_trait[block][k],1);
-        Obj trait=pointer(root,0x7DD18+static_cast<unsigned>(id)*8u);
+        Obj trait=host_links::trait_record(root,static_cast<unsigned>(id));   // traits1227
         if(Obj control=fn<Obj(__fastcall *)(Obj,int)>(kNode)(layout,node))
             if(trait)fn<void(__fastcall *)(Obj,unsigned char,int)>(GA(GA_859660))(control,*reinterpret_cast<const unsigned char *>(trait+0xBE),1);
         fn<void(__fastcall *)(Obj,int,int)>(GA(GA_931DA0))(layout,node,1);
@@ -1575,7 +1576,7 @@ static void *__fastcall injury_hook(Obj person,int kind,Obj other,int flag) { CO
     if(duel_manual::injury_skip(person))return nullptr;   // the call site ignores the result
     return fn<void *(__fastcall *)(Obj,int,Obj,int)>(kInjury)(person,kind,other,flag);
 }
-static char __fastcall pool_init(Obj pool,unsigned long long count,Obj allocator,unsigned long long flag) { COST_SCOPE("duel_multi::pool_init");
+static int __fastcall pool_init(Obj pool,unsigned long long count,Obj allocator,unsigned long long flag) { COST_SCOPE("duel_multi::pool_init");
     const unsigned asked=static_cast<unsigned>(count);
     if(count<6)count=6;   // two originals + up to four of ours
     log_event("duel_multi_pool",asked,static_cast<unsigned>(count),++pool_calls);

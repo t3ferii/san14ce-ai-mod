@@ -69,15 +69,16 @@ foreach($size in @($min,$usual)){
     $form.Size=$size;[Windows.Forms.Application]::DoEvents()
     $tabs=Get-F 'tabButtons';$last=0
     foreach($t in $tabs.Values){Check ($t.Top -ge $last -and $t.Bottom -le $t.Parent.ClientSize.Height -and $t.Right -le $t.Parent.ClientSize.Width) ('nav row visible: '+$t.Text+' at '+$size);$last=$t.Bottom}
-    foreach($tab in @('편의성','버그 제보 · 건의','업데이트')){
+    foreach($tab in @('편의성','맵에디터','버그 제보 · 건의','업데이트')){
         Invoke-M 'ShowTab' @($tab);[Windows.Forms.Application]::DoEvents()
-        Check ((Get-F 'footer').Visible -eq ($tab -eq '편의성')) ('footer only where it belongs: '+$tab)
-        Save-Shot ($(if($size -eq $min){'min_'}else{'usual_'})+@{'편의성'='features';'버그 제보 · 건의'='report';'업데이트'='update'}[$tab])
+        Check ((Get-F 'footer').Visible -eq ($tab -in @('편의성','맵에디터'))) ('footer only where it belongs: '+$tab)
+        Save-Shot ($(if($size -eq $min){'min_'}else{'usual_'})+@{'편의성'='features';'맵에디터'='editor';'버그 제보 · 건의'='report';'업데이트'='update'}[$tab])
     }
     Invoke-M 'ShowTab' @('편의성');[Windows.Forms.Application]::DoEvents()
     $sum=(Get-F 'footer').Controls.Find('creditsSummary',$true)[0];Check ((Get-F 'footer').Bottom -le $form.ClientSize.Height -and $sum.Top -ge 0 -and $sum.Bottom -le $sum.Parent.ClientSize.Height) ('credits line inside the footer at '+$size)
     $restore=@((Get-F 'footer').Controls|Where-Object{$_ -is [Windows.Forms.FlowLayoutPanel]})
     Check ($restore[0].Right -le $restore[1].Left -or $restore[1].Right -le $restore[0].Left) ('footer buttons do not overlap at '+$size)
+    Check (@($restore|ForEach-Object{$_.Controls}|Where-Object{$_.Text -eq '시나리오 폴더 열기' -and $_.Visible -and $_.Enabled}).Count -eq 1) ('the scenario folder button is always in the footer at '+$size)   # mapfix1230-10
 }
 # 왼쪽 줄 맞춤 (사용자 2026-12-19): 제목·상태·폴더 글자와 왼쪽 목록 글자가 단추 왼쪽 선에서 시작한다. 그림의 픽셀로 잰다.
 Invoke-M 'ShowTab' @('전투');[Windows.Forms.Application]::DoEvents()
@@ -103,7 +104,7 @@ foreach($row in (Get-F 'rows')){
     Check (($row.Look.Text.Length -gt 0) -eq $has) ('media link only with media: '+$id);if($has){$with++}
     if(-not $has){Invoke-M 'ShowMedia' @($row.Item.psobject.BaseObject);Check (-not (Get-F 'mediaPanel').Visible) ('no panel without media: '+$id)}
 }
-foreach($r in $resources|Where-Object{$_ -like 'media.*'}){$id=$r.Substring(6) -replace '(\.[2-9])?\.(jpg|mp4)$','';Check ($null -ne $catalogType.GetMethod('ById').Invoke($null,[object[]]@($id.psobject.BaseObject))) ('media belongs to a feature: '+$id)}
+foreach($r in $resources|Where-Object{$_ -like 'media.*'}){$id=$r.Substring(6) -replace '(\.([2-9]|1[0-9]|20))?\.(jpg|mp4)$','';Check ($null -ne $catalogType.GetMethod('ById').Invoke($null,[object[]]@($id.psobject.BaseObject))) ('media belongs to a feature: '+$id)}
 $shown=@((Get-F 'rows')|Where-Object{$_.Look.Text.Length -gt 0})|Select-Object -First 1
 if($shown){
     Invoke-M 'ShowTab' @($shown.Item.Tab);Invoke-M 'ShowMedia' @($shown.Item.psobject.BaseObject);Check ((Get-F 'mediaPanel').Visible) 'panel opens with media'
@@ -152,6 +153,12 @@ if($shown){
     Invoke-M 'CloseMedia' @();Wait-Ui {-not $v.Visible} 3000;$f2=Get-F 'mediaFrames'
     Check (-not $v.Visible -and $null -eq (Get-F 'mediaId') -and $null -eq (Get-F 'mediaFile')) 'closing leaves nothing behind'
     Check ($script:moved -eq 0) ('list rows are not laid out again: '+$script:moved)
+    # 닫기는 130 ms뿐이라 PC가 바쁘면 장면이 덜 나온다. 기준은 그대로 두고 모자랄 때만 두 번까지 다시 잰다(한 번에 끝나는 여닫기는 세 번 모두 걸린다).
+    for($again=0;$again -lt 2 -and [Windows.Forms.SystemInformation]::UIEffectsEnabled -and (($f1-$f0) -lt 4 -or ($f2-$f1) -lt 3);$again++){
+        Write-Output ('media frames, measured again: open '+($f1-$f0)+' close '+($f2-$f1));Start-Sleep -Milliseconds 1500
+        $f0=Get-F 'mediaFrames';Invoke-M 'ShowMedia' @($shown.Item.psobject.BaseObject);Wait-Ui {-not (Get-F 'mediaMoving')} 3000;$f1=Get-F 'mediaFrames'
+        Invoke-M 'CloseMedia' @();Wait-Ui {-not $v.Visible} 3000;$f2=Get-F 'mediaFrames'
+    }
     if([Windows.Forms.SystemInformation]::UIEffectsEnabled){Check (($f1-$f0) -ge 4 -and ($f2-$f1) -ge 3) 'open and close in several frames'}
     Write-Output ('media frames: open '+($f1-$f0)+' close '+($f2-$f1))
     # 닫히는 도중에 다시 누르면 다시 열린다
@@ -161,7 +168,7 @@ if($shown){
 # 여러 장인 기능: 수가 맞고, 다음을 끝까지 누르면 처음으로 돌아온다. 한 장이면 넘기는 줄이 없다.
 $many=@((Get-F 'rows')|Where-Object{$resources -contains ('media.'+$_.Item.Id+'.2.jpg')})
 foreach($row in $many){
-    $count=@($resources|Where-Object{$_ -match ('^media\.'+[regex]::Escape($row.Item.Id)+'(\.[2-9])?\.jpg$')}).Count
+    $count=@($resources|Where-Object{$_ -match ('^media\.'+[regex]::Escape($row.Item.Id)+'(\.([2-9]|1[0-9]|20))?\.jpg$')}).Count
     Invoke-M 'ShowTab' @($row.Item.Tab);Invoke-M 'ShowMedia' @($row.Item.psobject.BaseObject)
     Check ((Get-F 'mediaTurn').Visible -and $row.Look.Text.EndsWith('('+$count+')')) ('turn bar and count: '+$row.Item.Id)
     for($i=1;$i -le $count;$i++){Check ((Get-F 'mediaCount').Text -eq ("$i / $count") -and (Get-F 'mediaStage').Controls.Count -ge 1) ('piece '+$i+' of '+$row.Item.Id);if($i -eq 2){Save-View ('usual_media_'+$row.Item.Key)};Invoke-M 'TurnMedia' @(1)}
@@ -214,6 +221,11 @@ Check ($info.Contains('- '+$noteAt+' route_display.device step=4 hr=887A0005 dev
 Check (-not $info.Contains('old.line') -and -not $info.Contains('someone') -and -not $info.Contains('hello')) 'old lines, paths and foreign text are left out'
 [IO.File]::WriteAllText($noteFile,((1..60 | ForEach-Object {"$noteAt many.line n=$_"}) -join "`r`n"));$info=Invoke-M 'ReportInfo' @()
 Check ($info.Contains('n=60') -and $info.Contains('n=41') -and -not $info.Contains('n=40')) 'the last 20 lines only'
+# 마지막 실행의 시작 상태 (report1222-10): 없으면 없다고, 있으면 우리 모양의 줄만.
+Check ($info.Contains('마지막 실행의 시작 상태: 기록 없음')) 'no start record'
+[IO.File]::WriteAllText((Join-Path $project 'data\start_state.txt'),"$noteAt start`r`nlayout loaded=1 ready=1`r`nhook ccz_title in=4 refused=1 yielded=0 waiting=0 why=1 at=4EAC33`r`nload C:\Users\<user>\x failed`r`nHELLO`r`n")
+$info=Invoke-M 'ReportInfo' @()
+Check ($info.Contains('- '+$noteAt+' start') -and $info.Contains('- hook ccz_title in=4 refused=1 yielded=0 waiting=0 why=1 at=4EAC33') -and -not $info.Contains('someone') -and -not $info.Contains('HELLO')) ('start record sent: '+$info)
 Save-Shot 'usual_report_filled'
 foreach($b in (Get-F 'sendButton'),(Get-F 'saveButton')){Check ($b.Visible -and $b.Right -le $b.Parent.ClientSize.Width) 'send/save inside the page'}
 $zip=Join-Path $Out 'saved.zip';Invoke-M 'WriteReport' @($zip);Add-Type -AssemblyName System.IO.Compression.FileSystem

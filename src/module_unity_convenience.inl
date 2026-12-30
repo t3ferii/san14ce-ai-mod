@@ -6,7 +6,6 @@
 #include "native_layout_client.inl"
 #endif
 #ifdef UNITY_SLOT_DEPARTURES
-#include "move_days_core.inl"
 #include "native_district_intercept.inl"
 #endif
 #ifdef UNITY_SLOT_EXPERT
@@ -44,6 +43,9 @@
 #endif
 #ifndef SAN14_MULTI_TU
 #include "native_terrain_foam.inl"
+#endif
+#ifndef SAN14_MULTI_TU
+#include "native_terrain_rocks.inl"
 #endif
 #ifndef SAN14_MULTI_TU
 #include "native_terrain_trees.inl"
@@ -98,6 +100,8 @@
 #if defined(AWARD_WAREHOUSE) && (!defined(SPLIT_BASE) || defined(SPLIT_MODULE_FIXTURE))
 #include "native_awards_links.inl"
 #endif
+#include "native_ambush_combat.inl"
+#include "native_combat_standin.inl"
 #endif
 #ifdef UNITY_SLOT_MODULES
 #if defined(CORPS_DOMESTIC_HOOKS) && (!defined(SPLIT_BASE) || defined(SPLIT_MODULE_FIXTURE))
@@ -126,6 +130,7 @@
 #include "native_occupy_fast.inl"
 #include "native_stat_exp.inl"
 #include "native_dispatch_days.inl"
+#include "native_save_limits.inl"
 #include "native_fast_menu.inl"
 #include "native_area_index.inl"
 #include "native_path_fast.inl"

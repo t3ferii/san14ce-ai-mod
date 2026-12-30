@@ -3,8 +3,8 @@ $ErrorActionPreference='Stop'
 $rebuildProject=Split-Path -Parent $PSScriptRoot
 $rebuildOutput=Join-Path $rebuildProject 'build\development\combat_v2'
 [void][IO.Directory]::CreateDirectory($rebuildOutput)
-$rebuildGame=Split-Path -Parent $rebuildProject
-$rebuildProtected=@('dinput8.dll','SAN14_CombatAI.dll','SAN14_Convenience.dll','SAN14CE_KO.exe','AI_TacticsMod/dist/SAN14_AI_v11.7_integrated.zip')
+$rebuildGame=& {. (Join-Path $PSScriptRoot 'San14Paths.ps1');Get-San14Game $rebuildProject}   # the game folder is not above the repository since 2026-12-11
+$rebuildProtected=@('dinput8.dll','SAN14_CombatAI.dll','SAN14_Convenience.dll','SAN14CE_KO.exe')
 $rebuildHashes=@{}
 foreach($rebuildName in $rebuildProtected){$rebuildHashes[$rebuildName]=(Get-FileHash -Algorithm SHA256 -LiteralPath (Join-Path $rebuildGame $rebuildName)).Hash.ToLowerInvariant()}
 $rebuildHashes | ConvertTo-Json | Set-Content -Encoding UTF8 (Join-Path $rebuildOutput 'before_build_hashes.json')

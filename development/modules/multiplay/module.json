@@ -1,5 +1,5 @@
 {
- "schema": 2,
+ "schema": 3,
  "id": "multiplay",
  "title": "multiplay",
  "host": "convenience",
@@ -69,7 +69,8 @@
    "owner": "multiplay",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13DA3E0"
   },
   {
    "key": "GA_14AD2C0",
@@ -79,7 +80,8 @@
    "owner": "multiplay",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x14AD2C0"
   },
   {
    "key": "GA_14AD2D0",
@@ -89,7 +91,8 @@
    "owner": "multiplay",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x14AD2D0"
   },
   {
    "key": "GA_2350F0",
@@ -99,7 +102,8 @@
    "owner": "multiplay",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_multiplay.inl"
+   "src": "src/native_multiplay.inl",
+   "rva": "0x2350F0"
   },
   {
    "key": "GA_235150",
@@ -109,7 +113,8 @@
    "owner": "multiplay",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_multiplay.inl"
+   "src": "src/native_multiplay.inl",
+   "rva": "0x235150"
   },
   {
    "key": "GA_330B50",
@@ -119,7 +124,8 @@
    "owner": "multiplay",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_multiplay.inl"
+   "src": "src/native_multiplay.inl",
+   "rva": "0x330B50"
   },
   {
    "key": "GA_330B90",
@@ -129,7 +135,8 @@
    "owner": "multiplay",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_multiplay.inl"
+   "src": "src/native_multiplay.inl",
+   "rva": "0x330B90"
   },
   {
    "key": "GA_D4D00",
@@ -139,7 +146,8 @@
    "owner": "multiplay",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_multiplay.inl"
+   "src": "src/native_multiplay.inl",
+   "rva": "0xD4D00"
   },
   {
    "key": "GA_D4D70",
@@ -149,7 +157,8 @@
    "owner": "multiplay",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_multiplay.inl"
+   "src": "src/native_multiplay.inl",
+   "rva": "0xD4D70"
   }
  ],
  "registry": {
@@ -172,5 +181,6 @@
   "unity": [],
   "flags": []
  },
+ "address_build": "1a4a447d",
  "notes": ""
 }

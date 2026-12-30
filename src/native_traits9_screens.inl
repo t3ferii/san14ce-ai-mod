@@ -1,4 +1,4 @@
-// 개성 9칸 범위 B: 모든 화면 9칸 (owner "traits9_screens", 2026-11-18 local236, s57부터 SAN14F_modpack.dll).
+// 개성 9칸 범위 B: 모든 화면 9칸 (owner "traits9_screens", 2026-11-18 local236, s57부터 SAN14F_modpack.dll, edui1228-16부터 SAN14_ScenarioEditor.dll).
 // 출처: 통합패치(san14ce-integrated-patch) SAN14_Traits9_UI.dll v2.6. 그 DLL은 실행하지 않고 읽기 전용으로 조사해
 // (research/traits9_v2/ui_dll_inventory.md, 디컴파일 research/ghidra_refs/SAN14_Traits9_UI_49fb15b4e757d7a4, 현재 빌드 주소는 같은
 // DLL 새 판 7A82493F의 표) 같은 동작을 소스로 다시 썼다. 배치 계산은 traits9_screens.h(게임 함수 없음, 주소 가드 검사가 검사).
@@ -20,6 +20,7 @@
 #include <array>
 #include <utility>
 #include "traits9_screens.h"
+#include "host_links.h"   // traits.extra (traits1227)
 namespace traits9_screens {
 using Slot=uint64_t(__fastcall *)(Obj,uint64_t,uint64_t,uint64_t);
 using LabelInit=uint64_t(__fastcall *)(Obj,int,int,int,int,Obj,int);   // CCmnMrker 가상 +0x138 (8534E0): x,y,폭,높이,부모,0
@@ -138,9 +139,9 @@ static void collect(Obj person,Obj owner,unsigned mode,int extra,Traits &t) {
     if(!root || !valid(person))return;
     for(int i=0;i<9;++i) {
         const int id=fn<int(__fastcall *)(Obj,int)>(GA(GA_232030))(person,i);
-        if(static_cast<unsigned>(id-1)>=0x163u)continue;
-        Obj obj=pointer(root,0x7DD18+static_cast<unsigned>(id)*8u);
-        if(!valid(obj))continue;
+        if(id<=0)continue;
+        Obj obj=host_links::trait_record(root,static_cast<unsigned>(id));   // traits1227
+        if(!obj || !valid(obj))continue;
         int flag=1;
         if(mode==1 || mode==3) {                                          // 정보 패널·일기토: 89D800(구분, 번호)가 보이는 개성만
             if(!fn<int(__fastcall *)(int,int)>(GA(GA_89D800))(extra,id) || (mode==3 && id==0x57))continue;
@@ -721,6 +722,11 @@ static unsigned registry_count() {
     return n;
 }
 
+static const bool *(*hover_yield)()=nullptr;   // scenario_editor_rows.cpp가 넣는다: 칸 trait_hover.yield. 비어 있으면 일기토 네 칸을 걸지 않는다
+static void duel_sites(Site (&own)[4]) {   // 일기토 해제·숨김 네 칸(trait_hover의 행)
+    own[0]={GA(GA_1463090),RO_CLOSE,SC_DUEL_VS};own[1]={GA(GA_14630A8),RO_HIDE,SC_DUEL_VS};
+    own[2]={GA(GA_1463570),RO_CLOSE,SC_DUEL_GAUGE};own[3]={GA(GA_1463588),RO_HIDE,SC_DUEL_GAUGE};
+}
 // 활성화 때 한 번(trait_hover 다음). 주소가 풀리지 않은 화면 묶음은 빼고 로그, 나머지는 한 거래로 등록(하나라도 거절되면 전부 취소).
 static bool install() {
     if(installed || !mod_features.traits9)return false;
@@ -734,7 +740,6 @@ static bool install() {
     const bool hover=services::duel_grid.note!=nullptr;   // trait_hover가 설치됨(일기토 숨김·해제 칸 주인, 앞 순서로 활성화)
     bool group_ok[SC_COUNT];
     for(bool &g:group_ok)g=true;
-    if(!hover) {group_ok[SC_DUEL_VS]=group_ok[SC_DUEL_GAUGE]=false;skip(SC_DUEL_VS,WHY_NO_HOVER,0);skip(SC_DUEL_GAUGE,WHY_NO_HOVER,0);}
     for(unsigned i=0;i<n;++i)if(!s[i].rva || !registry_row(s[i].rva)) {
         if(group_ok[s[i].screen])skip(s[i].screen,WHY_ADDRESS,i);
         group_ok[s[i].screen]=false;
@@ -743,18 +748,35 @@ static bool install() {
     if(!unit[0] || !unit[1] || ga::mcmp_at(image,unit[0],kUnitCall,7) || ga::mcmp_at(image,unit[1],kUnitCall,7)) {
         group_ok[SC_UNIT_TAB]=false;skip(SC_UNIT_TAB,WHY_ADDRESS,0);
     }
-    // 기록을 잡을 수 있는 화면 종류 = 해제 칸을 가진 vtable (해제 칸 - 0x28; 일기토는 열기 칸 - 0x38, trait_hover가 해제를 줄 때만)
+    // 기록을 잡을 수 있는 화면 종류 = 해제 칸을 가진 vtable (해제 칸 - 0x28; 일기토는 열기 칸 - 0x38, 숨김·해제 칸이 걸린 뒤)
     known_count=0;
     for(unsigned i=0;i<n;++i)
         if(group_ok[s[i].screen] && s[i].role==RO_CLOSE && known_count<kKnownMax)known_vt[known_count++]=s[i].rva-0x28;
-    if(hover) {   // 해제 칸 11개 + 일기토 2개 ≤ kKnownMax
-        if(group_ok[SC_DUEL_VS] && known_count<kKnownMax)known_vt[known_count++]=GA(GA_14630A0)-0x38;
-        if(group_ok[SC_DUEL_GAUGE] && known_count<kKnownMax)known_vt[known_count++]=GA(GA_1463580)-0x38;
-    }
     memset(recs,0,sizeof recs);
     layout_client::Transaction tx;
     row_count=span_count=0;
     unsigned mask=0;
+    // indep1222-8 (user 2026-12-23): 툴팁이 꺼져 있으면(trait_hover 없음) 일기토 숨김·해제 네 칸을 우리가 직접 건다. 그 칸이 거절되거나 다른 모드의
+    // 툴팁이 맡고 있으면 일기토 두 화면만 빠지고 나머지 화면은 그대로.
+    if(!hover) {
+        Site own[4];duel_sites(own);
+        bool ok=t9s::own_duel(hover,hover_yield?hover_yield():nullptr) && group_ok[SC_DUEL_VS] && group_ok[SC_DUEL_GAUGE];
+        const unsigned mark=layout_client::current_mark();
+        for(unsigned i=0;i<4 && ok;++i) {
+            const LayoutRow *row=own[i].rva?layout_client::row_for(own[i].rva):nullptr;
+            if(!row) {ok=false;break;}
+            row_info[i]={own[i].role,own[i].screen,row->original};
+            ok=layout_client::vt_for("traits9_screens",row->rva,reinterpret_cast<void *>(kHooks[i]),&next_row[i])>0;
+        }
+        if(ok)row_count=4;
+        else {
+            layout_client::rollback_to(mark);
+            group_ok[SC_DUEL_VS]=group_ok[SC_DUEL_GAUGE]=false;skip(SC_DUEL_VS,WHY_NO_HOVER,0);skip(SC_DUEL_GAUGE,WHY_NO_HOVER,0);
+        }
+    }
+    // 해제 칸 11개 + 일기토 2개 ≤ kKnownMax
+    if(group_ok[SC_DUEL_VS] && known_count<kKnownMax)known_vt[known_count++]=GA(GA_14630A0)-0x38;
+    if(group_ok[SC_DUEL_GAUGE] && known_count<kKnownMax)known_vt[known_count++]=GA(GA_1463580)-0x38;
     for(unsigned i=0;i<n;++i) {
         if(!group_ok[s[i].screen])continue;
         const LayoutRow *row=registry_row(s[i].rva);

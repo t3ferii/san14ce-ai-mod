@@ -1,5 +1,5 @@
 {
- "schema": 2,
+ "schema": 3,
  "id": "dispatch-days",
  "title": "dispatch-days",
  "host": "convenience",
@@ -55,7 +55,8 @@
    "owner": "dispatch_days",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x89A373"
   }
  ],
  "registry": {
@@ -64,10 +65,10 @@
     "name": "dispatch_days",
     "module": "dispatch-days",
     "cond": "defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)",
-    "off_id": 0,
+    "off_id": 133,
     "wanted": "mod_features.dispatch_days",
-    "install": "(dispatch_days::install(),true)",
-    "refused": "",
+    "install": "dispatch_days::install()",
+    "refused": "split_feature_off(mod_features.dispatch_days,133,5)",
     "after": [],
     "seq": 140
    }
@@ -76,5 +77,6 @@
   "unity": [],
   "flags": []
  },
+ "address_build": "1a4a447d",
  "notes": ""
 }

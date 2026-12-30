@@ -1,4 +1,5 @@
 // User 2026-11-02: actual title wrapper + actual hidden Windows controls, isolated INI only.
+#define HOST_SERVICES_TEST   // formrules1228: a Host of the test's own
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <array>
@@ -115,6 +116,7 @@ static int ui_click(void *,void (*)(void *,void *),void *){return -1;}
 static struct {bool ccz_sprites=true;} mod_features;
 // compat1211-20: the live-settings links of the title and the mod window (src/settings_live.h), inert here.
 namespace settings_live {inline volatile LONG started=0,title_visits=0;inline bool now(const wchar_t *,const wchar_t *){return false;}inline bool later(const wchar_t *,const wchar_t *){return false;}inline bool sole(const wchar_t *,const wchar_t *){return false;}inline unsigned apply(LONG){return 0;}inline int current(const wchar_t *,const wchar_t *){return -1;}inline unsigned (*verify_all)(unsigned *)=nullptr;}
+namespace start_state {static void add(const char *,...) {}}   // src/start_state.h writes a file of the game folder (report1222-10)
 #include "../src/native_ccz_title.inl"
 static unsigned long long __fastcall original_initialize(Obj s){
     number(fixture_peer.data(),0x40,3);
@@ -131,6 +133,15 @@ static void __fastcall noop(Obj){}
 static unsigned invalidations;
 static unsigned alpha_updates;
 static std::array<unsigned char,0x180> fold_row[5],fold_key[5];   // title1217: five rows of their own for the fold checks
+namespace forms_fix {   // formrules1228: a Host whose one service is the 「진형 규칙」 window
+static int opened,ticked,left;static bool forms_ready=true,up;static uint32_t generation=1;static bool given=true;
+static const San14TitleFormsV1 forms={sizeof(San14TitleFormsV1),[]()->bool{return forms_ready;},[](void *)->bool{++opened;up=true;return true;},[]()->bool{return up;},[](void *,unsigned,bool){++ticked;},[](void *,void *){++left;up=false;}};
+static San14HostApiV1 host{};
+static void host_start() {
+    host.size=sizeof(host);host.version=san14_host_abi;host.ext_list=[](const char *,uint32_t,const void **,int)->int{return 0;};host.svc_generation=[]()->uint32_t{return generation;};
+    host.svc_get=[](const char *name,uint32_t version,uint32_t *size)->const void *{if(!given || strcmp(name,SAN14_SVC_TITLE_FORMS) || version!=san14_title_forms_version)return nullptr;*size=sizeof(forms);return &forms;};
+}
+}
 static bool fold_object(Obj p){for(auto &r:fold_row)if(p==r.data())return true;for(auto &r:fold_key)if(p==r.data())return true;return false;}
 static bool out_playing,in_playing;static unsigned submits;
 static int __fastcall is_playing(Obj root,const char *name){check(root==fixture_root.data(),"animation query on the title root");return !strcmp(name,"menu_out")?out_playing:!strcmp(name,"menu_in")?in_playing:(check(false,"known animation names"),0);}
@@ -178,6 +189,7 @@ static void *function(unsigned rva){
     case 0x9309C0:return reinterpret_cast<void *>(&create);
     case 0x930640:return reinterpret_cast<void *>(&insert);
     case 0x92F390:return reinterpret_cast<void *>(&find);
+    case 0x572670:return reinterpret_cast<void *>(static_cast<bool(__fastcall *)(Obj)>([](Obj)->bool{return true;}));   // the title is the top screen
     case 0x8685C0:return reinterpret_cast<void *>(&register_pane);
     case 0x875720:return reinterpret_cast<void *>(&invalidate);
     case 0x875800:return reinterpret_cast<void *>(&set_alpha);
@@ -228,6 +240,17 @@ int wmain(int argc,wchar_t **argv){
         hire_title_bridge::window=&hire_window;
         check(rows(47)==(1u|1u<<2|1u<<4|1u<<6) && ccz_title::hire_pane && ccz_title::pane && fixture_caption==L"조조전","모드, 설정, 고용무장 편집기, 조조전 bottom-up");
         hire_ready=false;check(rows(47)==(1u|1u<<2|1u<<4) && !ccz_title::hire_pane,"switch off: no 고용무장 편집기 row, the row above moves down");
+        hire_ready=true;hire_up=false;
+        {   // formrules1228 (user 2026-12-28 「시작화면 모드 버튼에서 눌러서 편집할 수 있게」): the row of a service on the Host, between 시나리오 편집 and 고용무장 편집기
+            using namespace forms_fix;host_start();
+            host_services::set_host_for_test(&host);
+            check(rows(49)==(1u|1u<<2|1u<<4|1u<<6|1u<<8) && ccz_title::forms_pane && ccz_title::hire_pane && ccz_title::pane && fixture_caption==L"조조전","모드, 설정, 진형 규칙, 고용무장 편집기, 조조전 bottom-up");
+            check(rows(43)==(1u|1u<<2|1u<<4) && ccz_title::forms_pane && !ccz_title::hire_pane && fixture_caption==L"진형 규칙","an older layout: the rows above are left out, this one stays");
+            forms_ready=false;check(rows(49)==(1u|1u<<2|1u<<4|1u<<6) && !ccz_title::forms_pane,"the editor off: no row");forms_ready=true;
+            check(!ccz_title::window_open(),"nothing open");up=true;check(ccz_title::forms_open() && ccz_title::window_open(),"its window counts as one of the menu's");up=false;
+            given=false;++generation;check(rows(49)==(1u|1u<<2|1u<<4|1u<<6) && !ccz_title::forms_pane && !ccz_title::forms_open(),"no editor: no row");
+            host_services::set_host_for_test(nullptr);
+        }
         hire_title_bridge::window=nullptr;
     }
     check(mod_window_input_blocks==0 && !mod_window::is_open(),"the mod window opens only on a 「모드」 click");
@@ -309,6 +332,22 @@ int wmain(int argc,wchar_t **argv){
         ccz_title::fold_pane=ccz_title::fold_button=ccz_title::editor_pane=ccz_title::editor_button=ccz_title::hire_pane=ccz_title::hire_button=ccz_title::pane=ccz_title::button=nullptr;
         ccz_title::mod_pane=fixture_object.data();ccz_title::mod_button=child.data();
     }
+    {   // formrules1228: a press of 「진형 규칙」, its window, the frames under it and the end of the screen
+        using namespace forms_fix;given=forms_ready=true;up=false;++generation;host_services::set_host_for_test(&host);const auto frames_were=frames;
+        ccz_title::mod_pane=ccz_title::mod_button=nullptr;ccz_title::forms_pane=fixture_object.data();ccz_title::forms_button=child.data();ccz_title::unfolded=true;ccz_title::visibility_logged=false;
+        number(fixture_state.data(),0x470,0x13);number(fixture_peer.data(),0x40,3);number(peer_child.data(),0x40,3);number(fixture_object.data(),0x40,3);number(child.data(),0x40,3);
+        const auto run=[&]{ccz_title::frame(fixture_state.data(),fixture_object.data(),fixture_peer.data());};
+        run();check(!opened && !ticked && !ccz_title::covering,"the row alone: nothing opens by itself, and the frame has a row to look at");
+        callback(child.data());check(ccz_title::forms_requested && !opened,"a press is kept for the frame of the title");
+        run();check(opened==1 && ticked==1 && up && !ccz_title::forms_requested && ccz_title::covering && !(dword(fixture_object.data(),0x40)&1),"the window opens once, has its frame, and the rows go");
+        run();check(opened==1 && ticked==2,"a frame each, no second opening");
+        callback(child.data());run();check(opened==1,"a press under the open window opens nothing");
+        up=false;run();check(!ccz_title::covering && (dword(fixture_object.data(),0x40)&1) && ticked==3,"closed: the rows are back and it has no more frames");
+        number(fixture_state.data(),0x470,5);ccz_title::forms_requested=true;run();check(opened==1 && !ccz_title::forms_requested,"not before the menu stands");number(fixture_state.data(),0x470,0x13);
+        forms_ready=false;ccz_title::forms_requested=true;run();check(opened==1,"not with the editor off");forms_ready=true;
+        up=true;frames=frames_were;left=0;ccz_title::forms_pane=ccz_title::forms_button=nullptr;ccz_title::mod_pane=fixture_object.data();ccz_title::mod_button=child.data();
+    }
     remove_in_frame=true;ccz_title::frame(fixture_state.data(),fixture_object.data(),fixture_peer.data());check(!ccz_title::current && leaves==1 && frames==2,"frame transition destroys title without post-native fixture_state access");
+    check(forms_fix::left==1 && !forms_fix::up,"the window goes with the title");host_services::set_host_for_test(nullptr);
     VirtualFree(image,0,MEM_RELEASE);std::printf("{\"status\":\"ccz_settings_fixture_passed\",\"checks\":%u,\"live_game\":false}\n",checks);return 0;
 }

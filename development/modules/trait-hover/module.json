@@ -1,5 +1,5 @@
 {
- "schema": 2,
+ "schema": 3,
  "id": "trait-hover",
  "title": "trait-hover",
  "host": "convenience",
@@ -22,6 +22,8 @@
   "src/trait_hover_stage.h",
   "src/native_trait_hover.inl",
   "src/trait_hover_profile.h",
+  "src/extra_trait_seen.h",
+  "src/extra_trait_branches.inl",
   "src/layout_registry.h",
   "src/native_layout_core.inl",
   "src/native_layout_client.inl",
@@ -77,7 +79,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13AFFA8"
   },
   {
    "key": "GA_13AFFC8",
@@ -87,7 +90,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13AFFC8"
   },
   {
    "key": "GA_13AFFE0",
@@ -97,7 +101,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13AFFE0"
   },
   {
    "key": "GA_13B01D0",
@@ -107,7 +112,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13B01D0"
   },
   {
    "key": "GA_13B0918",
@@ -117,7 +123,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13B0918"
   },
   {
    "key": "GA_13B0938",
@@ -127,7 +134,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13B0938"
   },
   {
    "key": "GA_13B0950",
@@ -137,7 +145,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13B0950"
   },
   {
    "key": "GA_13B0B08",
@@ -147,7 +156,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13B0B08"
   },
   {
    "key": "GA_13DAEC0",
@@ -157,7 +167,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13DAEC0"
   },
   {
    "key": "GA_13DAEE0",
@@ -167,7 +178,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13DAEE0"
   },
   {
    "key": "GA_13DAEF8",
@@ -177,7 +189,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13DAEF8"
   },
   {
    "key": "GA_13DB0E8",
@@ -187,7 +200,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13DB0E8"
   },
   {
    "key": "GA_13EF168",
@@ -197,7 +211,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13EF168"
   },
   {
    "key": "GA_13EF188",
@@ -207,7 +222,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13EF188"
   },
   {
    "key": "GA_13EF1A0",
@@ -217,7 +233,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13EF1A0"
   },
   {
    "key": "GA_13F29D8",
@@ -227,7 +244,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13F29D8"
   },
   {
    "key": "GA_13F29F8",
@@ -237,7 +255,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13F29F8"
   },
   {
    "key": "GA_13F2A10",
@@ -247,7 +266,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13F2A10"
   },
   {
    "key": "GA_13F2BC8",
@@ -257,7 +277,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13F2BC8"
   },
   {
    "key": "GA_13F2BE8",
@@ -267,7 +288,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13F2BE8"
   },
   {
    "key": "GA_13F2C00",
@@ -277,7 +299,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13F2C00"
   },
   {
    "key": "GA_13F2DB8",
@@ -287,7 +310,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13F2DB8"
   },
   {
    "key": "GA_13F2DD8",
@@ -297,7 +321,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13F2DD8"
   },
   {
    "key": "GA_13F2DF0",
@@ -307,7 +332,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13F2DF0"
   },
   {
    "key": "GA_13F2FA8",
@@ -317,7 +343,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13F2FA8"
   },
   {
    "key": "GA_13F2FC8",
@@ -327,7 +354,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13F2FC8"
   },
   {
    "key": "GA_13F2FE0",
@@ -337,7 +365,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13F2FE0"
   },
   {
    "key": "GA_13F3198",
@@ -347,7 +376,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13F3198"
   },
   {
    "key": "GA_13F3380",
@@ -357,7 +387,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13F3380"
   },
   {
    "key": "GA_13F3568",
@@ -367,7 +398,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13F3568"
   },
   {
    "key": "GA_13F3750",
@@ -377,7 +409,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13F3750"
   },
   {
    "key": "GA_13F5DA0",
@@ -387,7 +420,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13F5DA0"
   },
   {
    "key": "GA_13F5DC0",
@@ -397,7 +431,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13F5DC0"
   },
   {
    "key": "GA_13F5DD8",
@@ -407,7 +442,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13F5DD8"
   },
   {
    "key": "GA_13F5F90",
@@ -417,7 +453,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13F5F90"
   },
   {
    "key": "GA_13F5FB0",
@@ -427,7 +464,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13F5FB0"
   },
   {
    "key": "GA_13F5FC8",
@@ -437,7 +475,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13F5FC8"
   },
   {
    "key": "GA_13F6180",
@@ -447,7 +486,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13F6180"
   },
   {
    "key": "GA_13F61A0",
@@ -457,7 +497,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13F61A0"
   },
   {
    "key": "GA_13F61B8",
@@ -467,7 +508,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13F61B8"
   },
   {
    "key": "GA_13F6370",
@@ -477,7 +519,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13F6370"
   },
   {
    "key": "GA_13F6390",
@@ -487,7 +530,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13F6390"
   },
   {
    "key": "GA_13F63A8",
@@ -497,7 +541,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13F63A8"
   },
   {
    "key": "GA_13F6560",
@@ -507,7 +552,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13F6560"
   },
   {
    "key": "GA_13F6580",
@@ -517,7 +563,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13F6580"
   },
   {
    "key": "GA_13F6598",
@@ -527,7 +574,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13F6598"
   },
   {
    "key": "GA_13F6750",
@@ -537,7 +585,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13F6750"
   },
   {
    "key": "GA_13F6770",
@@ -547,7 +596,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13F6770"
   },
   {
    "key": "GA_13F6788",
@@ -557,7 +607,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13F6788"
   },
   {
    "key": "GA_13F6940",
@@ -567,7 +618,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13F6940"
   },
   {
    "key": "GA_13F6960",
@@ -577,7 +629,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13F6960"
   },
   {
    "key": "GA_13F6978",
@@ -587,7 +640,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13F6978"
   },
   {
    "key": "GA_13F6B30",
@@ -597,7 +651,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13F6B30"
   },
   {
    "key": "GA_13F6B50",
@@ -607,7 +662,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13F6B50"
   },
   {
    "key": "GA_13F6B68",
@@ -617,7 +673,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13F6B68"
   },
   {
    "key": "GA_13F6D20",
@@ -627,7 +684,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13F6D20"
   },
   {
    "key": "GA_13F6F08",
@@ -637,7 +695,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13F6F08"
   },
   {
    "key": "GA_13F70F0",
@@ -647,7 +706,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13F70F0"
   },
   {
    "key": "GA_13F72D8",
@@ -657,7 +717,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13F72D8"
   },
   {
    "key": "GA_13F74C0",
@@ -667,7 +728,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13F74C0"
   },
   {
    "key": "GA_13F76A8",
@@ -677,7 +739,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13F76A8"
   },
   {
    "key": "GA_13F7890",
@@ -687,7 +750,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13F7890"
   },
   {
    "key": "GA_13F7A78",
@@ -697,7 +761,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13F7A78"
   },
   {
    "key": "GA_1424AE8",
@@ -707,7 +772,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x1424AE8"
   },
   {
    "key": "GA_1424B08",
@@ -717,7 +783,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x1424B08"
   },
   {
    "key": "GA_1424B20",
@@ -727,7 +794,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x1424B20"
   },
   {
    "key": "GA_1424CD8",
@@ -737,7 +805,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x1424CD8"
   },
   {
    "key": "GA_1424CF8",
@@ -747,7 +816,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x1424CF8"
   },
   {
    "key": "GA_1424D10",
@@ -757,7 +827,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x1424D10"
   },
   {
    "key": "GA_1424EC8",
@@ -767,7 +838,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x1424EC8"
   },
   {
    "key": "GA_1424EE8",
@@ -777,7 +849,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x1424EE8"
   },
   {
    "key": "GA_1424F00",
@@ -787,7 +860,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x1424F00"
   },
   {
    "key": "GA_14250B8",
@@ -797,7 +871,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x14250B8"
   },
   {
    "key": "GA_14250D8",
@@ -807,7 +882,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x14250D8"
   },
   {
    "key": "GA_14250F0",
@@ -817,7 +893,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x14250F0"
   },
   {
    "key": "GA_14252A8",
@@ -827,7 +904,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x14252A8"
   },
   {
    "key": "GA_1425490",
@@ -837,7 +915,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x1425490"
   },
   {
    "key": "GA_1425678",
@@ -847,7 +926,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x1425678"
   },
   {
    "key": "GA_1425860",
@@ -857,7 +937,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x1425860"
   },
   {
    "key": "GA_1426D00",
@@ -867,7 +948,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x1426D00"
   },
   {
    "key": "GA_1426D20",
@@ -877,7 +959,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x1426D20"
   },
   {
    "key": "GA_1426D38",
@@ -887,7 +970,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x1426D38"
   },
   {
    "key": "GA_1426EF0",
@@ -897,7 +981,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x1426EF0"
   },
   {
    "key": "GA_1426F10",
@@ -907,7 +992,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x1426F10"
   },
   {
    "key": "GA_1426F28",
@@ -917,7 +1003,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x1426F28"
   },
   {
    "key": "GA_14270E0",
@@ -927,7 +1014,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x14270E0"
   },
   {
    "key": "GA_1427100",
@@ -937,7 +1025,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x1427100"
   },
   {
    "key": "GA_1427118",
@@ -947,7 +1036,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x1427118"
   },
   {
    "key": "GA_14272D0",
@@ -957,7 +1047,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x14272D0"
   },
   {
    "key": "GA_14272F0",
@@ -967,7 +1058,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x14272F0"
   },
   {
    "key": "GA_1427308",
@@ -977,7 +1069,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x1427308"
   },
   {
    "key": "GA_14274C0",
@@ -987,7 +1080,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x14274C0"
   },
   {
    "key": "GA_14276A8",
@@ -997,7 +1091,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x14276A8"
   },
   {
    "key": "GA_1427890",
@@ -1007,7 +1102,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x1427890"
   },
   {
    "key": "GA_1427A78",
@@ -1017,7 +1113,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x1427A78"
   },
   {
    "key": "GA_1448820",
@@ -1027,7 +1124,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x1448820"
   },
   {
    "key": "GA_1448840",
@@ -1037,7 +1135,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x1448840"
   },
   {
    "key": "GA_1448858",
@@ -1047,7 +1146,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x1448858"
   },
   {
    "key": "GA_144BE10",
@@ -1057,7 +1157,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x144BE10"
   },
   {
    "key": "GA_144BFF8",
@@ -1067,7 +1168,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x144BFF8"
   },
   {
    "key": "GA_144C018",
@@ -1077,7 +1179,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x144C018"
   },
   {
    "key": "GA_144C030",
@@ -1087,7 +1190,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x144C030"
   },
   {
    "key": "GA_144C258",
@@ -1097,7 +1201,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x144C258"
   },
   {
    "key": "GA_144C278",
@@ -1107,7 +1212,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x144C278"
   },
   {
    "key": "GA_144C290",
@@ -1117,7 +1223,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x144C290"
   },
   {
    "key": "GA_144C4B8",
@@ -1127,7 +1234,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x144C4B8"
   },
   {
    "key": "GA_144C710",
@@ -1137,7 +1245,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x144C710"
   },
   {
    "key": "GA_144DE90",
@@ -1147,7 +1256,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x144DE90"
   },
   {
    "key": "GA_144DEB0",
@@ -1157,7 +1267,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x144DEB0"
   },
   {
    "key": "GA_144DEC8",
@@ -1167,7 +1278,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x144DEC8"
   },
   {
    "key": "GA_144E080",
@@ -1177,7 +1289,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x144E080"
   },
   {
    "key": "GA_144E0A0",
@@ -1187,7 +1300,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x144E0A0"
   },
   {
    "key": "GA_144E0B8",
@@ -1197,7 +1311,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x144E0B8"
   },
   {
    "key": "GA_144E270",
@@ -1207,7 +1322,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x144E270"
   },
   {
    "key": "GA_144E290",
@@ -1217,7 +1333,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x144E290"
   },
   {
    "key": "GA_144E2A8",
@@ -1227,7 +1344,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x144E2A8"
   },
   {
    "key": "GA_144E460",
@@ -1237,7 +1355,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x144E460"
   },
   {
    "key": "GA_144E480",
@@ -1247,7 +1366,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x144E480"
   },
   {
    "key": "GA_144E498",
@@ -1257,7 +1377,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x144E498"
   },
   {
    "key": "GA_144E650",
@@ -1267,7 +1388,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x144E650"
   },
   {
    "key": "GA_144E838",
@@ -1277,7 +1399,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x144E838"
   },
   {
    "key": "GA_144EA20",
@@ -1287,7 +1410,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x144EA20"
   },
   {
    "key": "GA_144EC08",
@@ -1297,7 +1421,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x144EC08"
   },
   {
    "key": "GA_145D4E0",
@@ -1307,7 +1432,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x145D4E0"
   },
   {
    "key": "GA_145D500",
@@ -1317,7 +1443,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x145D500"
   },
   {
    "key": "GA_145D518",
@@ -1327,7 +1454,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x145D518"
   },
   {
    "key": "GA_145D6D0",
@@ -1337,7 +1465,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x145D6D0"
   },
   {
    "key": "GA_145D6F0",
@@ -1347,7 +1476,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x145D6F0"
   },
   {
    "key": "GA_145D708",
@@ -1357,7 +1487,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x145D708"
   },
   {
    "key": "GA_145D8C0",
@@ -1367,7 +1498,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x145D8C0"
   },
   {
    "key": "GA_145DAA8",
@@ -1377,7 +1509,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x145DAA8"
   },
   {
    "key": "GA_1463070",
@@ -1387,7 +1520,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x1463070"
   },
   {
    "key": "GA_1463090",
@@ -1397,7 +1531,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x1463090"
   },
   {
    "key": "GA_14630A8",
@@ -1407,7 +1542,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x14630A8"
   },
   {
    "key": "GA_1463550",
@@ -1417,7 +1553,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x1463550"
   },
   {
    "key": "GA_1463570",
@@ -1427,7 +1564,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x1463570"
   },
   {
    "key": "GA_1463588",
@@ -1437,7 +1575,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x1463588"
   },
   {
    "key": "GA_14B3078",
@@ -1447,7 +1586,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x14B3078"
   },
   {
    "key": "GA_14B3098",
@@ -1457,7 +1597,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x14B3098"
   },
   {
    "key": "GA_14B30B0",
@@ -1467,7 +1608,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x14B30B0"
   },
   {
    "key": "GA_14B3268",
@@ -1477,7 +1619,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x14B3268"
   },
   {
    "key": "GA_14B3288",
@@ -1487,7 +1630,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x14B3288"
   },
   {
    "key": "GA_14B32A0",
@@ -1497,7 +1641,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x14B32A0"
   },
   {
    "key": "GA_14B3458",
@@ -1507,7 +1652,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x14B3458"
   },
   {
    "key": "GA_14B3478",
@@ -1517,7 +1663,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x14B3478"
   },
   {
    "key": "GA_14B3490",
@@ -1527,7 +1674,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x14B3490"
   },
   {
    "key": "GA_14B3648",
@@ -1537,7 +1685,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x14B3648"
   },
   {
    "key": "GA_14B3830",
@@ -1547,7 +1696,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x14B3830"
   },
   {
    "key": "GA_14B3A18",
@@ -1557,7 +1707,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x14B3A18"
   },
   {
    "key": "GA_14BBD78",
@@ -1567,7 +1718,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x14BBD78"
   },
   {
    "key": "GA_14BBD98",
@@ -1577,7 +1729,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x14BBD98"
   },
   {
    "key": "GA_14BBDB0",
@@ -1587,7 +1740,8 @@
    "owner": "trait_hover",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x14BBDB0"
   },
   {
    "key": "GA_809461",
@@ -1597,7 +1751,8 @@
    "owner": "trait_hover",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x809461"
   },
   {
    "key": "GA_8097C1",
@@ -1607,7 +1762,8 @@
    "owner": "trait_hover",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x8097C1"
   },
   {
    "key": "GA_80A4A2",
@@ -1617,7 +1773,8 @@
    "owner": "trait_hover",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x80A4A2"
   },
   {
    "key": "GA_80A78C",
@@ -1627,7 +1784,8 @@
    "owner": "trait_hover",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x80A78C"
   }
  ],
  "registry": {
@@ -1650,5 +1808,6 @@
   "unity": [],
   "flags": []
  },
+ "address_build": "1a4a447d",
  "notes": ""
 }

@@ -255,7 +255,7 @@ def implementation():
         ok(read(a,n)==capture[a-0x1000:a-0x1000+n],'decoded/captured helper bytes '+address)
     ok(not any(int(a,16) in (0x185710,0x2ACB80,0x2B2550) for a,_,_ in guards),
        'other owners entry 16-byte publication blocks excluded')
-    sortie=(P/'src/native_sortie_links.inl').read_text(encoding='utf-8')
+    sortie=(P/'src/native_sortie_links.inl').read_text(encoding='utf-8')+(P/'src/movement_sites.inl').read_text(encoding='utf-8')
     # 사용자 결정 2026-10-30: 통합패치·발탁장수 공존을 위해 첫머리 훅을 호출 자리로 이동
     patches=[(0x1EDC30,16,'dispatch entry')]
     normalized={0x184FF9,0x18793A}

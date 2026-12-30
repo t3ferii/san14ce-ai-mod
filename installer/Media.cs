@@ -15,8 +15,8 @@ static class Media {
     static readonly HashSet<string> names = new HashSet<string>(Assembly.GetExecutingAssembly().GetManifestResourceNames().Where(n => n.StartsWith("media.")));
     public static bool Video(string id) { return names.Contains("media." + id + ".mp4"); }
     public static bool Photo(string id) { return names.Contains("media." + id + ".jpg"); }
-    // 한 기능에 여러 장: <Id>, <Id>.2 … <Id>.9 순서로 넘겨 본다.
-    public static List<string> Pieces(string id) { return new[] { id }.Concat(Enumerable.Range(2, 8).Select(n => id + "." + n)).Where(n => Video(n) || Photo(n)).ToList(); }
+    // 한 기능에 여러 장: <Id>, <Id>.2 … <Id>.20 순서로 넘겨 본다.
+    public static List<string> Pieces(string id) { return new[] { id }.Concat(Enumerable.Range(2, 19).Select(n => id + "." + n)).Where(n => Video(n) || Photo(n)).ToList(); }
     public static string LinkText(string id) {
         var all = Pieces(id); if (all.Count == 0) return "";
         return (all.Any(Video) ? "▶ 영상 보기" : "사진 보기") + (all.Count > 1 ? " (" + all.Count + ")" : "");

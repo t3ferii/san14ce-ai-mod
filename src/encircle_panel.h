@@ -11,7 +11,7 @@
 #include "encircle_art.h"
 namespace encircle_panel {
 enum Tab : int {Attack,Danger,Pick,kTabs};
-enum Hit : int {None=0,Inside=1,Title,Close,Badge,TabAt=10,CountAt=20,PickMode=30,PickClear=31,Bar=40,RowAt=100};
+enum Hit : int {None=0,Inside=1,Title,Close,TabAt=10,CountAt=20,PickMode=30,PickClear=31,Bar=40,RowAt=100};
 enum Tone : int {Plain,Target,Take};   // the small mark in front of a row: land to encircle (orange), a region to take (the force colour)
 struct Row {std::wstring text,right;Tone tone=Plain;};
 struct Model {
@@ -55,10 +55,20 @@ inline int hit(const Model &m,float k,int sx,int sy) {   // sx, sy: pixels from 
     return Inside;
 }
 // The land that gets encircled is orange, the regions to take carry the colour of the force that takes them (user 2026-12-18); next to an
-// orange, yellow or red force the land is violet, so the two never look alike.
+// orange, yellow or red force the land is violet, so the two never look alike. Near = as the eye sees it (CIE Lab, uiview1226-14): the sum of
+// the RGB differences missed brick, ochre and beige forces (numbers 23, 29, 40, 44, 57 of the map table 1A29690).
+struct Seen {float l,a,b;};
+inline Seen seen(COLORREF c) {   // sRGB -> CIE Lab, D65
+    float v[3]={GetRValue(c)/255.0f,GetGValue(c)/255.0f,GetBValue(c)/255.0f};
+    for(float &x:v)x=x<=0.04045f?x/12.92f:std::pow((x+0.055f)/1.055f,2.4f);
+    const auto f=[](float x) {return x>0.008856f?std::cbrt(x):7.787f*x+16.0f/116.0f;};
+    const float x=f((0.4124f*v[0]+0.3576f*v[1]+0.1805f*v[2])/0.9505f),y=f(0.2126f*v[0]+0.7152f*v[1]+0.0722f*v[2]),z=f((0.0193f*v[0]+0.1192f*v[1]+0.9505f*v[2])/1.089f);
+    return {116*y-16,500*(x-y),200*(y-z)};
+}
+inline float apart(COLORREF p,COLORREF q) {const Seen a=seen(p),b=seen(q);return std::sqrt((a.l-b.l)*(a.l-b.l)+(a.a-b.a)*(a.a-b.a)+(a.b-b.b)*(a.b-b.b));}
 inline COLORREF land_colour(COLORREF force) {
-    const int off=std::abs(GetRValue(force)-255)+std::abs(GetGValue(force)-140)+std::abs(GetBValue(force)-32);
-    return off<130?RGB(196,112,255):RGB(255,140,32);
+    constexpr COLORREF orange=RGB(255,140,32),violet=RGB(196,112,255);
+    return apart(force,orange)<55?violet:orange;
 }
 inline const wchar_t *&face() {static const wchar_t *f=L"Noto Sans KR";return f;}
 // Once, before the first picture: the mod's own font files for this process only; 맑은 고딕 when GDI does not give Noto afterwards.
@@ -255,66 +265,21 @@ inline bool paint_label(const std::wstring &text,int number,COLORREF tint,float 
     for(size_t i=0;i<out.size();++i)out[i]=(out[i]&0xFFFFFF)|static_cast<unsigned>(keep[i]*255+0.5f)<<24;
     return true;
 }
-// ---- the round button that hides behind the 패도 / 왕도 circle (user 2026-12-18 「초승달처럼 숨겨져있다가」).
-// The game's bar there ends in a half circle: middle (kCapX, kCapY), radius kCapR in 1080-line units, measured on two screenshots of the
-// user (710 and 1050 lines high, both within one unit). The mod draws over the game, so what would lie behind that cap is left out.
-// The button is as large as that cap (user 2026-12-18), without a rod.
-constexpr float kCapX=554.5f,kCapY=77.0f,kCapR=57.5f,kBallR=57.5f,kPeep=15.0f,kOver=7.0f;
-constexpr float kBallBox=kBallR+1.5f;   // half of the picture of the button
-// When the helper is open (user 2026-12-18 「마우스 갖다대면 나오게 바꾸고 자동으로 숨기지말자 아이콘 클릭해야 숨기게하자」): the mouse on the button
-// opens it, or the first zoom out; only a click on the button or the window's own mark closes it, never the mouse leaving or a zoom in.
+// ---- where the window comes up (user 2026-12-24 「축소했을때나 눌렀을때 우측하단에 뜨게 해줘」): lower right, above the game's line about the ground
+// under the mouse (from 1005 on). Units of a screen 1080 lines high; wide: the width of the screen in them.
+constexpr int kEdge=14,kFoot=1000;
+inline float home_x(float wide) {return (std::max)(0.0f,wide-kW-kEdge);}
+constexpr float home_y() {return static_cast<float>(kFoot-kH);}
+// The game's own buttons: a click there stays the game's while picking on the map. The row at the upper right reaches 508 units in (ours).
+inline bool original_place(float x,float y,float wide) {return (x<240 && y<320) || (x<620 && y<145) || (x>wide-340 && y<560) || (x>wide-530 && y<100) || y>985;}
+// The half circle at the end of the game's bar (패도 / 왕도): no border is drawn over it. Measured on two screenshots of the user.
+constexpr float kCapX=554.5f,kCapY=77.0f,kCapR=57.5f;
+// When the helper is open: the button (user 2026-12-24 「저런 버튼처럼 만들자」) turns it on and off, the first zoom out opens it too. Only a click on
+// the button or the window's own mark closes it; closed by hand, the zoom leaves it closed.
 struct Toggle {
-    bool open=false,by_hand=false,mute=false,far_out=false;   // by_hand: closed by a click, the zoom leaves it so; mute: not again before the mouse has left
-    unsigned long long at=0;
+    bool open=false,by_hand=false,far_out=false;
     void zoom(bool out) {if(out && !far_out && !by_hand)open=true;far_out=out;}
-    void mouse(bool on,bool ready,unsigned long long now) {   // ready: the button is all the way out
-        if(!on)mute=false;
-        else if(!open && !mute && ready) {open=true;by_hand=false;at=now;}
-    }
-    void close() {open=false;by_hand=mute=true;}
-    void click(unsigned long long now) {   // on the button; a click that came with the hover means "open"
-        if(!open) {open=true;by_hand=false;at=now;}
-        else if(now-at>=400)close();
-    }
+    void close() {open=false;by_hand=true;}
+    void click() {if(open)close();else {open=true;by_hand=false;}}
 };
-inline float ball_x(float slide) {   // slide 0 hidden .. 1 out
-    const float e=slide*slide*(3-2*slide),in=kCapX+kCapR+kPeep-kBallR,far_=kCapX+kCapR+kBallR-kOver;return in+(far_-in)*e;
-}
-// The button's opacity follows the game's panel: down at once, up no faster than 0.12 s from nothing (the panel can come back without a fade).
-inline float dock_step(float now,float want,float passed) {
-    want=(std::max)(0.0f,(std::min)(1.0f,want));
-    return want<=now?want:(std::min)(want,now+(std::max)(0.0f,(std::min)(0.05f,passed))/0.12f);
-}
-inline bool on_badge(float x,float y,float slide) {   // screen place in design units
-    const float b=ball_x(slide),dy=y-kCapY;
-    if(std::hypot(x-kCapX,dy)<kCapR-3 || x<kCapX)return false;
-    return std::hypot(x-b,dy)<kBallR+3;
-}
-inline bool on_cap(float x,float y) {return std::hypot(x-kCapX,y-kCapY)<kCapR+2;}   // 패도 and its half circle: the mouse there brings the button out too (a click stays the game's)
-// The first x of the screen the button may be drawn at in this row: the half circle of the game lies over it.
-inline float cap_edge(float y) {const float dy=y-kCapY;return std::fabs(dy)<kCapR?kCapX+std::sqrt(kCapR*kCapR-dy*dy):-1000.0f;}
-inline void paint_badge(bool lit,float k,std::vector<unsigned> &out,Size &s) {
-    s.w=s.h=static_cast<int>(2*kBallBox*k+0.5f);out.assign(static_cast<size_t>(s.w)*s.h,0);
-    const float bx=s.w*0.5f/k;const encircle_art::Img &im=encircle_art::kIcon;const float light=lit?1.18f:1.0f;
-    for(int j=0;j<s.h;++j)for(int i=0;i<s.w;++i) {
-        const float x=(i+0.5f)/k,dy=(j+0.5f)/k-bx,ball=kBallR-std::hypot(x-bx,dy);
-        if(ball<-1)continue;
-        Over p;
-        {
-            p.put(RGB(14,9,8),cover(ball*k));
-            float c[3]={};   // the user's picture, rim included; four samples a pixel
-            for(int n4=0;n4<4;++n4) {
-                const float q=2*(kBallR-0.6f),u=((x+((n4&1)-0.5f)*0.5f/k-bx)/q+0.5f)*im.w-0.5f,v=((dy+((n4>>1)-0.5f)*0.5f/k)/q+0.5f)*im.h-0.5f;
-                const float su=(std::max)(0.0f,(std::min)(im.w-1.001f,u)),sv=(std::max)(0.0f,(std::min)(im.h-1.001f,v));
-                const int ix=static_cast<int>(su),iy=static_cast<int>(sv);const float fx=su-ix,fy=sv-iy;
-                for(int n=0;n<3;++n) {
-                    const auto at=[&](int xx,int yy) {return static_cast<float>(im.px[yy*im.w+xx]>>(16-8*n)&255);};
-                    c[n]+=((at(ix,iy)*(1-fx)+at(ix+1,iy)*fx)*(1-fy)+(at(ix,iy+1)*(1-fx)+at(ix+1,iy+1)*fx)*fy)*0.25f;
-                }
-            }
-            p.put((std::min)(255.0f,c[0]*light),(std::min)(255.0f,c[1]*light),(std::min)(255.0f,c[2]*light),cover((ball-1.0f)*k));
-        }
-        out[static_cast<size_t>(j)*s.w+i]=p.pixel(1);
-    }
-}
 }

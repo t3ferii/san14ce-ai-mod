@@ -59,7 +59,7 @@ template<unsigned N> inline Taken take(const San14HostApiV1 *a,save_host::Plugin
         const Thunks &k=kThunks[used];
         slot[used]=&e;
         row[used]={e.owner,e.ext,e.version,e.log_ok,e.log_fail,e.active?k.active:nullptr,e.snapshot?k.snapshot:nullptr,k.write,
-                   e.begin_load?k.begin_load:nullptr,k.restore};
+                   e.begin_load?k.begin_load:nullptr,k.restore,e.keep!=0};
         if(plugins.add(&row[used],e.order)) {++used;++t.taken;} else ++t.refused;
     }
     return t;

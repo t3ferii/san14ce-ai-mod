@@ -97,7 +97,7 @@ def inspect(symbol_directory=None):
     report=q(address('report_state@advisor_briefing'))
     native_report=dict(active=bool(report),phase=u(report+0x470) if report else None,
                        deferred=bool(rd(address('report_deferred@advisor_briefing'),1)[0]))
-    world=q(base+0x277DF18);context=q(world+0x871E8) if world else 0
+    world=q(base+0x2780F60);context=q(world+0x871E8) if world else 0
     # 110E0 returns this singleton; 56FE50 uses +10 count/+20 state array.
     manager=base+0x1B620B0;count=q(manager+0x10);array=q(manager+0x20);states=[]
     if count<=256 and array:

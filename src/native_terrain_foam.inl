@@ -60,8 +60,8 @@ using Destroy=uint64_t(__fastcall *)(Obj,Obj,Obj,Obj);
 // E1B7B0 reads its time float from the low 32 bits of entry RSP+40 (slot8).
 using Callback=uint64_t(__fastcall *)(Obj,uintptr_t,uintptr_t,uintptr_t,uintptr_t,uintptr_t,uintptr_t,uintptr_t);
 using Setter=void(__fastcall *)(Obj,const float *);
-static bool __fastcall create(Obj,Obj,Obj,Obj,Obj);
-static bool __fastcall complete(Obj,Obj,Obj,Obj,unsigned *,unsigned char *);
+static int __fastcall create(Obj,Obj,Obj,Obj,Obj);
+static int __fastcall complete(Obj,Obj,Obj,Obj,unsigned *,unsigned char *);
 static uint64_t __fastcall destroy(Obj,Obj,Obj,Obj);
 static uint64_t __fastcall time_update(Obj,uintptr_t,uintptr_t,uintptr_t,uintptr_t,uintptr_t,uintptr_t,uintptr_t);
 static uint64_t __fastcall render(Obj,uintptr_t,uintptr_t,uintptr_t,uintptr_t,uintptr_t,uintptr_t,uintptr_t);
@@ -189,13 +189,13 @@ static void capture(Obj handle) {
         ReleaseSRWLockExclusive(&lock);return;
     }
 }
-static bool __fastcall create(Obj a,Obj b,Obj c,Obj d,Obj e) { COST_SCOPE("create");
+static int __fastcall create(Obj a,Obj b,Obj c,Obj d,Obj e) { COST_SCOPE("create");
     TERRAIN_SCOPE(FoamCreate);
     bool result=terrain_profile::invoke(terrain_profile::Id::FoamCreateNative,fn<Create>(GA(GA_E1A140)),a,b,c,d,e);
     if(result && active())capture(d);
     return result;
 }
-static bool __fastcall complete(Obj a,Obj b,Obj c,Obj handle,unsigned *state,unsigned char *flag) { COST_SCOPE("complete");
+static int __fastcall complete(Obj a,Obj b,Obj c,Obj handle,unsigned *state,unsigned char *flag) { COST_SCOPE("complete");
     TERRAIN_SCOPE(FoamComplete);
     bool result=terrain_profile::invoke(terrain_profile::Id::FoamCompleteNative,fn<Complete>(GA(GA_E1DA50)),a,b,c,handle,state,flag);
     if(!active())return result;

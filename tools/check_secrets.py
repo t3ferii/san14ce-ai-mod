@@ -4,7 +4,7 @@
   python -X utf8 tools/check_secrets.py <파일·폴더·ZIP>…   그 안의 모든 파일(ZIP 속과 EXE 안의 UTF-16 글자 포함)
 찾으면 파일과 종류만 말하고(값은 찍지 않는다) 1로 끝난다. 같은 무늬를 ~/.claude/hooks/san14_guard.py가 커밋·푸시 전에 본다.
 """
-import io, pathlib, re, subprocess, sys, zipfile
+import base64, io, pathlib, re, subprocess, sys, zipfile
 
 P = pathlib.Path(__file__).resolve().parents[1]
 KINDS = {
@@ -28,6 +28,10 @@ def scan(name, data, depth=0):
     for kind, rx in RX.items():
         if any(rx.search(v) for v in views):
             hits.append((name, kind))
+    if name.lower().endswith('.s14scn'):   # map1225-14: what the long base64 lines hold (map cells, pictures) is looked at too
+        for m in re.finditer(rb'[A-Za-z0-9+/]{200,}', data):
+            inside = base64.b64decode(m[0][:len(m[0]) // 4 * 4])
+            hits += [(name + '!풀어 낸 자료', kind) for kind, rx in RX.items() if rx.search(inside)]
     if depth < 3 and data[:4] == b'PK\x03\x04':
         with zipfile.ZipFile(io.BytesIO(data)) as z:
             for i in z.infolist():

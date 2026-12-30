@@ -1,6 +1,6 @@
 #pragma once
 #include <stdint.h>
-// Stats200 growth past 100 (native_modpack.inl modpack_extended_growth, percent shown by native_stat_exp.inl). The experience table
+// Stats200 growth past 100 (native_stats200.inl modpack_extended_growth, percent shown by native_stat_exp.inl). The experience table
 // has rows up to 100 only, so the need for level L = 101..200 is t100 + (L-100)*step, with t99/t100 = that ability's need in rows 99/100
 // and step = t100-t99, the original's last and largest step, carried on unchanged (user 2026-12-16 「매력만 조금 성장치를 높여주고 나머진
 // 원작의 최고 경험치를 그대로 이어서 200까지 성장하게 해」): 39,701 for 통솔 무력 지력 정치. 매력's own step is only 10,199, about a

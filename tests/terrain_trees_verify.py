@@ -71,7 +71,7 @@ ok('(s,second,context,view,fifth,sixth,seventh,eighth);' in wrapper, 'all eight 
 mark = native.split('static void mark(', 1)[1].split('static void before_world_change()', 1)[0]
 ok('AcquireSRWLockExclusive(&lock)' in mark and 'fn<' not in mark and 'pointer(' not in mark,
    'UI mark only holds numeric goals under SRW lock')
-ok('terrain_trees::mark(hex,terrain,original_terrain);' in render, 'all terrain render marks also notify trees')
+ok('terrain_trees::mark(hex,terrain,original_terrain,local);' in render, 'all terrain render marks also notify trees')
 ok('terrain_trees::take_ui_work(resync)' in edit and 'if(resync)for(unsigned i=0;i<changes.size();++i)' in edit,
    'tree capture and renderer resync both replay current changes')
 ok(edit.count('terrain_trees::before_world_change();') == 3, 'world identity, explicit load boundaries and the scenario editor new world (2026-12-04 editor_sync) connected')

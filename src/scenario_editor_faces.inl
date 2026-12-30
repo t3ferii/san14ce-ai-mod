@@ -1,132 +1,71 @@
 // Portraits for the scenario editor (user 2026-12-19 baseid-69·77: 초상화 줄). Included by scenario_editor_ui.inl inside namespace panel. Own worker, as in native_advisor_briefing.inl (that one lives in another DLL): it reads the original archive 0002\ScreenLayout.rdb and
 // 0005\*.bin through the pure functions of advisor_face_files.h. Files are only read; no game memory, no game function on the worker.
+#include "face_reader.inl"
+constexpr unsigned ArtCut=faces_read::ItemFace*2,ArtLetter=faces_read::ItemFace*3;   // + tactic: its pictures of the original (map1224-62)
+constexpr unsigned ArtShelf=faces_read::ItemFace*4;   // + place: a picture inside an .s14art, without a number of this PC (artmix1226, share::board)
 namespace faces_read {
-constexpr unsigned ItemFace=1u<<20;   // baseid-85: ItemFace + picture = a treasure's picture
-struct Spot {std::uint32_t bank=0;int sub=-1;std::uint64_t offset=0,size=0;unsigned page=0;int pack=-1;};
-static SRWLOCK guard=SRWLOCK_INIT;
-static std::vector<unsigned> wanted;                                             // guard
-static std::vector<std::pair<unsigned,std::vector<std::uint8_t>>> done;          // guard: pixels empty = no such face
-static volatile LONG state;                                                      // 0 not started, 1 indexing, 2 ready, 3 failed
-static std::map<unsigned,Spot> index;                                            // worker, read-only after state 2
-static std::wstring folder;                                                      // game folder ending in a backslash
-static HANDLE wake;
-struct Bank {std::uint32_t bank;int sub;HANDLE file;};
-static std::vector<Bank> banks;static HANDLE packs[face_files::kPortraitFiles];static bool pack_tried[face_files::kPortraitFiles];
-static HANDLE open(const std::wstring &path) {
-    HANDLE h=CreateFileW(path.c_str(),GENERIC_READ,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,nullptr,OPEN_EXISTING,FILE_FLAG_RANDOM_ACCESS,nullptr);
-    return h==INVALID_HANDLE_VALUE?nullptr:h;
-}
-static HANDLE bank(std::uint32_t b,int sub) {
-    for(const Bank &k:banks)if(k.bank==b && k.sub==sub)return k.file;
-    HANDLE h=open(folder+L"0002\\"+face_files::bank_file(L"ScreenLayout",b,sub));banks.push_back({b,sub,h});return h;
-}
-static HANDLE pack(unsigned f) {
-    if(f>=face_files::kPortraitFiles)return nullptr;
-    if(!packs[f] && !pack_tried[f]) {
-        pack_tried[f]=true;wchar_t name[24]={};swprintf_s(name,L"0005\\%03u.bin",f);
-        packs[f]=open(folder+name);if(!packs[f])packs[f]=open(folder+L"DLC\\"+name);
+static bool tactic_page(const std::uint8_t *g,size_t n,unsigned page,std::vector<std::uint8_t> &px) {   // any size, whole, in the middle of the square
+    art::Image from;if(!art::read_page(g,n,page,from))return false;
+    px.clear();
+    if(from.w>=from.h*3) {   // map1225-8: a writing keeps its width: 192 x 48 in the room of the large picture; one byte more says so
+        const art::Image wide=art::fitted(from,face_files::kLarge*2,face_files::kLarge/2,face_files::kLarge*2,false),low=art::fitted(from,face_files::kSmall,face_files::kSmall,face_files::kSmall,false);
+        px=wide.px;px.insert(px.end(),low.px.begin(),low.px.end());px.push_back(1);return px.size()==face_files::kPixelBytes+1;
     }
-    return packs[f];
+    for(const unsigned side:{face_files::kLarge,face_files::kSmall}) {const art::Image s=art::fitted(from,side,side,side,false);px.insert(px.end(),s.px.begin(),s.px.end());}
+    return px.size()==face_files::kPixelBytes;
 }
-static bool read(HANDLE h,std::uint64_t offset,std::uint64_t size,std::vector<std::uint8_t> &out) {
-    if(!h || !size || size>face_files::kEntryLimit)return false;
-    out.resize(static_cast<size_t>(size));OVERLAPPED at{};at.Offset=static_cast<DWORD>(offset);at.OffsetHigh=static_cast<DWORD>(offset>>32);DWORD got=0;
-    return ReadFile(h,out.data(),static_cast<DWORD>(size),&got,&at) && got==size;
+static void tactic_index(const std::map<std::uint32_t,const face_files::Entry *> &textures) {
+    for(unsigned id=1;id<=tactic_pictures::Count;++id)for(unsigned k=0;k<2;++k) {
+        const std::uint32_t key=k?tactic_pictures::table[id-1].letter:tactic_pictures::table[id-1].cut;const auto e=key?textures.find(key):textures.end();if(e==textures.end())continue;
+        Spot s;s.bank=e->second->bank;s.sub=e->second->sub;s.offset=e->second->offset;s.size=e->second->size;s.page=k;index[(k?ArtLetter:ArtCut)+id]=s;
+    }
 }
-static void build_index() {
+// edui1228-6, -23: the pictures of the original formations (000_cmn_icon_jin_*, sedit::form_icon_number), read once by the worker; the editor shows them beside the ones a formation of the player's can have.
+static art::Image form_icon[sedit::FormPlaces];static volatile LONG form_icons;   // 1 = there, and never touched again
+static void form_table(const std::vector<face_files::Entry> &entries) {
     using namespace face_files;
-    std::vector<std::uint8_t> bytes,raw,table;std::vector<Entry> entries;
-    {
-        HANDLE h=open(folder+L"0002\\ScreenLayout.rdb");LARGE_INTEGER size{};
-        const bool ok=h && GetFileSizeEx(h,&size) && size.QuadPart>0 && size.QuadPart<(32ll<<20) && read(h,0,static_cast<std::uint64_t>(size.QuadPart),bytes);
-        if(h)CloseHandle(h);
-        if(!ok || !parse_index(bytes.data(),bytes.size(),entries))return;
+    for(const std::uint32_t name_table:{0xfea5f28cu,0xd23d4956u}) {   // as group_board_panel.h: 1..14, 15
+    const Entry *table=nullptr,*g1t=nullptr;
+    for(const Entry &e:entries)if(e.body && e.type==kTypeSprite && e.ktid==name_table) {table=&e;break;}
+    if(table)for(const Entry &e:entries)if(e.body && e.type==kTypeG1T && e.bank==table->bank && e.sub==table->sub && table->offset>=e.offset+e.size && table->offset-(e.offset+e.size)<16) {g1t=&e;break;}
+    std::vector<std::uint8_t> raw,plain;
+    if(!g1t || !read(bank(table->bank,table->sub),table->offset,table->size,raw) || !decompress_entry(raw.data(),raw.size(),plain) || !read(bank(g1t->bank,g1t->sub),g1t->offset,g1t->size,raw))continue;
+    for(unsigned n=1;n<sedit::FormPlaces;++n) {
+        const unsigned icon=sedit::form_icon_number(n);if((icon==15)!=(name_table==0xd23d4956u))continue;
+        Cell c;art::Image &o=form_icon[n];const std::string name="000_cmn_icon_jin_"+std::to_string(icon);
+        if(!sprite_cell(plain.data(),plain.size(),name.c_str(),c) || !cell_from_g1t_entry(raw.data(),raw.size(),c,o.px,o.w,o.h) || !o.w || !o.h || o.px.size()!=static_cast<size_t>(o.w)*o.h*4)o=art::Image{};
     }
-    std::vector<const Entry *> body;std::map<std::uint32_t,const Entry *> textures;
-    for(const Entry &e:entries)if(e.body)body.push_back(&e);
-    std::sort(body.begin(),body.end(),[](const Entry *a,const Entry *b) {return a->bank!=b->bank?a->bank<b->bank:a->sub!=b->sub?a->sub<b->sub:a->offset<b->offset;});
-    for(const Entry *e:body)if(e->type==kTypeG1T)textures.emplace(e->ktid,e);
-    std::vector<std::pair<unsigned,unsigned>> found;
-    for(size_t i=1;i<body.size();++i) {   // the sprite table of a face stands right after its texture (advisor_face_files.h)
-        const Entry &e=*body[i],&prev=*body[i-1];
-        if(e.type!=kTypeSprite || e.dsize>4+104*4 || prev.bank!=e.bank || prev.sub!=e.sub || e.offset<prev.offset+prev.size)continue;
-        const std::uint64_t gap=e.offset-(prev.offset+prev.size);const Entry *texture=prev.type==kTypeG1T && gap<16?&prev:nullptr;
-        if(!texture && gap>=0x38 && gap<=kEntryLimit) {
-            StoredHead head;
-            if(!read(bank(e.bank,e.sub),prev.offset+prev.size,0x30,raw) || !stored_head(raw.data(),raw.size(),head) || head.type!=kTypeG1T)continue;
-            const auto listed=textures.find(head.ktid);if(listed!=textures.end())texture=listed->second;
-        }
-        if(!texture || !read(bank(e.bank,e.sub),e.offset,e.size,raw) || !decompress_entry(raw.data(),raw.size(),table))continue;
-        found.clear();sprite_faces(table.data(),table.size(),found);
-        for(const auto &f:found) {Spot s;s.bank=texture->bank;s.sub=texture->sub;s.offset=texture->offset;s.size=texture->size;s.page=f.second;index[f.first]=s;}
-        found.clear();sprite_items(table.data(),table.size(),found);
-        for(const auto &t:found) {Spot s;s.bank=texture->bank;s.sub=texture->sub;s.offset=texture->offset;s.size=texture->size;s.page=t.second;index[ItemFace+t.first]=s;}
     }
-    std::vector<Portrait> busts;
-    for(unsigned f=0;f<kPortraitFiles;++f) {
-        if(!read(pack(f),0,4,table))continue;
-        const std::uint64_t count=u32(table.data());
-        if(count>4096 || !read(pack(f),0,4+8*count,table) || !portrait_entries(table.data(),table.size(),f,busts))continue;
-        for(const Portrait &b:busts) {Spot s;s.pack=static_cast<int>(f);s.offset=b.offset;s.size=b.size;index.emplace(b.face,s);}
-    }
-}
-static bool decode(unsigned face,std::vector<std::uint8_t> &px) {
-    const auto it=index.find(face);if(it==index.end())return false;
-    std::vector<std::uint8_t> raw,g1t;const Spot &s=it->second;
-    if(face>=ItemFace)return read(bank(s.bank,s.sub),s.offset,s.size,raw) && face_files::decompress_entry(raw.data(),raw.size(),g1t) && face_files::page_from_g1t(g1t.data(),g1t.size(),s.page,px);
-    if(s.pack>=0)return read(pack(static_cast<unsigned>(s.pack)),s.offset,s.size,raw) && face_files::unpack_zp1(raw.data(),raw.size(),g1t) && face_files::head_from_g1t(g1t.data(),g1t.size(),0,px);
-    return read(bank(s.bank,s.sub),s.offset,s.size,raw) && face_files::decompress_entry(raw.data(),raw.size(),g1t) && face_files::head_from_g1t(g1t.data(),g1t.size(),s.page,px);
-}
-static void serve() {
-    for(;;) {
-        unsigned face=0;
-        AcquireSRWLockExclusive(&guard);const bool any=!wanted.empty();if(any) {face=wanted.back();wanted.pop_back();}ReleaseSRWLockExclusive(&guard);   // the last asked first: what is on the screen now
-        if(!any)return;
-        std::vector<std::uint8_t> px;if(!decode(face,px))px.clear();
-        AcquireSRWLockExclusive(&guard);done.emplace_back(face,std::move(px));ReleaseSRWLockExclusive(&guard);
-    }
-}
-static void index_now() {build_index();InterlockedExchange(&state,index.empty()?3:2);}
-#ifndef SEDIT_HARNESS
-static DWORD WINAPI worker(void *) {
-    SetThreadPriority(GetCurrentThread(),THREAD_PRIORITY_BELOW_NORMAL);
-    index_now();
-    for(;;) {serve();WaitForSingleObject(wake,INFINITE);}
-}
-#endif
-static void start() {
-    if(InterlockedCompareExchange(&state,1,0)!=0)return;
-#ifndef SEDIT_HARNESS
-    folder=game_folder()+L"\\";
-    wake=CreateEventW(nullptr,FALSE,FALSE,nullptr);HANDLE t=wake?CreateThread(nullptr,0,worker,nullptr,0,nullptr):nullptr;
-    if(t)CloseHandle(t);else InterlockedExchange(&state,3);
-#else
-    if(folder.empty()) {wchar_t at[MAX_PATH]{};if(GetEnvironmentVariableW(L"SEDIT_FACES",at,MAX_PATH))folder=std::wstring(at)+L"\\";}   // the pictures of a check: the game folder, only read
-    if(folder.empty()) {InterlockedExchange(&state,3);return;}
-    index_now();
-#endif
+    InterlockedExchange(&form_icons,1);
 }
 // ---- edit frame
-struct Head {std::vector<std::uint8_t> px;unsigned used=0;bool asked=false,none=false;};
-static std::unordered_map<unsigned,Head> heads;static unsigned serial,arrived;   // arrived: goes into the keys of what shows faces
+struct Head {std::vector<std::uint8_t> px;unsigned used=0;bool asked=false,none=false;ULONGLONG at=0;};
+static ULONGLONG RetryMs=2000;static std::unordered_map<unsigned,Head> heads;static unsigned serial,arrived;   // arrived: goes into the keys of what shows faces
+static bool shelf_bytes(unsigned picture,std::vector<std::uint8_t> &z) {return picture>=ArtShelf && share::board_bytes(picture-ArtShelf,z);}
+static void begin() {shared_path=&share::reader_path;shared_bytes=&shelf_bytes;other_page=&tactic_page;more_index=&tactic_index;more_tables=&form_table;start();}
 static const std::uint8_t *get(unsigned face) {   // RGBA: 96 x 96, then 48 x 48; nullptr = not here (yet)
-    start();
+    begin();
     if(!face || face==sedit::FaceNone)return nullptr;
     Head &h=heads[face];h.used=++serial;
-    if(!h.asked) {h.asked=true;AcquireSRWLockExclusive(&guard);wanted.push_back(face);ReleaseSRWLockExclusive(&guard);
+    if(h.none && own_face(face) && GetTickCount64()-h.at>RetryMs)h.asked=false;   // audit1226-8: the player may put the file in while this page is open
+    if(!h.asked) {h.asked=true;h.at=GetTickCount64();AcquireSRWLockExclusive(&guard);wanted.push_back(face);ReleaseSRWLockExclusive(&guard);
 #ifndef SEDIT_HARNESS
         if(wake)SetEvent(wake);
 #endif
     }
     return h.px.empty()?nullptr:h.px.data();
 }
+static bool wide(unsigned face) {const auto h=heads.find(face);return h!=heads.end() && h->second.px.size()>face_files::kPixelBytes;}
 static void collect() {   // once a frame
 #ifdef SEDIT_HARNESS
     if(InterlockedCompareExchange(&state,0,0)==2)serve();
 #endif
+    {static LONG seen;const LONG now=InterlockedCompareExchange(&share::art_changes,0,0);   // audit1226-8: a number asked before its file was there; what is shown stays until the answer
+     if(now!=seen) {seen=now;for(auto &h:heads)if(own_face(h.first))h.second.asked=false;}}
+    {static bool seen;if(!seen && InterlockedCompareExchange(&form_icons,0,0)) {seen=true;++arrived;}}
     std::vector<std::pair<unsigned,std::vector<std::uint8_t>>> got;
     AcquireSRWLockExclusive(&guard);got.swap(done);ReleaseSRWLockExclusive(&guard);
-    for(auto &g:got) {Head &h=heads[g.first];h.none=g.second.size()<face_files::kPixelBytes;if(!h.none)h.px=std::move(g.second);++arrived;}
+    for(auto &g:got) {Head &h=heads[g.first];h.none=g.second.size()<face_files::kPixelBytes;if(h.none)h.px.clear();else h.px=std::move(g.second);++arrived;}
     while(heads.size()>400) {   // about 18 MB
         auto old=heads.begin();for(auto it=heads.begin();it!=heads.end();++it)if(it->second.used<old->second.used)old=it;
         heads.erase(old);
@@ -136,26 +75,53 @@ static void collect() {   // once a frame
 }
 }
 static unsigned face_of(uint8_t *p) {return sedit::field<uint16_t>(p,0xA6);}
+// A picture (R G B A, sw x sh) over a place of the panel: the mean of what falls on a pixel when it gets smaller, smooth between the pixels when it gets larger.
+static void blit(const std::uint8_t *px,int sw,int sh,double x,double y,double w,double h) {
+    using namespace gfx;
+    const int nx=X(w),ny=X(h),x0=XP(x),y0=Y(y);if(nx<1 || ny<1)return;
+    const bool larger=nx>sw && ny>sh;
+    for(int j=0;j<ny;++j)for(int i=0;i<nx;++i) {
+        const int tx=x0+i,ty=y0+j;if(tx<0 || ty<0 || tx>=width || ty>=height)continue;
+        unsigned r=0,g=0,b=0,a=0;
+        if(larger) {
+            const int u=std::max(0,(2*i+1)*sw*128/nx-128),v=std::max(0,(2*j+1)*sh*128/ny-128),u0=std::min(sw-1,u>>8),v0=std::min(sh-1,v>>8),u1=std::min(sw-1,u0+1),v1=std::min(sh-1,v0+1);const unsigned fu=static_cast<unsigned>(u&255),fv=static_cast<unsigned>(v&255);
+            unsigned long long sr=0,sg=0,sb=0,sa=0;
+            const auto add=[&](int cu,int cv,unsigned share) {const std::uint8_t *c=px+(static_cast<size_t>(cv)*static_cast<size_t>(sw)+static_cast<size_t>(cu))*4;const unsigned long long k=static_cast<unsigned long long>(share)*c[3];sr+=k*c[0];sg+=k*c[1];sb+=k*c[2];sa+=k;};
+            add(u0,v0,(256-fu)*(256-fv));add(u1,v0,fu*(256-fv));add(u0,v1,(256-fu)*fv);add(u1,v1,fu*fv);
+            if(!sa)continue;
+            r=static_cast<unsigned>(sr/sa);g=static_cast<unsigned>(sg/sa);b=static_cast<unsigned>(sb/sa);a=static_cast<unsigned>(sa>>16);
+        } else {
+            const int u0=i*sw/nx,v0=j*sh/ny,u1=std::min(sw,std::max(u0+1,(i+1)*sw/nx)),v1=std::min(sh,std::max(v0+1,(j+1)*sh/ny));unsigned k=0;
+            for(int v=v0;v<v1;++v)for(int u=u0;u<u1;++u) {const std::uint8_t *c=px+(static_cast<size_t>(v)*static_cast<size_t>(sw)+static_cast<size_t>(u))*4;r+=c[0];g+=c[1];b+=c[2];a+=c[3];++k;}
+            if(!k)continue;
+            r/=k;g/=k;b/=k;a/=k;
+        }
+        uint32_t &to=bits[static_cast<size_t>(ty)*static_cast<size_t>(width)+static_cast<size_t>(tx)];
+        to=mix(to&0xFFFFFFu,rgb24(static_cast<uint8_t>(r),static_cast<uint8_t>(g),static_cast<uint8_t>(b)),a);
+    }
+}
 // The officer's head in a square; the first letter of the name stands there until it is read (or when the files have none).
 static void draw_picture(unsigned id,const std::wstring &word,double x,double y,double size,uint32_t edge) {
     using namespace gfx;
+    constexpr int Large=static_cast<int>(face_files::kLarge),Small=static_cast<int>(face_files::kSmall);
     fill(x,y,size,size,tone::Field);
     const std::uint8_t *px=faces_read::get(id);
-    if(!px) {text(x,y,size,size,word.empty()?std::wstring():word.substr(0,1),size>=44?FHead:FSmall,tone::Muted,DT_CENTER);}
-    else {
-        const int n=X(size),x0=XP(x),y0=Y(y);int side=static_cast<int>(face_files::kLarge);
-        if(n<=static_cast<int>(face_files::kSmall)) {px+=face_files::kLarge*face_files::kLarge*4;side=static_cast<int>(face_files::kSmall);}
-        for(int j=0;j<n;++j)for(int i=0;i<n;++i) {
-            const int tx=x0+i,ty=y0+j;if(tx<0 || ty<0 || tx>=width || ty>=height)continue;
-            const int u0=i*side/n,v0=j*side/n,u1=std::min(side,std::max(u0+1,(i+1)*side/n)),v1=std::min(side,std::max(v0+1,(j+1)*side/n));
-            unsigned r=0,g=0,b=0,a=0,k=0;
-            for(int v=v0;v<v1;++v)for(int u=u0;u<u1;++u) {const std::uint8_t *c=px+(static_cast<size_t>(v)*static_cast<size_t>(side)+static_cast<size_t>(u))*4;r+=c[0];g+=c[1];b+=c[2];a+=c[3];++k;}
-            if(!k)continue;
-            uint32_t &to=bits[static_cast<size_t>(ty)*static_cast<size_t>(width)+static_cast<size_t>(tx)];
-            to=mix(to&0xFFFFFFu,rgb24(static_cast<uint8_t>(r/k),static_cast<uint8_t>(g/k),static_cast<uint8_t>(b/k)),a/k);
-        }
-    }
+    if(!px)text(x,y,size,size,word.empty()?std::wstring():word.substr(0,1),size>=44?FHead:FSmall,tone::Muted,DT_CENTER);
+    else if(faces_read::wide(id))blit(px,Large*2,Large/2,x,y+size*3/8,size,size/4);
+    else if(X(size)<=Small)blit(px+Large*Large*4,Small,Small,x,y,size,size);
+    else blit(px,Large,Large,x,y,size,size);
     frame(x,y,size,size,edge,edge==tone::GoldDim?1:2);
+}
+// map1225-8: the writing of a tactic in a box four times as wide as high; any other picture stands in the middle of it.
+static void draw_wide(unsigned id,const std::wstring &word,double x,double y,double w,double h,uint32_t edge) {
+    using namespace gfx;
+    constexpr int Large=static_cast<int>(face_files::kLarge);
+    fill(x,y,w,h,tone::Field);
+    const std::uint8_t *px=faces_read::get(id);
+    if(!px)text(x,y,w,h,word,h>=80?FHead:FSmall,tone::Muted,DT_CENTER);
+    else if(faces_read::wide(id))blit(px,Large*2,Large/2,x+(w-std::min(w,h*4))/2,y+(h-std::min(h,w/4))/2,std::min(w,h*4),std::min(h,w/4));
+    else blit(px,Large,Large,x+(w-h)/2,y,h,h);
+    frame(x,y,w,h,edge,edge==tone::GoldDim?1:2);
 }
 static void draw_face(uint8_t *p,double x,double y,double size,uint32_t edge) {draw_picture(face_of(p),person_name_of(p),x,y,size,edge);}
 // baseid-85 「명품은 이미지도 무장초상화처럼 띄워주고」: the picture number of a treasure (+0x51, the second half when +0x4F bit 4 is set; 201.. = the player's own).

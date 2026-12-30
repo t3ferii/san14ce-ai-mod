@@ -28,13 +28,19 @@ struct InjuryCode {CodeLink government,rumor;};
 // its own journal row so either owner can switch at the title without taking the other's wrapper out.
 static bool injury_link_shared(const InjuryNodeLink &l) {return l.slot==GA(GA_134C580) || l.slot==GA(GA_1355B18);}
 static bool injury_slot_guards_match(const InjuryNodeLink &l) {return slot_value(l.slot)==image+l.original && !ga::mcmp_at(image,l.original,l.bytes,16);}
+// map1224-33: the scenario editor puts its own seats of a force in front of 22ECF0 (E9 over the first instruction, 5 bytes) once a scenario asks for them;
+// a part switched on at the title after that finds the jump. The function is only called here, through that hook.
+static bool injury_capacity_entry_ok() {
+    if(!ga::mcmp(image,GA_22ECF0,0,injury_policy_capacity_entry,16))return true;
+    const unsigned char *at=image+GA(GA_22ECF0);return GA(GA_22ECF0) && at[0]==0xE9 && !memcmp(at+5,injury_policy_capacity_entry+5,11);
+}
 static bool injury_guards_match(bool protection=true,bool herbal=true,bool skip_shared=false) {
     if(protection)for(const auto &l:injury_links)
         if(!(skip_shared && injury_link_shared(l)) && !injury_slot_guards_match(l))return false;
     return (!protection || (!ga::mcmp(image,GA_2F849,0,injury_rumor_call,9) &&
         !ga::mcmp(image,GA_29DE10,0,injury_assignment_clear_entry,16))) && (!herbal ||
         (!ga::mcmp(image,GA_53CB2,0,injury_government_call,5) &&
-        !ga::mcmp(image,GA_2EFA70,0,injury_policy_apply_entry,16) && !ga::mcmp(image,GA_22ECF0,0,injury_policy_capacity_entry,16) &&
+        !ga::mcmp(image,GA_2EFA70,0,injury_policy_apply_entry,16) && injury_capacity_entry_ok() &&
         !ga::mcmp(image,GA_263520,0,injury_policy_selection_entry,16)));
 }
 // compat1211-25: the parts separately (a late install at the title prepares only the part that was off at start).
@@ -66,7 +72,8 @@ static bool prepare_injury_parts(InjuryCode &code,Obj relay,bool protection,bool
     }
     return !herbal || publish_link(code.government);
 }
-static void restore_injury(InjuryCode &code) {
-    restore_link(code.rumor);restore_link(code.government);
-    for(const auto &l:injury_links)restore_pointer(l.slot,l.original,reinterpret_cast<void *>(l.replacement));
+static void restore_injury(InjuryCode &code,bool protection=true,bool herbal=true) {   // indep1222-4: each part alone
+    if(protection)restore_link(code.rumor);
+    if(herbal)restore_link(code.government);
+    if(protection)for(const auto &l:injury_links)restore_pointer(l.slot,l.original,reinterpret_cast<void *>(l.replacement));
 }

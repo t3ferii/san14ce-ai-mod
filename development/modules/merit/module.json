@@ -1,5 +1,5 @@
 {
- "schema": 2,
+ "schema": 3,
  "id": "merit",
  "title": "merit",
  "host": "convenience",
@@ -119,7 +119,8 @@
    "owner": "merit_prisoner",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x13A9BF0"
   },
   {
    "key": "GA_1416518",
@@ -129,7 +130,8 @@
    "owner": "merit",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x1416518"
   },
   {
    "key": "GA_1416690",
@@ -139,7 +141,8 @@
    "owner": "merit",
    "len": 8,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x1416690"
   },
   {
    "key": "GA_1ED8F0",
@@ -149,7 +152,8 @@
    "owner": "merit",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_merit_links.inl"
+   "src": "src/native_merit_links.inl",
+   "rva": "0x1ED8F0"
   },
   {
    "key": "GA_21CCC0",
@@ -159,7 +163,8 @@
    "owner": "merit",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_merit_links.inl"
+   "src": "src/native_merit_links.inl",
+   "rva": "0x21CCC0"
   },
   {
    "key": "GA_229060",
@@ -169,7 +174,8 @@
    "owner": "merit",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_merit_links.inl"
+   "src": "src/native_merit_links.inl",
+   "rva": "0x229060"
   },
   {
    "key": "GA_22FDA0",
@@ -179,7 +185,8 @@
    "owner": "merit",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_merit_links.inl"
+   "src": "src/native_merit_links.inl",
+   "rva": "0x22FDA0"
   },
   {
    "key": "GA_234880",
@@ -189,7 +196,8 @@
    "owner": "merit",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_merit_links.inl"
+   "src": "src/native_merit_links.inl",
+   "rva": "0x234880"
   },
   {
    "key": "GA_273100",
@@ -199,7 +207,8 @@
    "owner": "merit",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_merit_links.inl"
+   "src": "src/native_merit_links.inl",
+   "rva": "0x273100"
   },
   {
    "key": "GA_2ABDE0",
@@ -209,7 +218,8 @@
    "owner": "merit",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_merit_links.inl"
+   "src": "src/native_merit_links.inl",
+   "rva": "0x2ABDE0"
   },
   {
    "key": "GA_3589B0",
@@ -219,7 +229,8 @@
    "owner": "merit",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_merit_links.inl"
+   "src": "src/native_merit_links.inl",
+   "rva": "0x3589B0"
   },
   {
    "key": "GA_6C6810",
@@ -229,7 +240,8 @@
    "owner": "merit",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_merit_links.inl"
+   "src": "src/native_merit_links.inl",
+   "rva": "0x6C6810"
   },
   {
    "key": "GA_6DBAA0",
@@ -239,7 +251,8 @@
    "owner": "merit",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_merit_links.inl"
+   "src": "src/native_merit_links.inl",
+   "rva": "0x6DBAA0"
   },
   {
    "key": "GA_7726B0",
@@ -249,7 +262,8 @@
    "owner": "merit",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_merit_links.inl"
+   "src": "src/native_merit_links.inl",
+   "rva": "0x7726B0"
   },
   {
    "key": "winhook:WH_GETMESSAGE",
@@ -278,5 +292,6 @@
   "unity": [],
   "flags": []
  },
+ "address_build": "1a4a447d",
  "notes": ""
 }

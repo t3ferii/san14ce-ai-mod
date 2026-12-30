@@ -327,7 +327,7 @@ static void reward_candidates(unsigned force,std::vector<auto_commands_policy::R
         // the original award check (1F0D70: not busy 234FF0/234AB0, not already rewarded this turn +0x15E bit 2, loyalty < 100, ...):
         // user 2026-12-08 「원작은 한턴에 포상주면 그 무장은 두번은 포상 못줘」 - the second pass of a turn only catches who was missed.
         if(fn<int(__fastcall *)(Obj)>(GA(GA_1F0D70))(p)==0 || fn<int(__fastcall *)(Obj)>(GA(GA_233BE0))(p)!=0){++busy;continue;}
-        out.push_back({static_cast<unsigned short>(id),loyalty});
+        out.push_back({static_cast<unsigned short>(id),loyalty,governor});
     }
 #ifndef NO_RUNTIME_LOG
     log_capped("auto_reward_scan",seen|(static_cast<unsigned>(governors.size())<<16),lowest|(lowest_id<<8),
@@ -450,7 +450,7 @@ static SearchCount search_pass(auto_commands_policy::SearchWidgets shown,const s
     alignas(16) static unsigned char state[0x4D0];
     memset(state,0,sizeof(state));
     *reinterpret_cast<Obj *>(state+0x470)=ctx;
-    Obj node=fn<Obj(__fastcall *)(Obj,unsigned,unsigned)>(GA(GA_18AC0))(pool,0,0);
+    Obj node=fn<Obj(__fastcall *)(Obj,unsigned,Obj)>(GA(GA_18AC0))(pool,0,nullptr);
     if(!node) {
 #ifndef NO_RUNTIME_LOG
         log_event("auto_search_skip",2,0,0);
@@ -476,7 +476,7 @@ static SearchCount search_pass(auto_commands_policy::SearchWidgets shown,const s
     struct MapHead {Obj head;unsigned long long size;};
     static const unsigned kCorpsMaps=128;
     alignas(16) static MapHead maps[kCorpsMaps];
-    for(auto &map:maps) {map.head=fn<Obj(__fastcall *)()>(GA(GA_59170))();map.size=0;}
+    for(auto &map:maps) {map.head=fn<Obj(__fastcall *)(Obj)>(GA(GA_59170))(nullptr);map.size=0;}
     *reinterpret_cast<MapHead **>(state+0x478)=maps;
     // user 2026-11-09 ("원작은 금방 뜨던데"): the per-officer distance 2AEC00 is a lookup in the city distance table
     // 2147F38 when it exists, and a full path search (2B0CB0) when it does not. The original 탐색 screen builds the
@@ -1036,7 +1036,7 @@ static std::vector<unsigned> owned_bases(unsigned force) {
     return out;
 }
 static std::wstring trait_name(unsigned t) {
-    Obj trait=t && t<=355?table(0x7DD18,t,355):nullptr;std::wstring out;if(!valid(trait))return out;
+    Obj trait=t>355?host_links::extra_trait(t):t?table(0x7DD18,t,355):nullptr;std::wstring out;if(!valid(trait))return out;
     const wchar_t *s=reinterpret_cast<const wchar_t *>(trait+0x10);for(unsigned i=0;i<6 && s[i];++i)out.push_back(s[i]);
     return out;
 }
@@ -1105,7 +1105,7 @@ static void panel_list(int list) {
             const std::wstring post=f && word(f,0x10)==id?L"군주":f && word(f,0x52)==id?L"군사":
                 std::find(governors.begin(),governors.end(),static_cast<unsigned short>(id))!=governors.end()?L"태수":L"일반";
             r.cells={name,base_name(home_base(p)),post};
-            for(unsigned k=0;k<9;++k){const std::wstring t=trait_name(word(p,0x118+k*2));if(!t.empty())r.traits.push_back(t);}
+            for(unsigned k=0;k<9;++k){const std::wstring t=trait_name(host_links::officer_trait(p,k));if(!t.empty())r.traits.push_back(t);}
             for(size_t k=0;k<5;++k)r.cells.push_back(k<r.traits.size()?r.traits[k]:std::wstring(L"—"));
             rows.push_back(std::move(r));
         }
@@ -1302,7 +1302,7 @@ static const save_host::SidecarPlugin sidecar_plugin={"auto_commands",L"autocmd"
     []() {side_snapshot();},
     [](const save_host::Job &job,save_host::Written &out) {return side_write(*static_cast<const merit::SaveCoordinator::Completed *>(job.source),out);},
     []() {side_cache.clear();side_reset();},
-    [](const save_host::Job *job) {return side_restore(job?static_cast<const merit::SaveCoordinator::Completed *>(job->source):nullptr);}};
+    [](const save_host::Job *job) {return side_restore(job?static_cast<const merit::SaveCoordinator::Completed *>(job->source):nullptr);},true};
 #endif
 }
 #if defined(TACTICS_FIXTURE)

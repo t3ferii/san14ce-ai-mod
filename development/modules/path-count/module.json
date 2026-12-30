@@ -1,5 +1,5 @@
 {
- "schema": 2,
+ "schema": 3,
  "id": "path-count",
  "title": "path-count",
  "host": "convenience",
@@ -66,7 +66,9 @@
    "owner": "path_count",
    "len": 7,
    "policy": "refuse_if_changed",
-   "src": "src/native_path_count.inl"
+   "src": "src/native_path_count.inl",
+   "rva": "0x184D60",
+   "diagnostic": true
   }
  ],
  "registry": {
@@ -89,5 +91,6 @@
   "unity": [],
   "flags": []
  },
+ "address_build": "1a4a447d",
  "notes": ""
 }

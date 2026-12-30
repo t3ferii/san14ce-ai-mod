@@ -89,6 +89,7 @@ def scan_hook_owners(root, files):
         r'\badd_hook\(\s*"(\w+)"',
         r'\bhook_abs_slot\(\s*"(\w+)"',
         r'\byield_to_peer\(\s*"(\w+)"',
+        r'(?:->|\.)hook_(?:vtable|call|jump|block|span|bytes)\)?\(\s*"(\w+)"',     # San14LayoutApiV1 itself (scenario editor)
     ]
     for rel in files:
         if not rel.startswith('src/') or '.bak' in os.path.basename(rel):
@@ -101,6 +102,9 @@ def scan_hook_owners(root, files):
             continue
         for rx in simple:
             for m in re.finditer(rx, text):
+                found[m.group(1)].add(rel)
+        if re.search(r'(?:->|\.)hook_(?:vtable|call|jump|block|span|bytes)\b', text):
+            for m in re.finditer(r'\*\s*(?:const\s+)?\w*Owner\s*=\s*"(\w+)"', text):       # ... with the owner in a constant
                 found[m.group(1)].add(rel)
         pm = re.search(r'peer_rules\s*\[\s*\]\s*=\s*\{', text)
         if pm:
@@ -357,7 +361,9 @@ def check_all(manifest, root, files, labels, check_files=None, reachable=None, r
         if m.get('dll') != 'editor':
             continue
         said = set(m.get('sources', []) or [])
-        for s in sorted(x for x in said if x.startswith('src/') and os.path.exists(os.path.join(root, x))):
+        # edui1228-16: a feature that moved into the editor's DLL answers for its own files; what the shared ones it names (package_core.h, native_split_install.inl) take in is theirs
+        own = [x for x in said if name == 'scenario-editor' or any(p == x for p in m.get('owns', []) or [])]
+        for s in sorted(x for x in own if x.startswith('src/') and os.path.exists(os.path.join(root, x))):
             with open(os.path.join(root, s), encoding='utf-8', errors='replace') as f:
                 for inc in re.findall(r'^\s*#include\s+"([^"]+)"', f.read(), re.M):
                     p = 'src/' + inc

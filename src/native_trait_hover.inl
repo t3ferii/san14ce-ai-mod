@@ -11,6 +11,7 @@
 #include <cstring>
 #include <cstdint>
 #include "trait_hover_profile.h"
+#include "host_links.h"   // editor.texts (te1223)
 namespace trait_hover {
 using ThSlot=uint64_t(__fastcall *)(Obj,uint64_t,uint64_t,uint64_t);
 using DuelFn=uint64_t(__fastcall *)(Obj,unsigned,const wchar_t *,uint64_t);
@@ -72,8 +73,8 @@ static bool is_edit_vt(Obj row) {
 }
 static bool valid(Obj o) {return o && fn<ValidFn>(GA(GA_331780))(o)!=0;}
 static void *vfn(Obj o,unsigned off) {return pointer(pointer(o,0),off);}
-static Obj trait_object(Obj root,int id) {return root && thp::trait_id_ok(id)?pointer(root,0x7DD18+id*8):nullptr;}
-static Obj tactic_object(Obj root,int i) {return root && i>=0 && i<thp::kTacticCount?pointer(root,0x774D0+i*8):nullptr;}
+static Obj trait_object(Obj root,int id) {return root && thp::trait_number_ok(id)?host_links::trait_record(root,static_cast<unsigned>(id)):nullptr;}
+static Obj tactic_object(Obj root,int i) {return thp::our_tactic(i)?host_links::extra_tactic(static_cast<unsigned>(i)):root && i>=0 && i<thp::kTacticCount?pointer(root,0x774D0+i*8):nullptr;}
 
 static void text_range() {
     if(text_range_done)return;
@@ -106,7 +107,8 @@ static std::wstring tactic_text(Obj t,unsigned *empty_mask=nullptr) {
         if(!caption[k] || !*caption[k])mask|=1u<<(8+k);
     }
     if(empty_mask)*empty_mask=mask;
-    return thp::compose_tactic_text(caption,value);
+    Obj first=tactic_object(world(),0);const unsigned ours=host_links::extra_tactic_number(t),id=ours?ours:first && t>first?static_cast<unsigned>((t-first)/0x90):0u;   // te1223: 0x90 a tactic, one block; traits1227-9
+    return thp::with_written(host_links::written_tactic(id),thp::compose_tactic_text(caption,value));
 }
 
 // ------------------------------------------------------------------------------------------------------------------------
@@ -120,12 +122,14 @@ static uint64_t name_key(Obj row,const wchar_t *name) {
     if(!edit_row && root && name) {
         tid=thp::find_name_id(reinterpret_cast<uintptr_t>(name),1,thp::kTraitMax,[&](int id)->uintptr_t {
             Obj t=trait_object(root,id);return t?reinterpret_cast<uintptr_t>(t+0x10):0;});
+        if(!tid)tid=static_cast<int>(host_links::extra_trait_named(name));
         if(tid)tvalid=valid(trait_object(root,tid));
         if(!(tid && tvalid)) {
             const int k=thp::find_name_id(reinterpret_cast<uintptr_t>(name),1,thp::kTacticCount,[&](int id)->uintptr_t {
                 Obj t=tactic_object(root,id-1);return t?reinterpret_cast<uintptr_t>(t+0x10):0;});
-            if(k) {
-                ti=k-1;
+            const unsigned ours=k?0u:host_links::extra_tactic_named(name);   // traits1227-9
+            if(k || ours) {
+                ti=ours?static_cast<int>(ours):k-1;
                 Obj t=tactic_object(root,ti);
                 has_text=valid(t) && !tactic_text(t).empty();
             }
@@ -248,8 +252,8 @@ static void resolve_impl(unsigned path,Obj self,const thp::Record *rec,Resolve &
     case thp::PATH_SUMMARY:r.key=summary_key(self,target,px,py);break;
     case thp::PATH_EDIT:r.key=edit_key(self,target,px,py);break;
     case thp::PATH_DUEL:
-        if(rec)r.key=static_cast<uint64_t>(thp::duel_tick_key(reinterpret_cast<const uintptr_t *>(rec->labels),rec->ids,thp::kDuelLabels,
-            reinterpret_cast<uintptr_t>(target),[&](size_t i)->bool {return hit(reinterpret_cast<Obj>(rec->labels[i]),px,py,false);}));
+        if(rec)r.key=thp::duel_tick_key(reinterpret_cast<const uintptr_t *>(rec->labels),rec->ids,thp::kDuelLabels,
+            reinterpret_cast<uintptr_t>(target),[&](size_t i)->bool {return hit(reinterpret_cast<Obj>(rec->labels[i]),px,py,false);});
         break;
     default:break;
     }
@@ -275,7 +279,7 @@ static Obj make_tip(thp::Record &rec) {
         *reinterpret_cast<Obj *>(tip)=image+GA(GA_139F580);
         *reinterpret_cast<Obj *>(tip+0x178)=nullptr;
         rec.tip=reinterpret_cast<uintptr_t>(tip);
-        fn<void(__fastcall *)(Obj,int)>(GA(GA_89E550))(tip,0);
+        fn<void(__fastcall *)(Obj,Obj)>(GA(GA_89E550))(tip,nullptr);
         reinterpret_cast<void(__fastcall *)(Obj,int)>(vfn(tip,0xC8))(tip,0);
         result=0;
         if(pointer(tip,0x138)) {
@@ -322,7 +326,7 @@ static void show_impl(Obj self,uint64_t key,unsigned path,unsigned route) {
     Obj t=nullptr;
     unsigned fail=0;
     if(kc==thp::KC_TRAIT) {
-        t=trait_object(root,static_cast<int>(key));
+        t=trait_object(root,thp::trait_of(key));
         if(!t || !valid(t))fail=1;
     } else if(kc==thp::KC_TACTIC) {
         t=tactic_object(root,thp::tactic_index(key));
@@ -474,6 +478,7 @@ static void capture_impl(Obj root,unsigned id,const wchar_t *text,unsigned site)
     if(world_root && text) {
         found=thp::find_name_id(reinterpret_cast<uintptr_t>(text),1,thp::kDuelTraitMax,[&](int n)->uintptr_t {
             Obj t=trait_object(world_root,n);return t?reinterpret_cast<uintptr_t>(t+0x10):0;});
+        if(!found)found=static_cast<int>(host_links::extra_trait_named(text));
         ok=found && valid(trait_object(world_root,found));
     }
     rec->ids[idx]=thp::duel_capture_id(found,ok);
@@ -494,7 +499,7 @@ static void note_duel_grid_impl(Obj owner,unsigned panel,Obj const *labels,const
     if(!rec) {if(records.take_full_log())log_event("trait_hover_records_full",thp::kRecordCap,0,0);return;}
     for(unsigned i=0;i<9;++i) {
         rec->labels[panel*9+i]=reinterpret_cast<uintptr_t>(labels[i]);
-        rec->ids[panel*9+i]=thp::trait_id_ok(ids[i])?ids[i]:0;
+        rec->ids[panel*9+i]=thp::trait_number_ok(ids[i])?ids[i]:0;
     }
     rec->last_key=0;
 }
@@ -542,7 +547,8 @@ static bool guards_ok() {
     if(vt!=kVtRows || call!=kCallRows)return guard_fail(5,vt,call);
     for(size_t i=0;i<count;++i) {
         ga::ObserverSet used;
-        if(!ga::hash_ok(image,trait_hover_guards[i].rva,trait_hover_guards[i].size,trait_hover_guards[i].hash,&used))
+        if(!ga::hash_ok(image,trait_hover_guards[i].rva,trait_hover_guards[i].size,trait_hover_guards[i].hash,&used) &&
+           !extra_trait_seen::same(image,trait_hover_guards[i].rva,trait_hover_guards[i].size,trait_hover_guards[i].hash))
             return guard_fail(1,static_cast<unsigned>(i),trait_hover_guards[i].rva);
         for(unsigned k=0;k<used.count;++k)log_event("observer_hook_tolerated",34,used.rva[k]);
     }

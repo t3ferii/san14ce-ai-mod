@@ -15,10 +15,10 @@
 | 위치 | 무엇을 적나 | 검사 |
 |---|---|---|
 | `development/features.json` | 모듈 `depends`(빌드·코드 의존), `owns`/`sources` | `gen_module_manifests --check`, `mod_compat` |
-| `development/modules/<id>/module.json` | 위에서 생성된 모듈 매니페스트 | `gen_module_manifests --check` |
+| `development/modules/<id>/module.json` | 위에서 생성된 모듈 매니페스트. 훅은 빠짐없이 들어가야 한다. 읽지 못한 훅이 있으면 생성도 검사도 실패(`NEW_FEATURE_GUIDE` 훅 선언 단계) | `gen_module_manifests --check`, `hook_map` |
 | `development/installer_map.json` | 플레이어 설정 종속 `requires`(부모 키), 필요할 때만 `inherit` | `gen_installer_catalog --check` D9 |
 | `src/native_core.inl` `load_mod_features()` | `f.자식 = f.부모 && feature_key(config, ...)` | `feature_deps --check` D1 |
-| `tools/gen_installer_catalog.py` `LIVE_KEYS` + `src/settings_live.h` `kLive` (2026-12-12) | 새 키는 모드 탭 「바로 적용」([FEATURE_RULES](FEATURE_RULES.md) 2절, [SETTINGS_LIVE](SETTINGS_LIVE.md) 2-2). 못 하면 이유를 `development/not_live_keys.json`과 SETTINGS_LIVE 2-2-2에 | `tests/verify_settings_live.py`: 두 곳 중 어디에도 없는 설치기 키는 실패 |
+| `tools/gen_installer_catalog.py` `LIVE_KEYS` + `src/settings_live.h` `kLive` (2026-12-12) | 새 키는 모드 탭 「바로 적용」([FEATURE_RULES](FEATURE_RULES.md) 2절, [SETTINGS_LIVE](SETTINGS_LIVE.md) 2-2). 못 하면 사용자에게 역제안하고, 받아들인 결정의 날짜와 말을 `development/not_live_keys.json`과 SETTINGS_LIVE 2-2-2에 | `tests/verify_settings_live.py`: 두 곳 중 어디에도 없는 설치기 키는 실패 |
 
 - **새 키는 처음부터 모드 탭 「바로 적용」 줄이다.** 스킬 `san14-add-setting`과 `tools/add_setting.py`는 설치기 표·플래그·읽기 줄만 만든다. 바로 적용 연결은 직접 한다(2026-12-12 local560 「전법 발동률 균형」이 「다시 시작 후」 줄로 나간 실수, MOD_DEV_LESSONS BM).
 - **설치기 `Requires`와 모듈 `depends`는 같은 방향이어야 한다.** D9가 불일치를 실패시킨다.
@@ -33,9 +33,10 @@
 
 | # | 할 일 | 빠지면 | 잡는 검사 |
 |---|---|---|---|
+| 0 | **의존을 먼저 정한다:** [NEW_FEATURE_GUIDE](NEW_FEATURE_GUIDE.md) 0-1절 1~5단계(재료의 주인, 상대가 없을 때, 거절되면 자기만 끔). 아래 3단계의 바로 적용은 여기서 정한 자리를 그대로 걸고 푼다 | 다른 스위치를 끄면 조용히 멈추고, 훅 하나가 거절되면 상관없는 기능까지 꺼짐 | `tools/check_switch_rules.py`(빌드 첫 단계) |
 | 1 | 읽기: [FEATURE_RULES](FEATURE_RULES.md) 1~5절, [SETTINGS_LIVE](SETTINGS_LIVE.md) 2-2절, 이 절 | 아래 단계를 모름 | — |
 | 2 | 설치기 표·플래그·읽기 줄: `tools/add_setting.py … --apply`, `src/native_core.inl` 두 줄(부모가 있으면 `f.키 = f.부모 && feature_key(`). 새 부모-자식 쌍은 `tests/verify_installer_gui.py` `expected_requires` | 설치기가 키를 모름 | `gen_installer_catalog --check`, `verify_installer_gui`, `feature_deps` D9 |
-| 3 | **모드 탭 바로 적용(기본):** `tools/gen_installer_catalog.py` `LIVE_KEYS` + `src/settings_live.h` `kLive`. 훅은 입구에서 매번 스위치를 읽거나(A안), 기록 행에 넣는다: 편의·공용 = `kSplitLiveRows`, 전투 DLL = `native_split_install.inl` `kCombat*` 다섯 자리(`combat_row_want`·`_guards_match`·`_late`·`_drop`·`_moves`) + 시작 publish를 `patch_journal::Scope(행)` 안에서. 값 목록은 `also_*`로 숫자 필드를 실어 보낸다. 못 하면 이유를 `development/not_live_keys.json`과 SETTINGS_LIVE 2-2-2에 | 「다시 시작 후」 줄로 나감(local560) | `tests/verify_settings_live.py` |
+| 3 | **모드 탭 바로 적용(기본):** `tools/gen_installer_catalog.py` `LIVE_KEYS` + `src/settings_live.h` `kLive`. 훅은 입구에서 매번 스위치를 읽거나(A안), 기록 행에 넣는다: 편의·공용 = `kSplitLiveRows`, 전투 DLL = `native_split_install.inl` `kCombat*` 다섯 자리(`combat_row_want`·`_guards_match`·`_late`·`_drop`·`_moves`) + 시작 publish를 `patch_journal::Scope(행)` 안에서. 값 목록은 `also_*`로 숫자 필드를 실어 보낸다. 못 하면 사용자에게 역제안하고, 받아들인 결정의 날짜와 말을 `development/not_live_keys.json`과 SETTINGS_LIVE 2-2-2에 | 「다시 시작 후」 줄로 나감(local560) | `tests/verify_settings_live.py` |
 | 4 | **값 목록 키(스위치 + 1안/2안…):** `installer/InstallerGui.cs` `Choices`(「꺼짐」 항목 없이: 끔은 스위치가 함), `SwitchChoice`, 값 읽기 범위 줄(`f.Id == "섹션.키" ? Math.Max(0, Math.Min(N, n))`); `FeatureSelect.ps1` 두 벌(루트·`distribution/`: 값 읽기 범위, 표시 `[n안]`, 번호 입력); `tests/installer_gui_roundtrip.ps1` 범위 경우(Max·Default); DLL 읽기 `min(N, …)` | 설치기가 2를 1로 바꾸고 설치가 「Existing setting changed」로 롤백(local563 첫 시도) | `verify_installer_gui`(값 목록 범위), `build_installer.ps1`(왕복) |
 | 5 | **끔 = 원작 픽스처:** 판단은 순수 함수로 떼어 모든 경우를 확인. 훅은 캡처한 원작 코드 위에서 켬 → 끔(원래 바이트) → 다시 켬(같은 바이트), 시작 때 끔 = 아무것도 안 씀, 남의 바이트 = 거부 | 바로 적용이 실제로 풀고 거는지 모름 | 그 기능의 픽스처(예: `split_module_fixture.cpp` 전법 발동률 블록) |
 | 6 | **설치기 설명:** `원작:`·`변경:`·`효과:` + 이 키가 **바꾸지 않는** 것은 `주의:` 줄(사용자 2026-12-12: 인접 지역 효과 불균형은 그대로라고 알려야 함). 플레이어 말로, 함수·주소 없이 | 효과를 부풀려 읽힘 | 사람 검토 |
@@ -71,6 +72,10 @@ python -B -X utf8 tests/verify_installer_gui.py
 - 불리는 함수(와 그 아래)가 쓰는 공유 작업 공간·정적 버퍼·임계 구역을 읽는다. 무엇을 언제 지우는지, 크기 검사가 있는지 적는다.
 - 픽스처의 가짜 원작 함수는 호출 모양만 확인한다. 원작 안의 안전성은 모의 검사로 확인할 수 없으므로 보고에 「모의 검사로 확인 불가」라고 적는다.
 - 공개 전에 진단판에서 그 기능이 실제로 돈 판(그 기능의 로그 사건이 찍힌 판)을 길게(데모 플레이 등) 돌린다. 그리고 `native_exception_first_chance`에 `game_rva`가 없는지 본다(`tools/runtime_smoke.py`가 센다). 그런 판이 없으면 보고에 적는다. 공개 노트에는 적지 않는다(사용자 2026-12-10, [PUBLISH](PUBLISH.md) 원칙).
+
+### 3-2. 훅의 답 폭 (사용자 2026-12-25)
+
+원작이 부르는 우리 함수는 `int`(0/1) 이상이나 `void`로 답한다. `bool`·`char`·`short` 답은 공개판에서만 「안 됨」이 「됨」으로 읽힌다. 자세한 규칙과 예는 [NEW_FEATURE_GUIDE](NEW_FEATURE_GUIDE.md) 3-1절, 사고 기록은 [MOD_DEV_LESSONS](MOD_DEV_LESSONS.md) G19-1. `tools/check_hook_returns.py`가 빌드를 막는다.
 
 ## 4. 문서도 같은 변경에 포함한다
 

@@ -118,9 +118,10 @@ inline bool cut_victim(bool player_army, bool layer_cutter, int range) {
 }
 // local367 [combat] siege_detachments (user 「공성군세 출발하면 1000명 봉시/장사/추행진 편성할 수 있으면 (통솔높은애들 공성군세 나가고 낮은
 // 통솔 무장으로) 3부대정도 나가서 공성목표 인접거점을 한번에 동시에 서로다른 목표로 점령」, recommendation A: after its base the unit
-// takes the next free one around the target, then goes home): up to kDetachUnits units of kDetachSoldiers, each while the source
+// takes the next free one around the target, then goes home; sortie1228-2, user 2026-12-28 「공성분견대는 1부대로 줄이자」: one unit
+// instead of three): up to kDetachUnits units of kDetachSoldiers, each while the source
 // castle keeps kDetachKeep (the saturated sortie's floor, campaign::available).
-constexpr unsigned kDetachUnits = 3, kDetachSoldiers = 1000, kDetachKeep = 4000;
+constexpr unsigned kDetachUnits = 1, kDetachSoldiers = 1000, kDetachKeep = 4000;
 constexpr int kDetachDays = 10;        // a request waits at most one 순 for its force's daily tick
 inline bool detach_room(unsigned stock, unsigned sent) { return sent < kDetachUnits && stock >= kDetachSoldiers + kDetachKeep; }
 // Formation order: 추행 7 (mobility 26), 봉시 2 (20), 장사 6 (strong in mountains and forests: first on a mountain base).
@@ -178,13 +179,21 @@ inline bool another_column(unsigned available, unsigned sent) { return sent < kS
 namespace helm_policy {
 constexpr int kFoeRange = 10;
 constexpr unsigned kShips = 1;
-constexpr unsigned kKeep = 10000;
+constexpr unsigned kKeep = 6000;   // 10,000 until gamecheck1227-19 (user 2026-12-27 「추천안대로해」): the retake units' own floor
 constexpr int kRecallRange = 3;
 // 0 = may sail, 1 a hostile army near, 2 a ship already out, 3 too few soldiers.
 inline unsigned hold(bool foe_near, unsigned ships_out, unsigned stock, unsigned wanted) {
     if (foe_near) return 1;
     if (ships_out >= kShips) return 2;
     return stock < wanted + kKeep ? 3u : 0u;
+}
+// gamecheck1227-20: the soldiers a ship leaves with. threshold = what its ship needs for the wider capture (0 = never wider), room = what the
+// castle may give and the officer may lead, least = the smallest crew. 1,000 more than the threshold; fewer when the room ends there.
+inline unsigned crew(unsigned threshold, unsigned room, unsigned least) {
+    if (room < least) return 0;
+    if (!threshold || room < threshold) return least;
+    const unsigned most = threshold + 1000u < room ? threshold + 1000u : room;
+    return most < least ? least : most;
 }
 // local359 (user 2026-12-01 「조타도 최종목적지가 1순안에 오면 더멀리 찍으면 되잖아」; orders go out once per 순, so one order must fill it):
 // the hexes a ship sails in 1.3순 (73E60's horizon, node +0x50), as 71270 walks a way: the mobility stock grows each tick and the next
@@ -220,3 +229,12 @@ inline unsigned verdict(unsigned owner, unsigned family) {
     return family < owner ? kTake : kDeny;
 }
 }   // namespace order_layer_policy
+// gamecheck1227-9: the retake units (native_campaign.inl retake_step, native_ai_nodes.inl retake_adjacent_tick).
+namespace retake_policy {
+constexpr int kGuardRest=30,kGuardRestBroken=10;   // days a base still ours gets no other unit after one came home from it with nothing done; the second when the enemy holds tiles of its region
+// The order written today stands: a move (1, 9) that has its first hex and goes to the unit's target, or to the end of the chain beyond it.
+inline bool order_stands(int day, int order_day, unsigned action, unsigned kind, unsigned goal, unsigned step, unsigned target, unsigned chain_end) {
+    return order_day == day && action == 1 && kind == 9 && step < 48400 && goal < 48400 && (goal == target || (chain_end && goal == chain_end));
+}
+inline bool guard_rests(int since, bool broken) { return since >= 0 && since < (broken ? kGuardRestBroken : kGuardRest); }
+}   // namespace retake_policy

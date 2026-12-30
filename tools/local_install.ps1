@@ -28,6 +28,9 @@ $taskMain=Join-Path (Split-Path -Parent $taskProject) 'AI_TacticsMod'
 $taskSame=((Resolve-Path -LiteralPath $taskProject).Path -eq (Resolve-Path -LiteralPath $taskMain).Path)
 $taskTimes=New-Object System.Collections.ArrayList
 $taskAll=[Diagnostics.Stopwatch]::StartNew()
+# 2026-12-28 local778: install_local.py runs in the main folder, so 'build\duel_motion' of this worktree meant the old bind lying there, and that one was installed.
+if($Motion){$Motion=(Resolve-Path -LiteralPath $(if([IO.Path]::IsPathRooted($Motion)){$Motion}else{Join-Path $taskProject $Motion})).Path}
+if($Layout){$Layout=(Resolve-Path -LiteralPath $(if([IO.Path]::IsPathRooted($Layout)){$Layout}else{Join-Path $taskProject $Layout})).Path}
 function Step([string]$name,[scriptblock]$body) {
     $w=[Diagnostics.Stopwatch]::StartNew()
     Write-Output "== $name"
@@ -66,6 +69,14 @@ if($CheckOnly){Step 'dll-split checks (docs/SESSION_RULES.md section 4)' {& (Joi
 Step 'build (diagnostic + release, cached)' {& (Join-Path $PSScriptRoot 'build_split.ps1') -Both}
 if($Gui){Step 'installer build' {& (Join-Path $PSScriptRoot 'build_installer.ps1')}}
 if($CheckOnly) {
+    # audit1226-14 (docs/ORIGINAL_EVIDENCE.md 5): the built release DLLs in the original's own code on a real state of a game; then two notices that stop nothing
+    Step 'original bench' {& python -B -X utf8 (Join-Path $PSScriptRoot 'original_bench.py') --kind release;if($LASTEXITCODE){throw 'The original bench failed (docs/ORIGINAL_EVIDENCE.md 3).'}}
+    # audit1226-3: every hook and every original function that the source calls, against what the original's machine code reads and answers
+    Step 'hook shapes' {& python -B -X utf8 (Join-Path $PSScriptRoot 'check_hook_shapes.py');if($LASTEXITCODE){throw 'A hook or a call has another shape than the original (tools/check_hook_shapes.py).'}}
+    $taskBase=(Invoke-Git $taskMain rev-parse HEAD | Select-Object -Last 1).Trim()
+    & python -B -X utf8 (Join-Path $PSScriptRoot 'orig.py') new --base $taskBase | Write-Output
+    & python -B -X utf8 (Join-Path $PSScriptRoot 'orig.py') watch --changed --base $taskBase | Write-Output
+    $global:LASTEXITCODE=0
     $taskTimes | Format-Table -AutoSize | Out-String | Write-Output
     $subject=(Invoke-Git $taskProject log '-1' '--format=%h %s' | Select-Object -Last 1).Trim()
     $extra=if($taskUntracked.Count){" / 미추적 파일 $($taskUntracked.Count)개 있음"}else{''}
@@ -89,8 +100,8 @@ if(-not $taskSame) {
     }
     Step 'copy builds to main' {
         $now=Get-Date
-        foreach($d in 'loader_split_diagnostic','loader_split','installer') {
-            $src=Join-Path $taskProject "build\development\$d";$dst=Join-Path $taskMain "build\development\$d"
+        foreach($d in 'development\loader_split_diagnostic','development\loader_split','development\installer','library') {
+            $src=Join-Path $taskProject "build\$d";$dst=Join-Path $taskMain "build\$d"
             if(-not (Test-Path -LiteralPath $src)){continue}
             [void][IO.Directory]::CreateDirectory($dst)
             Get-ChildItem -LiteralPath $src -File | ForEach-Object {Copy-Item -LiteralPath $_.FullName -Destination $dst -Force;(Get-Item -LiteralPath (Join-Path $dst $_.Name)).LastWriteTime=$now}

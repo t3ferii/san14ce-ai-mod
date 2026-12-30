@@ -175,6 +175,34 @@ static class FailNotes {
     }
 }
 
+// 마지막 실행의 시작 상태 (src/start_state.h, 사용자 2026-12-22 「훅이 걸리는지 안걸리는지 그것도 로그에 넣어서 제보할때 첨부하게하면」): 게임을 켤 때마다 새로 쓴다.
+static class StartState {
+    const int MaxLines = 120;
+    public static List<string> Lines(string project) {
+        var file = Path.Combine(project, @"data\start_state.txt"); var found = new List<string>();
+        if (!File.Exists(file)) return found;
+        string all;
+        using (var s = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) {
+            if (s.Length > 65536) return found;
+            using (var r = new StreamReader(s, Encoding.ASCII)) all = r.ReadToEnd();
+        }
+        foreach (var raw in all.Split('\n')) {
+            var line = raw.Trim();
+            // 우리 모양의 줄만: 첫 줄은 날짜와 start, 나머지는 소문자 낱말로 시작한다. 경로가 든 줄은 버린다.
+            if (line.Length > 220 || !Regex.IsMatch(line, @"^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d start|[a-z]+ [\x20-\x7E]+)$") || line.IndexOfAny(new[] { '\\', '/', '<', '>', '`' }) >= 0) continue;
+            found.Add(line); if (found.Count >= MaxLines) break;
+        }
+        return found;
+    }
+    public static void Append(StringBuilder text, string project) {
+        try {
+            var lines = Lines(project);
+            text.Append("\n마지막 실행의 시작 상태:").Append(lines.Count == 0 ? " 기록 없음 (이 버전으로 게임을 켠 적이 없거나 모드가 시작하지 못함)" : "");
+            foreach (var l in lines) text.Append("\n- ").Append(l);
+        } catch (Exception) { text.Append("\n마지막 실행의 시작 상태: 읽지 못함"); }
+    }
+}
+
 sealed partial class MainForm {
     const string ReportTab = "버그 제보 · 건의";
     readonly List<byte[]> photos = new List<byte[]>();
@@ -290,6 +318,7 @@ sealed partial class MainForm {
             text.Append("\n- ").Append(f.Label).Append(Catalog.Choices.ContainsKey(f.Id) ? " = " + values[f.Id] : "");
         OtherMods.Append(text, game, project, OurModules);
         FailNotes.Append(text, project);
+        StartState.Append(text, project);
         return text.ToString();
     }
     void ShowReportInfo() {

@@ -1,5 +1,5 @@
 {
- "schema": 2,
+ "schema": 3,
  "id": "dll-split",
  "title": "dll-split",
  "host": "loader",
@@ -44,6 +44,7 @@
   "src/save_host.h",
   "src/split_module_api.h",
   "src/base_ext_site.h",
+  "src/form_stat_sites.h",
   "src/ic_gate.h",
   "src/compat_gallery.h",
   "tests/callsite_compat_fixture.inl",
@@ -97,6 +98,7 @@
   "tests/verify_split_exports.py",
   "src/layout_api.h",
   "src/fail_note.h",
+  "src/start_state.h",
   "src/layout_main.cpp",
   "src/native_layout_core.inl",
   "src/native_layout_present.inl",
@@ -116,6 +118,7 @@
   "tools/build_addr_fixtures.ps1",
   "tests/addr_resolver_fixture.cpp",
   "tests/address_guard_fixture.cpp",
+  "tests/map_exe.h",
   "tests/ga_expand.py",
   "tools/pe_image.py",
   "src/base_roster.h"
@@ -175,7 +178,8 @@
    "owner": "combat_ai:cut_node",
    "len": 8,
    "policy": "refuse_if_changed",
-   "src": "src/module_pointers.inl"
+   "src": "src/module_pointers.inl",
+   "rva": "0x1346C98"
   },
   {
    "key": "GA_1347518",
@@ -185,7 +189,8 @@
    "owner": "combat_ai:first_army_node",
    "len": 8,
    "policy": "refuse_if_changed",
-   "src": "src/module_pointers.inl"
+   "src": "src/module_pointers.inl",
+   "rva": "0x1347518"
   },
   {
    "key": "GA_1349260",
@@ -195,7 +200,8 @@
    "owner": "combat_ai:corps_build_area_node",
    "len": 8,
    "policy": "refuse_if_changed",
-   "src": "src/module_pointers.inl"
+   "src": "src/module_pointers.inl",
+   "rva": "0x1349260"
   },
   {
    "key": "GA_1349F48",
@@ -205,7 +211,8 @@
    "owner": "combat_ai:corps_build_candidate_node",
    "len": 8,
    "policy": "refuse_if_changed",
-   "src": "src/module_pointers.inl"
+   "src": "src/module_pointers.inl",
+   "rva": "0x1349F48"
   },
   {
    "key": "GA_134A000",
@@ -215,7 +222,8 @@
    "owner": "combat_ai:corps_build_hex_node",
    "len": 8,
    "policy": "refuse_if_changed",
-   "src": "src/module_pointers.inl"
+   "src": "src/module_pointers.inl",
+   "rva": "0x134A000"
   },
   {
    "key": "GA_134B390",
@@ -225,7 +233,8 @@
    "owner": "combat_ai:hire_node",
    "len": 8,
    "policy": "refuse_if_changed",
-   "src": "src/module_pointers.inl"
+   "src": "src/module_pointers.inl",
+   "rva": "0x134B390"
   },
   {
    "key": "GA_134CC78",
@@ -235,7 +244,8 @@
    "owner": "combat_ai:trade_node",
    "len": 8,
    "policy": "refuse_if_changed",
-   "src": "src/module_pointers.inl"
+   "src": "src/module_pointers.inl",
+   "rva": "0x134CC78"
   },
   {
    "key": "GA_134DF20",
@@ -245,7 +255,8 @@
    "owner": "combat_ai:retreat_node",
    "len": 8,
    "policy": "refuse_if_changed",
-   "src": "src/module_pointers.inl"
+   "src": "src/module_pointers.inl",
+   "rva": "0x134DF20"
   },
   {
    "key": "GA_134E518",
@@ -255,7 +266,8 @@
    "owner": "combat_ai:city_node",
    "len": 8,
    "policy": "refuse_if_changed",
-   "src": "src/module_pointers.inl"
+   "src": "src/module_pointers.inl",
+   "rva": "0x134E518"
   },
   {
    "key": "GA_1350268",
@@ -265,7 +277,8 @@
    "owner": "combat_ai:foothold_strength_node",
    "len": 8,
    "policy": "refuse_if_changed",
-   "src": "src/module_pointers.inl"
+   "src": "src/module_pointers.inl",
+   "rva": "0x1350268"
   },
   {
    "key": "GA_13542C0",
@@ -275,7 +288,8 @@
    "owner": "combat_ai:person_info_node",
    "len": 8,
    "policy": "refuse_if_changed",
-   "src": "src/module_pointers.inl"
+   "src": "src/module_pointers.inl",
+   "rva": "0x13542C0"
   },
   {
    "key": "GA_13547C8",
@@ -285,7 +299,8 @@
    "owner": "combat_ai:variable_minus_node",
    "len": 8,
    "policy": "refuse_if_changed",
-   "src": "src/module_pointers.inl"
+   "src": "src/module_pointers.inl",
+   "rva": "0x13547C8"
   },
   {
    "key": "GA_1354D80",
@@ -295,7 +310,8 @@
    "owner": "combat_ai:attack_threshold_node",
    "len": 8,
    "policy": "refuse_if_changed",
-   "src": "src/module_pointers.inl"
+   "src": "src/module_pointers.inl",
+   "rva": "0x1354D80"
   },
   {
    "key": "GA_1697960",
@@ -305,7 +321,8 @@
    "owner": "terrain_trees",
    "len": 8,
    "policy": "refuse_if_changed",
-   "src": "src/module_pointers.inl"
+   "src": "src/module_pointers.inl",
+   "rva": "0x1697960"
   },
   {
    "key": "GA_16AEF4",
@@ -315,7 +332,8 @@
    "owner": "adapter",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_split_install.inl"
+   "src": "src/native_split_install.inl",
+   "rva": "0x16AEF4"
   },
   {
    "key": "GA_16AEF4",
@@ -325,7 +343,8 @@
    "owner": "adapter",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_split_install.inl"
+   "src": "src/native_split_install.inl",
+   "rva": "0x16AEF4"
   },
   {
    "key": "GA_175950",
@@ -335,7 +354,8 @@
    "owner": "adapter",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_split_install.inl"
+   "src": "src/native_split_install.inl",
+   "rva": "0x175950"
   },
   {
    "key": "GA_27AAC0",
@@ -345,7 +365,8 @@
    "owner": "adapter",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_split_install.inl"
+   "src": "src/native_split_install.inl",
+   "rva": "0x27AAC0"
   },
   {
    "key": "GA_297070",
@@ -355,7 +376,8 @@
    "owner": "adapter",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_split_install.inl"
+   "src": "src/native_split_install.inl",
+   "rva": "0x297070"
   },
   {
    "key": "GA_297070",
@@ -365,7 +387,8 @@
    "owner": "adapter",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_split_install.inl"
+   "src": "src/native_split_install.inl",
+   "rva": "0x297070"
   },
   {
    "key": "GA_2B2A90",
@@ -375,7 +398,8 @@
    "owner": "adapter",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_split_install.inl"
+   "src": "src/native_split_install.inl",
+   "rva": "0x2B2A90"
   },
   {
    "key": "GA_2B2A90",
@@ -385,7 +409,8 @@
    "owner": "adapter",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_split_install.inl"
+   "src": "src/native_split_install.inl",
+   "rva": "0x2B2A90"
   },
   {
    "key": "GA_34CB96",
@@ -395,7 +420,8 @@
    "owner": "adapter",
    "len": 1,
    "policy": "refuse_if_changed",
-   "src": "src/native_split_install.inl"
+   "src": "src/native_split_install.inl",
+   "rva": "0x34CB96"
   },
   {
    "key": "GA_34CB96",
@@ -405,7 +431,8 @@
    "owner": "adapter",
    "len": 1,
    "policy": "refuse_if_changed",
-   "src": "src/native_split_install.inl"
+   "src": "src/native_split_install.inl",
+   "rva": "0x34CB96"
   },
   {
    "key": "GA_35EF25",
@@ -415,7 +442,8 @@
    "owner": "adapter",
    "len": 1,
    "policy": "refuse_if_changed",
-   "src": "src/native_split_install.inl"
+   "src": "src/native_split_install.inl",
+   "rva": "0x35EF25"
   },
   {
    "key": "GA_35EF25",
@@ -425,7 +453,8 @@
    "owner": "adapter",
    "len": 1,
    "policy": "refuse_if_changed",
-   "src": "src/native_split_install.inl"
+   "src": "src/native_split_install.inl",
+   "rva": "0x35EF25"
   },
   {
    "key": "GA_BC4BD7",
@@ -435,7 +464,8 @@
    "owner": "adapter",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_split_install.inl"
+   "src": "src/native_split_install.inl",
+   "rva": "0xBC4BD7"
   },
   {
    "key": "GA_BC4BEC",
@@ -445,7 +475,8 @@
    "owner": "adapter",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_split_install.inl"
+   "src": "src/native_split_install.inl",
+   "rva": "0xBC4BEC"
   },
   {
    "key": "GA_D3516",
@@ -455,7 +486,8 @@
    "owner": "adapter",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_split_install.inl"
+   "src": "src/native_split_install.inl",
+   "rva": "0xD3516"
   },
   {
    "key": "com:ID3D11Device#5",
@@ -474,5 +506,6 @@
   "unity": [],
   "flags": []
  },
+ "address_build": "1a4a447d",
  "notes": ""
 }

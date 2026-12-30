@@ -41,35 +41,42 @@ int main(int argc,char **argv) {
     CHECK(paint(d,1,p,s));save(dir,"danger",p,s);
     q.tint=vivid(RGB(40,60,160));CHECK(GetBValue(q.tint)>200);
     CHECK(paint_label(L"노(소패)",1,q.tint,1,p,s));save(dir,"label",p,s);CHECK(paint_label(L"합비(수춘)",0,q.tint,1,p,s));
-    for(int i=0;i<2;++i) {char n[16];sprintf_s(n,"badge%d",i);paint_badge(i==1,2,p,s);save(dir,n,p,s);}
     for(int c=0;c<216;++c) {   // the land gained and the regions to take never look alike
         const COLORREF take=vivid(RGB(c%6*51,c/6%6*51,c/36*51)),land=land_colour(take);
         CHECK(std::abs(GetRValue(land)-GetRValue(take))+std::abs(GetGValue(land)-GetGValue(take))+std::abs(GetBValue(land)-GetBValue(take))>=100);
     }
     {
-        Toggle tog;tog.mouse(true,false,0);CHECK(!tog.open);tog.mouse(true,true,200);CHECK(tog.open);      // the mouse on the button opens it
-        tog.click(300);CHECK(tog.open);                                                             // the click that came with it
-        tog.mouse(false,true,5000);tog.zoom(true);tog.zoom(false);CHECK(tog.open);                      // neither the mouse nor the zoom closes it
-        tog.click(6000);CHECK(!tog.open);tog.mouse(true,true,6100);CHECK(!tog.open);                    // a click closes it, though the mouse is still there
-        tog.mouse(false,true,6200);tog.zoom(true);CHECK(!tog.open);                                   // closed by hand: the zoom leaves it
-        tog.mouse(true,true,7000);CHECK(tog.open);tog.zoom(false);CHECK(tog.open);
-        Toggle zoomed;zoomed.zoom(true);CHECK(zoomed.open);zoomed.zoom(false);CHECK(zoomed.open);zoomed.close();CHECK(!zoomed.open);
+        Toggle tog;tog.click();CHECK(tog.open);tog.zoom(true);tog.zoom(false);CHECK(tog.open);              // the button opens it; the zoom never closes it
+        tog.click();CHECK(!tog.open);tog.zoom(true);tog.zoom(false);tog.zoom(true);CHECK(!tog.open);     // closed by hand: the zoom leaves it
+        tog.click();CHECK(tog.open);tog.close();CHECK(!tog.open);
+        Toggle zoomed;zoomed.zoom(true);CHECK(zoomed.open);zoomed.zoom(false);CHECK(zoomed.open);zoomed.click();CHECK(!zoomed.open);   // open by the zoom: the first click closes
     }
-    CHECK(kBallR==kCapR);   // as large as the half circle around 패도 (user 2026-12-18)
+    for(float wide:{1440.0f,1728.0f,1920.0f,2560.0f}) {   // the lower right, whole, clear of the line about the ground and of the lord's buttons on the left
+        CHECK(home_x(wide)+kW+kEdge==wide && home_x(wide)>620 && home_y()+kH<=1005 && home_y()>450);
+        for(float x=wide-508;x<wide-20;x+=20)CHECK(original_place(x,30,wide));                          // the whole row of buttons, ours first
+        CHECK(!original_place(wide/2,300,wide) && !original_place(wide-600,30,wide));
+    }
+    {   // uiview1226-14: every force colour of the map table (1A29690, 1a4a447d) stays apart from the land; what was violet before still is
+        static const unsigned all[60]={0x2828E8,0x387800,0xD1153B,0xA67121,0x200070,0x8C8585,0x49B8B8,0xCCC73F,0xF59BB1,0x90D387,0x576466,0xF26C24,
+            0xA285AC,0x5B1646,0x8F0017,0x89C731,0xC44395,0x8591B9,0xC5FF81,0x009979,0x8C5B07,0x423A80,0xBFBFBF,0x8C7A50,
+            0x005B9D,0xAA2B4F,0xF25151,0xC8A826,0xE68B19,0xC2A054,0x932B77,0x770094,0xAD5A26,0x008059,0xFEA878,0x12495C,
+            0x866BB7,0x008EC3,0x1F994B,0xFE5E75,0xFFCD80,0xF89B88,0x70B577,0x005A48,0xE5BC75,0xB4CC29,0x89810D,0xDB37DB,
+            0x929C51,0xBD8CAD,0x7FA5CB,0x006FA8,0xB3801D,0x6EB7A6,0x32FF32,0x9EF216,0x71FFFB,0xB34230,0xFF876F,0xAE86FF};
+        int violet=0;float least=1000;
+        for(int i=0;i<60;++i) {
+            const COLORREF f=vivid(RGB(all[i]>>16&255,all[i]>>8&255,all[i]&255)),land=land_colour(f);least=(std::min)(least,apart(f,land));
+            const int off=std::abs(GetRValue(f)-255)+std::abs(GetGValue(f)-140)+std::abs(GetBValue(f)-32);const bool is=land==RGB(196,112,255);violet+=is;
+            const bool added=i==7 || i==14 || i==23 || i==29 || i==40 || i==44 || i==57;
+            CHECK(is==(off<130 || added));
+        }
+        CHECK(violet==12+7 && least>=55);std::printf("force colours: %d violet, least distance %.1f\n",violet,least);
+    }
     unsigned table[62]={0xFFE82828u,0xFF007838u,0xFF3606C9u};table[60]=~0u;COLORREF got=0;   // as in the running game; the flags on the user's screenshot:
     CHECK(force_rgb(table,0,got) && got==RGB(40,40,232));                               // 조조 blue
     CHECK(force_rgb(table,1,got) && got==RGB(56,120,0));                                // green
     CHECK(force_rgb(table,2,got) && got==RGB(201,6,54));                                // red
     table[0]=0x2828E8FFu;table[2]=0xC90636FFu;CHECK(force_rgb(table,2,got) && got==RGB(201,6,54));   // as in the file
     CHECK(!force_rgb(table,60,got));table[60]=0;CHECK(!force_rgb(table,2,got));
-    CHECK(!on_badge(kCapX,kCapY,0) && !on_badge(kCapX+kCapR-8,kCapY,1));              // the game's own circle stays the game's
-    CHECK(on_badge(kCapX+kCapR+kPeep-2,kCapY,0) && !on_badge(kCapX+kCapR+kPeep+12,kCapY,0));   // only the crescent
-    CHECK(on_badge(ball_x(1),kCapY,1) && on_badge(kCapX+kCapR+8,kCapY,1));              // no gap on the way out
-    CHECK(on_cap(kCapX,kCapY) && on_cap(kCapX-40,kCapY) && !on_cap(kCapX-70,kCapY) && !on_cap(kCapX,kCapY+70));   // the 패도 circle brings it out
-    CHECK(dock_step(1,0.3f,0.001f)==0.3f && dock_step(0.5f,0,0)==0);          // goes with the game's panel at once
-    CHECK(dock_step(0,1,0.012f)>0.09f && dock_step(0,1,0.012f)<0.11f && dock_step(0,1,10)<0.45f && dock_step(0.2f,0.25f,0.05f)==0.25f);   // never appears in one frame
-    CHECK(std::fabs(cap_edge(kCapY)-(kCapX+kCapR))<0.01f && cap_edge(kCapY+kCapR+1)<0);
-    for(int i=0;i<100;++i)CHECK(ball_x((i+1)/100.0f)>=ball_x(i/100.0f) && ball_x((i+1)/100.0f)-ball_x(i/100.0f)<2);                  // no step on the way
     LARGE_INTEGER a0,a1,fr;QueryPerformanceFrequency(&fr);paint(m,1,p,s);QueryPerformanceCounter(&a0);for(int i=0;i<20;++i)paint(m,1,p,s);QueryPerformanceCounter(&a1);
     std::printf("repaint us %lld\n",(a1.QuadPart-a0.QuadPart)*1000000/fr.QuadPart/20);
     std::printf("{\"ok\":%s}\n",failed?"false":"true");return failed?1:0;

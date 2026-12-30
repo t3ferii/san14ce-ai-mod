@@ -11,37 +11,15 @@
 // 2026-10-23: the return-trip estimate was removed. vtable+118 is the position getter only on the
 // return-trip unit 1F6720 builds; on search/recruit units it is another method, and calling it
 // crashed the game in 32F500 right after a dispatch (user reports, WER offset 32F509).
-#include "base_roster.h"
 #include "game_addresses.h"
 namespace dispatch_days {
 static const unsigned kTextCall=GA(GA_89A373),kText=GA(GA_9332B0);
-static const unsigned kNoReturn[3]={GA(GA_13A58F8),GA(GA_13A4D70),GA(GA_13A4EB8)};
-struct Cache {Obj unit;int day,days;};
-static Cache cache[16];
 static bool guards_match() { COST_SCOPE("dispatch_days:guards_match");
     static const unsigned char before[]={0x41,0x8D,0x51,0x02};   // lea edx,[r9+2] (element 3)
     // The CALL target (930D20 or another mod's chain) is judged by the Layout hook manager.
     return image[kTextCall]==0xE8 && !ga::mcmp_at(image,kTextCall-4,before,4);
 }
 static int virtual_int(Obj o,unsigned slot) {return (*reinterpret_cast<int(__fastcall **)(Obj)>(pointer(o,0)+slot))(o);}
-[[maybe_unused]] static int return_days(Obj unit,Obj person) { COST_SCOPE("dispatch_days:return_days");
-    for(unsigned vt:kNoReturn)if(pointer(unit,0)==image+vt)return 0;
-    int today=game_day();
-    for(auto &c:cache)if(c.unit==unit && c.day==today)return c.days;
-    int days=0;
-    Obj home=!word(person,0xE2) || base_roster::base(word(person,0xE2))?fn<Obj(__fastcall *)(Obj,unsigned)>(GA(GA_32E3B0))(world(),word(person,0xE2)):nullptr;
-    if(valid(home)) {
-        Obj from=(*reinterpret_cast<Obj(__fastcall **)(Obj)>(pointer(unit,0)+0x118))(unit);
-        Obj to=fn<Obj(__fastcall *)(Obj)>(GA(GA_22EF50))(home);
-        if(from && to) {
-            GameList list;list_init(list);
-            days=fn<int(__fastcall *)(Obj,Obj,GameList *,int)>(GA(GA_232F70))(from,to,&list,0);
-            list_free(list);if(days<0)days=0;
-        }
-    }
-    static unsigned next;cache[next++%16]={unit,today,days};
-    return days;
-}
 static void (__fastcall *next_text)(Obj,int,const wchar_t *,int);   // Layout manager: next of the 898083 CALL (original 930D20 unless chained)
 static void __fastcall text(Obj set,int element,const wchar_t *value,int flag) { COST_SCOPE("dispatch_days::text");
     auto original=next_pick(next_text,kText);

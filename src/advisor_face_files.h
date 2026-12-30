@@ -219,12 +219,16 @@ inline bool decompress_entry(const std::uint8_t *raw,size_t n,std::vector<std::u
 inline bool unpack_zp1(const std::uint8_t *d,size_t n,std::vector<std::uint8_t> &out) {
     out.clear();
     if(n<0x800 || std::memcmp(d,"zp1\0",4))return false;
-    const std::uint32_t plain=u32(d+4),count=u32(d+12);
+    const std::uint32_t plain=u32(d+4),part=u32(d+8),count=u32(d+12);
     if(plain>kEntryLimit || !count || 16+4ull*count>0x800)return false;
     out.reserve(plain);
     size_t p=0x800;
     for(std::uint32_t i=0;i<count;++i) {
         const std::uint32_t stored=u32(d+16+4*i);
+        if(i+1<count && part && stored>=part) {   // 30AB30: a part that did not get smaller lies there as it is
+            if(p>n || stored>n-p || part>plain-out.size())return false;
+            out.insert(out.end(),d+p,d+p+part);p=(p+stored+0x7F)&~static_cast<size_t>(0x7F);continue;
+        }
         if(stored<4 || p>n || stored>n-p || u32(d+p)!=stored-4 || !inflate_zlib(d+p+4,stored-4,out,plain))return false;
         p=(p+stored+0x7F)&~static_cast<size_t>(0x7F);
     }
@@ -312,21 +316,45 @@ inline void put_pixel(std::uint8_t *o,const Sums &s,unsigned n) {
     if(s.a){o[0]=static_cast<std::uint8_t>((s.ar+s.a/2)/s.a);o[1]=static_cast<std::uint8_t>((s.ag+s.a/2)/s.a);o[2]=static_cast<std::uint8_t>((s.ab+s.a/2)/s.a);}
     else{o[0]=static_cast<std::uint8_t>((s.r+n/2)/n);o[1]=static_cast<std::uint8_t>((s.g+n/2)/n);o[2]=static_cast<std::uint8_t>((s.b+n/2)/n);}
 }
-// A G1T file's page -> the head square, kLarge and kSmall levels (kPixelBytes). Only 512x512 BC3 pages are taken.
-inline bool head_from_g1t(const std::uint8_t *g,size_t n,unsigned page,std::vector<std::uint8_t> &pixels) {
+// BC1 (the 512x512 picture of the game's own 「무장 CG 추가 툴」), measured on its files: level 0 stands right behind the page's head.
+inline void bc1_block(const std::uint8_t *b,std::uint8_t (&px)[16][4]) {
+    const std::uint32_t c0=b[0]|b[1]<<8,c1=b[2]|b[3]<<8,bits=u32(b+4);std::uint8_t p[4][4];
+    const auto open=[](std::uint32_t c,std::uint8_t (&o)[4]) {o[0]=static_cast<std::uint8_t>((c>>11)*255/31);o[1]=static_cast<std::uint8_t>((c>>5&63)*255/63);o[2]=static_cast<std::uint8_t>((c&31)*255/31);o[3]=255;};
+    open(c0,p[0]);open(c1,p[1]);
+    for(unsigned k=0;k<4;++k) {
+        const unsigned x=p[0][k],y=p[1][k];
+        p[2][k]=static_cast<std::uint8_t>(c0>c1?(2*x+y)/3:(x+y)/2);p[3][k]=static_cast<std::uint8_t>(c0>c1?(x+2*y)/3:0);
+    }
+    for(unsigned i=0;i<16;++i)std::memcpy(px[i],p[bits>>(2*i)&3],4);
+}
+// A 512 x 512 page of a G1T file, its first level: the one place that knows the kinds of a portrait (audit1226-1: the long picture of 여러 부대 이동 took one kind only).
+// 5B BC3 = the game's own; 06 BC1, 08 BC3 = the files of the game's 「무장 CG 추가 툴」; 59 BC1 = the newer number of 06. BC1 and 08: level 0 stands right behind the page's head.
+struct HalfPage {const std::uint8_t *data=nullptr;bool one=false;};   // one = BC1, 8 bytes a block
+inline bool half_page(const std::uint8_t *g,size_t n,unsigned page,HalfPage &out) {
     if(n<0x14 || std::memcmp(g,"GT1G",4))return false;
     const std::uint32_t table=u32(g+0xC),count=u32(g+0x10);
     if(page>=count || table>n || 4ull*count>n-table)return false;
     const size_t head=static_cast<size_t>(table)+u32(g+table+4*page);
     const size_t end=page+1<count?static_cast<size_t>(table)+u32(g+table+4*(page+1)):n;
     constexpr size_t level0=512*512;
-    if(head>n || end>n || end<head || end-head<level0+4)return false;
-    if(g[head+1]!=0x5b || g[head+2]!=0x99)return false;
-    const std::uint8_t *data=g+end-level0;
+    if(head>n || end>n || end<head || end-head<level0/2+12 || g[head+2]!=0x99)return false;
+    const std::uint8_t kind=g[head+1];
+    if(kind==0x5b) {if(end-head<level0+4)return false;out={g+end-level0,false};return true;}
+    const bool one=kind==0x06 || kind==0x59;if(!one && kind!=0x08)return false;
+    const std::uint32_t more=u32(g+head+8);const size_t need=one?level0/2:level0;
+    if(more>0x100 || end-head<8+more+need)return false;
+    out={g+head+8+more,one};return true;
+}
+inline void half_block(const HalfPage &p,unsigned bx,unsigned by,std::uint8_t (&px)[16][4]) {   // 128 x 128 blocks
+    const size_t block=static_cast<size_t>(by)*128+bx;if(p.one)bc1_block(p.data+block*8,px);else bc3_block(p.data+block*16,px);
+}
+// A portrait page -> the head square, kLarge and kSmall levels (kPixelBytes).
+inline bool head_from_g1t(const std::uint8_t *g,size_t n,unsigned page,std::vector<std::uint8_t> &pixels) {
+    HalfPage from;if(!half_page(g,n,page,from))return false;
     pixels.assign(kPixelBytes,0);
     std::vector<Sums> blocks(kLarge*kLarge);std::uint8_t px[16][4];
     for(unsigned by=0;by<kLarge;++by)for(unsigned bx=0;bx<kLarge;++bx) {
-        bc3_block(data+(static_cast<size_t>(by)*128+16+bx)*16,px);
+        half_block(from,16+bx,by,px);
         Sums &s=blocks[by*kLarge+bx];
         for(const auto &p:px){s.a+=p[3];s.ar+=p[0]*p[3];s.ag+=p[1]*p[3];s.ab+=p[2]*p[3];s.r+=p[0];s.g+=p[1];s.b+=p[2];}
         put_pixel(&pixels[(by*kLarge+bx)*4],s,16);

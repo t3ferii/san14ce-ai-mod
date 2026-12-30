@@ -46,10 +46,21 @@ static void __fastcall range_link_units(Obj army,int range,Obj list,Obj fourth) 
     const LONG wanted=range_rules::link_range;
     fn<void(__fastcall *)(Obj,int,Obj,Obj)>(GA(GA_2A9680))(army,wanted>2 && wanted<=4?static_cast<int>(wanted):range,list,fourth);
 }
+// ships1226-16 and 24 (user 2026-12-26 「판옥선은 누선보다 사거리가 1 길었으면 좋겠네」, 「세력마다 무장마다 그 번호를 확장표로 대체」): the scenario editor's word on the 2C9080 this
+// thread has just asked, cells | formation << 8 (service combat.reach v2); 0 = the original has answered for its own row. Nobody hands one over without such an edit.
+#include "attack_reach.h"
+using ReachAnswer=uint32_t(__cdecl *)();
+static ReachAnswer volatile reach_answer;static volatile LONG ship_reach_used;
 static int __fastcall range_attack_radius(Obj force,Obj formation) {
-    if(!fn<int(__fastcall *)(Obj,Obj)>(GA(GA_2C9080))(force,formation))return 1;
-    if(range_rules::wedge_range==3 && !range_rules::wedge_yield && formation && fn<int(__fastcall *)(Obj)>(GA(GA_22F7A0))(formation)==3)return 3;
-    return 2;
+    const bool two=fn<int(__fastcall *)(Obj,Obj)>(GA(GA_2C9080))(force,formation)!=0;
+    const ReachAnswer ask=reach_answer;const uint32_t said=ask?ask():0u;
+    if(!two || !formation)return two?2:1;
+    const int number=said?static_cast<int>(said>>8):fn<int(__fastcall *)(Obj)>(GA(GA_22F7A0))(formation);
+    const int cells=attack_reach::cells(two,number,range_rules::wedge_range==3 && !range_rules::wedge_yield,(said&0xFFu)==3);
+#ifndef NO_RUNTIME_LOG
+    if(cells==3 && number!=attack_reach::Wedge && ship_reach_used<3 && InterlockedIncrement(&ship_reach_used)<=3)log_event("ship_reach_three",static_cast<unsigned>(number),0,0);
+#endif
+    return cells;
 }
 // guard = the CALL and the in-place arithmetic that the stub replaces; ops = how the stub hands the radius (eax) over.
 struct RangeSite {unsigned site;unsigned char guard[22];unsigned char guard_size;unsigned char ops[8];unsigned char op_size,skip;};
@@ -66,7 +77,7 @@ static const RangeSite range_sites[]={
 };
 static constexpr unsigned range_site_count=sizeof(range_sites)/sizeof(range_sites[0]);
 static const unsigned char range_link_guard[]={0x8B,0x15,0xF1,0xB5,0x79,0x01,0x49,0x8B,0xCE,0xE8,0x3D,0x7A,0xFF,0xFF};   // mov edx,[range]; mov rcx,r14; call 2A9680
-struct RangeCode {CallLink link,sites[range_site_count];unsigned site_count=0;bool ready=false;};
+struct RangeCode {CallLink link,sites[range_site_count];unsigned site_count=0;bool ready=false;volatile LONG live=0;};   // live: all seven answer now
 static RangeCode range_code;
 // sub rsp,28h; mov rax,range_attack_radius; call rax; add rsp,28h; <ops>; add qword [rsp],skip; ret
 static unsigned range_emit_stub(Obj at,const RangeSite &s) {
@@ -104,6 +115,7 @@ static void publish_range() {
     if(!range_code.ready)return;
     bool ok=call_publish(range_code.link);
     for(unsigned i=0;i<range_code.site_count && ok;++i)ok=call_publish(range_code.sites[i]);
+    range_code.live=ok && range_code.site_count==range_site_count?1:0;
     log_event(ok?"range_rules_installed":"range_rules_partial",static_cast<unsigned>(range_rules::link_range),static_cast<unsigned>(range_rules::wedge_range),0);
 }
 // local105 (user 2026-11-13 "세이브 파일에 저장해야지"): sidecar <save>.<sha256>.ranges = "RNGR" + version 1 + 3 pad + 32-byte
@@ -142,14 +154,32 @@ static const save_host::SidecarPlugin sidecar_plugin={"ranges",L"ranges",1,"rang
     []() {saved_link=link_range;saved_wedge=wedge_range;},
     [](const save_host::Job &job,save_host::Written &out) {return side_write(*static_cast<const merit::SaveCoordinator::Completed *>(job.source),out);},
     []() {side_cache.clear();},
-    [](const save_host::Job *job) {return side_restore(job?static_cast<const merit::SaveCoordinator::Completed *>(job->source):nullptr);}};
+    [](const save_host::Job *job) {return side_restore(job?static_cast<const merit::SaveCoordinator::Completed *>(job->source):nullptr);},true};
 }
 #endif
 static void restore_range() {
+    range_code.live=0;
     for(unsigned i=range_site_count;i>0;--i)call_restore(range_code.sites[i-1]);
     call_restore(range_code.link);
     range_code.ready=false;
 }
+#if defined(SPLIT_BASE) && !defined(SPLIT_COMBAT) && !defined(SPLIT_MODULE_FIXTURE)
+#include "host_services.h"
+#include "service_contracts.h"
+// combat.reach v2 on SAN14_Host.dll (service_contracts.h): offered whether battle_rules is on or not, so a switch turned on later is seen by ready().
+namespace range_service {
+static int __cdecl ready() {return range_code.live?1:0;}
+static void __cdecl set(ReachAnswer answer) {
+    if(reach_answer==answer)return;
+    reach_answer=answer;log_event("ship_reach_answer",answer?1u:0u,range_code.live?1u:0u,0);
+}
+static const San14CombatReachV2 table={sizeof(San14CombatReachV2),&ready,&set};
+static void provide(const San14HostApiV1 *api) {
+    static bool provided;
+    if(!provided && host_services::available(api))provided=api->svc_provide("battle_rules",SAN14_SVC_COMBAT_REACH,san14_combat_reach_version,&table,sizeof(table))>0;
+}
+}
+#endif
 static bool expert_guards_match() {
     for(const auto &e:expert_calls) {
 #ifdef LAYOUT_ROUTED

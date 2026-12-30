@@ -13,14 +13,44 @@
 #include <array>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <tuple>
 #include <vector>
+#include "terrain_shape.h"
+#include "scenario_editor_text.h"
+#include "scenario_body.h"
+#include "march_relay.h"
+#include "facing_rules.h"   // facing1228: the table the page starts from
 namespace sedit {
 // v5: officers are addressed by their number (person +0x10, 1..6000) everywhere (force ruler +0x10, governor +0x2E and corps leader +0x12
 // hold numbers); the slot table +0x73A50 (0..1850) is only walked. Slot and number agree for 1..1000 only (tribe officers 5001.. are the
 // v4 「?군」).
 constexpr unsigned HexCount=48400,MapSide=220,MaxArea=500,MaxBase=61,MaxForce=51,MaxCorps=51,MaxPerson=1850,MaxPersonNumber=6000,MaxBuilding=3000;
+// new1224-1: how many officers this game has room for. 150 of the player's own (3001..3150) as the original, or 1000 (3001..4000) once
+// native_officer_room.inl is in. A scenario may hold numbers up to 4000 either way: a game with less room gives them free ones it has.
+struct PersonRoom {unsigned last_slot=1850,last_new=3150,table=0;};
+inline PersonRoom person_room;
+// traits1227: how many traits this game has room for. The original's 355, or 1355 with the longer table (scenario_extra_traits.h). A scenario may
+// name numbers up to 1355 either way: without the package an officer has the original trait one of them was made after.
+constexpr unsigned MaxTrait=355,FirstExtraTrait=356,LastTrait=1355;   // MaxTrait: the table of the original
+struct ExtraCell {uint16_t base,extra;};
+struct TraitRoom {unsigned last=MaxTrait;uint8_t *objects=nullptr;unsigned object_size=0;ExtraCell *rows=nullptr;unsigned people=0,cells=0;const uint16_t *bases=nullptr;int (*make)(uint32_t,uint32_t)=nullptr;void (*settle)(uint32_t)=nullptr;};
+inline TraitRoom trait_room;
+constexpr bool extra_number(uint32_t n) {return n>=FirstExtraTrait && n<=LastTrait;}
+inline unsigned last_trait() {return trait_room.last;}
+inline uint8_t *extra_trait_object(uint32_t n) {return n>=FirstExtraTrait && n<=trait_room.last?trait_room.objects+static_cast<size_t>(n-FirstExtraTrait)*trait_room.object_size:nullptr;}
+// traits1227-9: and how many tactics. The original's 200, or 1000 more from 256 on with the same package (scenario_extra_tactics.h); 201..255 are no tactics. One of ours is stored
+// as the tactic of the original it was made after.
+constexpr unsigned OriginalTactics=200,FirstExtraTactic=256,LastTactic=1255;
+struct TacticRoom {unsigned last=OriginalTactics;uint8_t *objects=nullptr;unsigned object_size=0;ExtraCell *rows=nullptr;unsigned people=0,cells=0;ExtraCell *army_rows=nullptr;unsigned armies=0,army_cells=0;const uint16_t *bases=nullptr;int (*make)(uint32_t,uint32_t)=nullptr;};
+inline TacticRoom tactic_room;
+constexpr bool our_tactic(uint32_t n) {return n>=FirstExtraTactic && n<=LastTactic;}
+inline uint8_t *extra_tactic_object(uint32_t n) {return our_tactic(n) && n<=tactic_room.last?tactic_room.objects+static_cast<size_t>(n-FirstExtraTactic)*tactic_room.object_size:nullptr;}
+constexpr bool tactic_number(uint32_t n) {return (n>=1 && n<=OriginalTactics) || our_tactic(n);}
+inline unsigned last_tactic() {return tactic_room.last;}
+constexpr unsigned next_tactic(unsigned n) {return n==OriginalTactics?FirstExtraTactic:n+1;}   // for(id=1;id<=last_tactic();id=next_tactic(id))
+constexpr bool new_number_ok(uint32_t n) {return n>=3001 && n<=4000;}
 constexpr unsigned FirstGate=52,FirstFacility=62,FirstUnitLocation=62,FirstAreaLocation=562;
 // baseid-42 (user 2026-12-18 「66칸 나눠 쓰기로 진행해」): the numbers 62..127 are shared by new gates (from 62 up) and new cities (from 127 down). A
 // new city's object is the DLL's (native_base_create.inl); extra_city gives it from the moment the edits name it, in use or not (+0x69).
@@ -28,6 +58,9 @@ constexpr unsigned LastCity=127;
 inline uint8_t *(*extra_city)(unsigned)=nullptr;
 inline bool new_city(unsigned b) {return b>MaxBase && b<=LastCity && extra_city && extra_city(b);}
 inline bool city_number(unsigned b) {return (b>=1 && b<FirstGate) || new_city(b);}
+// map1223-61: a number a line of a file may name as a city. A file read before its new cities are made (the game just started) lost their 주, prisoners
+// and newcomers, for city_number knows a new city only once it is made; the applying asks for the real one.
+inline bool city_id(unsigned b) {return (b>=1 && b<FirstGate) || (b>MaxBase && b<=LastCity);}
 inline bool land_base(unsigned b) {return (b>=1 && b<=MaxBase) || new_city(b);}   // what the structural rules know: cities and original gates (a new gate follows its city)
 inline unsigned next_base(unsigned b) {do ++b;while(b>MaxBase && b<=LastCity && !new_city(b));return b;}   // for(b=1;b<=LastCity;b=next_base(b))
 inline unsigned next_city(unsigned b) {do ++b;while(b<=LastCity && !city_number(b));return b;}
@@ -37,7 +70,7 @@ enum Status : uint8_t {StRuler=1,StViceroy=2,StGovernor=3,StPlain=4,StFree=5,StC
 namespace off {
 // world root (structs.md section 2): pointer tables, 8 bytes per id
 constexpr unsigned CityTable=0xDD38,GateTable=0xDED8,ForceTable=0xDF30,CorpsTable=0xE0D0,HexTable=0xE270,AreaTable=0x6CAF0,
-    BuildingTable=0x6DA98,PersonTable=0x73A50,ArmyTable=0x7E838,ScenarioId=0xDC1C,TraitTable=0x7DD18,TacticTable=0x774D0,   // v4: name at +0x10
+    BuildingTable=0x6DA98,BuildingKindTable=0x73958,PersonTable=0x73A50,ArmyTable=0x7E838,TroopsTable=0x7F8D8,ScenarioId=0xDC1C,TraitTable=0x7DD18,TacticTable=0x774D0,   // v4: name at +0x10
     TreasureTable=0x77B18,FormationTable=0x77428,PolicyTable=0x78D50,WorldData=0x871E8;   // v6
 constexpr unsigned PersonNumbers=0x158;   // number -> person (refilled by the original rebuild 331FE0, so not valid in the load hooks)
 constexpr unsigned HexTerrain=0x10,HexArea=0x12,HexOwner=0x14,HexFacility=0x1A;
@@ -54,7 +87,7 @@ constexpr unsigned BaseName=0x12,BaseGovernor=0x2E,BaseCorps=0x30,BaseGold=0x34,
 constexpr unsigned TreasureName=0x10,TreasureNameCopy=0x1E,TreasureNameChars=6,TreasureKind=0x44,TreasureOwner=0x4A,TreasureLocation=0x4C,
     TreasureState=0x50,TreasurePicture=0x51;
 // v6 scenario info (CWorldData, 339CF0): name u16[9] +0x10, start date +0x2E and current date +0x34 (u16 year, u8 month, u8 day, u8 hour).
-constexpr unsigned WorldName=0x10,WorldNameChars=8,WorldStartYear=0x2E,WorldNowYear=0x34;
+constexpr unsigned WorldName=0x10,WorldNameChars=8,WorldStartYear=0x2E,WorldStartMonth=0x30,WorldNowYear=0x34,WorldNowMonth=0x36,WorldKind=0x44,WorldFact=0x50;
 // local379: +0x3A u8 = the player's force number (330B90 reads the force table with it; 44CBE0 caches its id at the game start).
 constexpr unsigned WorldPlayerForce=0x3A;
 constexpr unsigned BuildingCell=0x10,BuildingType=0x12,BuildingOwner=0x13,BuildingDurability=0x14;
@@ -67,10 +100,13 @@ constexpr unsigned PersonNumber=0x10,PersonSurname=0x12,PersonGiven=0x20,PersonA
     PersonMeritRank=0x1BC,PersonMerit=0x1BE,PersonMeritTroops=0x1C2,PersonMeritArea=0x1C3;
 // v5 trait (runtime, 23C500 reads the scenario / save copy into these; 2404F0 the common data): name u16[6] +0x10, condition k u8 at
 // +0xA4+8k with its value i32 at +0xA8+8k, self-include s16 +0xB4 (common data only), effect k id u8 +0xB6+4k, value s16 +0xB8+4k.
-constexpr unsigned TraitName=0x10,TraitNameChars=5,TraitCond=0xA4,TraitSelf=0xB4,TraitEffect=0xB6;
+constexpr unsigned TraitName=0x10,TraitNameChars=5,TraitCond=0xA4,TraitSelf=0xB4,TraitEffect=0xB6,TraitColor=0xBE,TraitFlags=0xBF;   // flags bit 2 = lasts (1707A0 / 2FF450)
 constexpr unsigned TraitDesc=0x3C,TraitDescChars=50;   // v7: in-game description (fixdata table 22 +0x2C, 51 units with the terminator; common data)
 // v5 tactic (common data, 241530): effect kind u8[2] +0x62, range +0x64, power 1 +0x66, power 2 +0x68, ability +0x6A, formation mask u32
 // +0x6C (plain only). The values also sit encoded in a 10-entry u32 vector (begin +0x70, end +0x78); the getters 16E4C0..16E670 read it.
+// te1223: name u16[5] +0x10 (4 characters), 계통 u8 +0x40 (1..8, 0 = an empty slot: 20BBC0 skips it), wait u16 +0x42 (4 a day), flags u8 +0x44 (bit 0 also
+// against bases, bit 1 usable: 22BD60 reads a tactic without it as none).
+constexpr unsigned TacticName=0x10,TacticNameChars=4,TacticFamily=0x40,TacticWait=0x42,TacticFlags=0x44;
 constexpr unsigned TacticKind=0x62,TacticRange=0x64,TacticPower1=0x66,TacticPower2=0x68,TacticAbility=0x6A,TacticMask=0x6C,TacticCodes=0x70;
 constexpr unsigned ArmyCell=0x2A;
 }
@@ -151,7 +187,7 @@ inline unsigned hex_translate(unsigned hex,unsigned from,unsigned to) {
 // v6 (user 2026-12-03 「무장의 진형도」「시정」): 진형 u32 +0x12C (bit i = formation i), 주의 +0x14C (0..6), 정책 +0x14D, 정책 Lv u16 +0x182
 // (offsets agree with the reference editor's memschema: record +0x40/+0x60/+0x61/+0x96, record = object +0xEC).
 struct PersonField {uint8_t id;const wchar_t *label;uint16_t offset;uint8_t size;uint32_t min,max;};
-constexpr unsigned FieldStat=0,FieldLoyalty=5,FieldAffinity=6,FieldTrait=10,FieldTactic=20,FieldYear=30,TraitSlots=9,TacticSlots=10,MaxTrait=355,MaxTactic=200;
+constexpr unsigned FieldStat=0,FieldLoyalty=5,FieldAffinity=6,FieldTrait=10,FieldTactic=20,FieldYear=30,TraitSlots=9,TacticSlots=10,MaxTactic=OriginalTactics;
 constexpr unsigned FieldFormation=40,FieldPrinciple=41,FieldPolicy=42,FieldPolicyLevel=43,MaxFormation=20,MaxPolicy=120,FormationMaskMax=(1u<<22)-2;
 constexpr unsigned FirstFreeTrait=257,YearMin=100,YearMax=500;
 // v11 (user 2026-12-04 「무장들 거점 태수 우선 설정이나 무장들 관직도 군주 작위따라서 부여할 수 있으면 좋겠어」): 44 관직 +0xE7 (post table
@@ -159,7 +195,8 @@ constexpr unsigned FirstFreeTrait=257,YearMin=100,YearMax=500;
 // The original governor order 255A10: 군주 -> 도독 -> 태수우선 -> 관직 -> 임관 연도 (docs/NATIVE_FUNCTIONS.md, local362).
 constexpr unsigned FieldPost=44,FieldGovernorFirst=45,MaxPost=255,PersonFlags=0x160,
     FieldMeritRank=46,FieldMerit=47,FieldMeritTroops=48,FieldMeritArea=49,MeritRankMax=6,MeritBias=1000,MeritEncodedMax=13000,MeritBonusMax=3,
-    FieldInner=50,InnerFields=12,InnerBias=20;
+    FieldInner=50,InnerFields=12,InnerBias=20,
+    FieldFace=62,FieldGender=63,FieldVoice=64,FieldOwnVoice=65,FieldCap=66,FieldClan=71,FieldCause=72,FieldJoined=73,FieldEnd=73,FaceMax=9999,VoiceMax=25,OwnVoiceMin=27,OwnVoiceMax=97;   // te1223
 // v12 post values (PostSet): 0 지휘병사 (plain +0x34 u16), 1..4 통솔·무력·지력·정치 가산 (plain +0x38.. u8)
 // local403 (user 2026-12-06 「관직탭에서 봉록도 수정할 수 있게」, 「봉록 그 무장이 매달 지급하는 월급 아니야?」): field 5 봉록 = plain +0x36 u8
 // (no vector entry). It is the monthly salary: 2B6D90(officer) = +0x36 x 10 (1A4D1D4) less the facility effect 12 and trait 0x2E %,
@@ -167,6 +204,7 @@ constexpr unsigned FieldPost=44,FieldGovernorFirst=45,MaxPost=255,PersonFlags=0x
 // covers goes to the unpaid list). San14Library rules_people.md calls it a troop allotment; that reading is wrong (2DF350 compares
 // it with the gold).
 constexpr unsigned PostFields=6,PostFieldTroops=0,PostFieldSalary=5,PostTroopsMax=60000,PostStatMax=100,PostSalaryMax=255,PostTroops=0x34,PostSalary=0x36,PostStats=0x38,PostCodes=0x40;
+inline uint32_t post_field_min(unsigned f) {return f==PostFieldTroops?1u:0u;}   // map1224-84: a post that leads no men is no post (235CE0)
 inline uint32_t post_field_max(unsigned f) {return f==PostFieldTroops?PostTroopsMax:f==PostFieldSalary?PostSalaryMax:f<PostFields?PostStatMax:0;}
 // v8 (user 2026-12-03 「능력치 통무지정매도 200상한 뚫는 모드 … 편집기에서도 200상한 뚫게해줘」): an op may hold 1..200 for the five
 // abilities; the value written is clamped to the live cap. 120 = the editor's cap without the mod; 200 while the modpack stats200
@@ -179,12 +217,12 @@ inline const PersonField *person_field(unsigned id) {
         {0,L"통솔",0xEC,1,1,StatCapWide},{1,L"무력",0xED,1,1,StatCapWide},{2,L"지력",0xEE,1,1,StatCapWide},{3,L"정치",0xEF,1,1,StatCapWide},{4,L"매력",0xF0,1,1,StatCapWide},
         {5,L"충성",0xE8,1,0,255},   // local407 (user 2026-12-06 「충성도 상한을 255까지 해줘」): the whole byte
         {6,L"상성",0xBE,1,0,149},
-        {10,L"개성 1",0x118,2,0,MaxTrait},{11,L"개성 2",0x11A,2,0,MaxTrait},{12,L"개성 3",0x11C,2,0,MaxTrait},{13,L"개성 4",0x11E,2,0,MaxTrait},
-        {14,L"개성 5",0x120,2,0,MaxTrait},{15,L"개성 6",0x122,2,0,MaxTrait},{16,L"개성 7",0x124,2,0,MaxTrait},{17,L"개성 8",0x126,2,0,MaxTrait},
-        {18,L"개성 9",0x128,2,0,MaxTrait},
-        {20,L"전법 1",0x130,1,0,MaxTactic},{21,L"전법 2",0x131,1,0,MaxTactic},{22,L"전법 3",0x132,1,0,MaxTactic},{23,L"전법 4",0x133,1,0,MaxTactic},
-        {24,L"전법 5",0x134,1,0,MaxTactic},{25,L"전법 6",0x135,1,0,MaxTactic},{26,L"전법 7",0x136,1,0,MaxTactic},{27,L"전법 8",0x137,1,0,MaxTactic},
-        {28,L"전법 9",0x138,1,0,MaxTactic},{29,L"전법 10",0x139,1,0,MaxTactic},
+        {10,L"개성 1",0x118,2,0,LastTrait},{11,L"개성 2",0x11A,2,0,LastTrait},{12,L"개성 3",0x11C,2,0,LastTrait},{13,L"개성 4",0x11E,2,0,LastTrait},
+        {14,L"개성 5",0x120,2,0,LastTrait},{15,L"개성 6",0x122,2,0,LastTrait},{16,L"개성 7",0x124,2,0,LastTrait},{17,L"개성 8",0x126,2,0,LastTrait},
+        {18,L"개성 9",0x128,2,0,LastTrait},
+        {20,L"전법 1",0x130,1,0,LastTactic},{21,L"전법 2",0x131,1,0,LastTactic},{22,L"전법 3",0x132,1,0,LastTactic},{23,L"전법 4",0x133,1,0,LastTactic},
+        {24,L"전법 5",0x134,1,0,LastTactic},{25,L"전법 6",0x135,1,0,LastTactic},{26,L"전법 7",0x136,1,0,LastTactic},{27,L"전법 8",0x137,1,0,LastTactic},
+        {28,L"전법 9",0x138,1,0,LastTactic},{29,L"전법 10",0x139,1,0,LastTactic},
         {30,L"등장",0xAA,2,YearMin,YearMax},{31,L"생년",0xAC,2,YearMin,YearMax},{32,L"졸년",0xAE,2,YearMin,YearMax},
         {40,L"진형",0x12C,4,0,FormationMaskMax},{41,L"주의",0x14C,1,0,6},{42,L"정책",0x14D,1,0,MaxPolicy},{43,L"정책 Lv",0x182,2,1,10},
         {44,L"관직",0xE7,1,1,MaxPost},{45,L"태수 우선",PersonFlags,0,0,1},
@@ -198,9 +236,19 @@ inline const PersonField *person_field(unsigned id) {
         // 6 등용, 7 외교, 8 한조, 9 야망, 10 책략, 11 건설.
         {50,L"호전",0x16A,5,0,40},{51,L"의리",0x16C,5,0,40},{52,L"내정",0x16E,5,0,40},{53,L"상업",0x170,5,0,40},{54,L"농업",0x172,5,0,40},
         {55,L"병영",0x174,5,0,40},{56,L"등용",0x176,5,0,40},{57,L"외교",0x178,5,0,40},{58,L"한조",0x17A,5,0,40},{59,L"야망",0x17C,5,0,40},
-        {60,L"책략",0x17E,5,0,40},{61,L"건설",0x180,5,0,40}};
+        {60,L"책략",0x17E,5,0,40},{61,L"건설",0x180,5,0,40},
+        // te1223 (user 2026-12-23 「무장편집도 수정가능한거 다 수정가능했으면」): all of them are in the save (23AA60). 음성 +0x14E 0..25, 전용 음성 +0x14F (0 =
+        // none, 27..97; 14..25 with the same number in +0x14E), 능력 상한 u16 +0xF8, 혈통 = the number the family shares, 사인 0 / 1 (the scenarios have
+        // both; what 1 changes is not known).
+        {62,L"얼굴",0xA6,2,0,FaceMax},{63,L"성별",0xA9,1,0,1},{64,L"음성",0x14E,1,0,VoiceMax},{65,L"전용 음성",0x14F,1,0,OwnVoiceMax},
+        {66,L"통솔 상한",0xF8,2,1,StatCapWide},{67,L"무력 상한",0xFA,2,1,StatCapWide},{68,L"지력 상한",0xFC,2,1,StatCapWide},{69,L"정치 상한",0xFE,2,1,StatCapWide},
+        {70,L"매력 상한",0x100,2,1,StatCapWide},{71,L"혈통",0xB2,2,0,MaxPersonNumber},{72,L"사인",0xB0,1,0,1},
+        {73,L"임관",0x166,2,0,YearMax}};   // map1224-50: the year he joined his ruler (0 = none); the original orders governors of one rank by it (255A10)
     for(const PersonField &f:table)if(f.id==id)return &f;
     return nullptr;
+}
+inline bool copied_field(unsigned f) {   // what an officer made after another one takes of him: not whom he serves, his family, his years
+    return f<FieldStat+5 || (f>=FieldTrait && f<FieldTactic+TacticSlots) || f==FieldAffinity || f==FieldFormation || f==FieldPrinciple || f==FieldPolicy || f==FieldPolicyLevel || (f>=FieldInner && f<FieldInner+InnerFields) || (f>=FieldFace && f<FieldClan);
 }
 inline unsigned person_field_max(const PersonField &f) {return f.id<FieldLoyalty?std::min<unsigned>(f.max,live_stat_cap()):f.max;}
 // ---- edit set
@@ -252,9 +300,42 @@ enum class OpKind : uint8_t {Terrain=1,HexArea=2,AreaBase=3,PersonMove=4,PersonF
     TerrainLook=58,
     // te1221 round 2 (원작 지형 가져오기·붙이기): cell a takes the original relief and ground pattern of cell (c & 0xFFFF), raised by the
     // signed 16-bit (c >> 16) heightmap units (the pasted group's level at its new place); keyed, drawing only.
-    TerrainCopy=59};
+    TerrainCopy=59,
+    // te1222 (docs/TERRAIN_EDIT_V3_PROPOSAL.md 11; terrain_shape.h has the words). All keyed with b = 0, drawing only.
+    TerrainCell=60,    // cell a holds a shape: c = cell_word (centre height, source of the fine relief, whole copy). With it the older height, style and copy of the cell are not read
+    TerrainCorner=61,  // corner a (terrain_shape corner number, not a cell) stands at height c
+    TerrainFine=62,    // cell a: c = fine_word (굴곡, 이음새), only when not the usual one
+    TerrainPaint=63,   // cell a: the ground pattern of its six triangles (바닥 무늬)
+    TerrainDab=64,     // a = a 3 x 2 pixel block of the small brush (terrain_shape dab number, not a cell), c = its six patterns
+    GateFree=65,
+    // te1223: c = a text of scenario_editor_text.h, a = whose, b = TextKind; keyed. PersonNew: officer a (3001..3150) exists, in town c; keyed (b 0).
+    // NumberMap (markers of saves only): the scenario's new trait (a 1) or new officer (a 2) b has the number c in this game; keyed.
+    Text=66,PersonNew=67,NumberMap=68,
+    TribeDef=69,YearShown=70,   // map1224-16 이민족 규칙, 표시 연도 (scenario_tribe_model.h): keyed
+    // map1224-20..23 (scenario_force_rules.h): the letter of a flag, a new ruler, policies.
+    FlagLetter=71,RulerSet=72,PolicyDef=73,PolicyLevel=74,PolicyTrait=75,PrincipleDef=76,CouncilRule=77,
+    Tidy=79,   // map1224-67: a = b = c = 0; what a hand-made scenario file leaves crooked is put straight (tidy_world)
+    BaseLink=80,   // siegepath1224-9: two bases are neighbours or not (base_void_model.h); keyed, common data
+    ScenicFound=82,BookPlace=83,   // map1224-85: 명승지 a known from the start (c 0/1); 전법서 a, place b (0..4) = area c (0 = none). Both are in the save: once, at the new game
+    ScenicSet=81,   // map1224-85: 명승지 a, field b (scenic_model.h): keyed, common data
+    // ships1226 (scenario_ship_rules.h): 수군 진형 and which force and which trait has which ship; the last two only in the markers of saves
+    ShipDef=84,ForceShip=85,TraitShip=86,UnitShip=87,ForceReborn=88,
+    ForceForm=89,TraitForm=90,FormBase=91,   // ships1226-24 (scenario_form_rules.h): what stands in a place of the land for a force and for a trait, the player's own formations
+    RiverRule=92,   // audit1226-24 (river_castles.h): base a and 조타 ships. b 0: it sends them out, c = its place in the order 1..60; b 1: the others help it (c 1); b 2: its river regions are not sailed (c 1). Keyed, common data
+    TraitShow=93,   // edui1227 8-4: a 개성 in the window of a troop about to leave: a = the trait, b = 0, c = SortieShow. Keyed, common data (a table of the DLL, no byte of the game)
+    FormMatch=94,   // traits1227-2 (scenario_form_rules.h): what formation a does to formation b & 255 with an ordinary attack, b >> 8 = MatchShare .. MatchLess. Keyed, common data (a table of the DLL)
+    FormFacing=96,   // facing1228 (scenario_form_rules.h): the front of formation a; b 0 / 1 = the share at the side / behind, 2 + i = the cell i. c 0 = as the original. Keyed, common data (a table of the DLL)
+    FaceBreath=97,   // breath1229 (scenario_editor_breath.h): how a face 7000..7999 breathes: a = the face, b = the cell: 0 on (c 1) or off, 1..8 the points of the upper curve, 9..16 of the lower one, c = x << 16 | y, 0 = none. Keyed, common data (a table of the DLL)
+    TacticHeld=95,   // traits1227-9, in the marker of a save alone: who has which of our tactics where. a = the officer, or 0x10000 + the troop's place in the table; b = the slot + 256 * what the slot holds (the base); c = the number
+    NumberTag=78};   // map1224-47: a = NumberKind, b = the number in this list, c = who or what it is (scenario_editor_people.h); keyed, in files and markers, nothing to apply
+         // te1222 (user 「관문도 빈세력으로 만들기」): a gate made here (base a) stands with no owner (c 1) instead of its city's; keyed
       // 지역 인접선 (place_edit_model.h, baseid-33): the same.   // 관문 돌리기·모델 각도 (place_edit_model.h, baseid-23): the same
-constexpr int OpKindLast=59;
+constexpr int OpKindLast=97;
+constexpr uint32_t BreathCells=17,BreathWide=636,BreathTop=5,BreathLow=895;   // FaceBreath: the cells of a face, the widest and the highest and lowest place of a point
+constexpr uint32_t ArmyHeld=0x10000;constexpr unsigned ArmyTacticSlots=3,ArmyTactics=0x1D;
+inline bool ground_shape_op(OpKind k) {return k>=OpKind::TerrainCell && k<=OpKind::TerrainDab;}
+inline bool ground_draw_op(OpKind k) {return ground_shape_op(k) || k==OpKind::TerrainStyle || k==OpKind::TerrainOption || k==OpKind::TerrainLook || k==OpKind::TerrainCopy;}
+inline bool ground_cell_op(OpKind k) {return ground_draw_op(k) && k!=OpKind::TerrainCorner && k!=OpKind::TerrainDab && k!=OpKind::TerrainOption;}   // a = a cell
 // v12 PostSet (user 2026-12-04 「관직 수치」): post a, field b (PostField*), value c. The post record (CPostData, 88 B, common data like the
 // tactics) keeps 지휘병사 and 통솔·무력·지력·정치 in an encoded vector (+0x40/+0x48, 20 B): 93590 decodes entry 0 (u16, vt+0x58 key 13) for
 // 지휘병사, 1EF620(post, i) entry i+1 (byte, vt+0x48 key 5) for the stats, i >= 4 (매력) is 0 with a vector; without one the plain
@@ -291,8 +372,11 @@ inline bool frozen_op(OpKind k) {return k==OpKind::AreaMove || k==OpKind::GateTu
 // Keyed ops: one value per (kind, a, b); a later one replaces the earlier one in place (definitions and relations do not depend on order).
 inline bool keyed(OpKind k) {return k==OpKind::TraitDef || k==OpKind::TraitName || k==OpKind::TacticDef || k==OpKind::PersonRelation ||
     k==OpKind::TreasureSet || k==OpKind::TreasureName || k==OpKind::FormationDef || k==OpKind::GeoDef || k==OpKind::PerkDef || k==OpKind::AreaFieldSet ||
-    k==OpKind::PaletteDef || k==OpKind::CapDef || k==OpKind::PostTrait || k==OpKind::PostSet || k==OpKind::TreasureTrait || k==OpKind::PlaceName || k==OpKind::AreaLink || k==OpKind::CityProvince || k==OpKind::AreaNeutral ||
-    k==OpKind::TerrainStyle || k==OpKind::TerrainOption || k==OpKind::TerrainLook || k==OpKind::TerrainCopy;}
+    k==OpKind::PaletteDef || k==OpKind::CapDef || k==OpKind::PostTrait || k==OpKind::PostSet || k==OpKind::TreasureTrait || k==OpKind::PlaceName || k==OpKind::AreaLink || k==OpKind::BaseLink || k==OpKind::CityProvince || k==OpKind::AreaNeutral ||
+    k==OpKind::TerrainStyle || k==OpKind::TerrainOption || k==OpKind::TerrainLook || k==OpKind::TerrainCopy || ground_shape_op(k) || k==OpKind::GateFree ||
+    k==OpKind::Text || k==OpKind::PersonNew || k==OpKind::NumberMap || k==OpKind::TribeDef || k==OpKind::YearShown ||
+    k==OpKind::FlagLetter || k==OpKind::PolicyDef || k==OpKind::PolicyLevel || k==OpKind::PolicyTrait || k==OpKind::PrincipleDef || k==OpKind::CouncilRule || k==OpKind::NumberTag || k==OpKind::Tidy || k==OpKind::ScenicSet || k==OpKind::ScenicFound || k==OpKind::BookPlace ||
+    k==OpKind::ShipDef || k==OpKind::ForceShip || k==OpKind::TraitShip || k==OpKind::UnitShip || k==OpKind::ForceReborn || k==OpKind::ForceForm || k==OpKind::TraitForm || k==OpKind::FormBase || k==OpKind::RiverRule || k==OpKind::TraitShow || k==OpKind::FormMatch || k==OpKind::FormFacing || k==OpKind::TacticHeld || k==OpKind::FaceBreath;}
 // Tail-joined ops (v6): pressing + again on the same target replaces only the last op (other ops write the same fields, so an op is never
 // moved before them: an emptied base keeps the order 「병사 5000 → 빈 성으로」 or the reverse). v9: the force colour and diplomacy ops
 // too (NewForce / 멸망 / 흡수 clear the force record, so a later edit must replay after them).
@@ -301,30 +385,32 @@ inline bool tail_joined(OpKind k) {return k==OpKind::PersonFieldSet || k==OpKind
 // Treasure ops (v6) are applied before the original rebuild 331FE0 at a new game whatever their place (the rebuild makes the held-treasure
 // list 321350 again; after it a direct write would leave that list stale), never in the deferred replay after a NewForce.
 inline bool treasure_op(OpKind k) {return k==OpKind::TreasureSet || k==OpKind::TreasureName || k==OpKind::TreasureOwner;}
+inline bool early_op(OpKind k) {return treasure_op(k) || k==OpKind::PersonNew;}   // te1223: a new officer is there before the rebuild too, whatever follows a NewForce
 // ---- v6 field tables
 // Base fields: 0 병사 +0x3C, 1 부상병 +0x40, 2 사기 +0x44 (u8), 3 금 +0x34, 4 군량 +0x38, 5 내구 (building +0x14, up to the cap +0x46),
 // 6 규모 (v8, city +0xB8 u8 1..4 = 소·중·대·거대; the cap function 269760 reads it; the original event action 3AB400 writes the same byte).
 // Gates (0xC0 bytes) have troops, wounded and morale only (structs.md 3.8); ranges are the original scenarios' maxima rounded up.
 // v9: 7 최대 내구 = gate +0x46 (u16; 269760 returns it as the gate's durability cap and clamps to 9999), gates only. The 병사 / 금 / 군량
 // ranges follow the v9 caps (CapDef up to 999,999 troops, 9,999,999 gold / food).
-constexpr unsigned BaseFields=8,BaseFieldTroops=0,BaseFieldWounded=1,BaseFieldMorale=2,BaseFieldGold=3,BaseFieldFood=4,BaseFieldDurability=5,
-    BaseFieldSize=6,BaseFieldGateCap=7,CitySizeMax=4,DurabilityCapMax=9999;
+constexpr unsigned BaseFields=9,BaseFieldTroops=0,BaseFieldWounded=1,BaseFieldMorale=2,BaseFieldGold=3,BaseFieldFood=4,BaseFieldDurability=5,
+    BaseFieldSize=6,BaseFieldGateCap=7,BaseFieldTactic=8,CitySizeMax=4,DurabilityCapMax=9999;
 struct BaseField {const wchar_t *label;uint16_t offset;uint8_t size;uint32_t max;bool gate,city;};
 inline const BaseField &base_field(unsigned f) {
     static const BaseField table[BaseFields+1]={{L"병사",0x3C,4,999999,true,true},{L"부상병",0x40,4,999999,true,true},{L"사기",0x44,1,100,true,true},
         {L"금",0x34,4,9999999,false,true},{L"군량",0x38,4,9999999,false,true},{L"내구",0x14,2,65535,true,true},{L"규모",0xB8,1,CitySizeMax,false,true},
-        {L"최대 내구",0x46,2,DurabilityCapMax,true,false},{L"",0,0,0,false,false}};
+        {L"최대 내구",0x46,2,DurabilityCapMax,true,true},{L"거점 전법",0x48,1,MaxTactic,true,true},{L"",0,0,0,false,false}};   // map1224-50: a city's cap is no byte of the city (city_caps)
     return table[f<BaseFields?f:BaseFields];
 }
 inline bool base_field_on(unsigned base,unsigned f) {return f<BaseFields && (city_number(base)?base_field(f).city:base_field(f).gate);}
 // Treasure fields: 0 종류 +0x44 (1..26, never 12 옥새 / 13 동작), 1 능력 +0x45 (0 none, 1 통솔 .. 5 매력), 2 능력값 +0x46, 3 효과 +0x47
 // (1 퇴각확실, 2 수명연장), 4 가치 +0x49, 5 견본 (c = a treasure of the same kind: its picture +0x51 and the unknown bytes +0x4E/+0x4F, one of
-// which holds the scenario record's flag5, are copied; a new treasure in an empty slot takes them).
-constexpr unsigned TreasureFields=6,TreasureFieldKind=0,TreasureFieldTemplate=5,TreasureHidden=0x10000,MaxTreasure=201,FirstSpareTreasure=152,
+// which holds the scenario record's flag5, are copied; a new treasure in an empty slot takes them), 6 양도 (map1224-81: bit 0 of +0x4F, 1 = may be
+// handed over; the original keeps it in the scenario and in a save).
+constexpr unsigned TreasureFields=7,TreasureFieldKind=0,TreasureFieldTemplate=5,TreasureFieldGive=6,TreasureHidden=0x10000,MaxTreasure=201,FirstSpareTreasure=152,
     SealTreasure=12,BronzeTreasure=13;
 inline unsigned treasure_field_offset(unsigned f) {static const unsigned o[5]={0x44,0x45,0x46,0x47,0x49};return f<5?o[f]:0;}
 // local404 (「명품은 그냥 10상한으로 하자」): 능력값 up to 10, the original's own clamp (231770 takes min(value, 10)).
-inline uint32_t treasure_field_max(unsigned f) {static const uint32_t m[TreasureFields]={26,5,10,2,100,MaxTreasure};return f<TreasureFields?m[f]:0;}
+inline uint32_t treasure_field_max(unsigned f) {static const uint32_t m[TreasureFields]={26,5,10,2,100,MaxTreasure,1};return f<TreasureFields?m[f]:0;}
 // Formation fields: 0 기동 +0x7F, 1 공군 +0x83, 2 공성 +0x84, 3 파성 +0x85, 4 방어 +0x86. The getters 2B24D0 / 2B4AA0 / 2B4A10 / 2B4B30 /
 // 2AC010 read the encoded vector (+0xA8, 8 u32) entry 0/3/4/5/6 when it is there and clamp to 1..max (max = the original cap). v7: the DLL
 // raises the five caps to FormationCap (「진형 최대치 다 200으로」); an edit above the original cap is refused while that patch is not in.
@@ -383,7 +469,12 @@ inline uint32_t area_field_max(unsigned f) {return area_field_info(f).max;}
 // v11 (user 2026-12-04 「군주 작위 (중랑장 황제 등등) 도 설정할 수 있으면」): 1 작위 +0x47 = the rank table (world +0x78490, fixdata 15): 1 황제 .. 8 주자사,
 // 9 없음 (a new force gets 9, 2DA030), 10 천공장군 / 11 후작 / 12 제독 (국호 황건 / 제국 / 동맹). Scenario force 「title」 is this number
 // (San14Library structs.md S20 resolved 2026-12-04).
-constexpr unsigned ForceFields=2,ForceFieldColor=0,ForceFieldRank=1,ColorSlots=60,ColorSlotMax=59,RankMax=12;
+#include "scenario_force_rules.h"   // map1224-20..23: 국호, 군사, 시정, 전법서, 방책 are further fields of a force
+#include "scenario_ship_rules.h"   // ships1226
+#include "scenario_troop_rules.h"   // troops1227
+#include "scenario_form_rules.h"   // ships1226-24
+#include "scenario_common_forms.h"   // formrules1228
+constexpr unsigned ForceFieldColor=0,ForceFieldRank=1,ColorSlots=60,ColorSlotMax=59,RankMax=12;
 // v9 diplomacy: 0 우호도 (+0x13 + other, 0..200; 2719C0 / 25A080 write both sides), 1 동맹 개월 (+0xEA + other, low 7 bits, 0..48; 2EE080
 // writes both sides and keeps bit 7). 정전 has no original command, so it is not offered.
 constexpr unsigned DiploFields=2,DiploFriend=0,DiploAlliance=1,FriendMax=200,AllianceMax=48,AllianceFriendMin=50;
@@ -427,23 +518,54 @@ inline const PerkCell &perk_cell(unsigned i) {
     return table[i<PerkCells?i:PerkCells];
 }
 // Trait fields: 0 조건1, 1 조건값1, 2 조건2, 3 조건값2, 4 자기 부대 포함, 5 효과1, 6 효과치1, 7 효과2, 8 효과치2.
-// Tactic fields: 0/1 효과 종류 1/2, 2/3 범위 1/2, 4/5 위력 1(효과 1/2), 6/7 위력 2(효과 1/2), 8 진형 마스크.
-constexpr unsigned TraitFields=9,TacticFields=9,TraitFieldSelf=4,TacticFieldMask=8;
+// Tactic fields: 0/1 효과 종류 1/2, 2/3 범위 1/2, 4/5 치1(위력·기간·게이지, 효과 1/2), 6/7 치2(단계, 효과 1/2), 8 진형 마스크.
+// te1223: trait 9 색 (0 none, 1 청, 2 적, 3 황금, 5 the original's own colour of a new trait). Tactic 9 계통, 10 대기 (4 a day), 11 거점 공격, 12 쓸 수 있음,
+// 13 모습 (c = the tactic whose icon it shows; a table of the DLL, no bytes), 14 의존 능력 (1 무력, 2 지력).
+constexpr unsigned TraitFields=12,TraitFieldBase=11,TraitFieldFlags=10,TacticFields=19,TraitFieldSelf=4,TraitFieldColor=9,TacticFieldMask=8,TacticFieldFamily=9,TacticFieldWait=10,
+    TacticFieldSiege=11,TacticFieldUsable=12,TacticFieldLook=13,TacticFieldAbility=14,TacticFamilies=8,TacticWaitMax=400,
+    TacticFieldCut=15,TacticFieldCutFace=16,TacticFieldLetter=17,TacticFieldBase=18;   // 18 (traits1227-9): of 256.. alone, the tactic of the original it was made after
+// map1224-62: what the battle shows for a tactic (no bytes, tables of the DLL). 15 = the tactic of the original whose cut-in picture it has, 16 = a face as its cut-in (an original one
+// or 7000..7999, a picture of the scenario or the player; goes before 15), 17 = its writing: 0 by itself, 1 made from the name, 2 the one of tactic 13 (none: its own), 7000..7999 a picture.
+// audit1226-13: 15 = CutShort: no big scene, as a 일반 tactic. Nothing chosen for a new tactic: the face of whoever leads the unit, as the original does it for a new officer (36BF30).
+constexpr uint32_t LetterSelf=0,LetterName=1,LetterLook=2,PictureFirst=7000,PictureLast=7999,CutShort=255;
+inline bool own_shape(unsigned id) {return (id>=31 && id<=130) || (id>=140 && id<=200);}   // 235090: the numbers with a cut-in and a writing; the others have an icon
+inline bool spare_tactic(unsigned id);
+inline bool drawn_tactic(unsigned id) {return own_shape(id) && !spare_tactic(id);}
+// ---- edui1227 8-4 출진 화면에 보일 개성 (gamecheck1227-18). The window of a troop about to leave (7F9170) names a trait of the leader when 89D800(1, trait) says so, and that looks at
+// the kinds of its two effects alone: column 1 of 1A6A370 is empty for 56 of the 126 (San14Library ui_native.md; tests/ship_original_emulate.py runs both on the original's code). A scenario
+// can say for one trait: as the original, always, never. What the trait does and what the other windows show stay the original's.
+enum SortieShow:uint32_t {SortiePlain=0,SortieAlways,SortieNever,SortieShows};
+inline uint8_t *sortie_shows() {static uint8_t t[LastTrait+1];return t;}   // SortieShow of each
+inline int sortie_answer(unsigned trait,int original) {const unsigned k=trait && trait<=LastTrait?sortie_shows()[trait]:0u;return k==SortieAlways?1:k==SortieNever?0:original;}
+inline bool sortie_effect(unsigned e) {   // the original's column 1
+    static const uint8_t off[56]={15,16,17,18,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,48,50,63,64,65,66,67,68,69,70,71,72,73,74,76,83,84,85,86,87,94,97,100,101,104,105,106,107,113,114,119,120,121,122,123,125,126};
+    if(!e || e>126)return false;
+    for(const uint8_t x:off)if(x==e)return false;
+    return true;
+}
 // Common-data values (not in the scenario / save): the DLL writes them again on every load of an edited game and puts the original
 // values back for any other game. Everything else of a trait is in the scenario / save copy and needs the new game only.
 inline bool load_level(const Op &o) {
     return o.kind==OpKind::TacticDef || o.kind==OpKind::FormationDef || o.kind==OpKind::GeoDef || o.kind==OpKind::PerkDef ||
-        (o.kind==OpKind::TraitDef && o.b==TraitFieldSelf) || o.kind==OpKind::PaletteDef || o.kind==OpKind::CapDef || o.kind==OpKind::PostTrait || o.kind==OpKind::PostSet || o.kind==OpKind::TreasureTrait ||
-        (o.kind==OpKind::AreaFieldSet && area_field_info(o.b).common) || o.kind==OpKind::PlaceName || o.kind==OpKind::AreaLink || o.kind==OpKind::CityProvince;
+        (o.kind==OpKind::TraitDef && (o.b==TraitFieldSelf || o.b==TraitFieldColor || o.b==TraitFieldFlags)) || ((o.kind==OpKind::TraitDef || o.kind==OpKind::TraitName) && extra_number(o.a)) || (o.kind==OpKind::Text && !officer_name_text(o.b)) || o.kind==OpKind::PaletteDef || o.kind==OpKind::CapDef || o.kind==OpKind::PostTrait || o.kind==OpKind::PostSet || o.kind==OpKind::TreasureTrait ||
+        (o.kind==OpKind::AreaFieldSet && area_field_info(o.b).common) || o.kind==OpKind::PlaceName || o.kind==OpKind::AreaLink || o.kind==OpKind::BaseLink || o.kind==OpKind::CityProvince ||
+        o.kind==OpKind::TribeDef || o.kind==OpKind::YearShown || o.kind==OpKind::FlagLetter || o.kind==OpKind::PolicyDef || o.kind==OpKind::PolicyLevel || o.kind==OpKind::PolicyTrait || o.kind==OpKind::PrincipleDef || o.kind==OpKind::CouncilRule || o.kind==OpKind::ScenicSet ||
+        o.kind==OpKind::ShipDef || o.kind==OpKind::ForceShip || o.kind==OpKind::TraitShip || o.kind==OpKind::ForceForm || o.kind==OpKind::TraitForm || o.kind==OpKind::FormBase || o.kind==OpKind::RiverRule || o.kind==OpKind::TraitShow || o.kind==OpKind::FormMatch || o.kind==OpKind::FormFacing || o.kind==OpKind::FaceBreath;
 }
 inline const char *op_word(OpKind k) {
     switch(k) {
     case OpKind::Terrain:return "terrain";case OpKind::HexArea:return "hexarea";case OpKind::AreaBase:return "areabase";
     case OpKind::AreaCreate:return "areacreate";case OpKind::BaseCreate:return "basecreate";case OpKind::BaseState:return "basestate";
     case OpKind::AreaMove:return "areamove";case OpKind::PlaceName:return "placename";
-    case OpKind::GateTurn:return "gateturn";case OpKind::GateAngle:return "gateangle";case OpKind::AreaKind:return "areakind";case OpKind::AreaLink:return "arealink";
+    case OpKind::GateTurn:return "gateturn";case OpKind::GateAngle:return "gateangle";case OpKind::AreaKind:return "areakind";case OpKind::AreaLink:return "arealink";case OpKind::BaseLink:return "baselink";
     case OpKind::BaseVoid:return "basevoid";case OpKind::BaseFound:return "basefound";case OpKind::BaseStand:return "basestand";case OpKind::AreaVoid:return "areavoid";case OpKind::PersonCapture:return "personcapture";case OpKind::CityProvince:return "cityprovince";case OpKind::AreaNeutral:return "areaneutral";
     case OpKind::TerrainStyle:return "terrainstyle";case OpKind::TerrainOption:return "terrainoption";case OpKind::TerrainLook:return "terrainlook";case OpKind::TerrainCopy:return "terraincopy";
+    case OpKind::TerrainCell:return "terraincell";case OpKind::TerrainCorner:return "terraincorner";case OpKind::TerrainFine:return "terrainfine";case OpKind::TerrainPaint:return "terrainpaint";case OpKind::TerrainDab:return "terraindab";
+    case OpKind::GateFree:return "gatefree";case OpKind::TribeDef:return "tribedef";case OpKind::YearShown:return "yearshift";
+    case OpKind::FlagLetter:return "flagletter";case OpKind::RulerSet:return "rulerset";case OpKind::PolicyDef:return "policydef";case OpKind::PolicyLevel:return "policylevel";case OpKind::PolicyTrait:return "policytrait";case OpKind::PrincipleDef:return "principledef";case OpKind::CouncilRule:return "councilrule";
+    case OpKind::Text:return "text";case OpKind::PersonNew:return "personnew";case OpKind::NumberMap:return "numbermap";case OpKind::NumberTag:return "numbertag";case OpKind::Tidy:return "tidy";case OpKind::ScenicSet:return "scenic";case OpKind::ScenicFound:return "scenicfound";case OpKind::BookPlace:return "bookplace";
+    case OpKind::ShipDef:return "shipdef";case OpKind::ForceShip:return "forceship";case OpKind::TraitShip:return "traitship";case OpKind::UnitShip:return "unitship";case OpKind::TacticHeld:return "tacticheld";case OpKind::ForceReborn:return "forcereborn";
+    case OpKind::ForceForm:return "forceform";case OpKind::TraitForm:return "traitform";case OpKind::FormBase:return "formbase";case OpKind::RiverRule:return "river";case OpKind::TraitShow:return "traitshow";case OpKind::FormMatch:return "formmatch";case OpKind::FormFacing:return "formface";case OpKind::FaceBreath:return "facebreath";
     case OpKind::PersonMove:return "personmove";case OpKind::PersonFree:return "personfree";case OpKind::PersonKill:return "personkill";
     case OpKind::ForceDisband:return "forcedisband";case OpKind::ForceAbsorb:return "forceabsorb";case OpKind::CorpsMerge:return "corpsmerge";
     case OpKind::BaseOwner:return "baseowner";case OpKind::NewForce:return "newforce";case OpKind::PersonFieldSet:return "personfield";
@@ -485,10 +607,40 @@ inline bool trait_value_ok(unsigned field,uint32_t c) {
     case 1:case 3:return true;
     case 4:return v==-1 || v==0 || v==12;
     case 6:case 8:return v>=-32768 && v<=32767;
+    case 9:return v>=0 && v<=5;
+    case TraitFieldBase:return v>=0 && v<=255;   // traits1227: of 356.. alone, the trait of the original it was made after
+    case TraitFieldFlags:return v>=0 && v<=31;   // map1224-50: bit 0 붉은 표시, 1 전투 중, 2 지속, 3 곱연산, 4 켜짐 (fixdata +0x9F)
     }
     return false;
 }
-inline bool tactic_value_ok(unsigned field,uint32_t c) {return field<TacticFieldMask?c<=255:(field==TacticFieldMask && (c&1u)==0 && c<(1u<<22));}
+inline bool tactic_value_ok(unsigned field,uint32_t c) {
+    if(field<TacticFieldMask)return c<=255;
+    switch(field) {
+    case TacticFieldMask:return (c&1u)==0 && c<(1u<<22);
+    case TacticFieldFamily:return c<=TacticFamilies;
+    case TacticFieldWait:return c<=TacticWaitMax;
+    case TacticFieldSiege:case TacticFieldUsable:return c<=1;
+    case TacticFieldLook:return c<=MaxTactic;
+    case TacticFieldCut:return !c || c==CutShort || drawn_tactic(c);
+    case TacticFieldCutFace:return c<=PictureLast;
+    case TacticFieldLetter:return c<=LetterLook || (c>=PictureFirst && c<=PictureLast);
+    case TacticFieldAbility:return c==1 || c==2;
+    case TacticFieldBase:return c>=1 && c<=MaxTactic && !spare_tactic(c);
+    }
+    return false;
+}
+constexpr uint8_t TacticUsable=2;   // of the flags byte: bit 0 거점 공격, bit 1 쓸 수 있음
+#include "scenic_model.h"   // map1224-85
+inline bool text_valid(const Op &o) {
+    if(!o.b || o.b>=TextKinds || !text_known(o.c) || text_of(o.c).size()>text_limit(o.b))return false;
+    if(o.b==TextKingdomName || o.b==TextKingdomDesc)return o.a>=1 && o.a<=MaxKingdom;   // map1224-50: an original one too (a shared scenario brings its own)
+    if(o.b==TextPolicyName || o.b==TextPolicyDesc)return o.a>=1 && o.a<=MaxPolicy;
+    if(o.b==TextScenicName)return o.a>=1 && o.a<=MaxScenic;
+    if(o.b>=TextShipName && o.b<=TextShipDesc)return match_form(o.a);   // ships1226; edui1228-14: the originals of the land too
+    if(o.b==TextNavyDesc)return o.a>=1 && o.a<=MaxForce;
+    if(o.b==TextStateName || o.b==TextGeoName)return o.a>=1 && o.a<=MaxGeo;   // map1224-30: the 주 of the tribes keep their names
+    return o.b==TextTraitDesc?o.a>=1 && o.a<=LastTrait:officer_text(o.b)?person_number_ok(o.a):tactic_number(o.a);
+}
 inline bool area_create_valid(const Op &o);
 inline bool base_create_valid(const Op &o);
 inline bool base_state_valid(const Op &o);
@@ -499,9 +651,23 @@ inline bool gate_angle_valid(const Op &o);
 inline bool area_kind_valid(const Op &o);
 inline bool area_link_valid(const Op &o);
 inline bool base_void_valid(const Op &o);
+inline bool base_link_valid(const Op &o);
+inline Op base_link_op(unsigned x,unsigned y,bool on);
+inline bool pair_of_base(const Op &o,unsigned b) {return o.kind==OpKind::BaseLink && ((o.a&0xFFFFu)==b || o.a>>16==b);}   // goes when the base does
 inline bool base_found_valid(const Op &o);
 inline bool base_stand_valid(const Op &o);
 inline bool area_void_valid(const Op &o);
+#include "scenario_tribe_model.h"   // map1224-16
+// audit1226-24: what the scenario says about 조타 ships, by base number (river_castles.h Written). Later lines win.
+constexpr unsigned RiverCastle=0,RiverHelped=1,RiverClosed=2,RiverOrderMost=60,RiverBases=128;
+inline void river_table(const std::vector<Op> &ops,uint8_t *castle,uint8_t *closed,unsigned &helped) {
+    std::fill(castle,castle+RiverBases,uint8_t{0});std::fill(closed,closed+RiverBases,uint8_t{0});helped=0;
+    for(const Op &o:ops)if(o.kind==OpKind::RiverRule && o.a<RiverBases) {
+        if(o.b==RiverCastle)castle[o.a]=static_cast<uint8_t>(o.c);else if(o.b==RiverHelped)helped=o.a;else if(o.b==RiverClosed)closed[o.a]=1;
+    }
+}
+inline unsigned shown_add_of(const std::vector<Op> &ops) {unsigned n=0;for(const Op &o:ops)if(o.kind==OpKind::YearShown)n=std::min(o.c,ShownAddMax);return n;}
+inline bool tribe_settled(const std::vector<Op> &ops,unsigned force) {bool on=false;for(const Op &o:ops)if(o.kind==OpKind::TribeDef && o.a==force && o.b==TribeSettled)on=o.c!=0;return on;}
 inline bool op_valid(const Op &o) {
     switch(o.kind) {
     case OpKind::AreaCreate:return area_create_valid(o);
@@ -513,12 +679,13 @@ inline bool op_valid(const Op &o) {
     case OpKind::GateAngle:return gate_angle_valid(o);
     case OpKind::AreaKind:return area_kind_valid(o);
     case OpKind::AreaLink:return area_link_valid(o);
+    case OpKind::BaseLink:return base_link_valid(o);
     case OpKind::BaseVoid:return base_void_valid(o);
     case OpKind::BaseFound:return base_found_valid(o);
     case OpKind::BaseStand:return base_stand_valid(o);
     case OpKind::AreaVoid:return area_void_valid(o);
-    case OpKind::PersonCapture:return person_number_ok(o.a) && o.b<=MaxForce && land_base(o.c);   // b = the force he is of (0 = the one he serves)
-    case OpKind::CityProvince:return city_number(o.a) && !(o.a>=FirstTribeCity && o.a<=LastTribeCity) && !o.b && o.c>=1 && o.c<=MaxState;   // the tribes' cities stay where they are
+    case OpKind::PersonCapture:return person_number_ok(o.a) && o.b<=MaxForce && (city_id(o.c) || land_base(o.c));   // b = the force he is of (0 = the one he serves)
+    case OpKind::CityProvince:return city_id(o.a) && !(o.a>=FirstTribeCity && o.a<=LastTribeCity) && !o.b && o.c>=1 && o.c<=MaxState;   // the tribes' cities stay where they are
     case OpKind::Terrain:return o.a<HexCount && paintable_terrain(o.b) && as_signed(o.c)>=-HeightMax && as_signed(o.c)<=HeightMax;
     case OpKind::HexArea:return o.a<HexCount && o.b>=1 && o.b<=MaxArea;
     case OpKind::AreaNeutral:return o.a>=1 && o.a<=MaxArea && o.b==0 && o.c<=1;
@@ -526,6 +693,31 @@ inline bool op_valid(const Op &o) {
     case OpKind::TerrainOption:return o.a==TerrainOptionPadsOff && o.b==0 && o.c<=1;
     case OpKind::TerrainLook:return o.a<HexCount && o.b==0 && (repaintable_terrain(o.c) || o.c==25);
     case OpKind::TerrainCopy:return o.a<HexCount && o.b==0 && (o.c&0xFFFFu)<HexCount && (o.c&0xFFFFu)!=o.a;
+    case OpKind::TerrainCell:return o.a<HexCount && o.b==0 && terrain_shape::cell_valid(o.c);
+    case OpKind::TerrainCorner:return o.b==0 && terrain_shape::corner_valid(o.a) && o.c<=static_cast<uint32_t>(terrain_shape::Highest);
+    case OpKind::TerrainFine:return o.a<HexCount && o.b==0 && terrain_shape::fine_valid(o.c);
+    case OpKind::TerrainPaint:return o.a<HexCount && o.b==0 && o.c && terrain_shape::paint_valid(o.c);
+    case OpKind::TerrainDab:return o.a<terrain_shape::Dabs && o.b==0 && o.c && terrain_shape::paint_valid(o.c);
+    case OpKind::Text:return text_valid(o);
+    case OpKind::PersonNew:return new_number_ok(o.a) && !o.b && city_id(o.c);
+    case OpKind::NumberMap:return (o.a==1 && o.b>=256 && o.b<=LastTrait && o.c>=256 && o.c<=LastTrait) || (o.a==2 && new_number_ok(o.b) && new_number_ok(o.c)) ||
+        (o.a==3 && o.b>=7000 && o.b<=7999 && o.c>=7000 && o.c<=7999);
+    case OpKind::NumberTag:return o.c && ((o.a==1 && o.b>=256 && o.b<=LastTrait) || (o.a==2 && new_number_ok(o.b)) || (o.a==3 && o.b>=7000 && o.b<=7999) || (o.a==4 && tactic_number(o.b)) || (o.a==5 && o.b>=1 && o.b<=MaxPolicy) || (o.a==6 && o.b>=FirstOwnKingdom && o.b<=MaxKingdom) || (o.a==7 && own_form(o.b)));
+    case OpKind::ShipDef:return (ship_number(o.a) || (own_form(o.a) && o.b==ShipFieldReach)) && o.b<ShipFields && o.c<=(o.b==ShipFieldReach?ShipReachMost:1u);
+    case OpKind::ForceShip:return o.a>=1 && o.a<=MaxForce && o.b<ShipStages && (!o.c || ship_number(o.c));
+    case OpKind::TraitShip:return o.a>=1 && o.a<=LastTrait && !o.b && (!o.c || ship_number(o.c));
+    case OpKind::TraitShow:return o.a>=1 && o.a<=LastTrait && !o.b && o.c<SortieShows;
+    case OpKind::FaceBreath:return o.a>=7000 && o.a<=7999 && o.b<BreathCells && (!o.b?o.c<=1:!o.c || ((o.c>>16)<=BreathWide && (o.c&0xFFFFu)>=BreathTop && (o.c&0xFFFFu)<=BreathLow));
+    case OpKind::UnitShip:return !o.b && (o.a?o.a<=500 && new_ship(o.c):o.c==1);
+    case OpKind::TacticHeld:return our_tactic(o.c) && (o.b>>8)>=1 && (o.b>>8)<=MaxTactic && (o.a>=ArmyHeld?o.a>ArmyHeld && o.a<=ArmyHeld+500 && (o.b&255u)<ArmyTacticSlots:person_number_ok(o.a) && (o.b&255u)<TacticSlots);
+    case OpKind::ForceForm:return o.a>=1 && o.a<=MaxForce && land_place(o.b) && (!o.c || form_fits(o.b,o.c));
+    case OpKind::TraitForm:return o.a>=1 && o.a<=LastTrait && land_place(o.b) && (!o.c || form_fits(o.b,o.c));
+    case OpKind::FormBase:return own_form(o.a) && (!o.c || (o.b==FormBaseOf?land_place(o.c):o.b==FormBaseShape?troop_shape(o.c):o.b==FormBaseMark && (land_place(o.c) || ship_number(o.c) ||
+        (o.c>MarkOfShape && troop_shape(o.c-MarkOfShape)) || (o.c>=PictureFirst && o.c<=PictureLast)))) && o.b<FormBaseParts;   // 부대 모양 (troops1227), 그림 (edui1228-6)
+    case OpKind::FormFacing:return match_form(o.a) && o.b<FrontParts && o.c<=front_most(o.b);
+    case OpKind::FormMatch:return match_form(o.a) && match_form(match_to(o.b)) && (match_kind(o.b))<MatchKinds && o.c<=match_most(match_kind(o.b));
+    case OpKind::ForceReborn:return o.a>=1 && o.a<=MaxForce && !o.b && o.c==1;
+    case OpKind::GateFree:return o.a>MaxBase && o.a<=LastCity && !city_number(o.a) && o.b==0 && o.c<=1;
     case OpKind::AreaBase:return o.a>=1 && o.a<=MaxArea && o.b>=1 && o.b<=LastCity && (o.b<FirstGate || o.b>MaxBase);   // local378: cities only (the rebuild 242340 clamps to 0..0x33)
     case OpKind::PersonMove:return person_number_ok(o.a) && o.b>=1 && o.b<=MaxForce && o.c<=LastCity;   // baseid-35: a new gate too, baseid-42: a new city
     case OpKind::PersonFree:case OpKind::PersonKill:return person_number_ok(o.a);
@@ -536,21 +728,35 @@ inline bool op_valid(const Op &o) {
     case OpKind::NewForce:return person_number_ok(o.a) && o.b>=1 && o.b<=LastCity && o.c<=255;
     case OpKind::PersonFieldSet: {
         const PersonField *f=person_field(o.b);
-        return person_number_ok(o.a) && f && o.c>=f->min && o.c<=f->max && (o.b!=FieldFormation || (o.c&1u)==0);
+        return person_number_ok(o.a) && f && o.c>=f->min && o.c<=f->max && (o.b<FieldTactic || o.b>=FieldTactic+TacticSlots || !o.c || tactic_number(o.c)) && (o.b!=FieldFormation || (o.c&1u)==0) && (o.b!=FieldOwnVoice || o.c!=26);
     }
     case OpKind::BaseFieldSet:return o.a>=1 && o.a<=LastCity && (o.a>MaxBase?o.b<BaseFields:base_field_on(o.a,o.b)) && o.c<=base_field(o.b).max &&
-        (o.b!=BaseFieldSize || o.c>=1) && (o.b!=BaseFieldGateCap || o.c>=1);
+        (o.b!=BaseFieldSize || o.c>=1) && (o.b!=BaseFieldGateCap || o.c>=1 || (o.a<=LastCity && (o.a<FirstGate || o.a>MaxBase)));   // 0 of a city: the size's cap again
     case OpKind::AreaFieldSet:return o.a>=1 && o.a<=MaxArea && o.b<AreaFields && o.c<=area_field_max(o.b);
-    case OpKind::ForceSet:return o.a>=1 && o.a<=MaxForce && ((o.b==ForceFieldColor && o.c<=ColorSlotMax) || (o.b==ForceFieldRank && o.c>=1 && o.c<=RankMax));
+    case OpKind::ForceSet:return o.a>=1 && o.a<=MaxForce && ((o.b==ForceFieldColor && o.c<=ColorSlotMax) || (o.b==ForceFieldRank && o.c>=1 && o.c<=RankMax) || force_field_ok(o.b,o.c,person_number_ok(o.c)));
     case OpKind::ForceDiplo: {
         const unsigned other=o.b&0xFFu,f=o.b>>8;
         return o.a>=1 && o.a<=MaxForce && other>=1 && other<=MaxForce && other!=o.a && f<DiploFields && o.c<=diplo_max(f);
     }
     case OpKind::PaletteDef:return o.a<=ColorSlotMax && o.b==0 && o.c<=0xFFFFFFu;
+    case OpKind::TribeDef:return tribe_value_ok(o.a,o.b,o.c);
+    case OpKind::Tidy:return !o.a && !o.b && !o.c;
+    case OpKind::ScenicSet:return o.a>=1 && o.a<=MaxScenic && scenic_value_ok(o.b,o.c);
+    case OpKind::ScenicFound:return o.a>=1 && o.a<=MaxScenic && !o.b && o.c<=1;
+    case OpKind::BookPlace:return o.a>=1 && o.a<=MaxHiddenBook && o.b<BookPlaces && o.c<=MaxArea;
+    case OpKind::YearShown:return !o.a && !o.b && o.c<=ShownAddMax;
+    case OpKind::RiverRule:return city_id(o.a) && ((!o.b && o.c>=1 && o.c<=RiverOrderMost) || ((o.b==RiverHelped || o.b==RiverClosed) && o.c==1));
+    case OpKind::FlagLetter:return o.a>=1 && o.a<=MaxForce && !o.b && flag_word_ok(o.c);
+    case OpKind::RulerSet:return o.a>=1 && o.a<=MaxForce && person_number_ok(o.b) && !o.c;
+    case OpKind::PrincipleDef:return o.a>=1 && o.a<=MaxPrinciple && o.b<PrincipleFields && o.c<=CouncilSeatCount;
+    case OpKind::CouncilRule:return o.a>=1 && o.a<=MaxForce && o.b<CouncilRowCount && council_word_ok(o.c);
+    case OpKind::PolicyDef:return o.a>=1 && o.a<=MaxPolicy && policy_value_ok(o.b,o.c);
+    case OpKind::PolicyLevel:return policy_effect_works(o.a) && !policy_effect_by_level(o.a) && o.b<PolicyLevels && o.c<=PolicyLevelMax;
+    case OpKind::PolicyTrait:return o.a>=1 && o.a<=MaxPolicy && !o.b && (!o.c || (policy_trait_number(o.c)>=1 && policy_trait_number(o.c)<=MaxTrait && policy_trait_level(o.c)>=1 && policy_trait_level(o.c)<=PolicyLevels));
     case OpKind::CapDef:return cap_cell_on(o.a,o.b) && o.c>=cap_min(o.b) && o.c<=cap_max(o.b);
     case OpKind::PostTrait:return o.a>=1 && o.a<=MaxPost && o.b==0 && o.c<=MaxTrait;   // v12
     case OpKind::TreasureTrait:return o.a>=1 && o.a<=MaxTreasure && o.b==0 && o.c<=MaxTrait;   // ui1210-36
-    case OpKind::PostSet:return o.a>=1 && o.a<=MaxPost && o.b<PostFields && o.c<=post_field_max(o.b);
+    case OpKind::PostSet:return o.a>=1 && o.a<=MaxPost && o.b<PostFields && o.c>=post_field_min(o.b) && o.c<=post_field_max(o.b);
     case OpKind::CorpsNew:return o.a>=1 && o.a<=MaxForce && person_number_ok(o.b) && o.c>=1 && o.c<=LastCity;
     case OpKind::CorpsLeader:return o.a>=1 && o.a<=MaxForce && o.b>=2 && o.b<=MaxCorpsPerForce && person_number_ok(o.c);
     case OpKind::CorpsBase:return o.a>=1 && o.a<=LastCity && o.b>=1 && o.b<=MaxCorpsPerForce;
@@ -563,17 +769,32 @@ inline bool op_valid(const Op &o) {
         return o.b!=TreasureFieldTemplate || (o.c>=1 && o.c!=o.a);
     case OpKind::TreasureOwner:return o.a>=1 && o.a<=MaxTreasure && (person_number_ok(o.c) || (o.c>TreasureHidden && o.c<=TreasureHidden+MaxArea));
     case OpKind::TreasureName:return o.a>=1 && o.a<=MaxTreasure && o.b<3;
-    case OpKind::FormationDef:return o.a>=1 && o.a<=MaxFormation && o.b<FormationFields && o.c>=1 && o.c<=FormationCap;
+    case OpKind::FormationDef:return ((o.a>=1 && o.a<=MaxFormation) || own_form(o.a)) && o.b<FormationFields && o.c>=1 && o.c<=FormationCap;
     case OpKind::GeoDef:return o.a>=1 && o.a<=MaxGeo && o.b<GeoFields && geo_value_ok(o.b,o.c);
-    case OpKind::TraitDef:return o.a>=1 && o.a<=MaxTrait && o.b<TraitFields && trait_value_ok(o.b,o.c);
-    case OpKind::TraitName:return o.a>=1 && o.a<=MaxTrait && o.b<3;
-    case OpKind::TacticDef:return o.a>=1 && o.a<=MaxTactic && o.b<TacticFields && tactic_value_ok(o.b,o.c);
+    case OpKind::TraitDef:return o.a>=1 && o.a<=LastTrait && o.b<TraitFields && trait_value_ok(o.b,o.c) && (o.b!=TraitFieldFlags || o.a<256 || extra_number(o.a)) && (o.b!=TraitFieldBase || extra_number(o.a));   // the game sets those of 256.. itself (206860)
+    case OpKind::TraitName:return o.a>=1 && o.a<=LastTrait && o.b<3;
+    case OpKind::TacticDef:return tactic_number(o.a) && o.b<TacticFields && tactic_value_ok(o.b,o.c) && (our_tactic(o.a)?o.b!=TacticFieldUsable || o.c==1:o.b!=TacticFieldBase);
     case OpKind::PersonRelation:return person_number_ok(o.a) && o.b<RelSlots && (o.c==0 || (person_number_ok(o.c) && (o.c!=o.a || o.b==RelSworn)));
     case OpKind::PersonRevive:return person_number_ok(o.a) && o.b>=1 && o.b<=LastCity;
     case OpKind::RulerMove:return o.a>=1 && o.a<=MaxForce && o.b>=1 && o.b<=LastCity;
     }
     return false;
 }
+struct OpPlaces {   // EditSet::put_read: target -> place in the list; open addressing, at most half full
+    struct Row {uint32_t kind=0,a=0,b=0;size_t place=0;};
+    std::vector<Row> rows;size_t used=0,floor=0;   // floor: the ops up to the last centre move / gate turn
+    static size_t mix(uint32_t kind,uint32_t a,uint32_t b) {uint64_t h=(static_cast<uint64_t>(a)<<32|b)*0x9E3779B97F4A7C15ull+kind;h^=h>>32;h*=0xD6E8FEB86659FD93ull;return static_cast<size_t>(h^h>>32);}
+    Row &row(uint32_t kind,uint32_t a,uint32_t b) {
+        const size_t mask=rows.size()-1;size_t i=mix(kind,a,b)&mask;
+        while(rows[i].kind && (rows[i].kind!=kind || rows[i].a!=a || rows[i].b!=b))i=(i+1)&mask;
+        return rows[i];
+    }
+    size_t &of(OpKind k,uint32_t a,uint32_t b) {   // 0 = new; kinds start at 1
+        if((used+1)*2>rows.size()) {std::vector<Row> old(rows.empty()?256:rows.size()*2);old.swap(rows);for(const Row &r:old)if(r.kind)row(r.kind,r.a,r.b)=r;}
+        Row &r=row(static_cast<uint32_t>(k),a,b);if(!r.kind) {r.kind=static_cast<uint32_t>(k);r.a=a;r.b=b;++used;}
+        return r.place;
+    }
+};
 struct EditSet {
     std::wstring name;
     int base=-1;   // scenario id the set was made on (world +0xDC1C); -1 unknown
@@ -613,6 +834,17 @@ struct EditSet {
     bool remove(OpKind family_of,uint32_t a) {
         const size_t i=find_at(family_of,a);if(i>=ops.size())return false;
         ops.erase(ops.begin()+static_cast<long long>(i));return true;
+    }
+    // Reading a file: the same list as put() op by op (but for two values of one field side by side, below), with the place of every target in a table instead of a search (ships1226-19: a map scenario has
+    // 240,000 ops, reading 18 of them took 5 s). The table belongs to this list from its first op on.
+    bool put_read(const Op &o,OpPlaces &at) {
+        if(!op_valid(o))return false;
+        if(frozen_op(o.kind)) {ops.push_back(o);at.floor=ops.size();return true;}
+        const bool map=map_level(o.kind);
+        if(!map && !keyed(o.kind)) {ops.push_back(o);return true;}   // no kind is both (the fixture asks all of them). edui1227-35: two values of one field side by side stay two: put() joins what is typed, these had something between them that is gone, and the first may have done more than its value
+        size_t &place=at.of(o.kind,o.a,map?0:o.b);   // the place + 1
+        if(place && (!map || place>at.floor)) {ops[place-1]=o;return true;}   // a map op before the last centre move stays
+        ops.push_back(o);place=ops.size();return true;
     }
     const Op *find(OpKind family_of,uint32_t a) const {
         const size_t i=find_at(family_of,a);if(i<ops.size())return &ops[i];
@@ -654,10 +886,61 @@ inline bool parse_op_line(const std::string &word,const std::string &rest,Op &o)
     for(int k=1;k<=OpKindLast;++k)if(word==op_word(static_cast<OpKind>(k))) {kind=static_cast<OpKind>(k);known=true;break;}
     if(!known)return false;
     unsigned long v[3]={0,0,0};const char *p=rest.c_str();
+    if(kind==OpKind::Text) {   // two numbers, one blank, the text to the end of the line
+        char *e=nullptr;for(int k=0;k<2;++k) {v[k]=strtoul(p,&e,10);if(e==p)return false;p=e;}
+        if(*p==' ')++p;
+        o=Op{kind,static_cast<uint32_t>(v[0]),static_cast<uint32_t>(v[1]),intern_text(text_from_line(widen(p)))};return true;
+    }
     for(int k=0;k<3 && *p;++k) {char *e=nullptr;v[k]=strtoul(p,&e,10);if(e==p)break;p=e;while(*p==' ')++p;}
     o=Op{kind,static_cast<uint32_t>(v[0]),static_cast<uint32_t>(v[1]),static_cast<uint32_t>(v[2])};
     if(o.kind==OpKind::TreasureSet && o.b==2 && o.c>10)o.c=10;   // local404: a 능력값 saved by local403 (up to 20) reads as 10
+    if(o.kind==OpKind::PostSet && o.b<PostFields)o.c=std::max(o.c,post_field_min(o.b));
     return true;
+}
+inline std::string op_line(const Op &o) {
+    return std::string(op_word(o.kind))+" "+std::to_string(o.a)+" "+std::to_string(o.b)+" "+(o.kind==OpKind::Text?utf8(text_to_line(text_of(o.c))):std::to_string(o.c))+"\n";
+}
+// map1223-61: a map preset paints every cell (its terrain, area, height and corners: some 240,000 ops). A run of one kind this long is written as one
+// line, "pack <word> <count> <base64>": per op the steps of a, b and c from the op before it, zigzag, seven bits a byte. Shorter runs stay plain lines,
+// so the files of ordinary edits still open in older builds.
+constexpr size_t PackFrom=4096,PackMost=1u<<20;
+inline void pack_ops(std::string &out,const Op *ops,size_t n) {
+    std::string raw;raw.reserve(n*6);uint32_t last[3]={0,0,0};
+    for(size_t i=0;i<n;++i) {const uint32_t now[3]={ops[i].a,ops[i].b,ops[i].c};
+        for(unsigned k=0;k<3;++k) {const uint32_t d=now[k]-last[k];uint32_t v=(d<<1)^(0u-(d>>31));last[k]=now[k];while(v>=128) {raw+=static_cast<char>(v&127|128);v>>=7;}raw+=static_cast<char>(v);}}
+    static const char *const digits="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    out+=std::string("pack ")+op_word(ops[0].kind)+" "+std::to_string(n)+" ";uint32_t bits=0;unsigned have=0;
+    for(const char c:raw) {bits=bits<<8|static_cast<unsigned char>(c);have+=8;while(have>=6) {have-=6;out+=digits[bits>>have&63];}}
+    if(have)out+=digits[bits<<(6-have)&63];
+    out+="\n";
+}
+inline bool unpack_ops(const std::string &rest,std::vector<Op> &out) {   // all of the line or nothing
+    out.clear();const size_t a=rest.find(' '),b=a==std::string::npos?a:rest.find(' ',a+1);if(b==std::string::npos)return false;
+    Op one{};if(!parse_op_line(rest.substr(0,a),"",one) || one.kind==OpKind::Text)return false;
+    const unsigned long n=strtoul(rest.c_str()+a,nullptr,10);if(!n || n>PackMost)return false;
+    out.reserve(n);uint32_t last[3]={0,0,0},v=0,bits=0;unsigned have=0,shift=0,k=0;
+    for(size_t i=b+1;i<rest.size() && out.size()<n;++i) {
+        const char c=rest[i];const int d=c>='A' && c<='Z'?c-'A':c>='a' && c<='z'?c-'a'+26:c>='0' && c<='9'?c-'0'+52:c=='+'?62:c=='/'?63:-1;if(d<0)break;
+        bits=bits<<6|static_cast<uint32_t>(d);have+=6;if(have<8)continue;
+        have-=8;const uint32_t byte=bits>>have&255;if(shift>28)break;
+        v|=(byte&127)<<shift;if(byte&128) {shift+=7;continue;}
+        last[k]+=(v>>1)^(0u-(v&1));v=0;shift=0;if(++k==3) {k=0;out.push_back(Op{one.kind,last[0],last[1],last[2]});}
+    }
+    if(out.size()==n)return true;
+    out.clear();return false;
+}
+inline std::string op_lines(const std::vector<Op> &ops) {
+    std::string out;
+    for(size_t i=0;i<ops.size();) {
+        size_t n=i;while(n<ops.size() && ops[n].kind==ops[i].kind && n-i<PackMost)++n;
+        if(n-i>=PackFrom && ops[i].kind!=OpKind::Text)pack_ops(out,&ops[i],n-i);else for(size_t k=i;k<n;++k)out+=op_line(ops[k]);
+        i=n;
+    }
+    return out;
+}
+inline unsigned read_op_line(const std::string &word,const std::string &rest,EditSet &out,OpPlaces &seen) {   // the lines or ops that could not be read
+    if(word=="pack") {std::vector<Op> run;if(!unpack_ops(rest,run))return 1;unsigned bad=0;for(const Op &o:run)if(!out.put_read(o,seen))++bad;return bad;}
+    Op o{};return parse_op_line(word,rest,o) && out.put_read(o,seen)?0u:1u;
 }
 inline std::string serialize(const EditSet &s) {
     std::string out=FileHeader;out+="\n";
@@ -665,11 +948,12 @@ inline std::string serialize(const EditSet &s) {
     out+="name "+utf8(name)+"\n";
     out+="base "+std::to_string(s.base)+"\n";
     if(!s.file.empty() && s.file.find_first_of(L"\r\n")==std::wstring::npos)out+="file "+utf8(s.file)+"\n";   // s68: an older build skips the line
-    for(const Op &o:s.ops)out+=std::string(op_word(o.kind))+" "+std::to_string(o.a)+" "+std::to_string(o.b)+" "+std::to_string(o.c)+"\n";
+    out+=op_lines(s.ops);
     return out;
 }
+inline void forget_gone_forms(std::vector<Op> &ops);   // scenario_editor_people.h
 inline bool parse(const std::string &text,EditSet &out,unsigned *skipped=nullptr) {
-    out=EditSet();unsigned bad=0;size_t pos=0;bool header=false;
+    out=EditSet();unsigned bad=0;size_t pos=0;bool header=false;OpPlaces seen;
     while(pos<=text.size()) {
         size_t end=text.find('\n',pos);if(end==std::string::npos)end=text.size();
         std::string line=text.substr(pos,end-pos);pos=end+1;
@@ -684,11 +968,11 @@ inline bool parse(const std::string &text,EditSet &out,unsigned *skipped=nullptr
         if(word=="name") {out.name=widen(rest);continue;}
         if(word=="base") {out.base=atoi(rest.c_str());continue;}
         if(word=="file") {out.file=widen(rest);continue;}
-        Op o{};
-        if(!parse_op_line(word,rest,o) || !out.put(o))++bad;
+        bad+=read_op_line(word,rest,out,seen);
         if(end==text.size())break;
     }
     if(skipped)*skipped=bad;
+    forget_gone_forms(out.ops);
     return header;
 }
 // ---- applying to the world (game memory, or the fixture's fake world)
@@ -701,7 +985,11 @@ struct World {
 template<class T> inline T &field(uint8_t *o,unsigned off) {return *reinterpret_cast<T *>(o+off);}
 inline uint8_t *entry(const World &w,unsigned table,unsigned id) {
     if(!w.root)return nullptr;
+    if(table==off::TacticTable && id>MaxTactic)return extra_tactic_object(id);   // traits1227-9
+    if(table==off::TraitTable && id>MaxTrait)return extra_trait_object(id);   // traits1227: behind the 356th the table of the original is another one (the armies)
     uint8_t *o=*reinterpret_cast<uint8_t **>(w.root+table+static_cast<size_t>(id)*8);
+    if(table==off::TreasureTable)return o;   // map1224-84: the original calls only a held treasure alive (235AD0, state 1); a hidden one and a free number are read here too
+    if(table==off::TraitTable && id>=256)return o;   // te1223: the original calls a new trait without a first effect dead (235C10); here it is a free number, or one being made
     return o && (!w.valid || w.valid(o))?o:nullptr;
 }
 inline uint8_t *hex_at(const World &w,unsigned hex) {return hex<HexCount?entry(w,off::HexTable,hex):nullptr;}
@@ -712,16 +1000,22 @@ inline uint8_t *area_at(const World &w,unsigned area) {
 }
 inline uint8_t *building_at(const World &w,unsigned id) {return id<=MaxBuilding?entry(w,off::BuildingTable,id):nullptr;}
 // v5 officers: person_slot walks the slot table, person_num finds an officer by number (the id every game field holds).
-inline uint8_t *person_slot(const World &w,unsigned slot) {return slot<=MaxPerson?entry(w,off::PersonTable,slot):nullptr;}
+inline uint8_t **person_place(const World &w,unsigned slot) {   // new1224-1: entries past the original's table stand in ours (person_room)
+    return !w.root || slot>person_room.last_slot?nullptr:reinterpret_cast<uint8_t **>(w.root+(slot<=MaxPerson?static_cast<size_t>(off::PersonTable):person_room.table)+static_cast<size_t>(slot)*8);
+}
+inline uint8_t *person_slot(const World &w,unsigned slot) {return slot<=MaxPerson?entry(w,off::PersonTable,slot):entry(w,person_room.table,slot>person_room.last_slot?0:slot);}
 inline unsigned person_number(uint8_t *p) {return p?field<uint16_t>(p,off::PersonNumber):0;}
 inline uint8_t *person_num(const World &w,unsigned n) {
     if(!person_number_ok(n) || !w.root)return nullptr;
     uint8_t *p=w.by_number?w.by_number[n]:entry(w,off::PersonNumbers,n);
     return p && (!w.valid || w.valid(p)) && person_number(p)==n?p:nullptr;
 }
+// map1224-68: an officer of another time (2001..2088) is not in the world yet when a scenario has just been read; the game seats him later (scenario 63 has seven forces led by them).
+// What the record says about him stands till then.
+inline bool waits(const World &w,unsigned n) {return n>=2001 && n<=2088 && !person_num(w,n);}
 // Every officer with a number: f(number, object), slot order.
 template<class F> inline void each_person(const World &w,F f) {
-    for(unsigned s=0;s<=MaxPerson;++s)if(uint8_t *p=person_slot(w,s)) {const unsigned n=person_number(p);if(person_number_ok(n))f(n,p);}
+    for(unsigned s=0;s<=person_room.last_slot;++s)if(uint8_t *p=person_slot(w,s)) {const unsigned n=person_number(p);if(person_number_ok(n))f(n,p);}
 }
 // Number -> object from the slot table (MaxPersonNumber + 1 entries); returns the officers indexed.
 inline unsigned build_number_index(const World &w,std::vector<uint8_t *> &out) {
@@ -796,20 +1090,32 @@ inline bool area_center_cell(const World &w,unsigned hex) {
     return a && field<uint16_t>(a,off::AreaCenter)==hex;
 }
 #include "place_edit_model.h"   // after cell_occupied (a move checks the armies)
+// te1222-28 (user 2026-12-22 「우리 에디터에서 험산 격류를 넣으면 이동불가 지형으로 거점에 소속도 빼버리게해야되는데」): as on the shipped map, where
+// the 12,493 cells without an area are exactly the impassable ones (19..23; 격류 24 can be sailed and keeps its area), a cell painted
+// impassable leaves its area: tile count -1, no owner. Never an area's centre. walled_areas: the area each cell left last, for the
+// neighbour lists of edits made before the area was kept in a HexArea op (live_cell).
+inline std::vector<uint16_t> &walled_areas() {static std::vector<uint16_t> v(HexCount,0);return v;}
+inline unsigned leave_area(const World &w,unsigned hex) {   // the area it left, 0 = none
+    uint8_t *h=hex_at(w,hex);if(!h || !impassable_terrain(field<uint8_t>(h,off::HexTerrain)))return 0;
+    uint16_t &a=field<uint16_t>(h,off::HexArea);const unsigned was=a;if(!was || area_center_cell(w,hex))return 0;
+    if(uint8_t *from=area_at(w,was)) {uint16_t &n=field<uint16_t>(from,off::AreaTiles);if(n)--n;}
+    a=0;field<uint8_t>(h,off::HexOwner)=0;walled_areas()[hex]=static_cast<uint16_t>(was);return was;
+}
 inline bool apply_map_op(const World &w,const Op &o,bool live) {
     if(!op_valid(o))return false;
     switch(o.kind) {
     case OpKind::Terrain: {
         uint8_t *h=hex_at(w,o.a);if(!h)return false;
         uint8_t &t=field<uint8_t>(h,off::HexTerrain);
-        if(t==o.b)return true;
+        if(t==o.b) {leave_area(w,o.a);return true;}
         if(!repaintable_terrain(t) || (live && cell_occupied(w,o.a)))return false;
-        t=static_cast<uint8_t>(o.b);return true;
+        t=static_cast<uint8_t>(o.b);leave_area(w,o.a);return true;
     }
     case OpKind::HexArea: {
         uint8_t *h=hex_at(w,o.a);if(!h)return false;
         uint16_t &a=field<uint16_t>(h,off::HexArea);
         if(a==o.b)return true;
+        if(!live && !a && area_at(w,o.b) && impassable_terrain(field<uint8_t>(h,off::HexTerrain)))return true;   // te1222-28: the area it has again once it is passable
         // te1221: a cell with no area may take one once it is passable ground (painted over 통행불가 / 험산 / 절벽 / 급류)
         const bool joins=!a && !impassable_terrain(field<uint8_t>(h,off::HexTerrain)) && paintable_terrain(field<uint8_t>(h,off::HexTerrain));
         if((!a && !joins) || !area_at(w,o.b) || (!paintable_terrain(field<uint8_t>(h,off::HexTerrain)) && !gate_wall_cell(o.b,field<uint8_t>(h,off::HexTerrain))) || field<uint16_t>(h,off::HexFacility))return false;
@@ -1299,12 +1605,21 @@ inline std::vector<uint8_t> neutral_areas(const std::vector<Op> *ops) {   // [ar
     if(ops)for(const Op &o:*ops)if(o.kind==OpKind::AreaNeutral && o.a>=1 && o.a<=MaxArea)out[o.a]=o.c?1u:0u;
     return out;
 }
+// te1222 (user 「관문도 빈세력으로 만들기」): a gate the edits leave without an owner - a gate made here with gatefree 1, or an original one given to nobody.
+inline bool gate_free(const std::vector<Op> &ops,unsigned gate) {
+    bool free=false;for(const Op &o:ops)if(o.a==gate) {if(o.kind==OpKind::GateFree)free=o.c!=0;else if(o.kind==OpKind::BaseOwner)free=!o.b;}
+    return free;
+}
+inline unsigned gate_area(const World &w,unsigned gate);   // below
 // Live preview only (the edit screen is never played): cell owner (hex +0x14) = force of the cell's area home base, the start state
 // the original rebuild derives at a new game (0 for a 무소속 area of `ops`). Returns the cells changed.
 inline unsigned recompute_owners(const World &w,const std::vector<Op> *ops=nullptr) {
     unsigned area_force[MaxArea+1]={};
     const std::vector<uint8_t> neutral=neutral_areas(ops);
     for(unsigned a=1;a<=MaxArea;++a)if(uint8_t *ar=area_at(w,a))area_force[a]=neutral[a] && area_can_be_neutral(w,a)?0u:base_force(w,field<uint8_t>(ar,off::AreaHomeBase));
+    if(ops)for(const Op &o:*ops)if((o.kind==OpKind::GateFree || o.kind==OpKind::BaseOwner) && !city_number(o.a) && !base_force(w,o.a) && gate_free(*ops,o.a)) {
+        const unsigned a=gate_area(w,o.a);if(a && a<=MaxArea)area_force[a]=0;   // the ground of a gate nobody holds
+    }
     unsigned changed=0;
     for(unsigned h=0;h<HexCount;++h) {
         uint8_t *x=hex_at(w,h);if(!x)continue;
@@ -1316,17 +1631,27 @@ inline unsigned recompute_owners(const World &w,const std::vector<Op> *ops=nullp
 }
 // Officer field (v4). 충성 only for officers who serve a ruler (군주 / 재야 / 포로 have none). A changed ability keeps 성장여유 = 100 - ability
 // when the officer had that relation before (the reference editor writes it so; another value is left as it is).
-inline unsigned person_field_bias(const PersonField &f) {return f.size==5?InnerBias:f.size==6?MeritBias:0;}
+// map1224-16: the years of an officer are shown and typed with what the scenario adds on the screen (yearshift); the ops and the game keep the plain ones.
+inline unsigned &shown_add_now() {static unsigned n=0;return n;}
+inline int person_field_bias(const PersonField &f) {return f.size==5?static_cast<int>(InnerBias):f.size==6?static_cast<int>(MeritBias):(f.id>=FieldYear && f.id<FieldYear+3) || f.id==FieldJoined?-static_cast<int>(shown_add_now()):0;}
+#include "scenario_extra_traits.h"
+#include "scenario_extra_tactics.h"
+inline bool trait_field(unsigned f) {return f>=FieldTrait && f<FieldTrait+TraitSlots;}
 inline unsigned read_person_field(uint8_t *p,const PersonField &f) {
+    if(trait_field(f.id))return trait_row(p)[f.id-FieldTrait];   // traits1227: with those of ours
+    if(tactic_field(f.id))return tactic_row(p)[f.id-FieldTactic];
     if(!f.size)return field<uint8_t>(p,f.offset)&1u;   // v11 bit field (태수 우선)
     if(f.size==5 || f.size==6) {const int v=field<int16_t>(p,f.offset)+static_cast<int>(person_field_bias(f));return static_cast<unsigned>(std::max(0,std::min(static_cast<int>(f.max),v)));}   // local408 내면, local409 시작 공로
     return f.size==4?field<uint32_t>(p,f.offset):f.size==2?field<uint16_t>(p,f.offset):field<uint8_t>(p,f.offset);
 }
+// Of a copy of a record: the cells of the traits belong to the officer in the game, not to his copy.
+inline unsigned stored_person_field(uint8_t *p,const PersonField &f) {return trait_field(f.id)?stored_trait_row(p)[f.id-FieldTrait]:tactic_field(f.id)?stored_tactic_row(p)[f.id-FieldTactic]:read_person_field(p,f);}
 inline bool person_field_allowed(const World &w,unsigned person,unsigned id) {
     uint8_t *p=person_num(w,person);const PersonField *f=person_field(id);if(!p || !f)return false;
     const unsigned st=field<uint8_t>(p,off::PersonStatus);
     if(id==FieldPost || id==FieldGovernorFirst)return st==StViceroy || st==StGovernor || st==StPlain;   // v11: serving officers below the ruler
     if(id>=FieldMeritRank && id<=FieldMeritArea)return st>=StViceroy && st<=StDead;   // local409: non-ruler officers (ranks/merit kept across states)
+    if(id==FieldJoined)return st>=StRuler && st<=StPlain;   // map1224-50: who serves
     if(id>=FieldYear)return true;   // v5: years for every officer (a dead or not yet appeared one is revived after them)
     if(id==FieldLoyalty)return st==StViceroy || st==StGovernor || st==StPlain;
     return st>=StRuler && st<=StUnfound;
@@ -1364,15 +1689,22 @@ inline unsigned fit_all_formations(const World &w) {
     });
     return n;
 }
+inline bool new_person_number(uint32_t n);struct Numbers;inline Numbers known_numbers(const std::vector<Op> &mark,const std::vector<Op> &file);inline void drop_maps(std::vector<Op> &ops);   // scenario_share.h
+inline void settle_new_person(const World &w,uint8_t *p);
 inline bool apply_person_field(const World &w,const Op &o) {
     if(!op_valid(o) || !person_field_allowed(w,o.a,o.b))return false;
     uint8_t *p=person_num(w,o.a);const PersonField &f=*person_field(o.b);
     const unsigned old=read_person_field(p,f);uint32_t v=std::min<uint32_t>(o.c,person_field_max(f));
+    if((trait_field(o.b) && extra_number(v) && !extra_made(v)) || (tactic_field(o.b) && our_tactic(v) && !our_tactic_made(v)))return false;   // traits1227: no edit makes it
     if(o.b==FieldFormation)v=formation_mask_fit(w,v);   // local402: at most five land formations
-    if(!f.size) {uint8_t &bits=field<uint8_t>(p,f.offset);bits=static_cast<uint8_t>(v?(bits|1u):(bits&~1u));}
+    if(trait_field(o.b)) {TraitRow r=trait_row(p);r[o.b-FieldTrait]=v;put_trait_row(p,r);}
+    else if(tactic_field(o.b)) {TacticRow r=tactic_row(p);r[o.b-FieldTactic]=v;put_tactic_row(p,r);}
+    else if(!f.size) {uint8_t &bits=field<uint8_t>(p,f.offset);bits=static_cast<uint8_t>(v?(bits|1u):(bits&~1u));}
     else if(f.size==4)field<uint32_t>(p,f.offset)=v;
     else if(f.size==5 || f.size==6)field<int16_t>(p,f.offset)=static_cast<int16_t>(static_cast<int>(v)-static_cast<int>(person_field_bias(f)));   // local408 내면, local409 시작 공로
     else if(f.size==2)field<uint16_t>(p,f.offset)=static_cast<uint16_t>(v);else field<uint8_t>(p,f.offset)=static_cast<uint8_t>(v);
+    if(o.b==FieldVoice && v<=16)field<uint8_t>(p,0x150)=static_cast<uint8_t>(v);   // te1223: the kind of voice beside it, the same number in every scenario record without a voice of his own
+    if(o.b==FieldYear && new_person_number(o.a))settle_new_person(w,p);   // te1223: 미등장 until that year
     // local409 follow-up: merit bonus routes (+0x1C2 지휘병사, +0x1C3 담당지역) are mutually exclusive; choosing 1..3 clears the other.
     if(o.b==FieldMeritTroops && v)field<uint8_t>(p,off::PersonMeritArea)=0;
     else if(o.b==FieldMeritArea && v)field<uint8_t>(p,off::PersonMeritTroops)=0;
@@ -1463,17 +1795,70 @@ inline bool apply_force_extinct(const World &w,unsigned force) {
     return true;
 }
 // ---- v5 trait definitions (scenario / save copy, except 자기 부대 포함 = common data, see load_level)
-inline uint8_t *trait_at(const World &w,unsigned id) {return id>=1 && id<=MaxTrait?entry(w,off::TraitTable,id):nullptr;}
-inline uint8_t *tactic_at(const World &w,unsigned id) {return id>=1 && id<=MaxTactic?entry(w,off::TacticTable,id):nullptr;}
+inline uint8_t *trait_at(const World &w,unsigned id) {return id>=1 && id<=LastTrait?entry(w,off::TraitTable,id):nullptr;}
+inline uint8_t *tactic_at(const World &w,unsigned id) {return id>=1 && id<=MaxTactic?entry(w,off::TacticTable,id):extra_tactic_object(id);}
 inline int32_t read_trait_field(uint8_t *t,unsigned f) {
     switch(f) {
     case 0:case 2:return field<uint8_t>(t,off::TraitCond+(f/2)*8);
     case 1:case 3:return field<int32_t>(t,off::TraitCond+4+(f/2)*8);
     case 4:return field<int16_t>(t,off::TraitSelf);
-    case 5:case 7:return field<uint8_t>(t,off::TraitEffect+((f-5)/2)*4);
+    case 5:{const uint8_t e=field<uint8_t>(t,off::TraitEffect);return ship_only_effect(e)?0:e;}   // ships1226
+    case 7:return field<uint8_t>(t,off::TraitEffect+4);
     case 6:case 8:return field<int16_t>(t,off::TraitEffect+2+((f-6)/2)*4);
+    case 9:return field<uint8_t>(t,off::TraitColor);
+    case TraitFieldFlags:return field<uint8_t>(t,off::TraitFlags);
     }
     return 0;
+}
+// edui1227-32 (user 「황금 / 파랑 / 적색개성 순으로」): the game shows an officer's traits slot by slot (232030), so they are kept in the order of their colours: 황금, 청, 적, the others,
+// then the empty slots. Of one colour the one that stood first stays first. No effect asks for the slot of a trait.
+inline TraitRow trait_order(const World &w,TraitRow v) {
+    const auto rank=[&](uint32_t id) {if(!id)return 4u;uint8_t *t=trait_at(w,id);const int32_t c=t?read_trait_field(t,TraitFieldColor):0;return c==3?0u:c==1?1u:c==2?2u:3u;};
+    std::stable_sort(v.begin(),v.end(),[&](uint32_t a,uint32_t b) {return rank(a)<rank(b);});return v;
+}
+// 226DB0 empties all nine as well when one trait stands there twice: the first of the two stays.
+inline TraitRow trait_once(TraitRow v) {for(size_t k=1;k<v.size();++k)if(v[k] && std::find(v.begin(),v.begin()+k,v[k])!=v.begin()+k)v[k]=0;return v;}
+inline bool traits_in_order(const World &w,uint8_t *p) {const TraitRow v=trait_row(p);return v==trait_order(w,v);}
+inline void trait_row_ops(unsigned n,uint8_t *p,const TraitRow &to,std::vector<Op> &out) {const TraitRow v=trait_row(p);for(unsigned k=0;k<TraitSlots;++k)if(v[k]!=to[k])out.push_back(Op{OpKind::PersonFieldSet,n,FieldTrait+k,to[k]});}
+// The list goes officer by officer; whoever gets or loses a trait in it has all his traits in order afterwards.
+inline std::vector<Op> with_traits_in_order(const World &w,const std::vector<Op> &list) {
+    std::vector<Op> out;
+    for(size_t i=0;i<list.size();) {
+        const unsigned n=list[i].a;uint8_t *p=person_num(w,n);bool any=false;TraitRow row{};if(p)row=trait_row(p);
+        for(;i<list.size() && list[i].a==n;++i) {
+            const Op &o=list[i];
+            if(p && o.kind==OpKind::PersonFieldSet && o.b>=FieldTrait && o.b<FieldTrait+TraitSlots && op_valid(o) && (!extra_number(o.c) || extra_made(o.c)) && person_field_allowed(w,n,o.b)) {row[o.b-FieldTrait]=o.c;any=true;}else out.push_back(o);
+        }
+        if(any)trait_row_ops(n,p,trait_order(w,trait_once(row)),out);
+    }
+    return out;
+}
+// edui1228-7: a trait gives its formation only to an officer who has learned the place it stands in (the sortie window lists his own). Whoever gets such a trait in the list learns the place in the
+// same step, as far as the five places of the land go. said: what was done, for the sentence.
+struct FormsLearned {unsigned officers=0,full=0,place=0,places=0,full_place=0,person=0;};
+inline void learn_places(const World &w,unsigned n,uint32_t mask,uint32_t want,std::vector<Op> &out,FormsLearned &said) {
+    mask=formation_mask_fit(w,mask);const uint32_t was=mask;bool full=false;
+    for(unsigned i=0;i<LandPlaces;++i) {
+        const unsigned p=land_at(i);const uint32_t bit=1u<<p;if(!(want&bit) || (mask&bit))continue;
+        if(formation_mask_fit(w,mask|bit)==(mask|bit)) {mask|=bit;if(said.place!=p)++said.places;said.place=p;}else {full=true;said.full_place=p;said.person=n;}
+    }
+    said.full+=full;if(mask!=was) {out.push_back(Op{OpKind::PersonFieldSet,n,FieldFormation,mask});++said.officers;}
+}
+inline uint32_t places_of_trait(unsigned t) {uint32_t v=0;if(t && t<=LastTrait)for(unsigned i=0;i<LandPlaces;++i)if(form_rules().trait_land[t][land_at(i)])v|=1u<<land_at(i);return v;}
+inline std::vector<Op> with_forms_learned(const World &w,const std::vector<Op> &list,FormsLearned &said) {   // the list goes officer by officer
+    std::vector<Op> out;said={};
+    for(size_t i=0;i<list.size();) {
+        const unsigned n=list[i].a;uint8_t *p=list[i].kind==OpKind::PersonFieldSet?person_num(w,n):nullptr;TraitRow had{},row{};if(p)had=row=trait_row(p);
+        uint32_t mask=p?field<uint32_t>(p,0x12C):0u,want=0;
+        for(;i<list.size() && list[i].a==n;++i) {
+            const Op &o=list[i];out.push_back(o);if(!p || o.kind!=OpKind::PersonFieldSet)continue;
+            if(o.b>=FieldTrait && o.b<FieldTrait+TraitSlots)row[o.b-FieldTrait]=o.c;else if(o.b==FieldFormation)mask=o.c;
+        }
+        if(!p || !person_field_allowed(w,n,FieldFormation))continue;
+        for(const uint32_t t:row)if(t && std::find(had.begin(),had.end(),t)==had.end())want|=places_of_trait(t);
+        if(want)learn_places(w,n,mask,want,out,said);
+    }
+    return out;
 }
 inline bool apply_trait_def(const World &w,const Op &o) {
     if(!op_valid(o))return false;
@@ -1483,7 +1868,11 @@ inline bool apply_trait_def(const World &w,const Op &o) {
     case 0:case 2:field<uint8_t>(t,off::TraitCond+(o.b/2)*8)=static_cast<uint8_t>(v);break;
     case 1:case 3:field<int32_t>(t,off::TraitCond+4+(o.b/2)*8)=v;break;
     case 4:field<int16_t>(t,off::TraitSelf)=static_cast<int16_t>(v);break;
-    case 5:case 7:field<uint8_t>(t,off::TraitEffect+((o.b-5)/2)*4)=static_cast<uint8_t>(v);break;
+    case 5:field<uint8_t>(t,off::TraitEffect)=static_cast<uint8_t>(!v && settled_trait(o.a) && trait_has_form(form_rules(),o.a)?ShipOnlyEffect:v);break;
+    case 7:field<uint8_t>(t,off::TraitEffect+4)=static_cast<uint8_t>(v);break;
+    case 9:field<uint8_t>(t,off::TraitColor)=static_cast<uint8_t>(v);break;
+    case TraitFieldFlags:field<uint8_t>(t,off::TraitFlags)=static_cast<uint8_t>(v);break;
+    case TraitFieldBase:return trait_base(o.a)==o.c;   // its record was made after it (sync_extra_traits)
     default:field<int16_t>(t,off::TraitEffect+2+((o.b-6)/2)*4)=static_cast<int16_t>(v);break;
     }
     return true;
@@ -1511,36 +1900,128 @@ inline bool apply_trait_name(const World &w,const Op &o) {
     field<uint16_t>(t,off::TraitName+off::TraitNameChars*2)=0;
     return true;
 }
+}
+#include "scenario_editor_people.h"   // te1223: after trait_at
+namespace sedit {
 // Plain tactic field (the DLL also writes the encoded copy and checks it with the original getters).
-inline unsigned tactic_field_offset(unsigned f) {return f<TacticFieldMask?off::TacticKind+(f/2)*2+(f%2):off::TacticMask;}
-inline uint32_t read_tactic_field(uint8_t *t,unsigned f) {return f<TacticFieldMask?field<uint8_t>(t,tactic_field_offset(f)):field<uint32_t>(t,off::TacticMask);}
+inline unsigned tactic_field_offset(unsigned f) {
+    switch(f) {
+    case TacticFieldFamily:return off::TacticFamily;case TacticFieldWait:return off::TacticWait;case TacticFieldAbility:return off::TacticAbility;
+    case TacticFieldSiege:case TacticFieldUsable:return off::TacticFlags;
+    default:return f<TacticFieldMask?off::TacticKind+(f/2)*2+(f%2):off::TacticMask;
+    }
+}
+// 치1 (which 1: 위력·기간·게이지) is +0x66, 치2 (단계) +0x68 (16E5E0 / 16E670; 격려 = 사기 상승 15, 공군 상승 40 = 10일, 5단계). The panel had the two the wrong way
+// round until te1223.
+constexpr unsigned tactic_power_field(unsigned which,unsigned slot) {return (which?4u:6u)+slot;}
+inline uint8_t *tactic_looks() {static uint8_t t[LastTactic+1];return t;}   // the tactic whose icon this one shows, 0 = its own
+struct TacticArt {uint16_t cut,face,letter;};
+inline TacticArt *tactic_arts() {static TacticArt t[LastTactic+1];return t;}
+inline uint16_t *tactic_art(unsigned id,unsigned f) {TacticArt &a=tactic_arts()[id];return f==TacticFieldCut?&a.cut:f==TacticFieldCutFace?&a.face:f==TacticFieldLetter?&a.letter:nullptr;}
+inline uint32_t read_tactic_field(uint8_t *t,unsigned f) {
+    switch(f) {
+    case TacticFieldMask:return field<uint32_t>(t,off::TacticMask);
+    case TacticFieldWait:return field<uint16_t>(t,off::TacticWait);
+    case TacticFieldSiege:return field<uint8_t>(t,off::TacticFlags)&1u;
+    case TacticFieldUsable:return field<uint8_t>(t,off::TacticFlags)>>1&1u;
+    case TacticFieldLook:case TacticFieldCut:case TacticFieldCutFace:case TacticFieldLetter:case TacticFieldBase:return 0;   // read_tactic (by number)
+    default:return field<uint8_t>(t,tactic_field_offset(f));
+    }
+}
+inline uint32_t read_tactic(const World &w,unsigned id,unsigned f) {uint8_t *t=tactic_at(w,id);return !t?0u:f==TacticFieldBase?our_tactic(id)?tactic_base(id):0u:f==TacticFieldLook?tactic_looks()[id]:f>=TacticFieldCut?*tactic_art(id,f):read_tactic_field(t,f);}
 inline bool apply_tactic_plain(const World &w,const Op &o) {
     if(!op_valid(o))return false;
     uint8_t *t=tactic_at(w,o.a);if(!t)return false;
-    if(o.b<TacticFieldMask)field<uint8_t>(t,tactic_field_offset(o.b))=static_cast<uint8_t>(o.c);else field<uint32_t>(t,off::TacticMask)=o.c;
+    const unsigned at=tactic_field_offset(o.b);
+    switch(o.b) {
+    case TacticFieldMask:field<uint32_t>(t,at)=o.c;break;
+    case TacticFieldWait:field<uint16_t>(t,at)=static_cast<uint16_t>(o.c);break;
+    case TacticFieldSiege:case TacticFieldUsable: {const uint8_t bit=o.b==TacticFieldSiege?1:2;uint8_t &v=field<uint8_t>(t,at);v=static_cast<uint8_t>(o.c?v|bit:v&~bit);break;}
+    case TacticFieldBase:break;   // heard with the list of edits (hear_extra_tactics): no byte of the record
+    case TacticFieldLook:tactic_looks()[o.a]=static_cast<uint8_t>(o.c);break;
+    case TacticFieldCut:case TacticFieldCutFace:case TacticFieldLetter:*tactic_art(o.a,o.b)=static_cast<uint16_t>(o.c);break;
+    default:field<uint8_t>(t,at)=static_cast<uint8_t>(o.c);
+    }
     return true;
 }
 // Encoded copy: vector entry (1 + field) for fields 0..7 (kind 1..2, range 3..4, power1 5..6, power2 7..8) with the key 241530 uses.
-inline unsigned tactic_code_entry(unsigned f) {return f<TacticFieldMask?1+f:0;}
-inline unsigned tactic_code_key(unsigned f) {static const unsigned keys[4]={7,1,3,5};return f<TacticFieldMask?keys[f/2]:0;}
+// te1223: entry 0 = the flags byte (key 1), entry 9 = the ability (key 7); 계통, wait and the formation mask are plain only.
+inline bool tactic_coded(unsigned f) {return f<TacticFieldMask || f==TacticFieldSiege || f==TacticFieldUsable || f==TacticFieldAbility;}
+inline unsigned tactic_code_entry(unsigned f) {return f<TacticFieldMask?1+f:f==TacticFieldAbility?9:0;}
+inline unsigned tactic_code_key(unsigned f) {static const unsigned keys[4]={7,1,3,5};return f<TacticFieldMask?keys[f/2]:f==TacticFieldAbility?7:f==TacticFieldSiege || f==TacticFieldUsable?1:0;}
+inline std::wstring tactic_name(const World &w,unsigned id) {
+    std::wstring out;uint8_t *t=tactic_at(w,id);
+    for(unsigned i=0;t && i<=off::TacticNameChars;++i) {const wchar_t c=static_cast<wchar_t>(field<uint16_t>(t,off::TacticName+i*2));if(!c)break;out+=c;}
+    return out;
+}
+inline bool apply_tactic_name(const World &w,const Op &o) {
+    uint8_t *t=tactic_at(w,o.a);if(!op_valid(o) || o.b!=TextTacticName || !t)return false;
+    const std::wstring &s=text_of(o.c);for(unsigned i=0;i<=off::TacticNameChars;++i)field<uint16_t>(t,off::TacticName+i*2)=i<off::TacticNameChars && i<s.size()?static_cast<uint16_t>(s[i]):uint16_t(0);
+    return true;
+}
+inline void note_tactic_originals(const World &w) {   // traits1227-9: before the first edit of a game (stored_tactic)
+    ExtraTacticSaid &s=extra_tactic_said();
+    for(unsigned id=1;id<=MaxTactic;++id) {uint8_t *t=tactic_at(w,id);s.family[id]=t?field<uint8_t>(t,off::TacticFamily):uint8_t(0);s.open[id]=t?static_cast<uint8_t>(read_tactic_field(t,TacticFieldUsable)):uint8_t(0);}
+}
+// The 22 numbers the original left without a tactic (계통 0): 27..30 are 일반 tactics, 174 and 184..200 고유 ones (235090).
+inline bool spare_tactic(unsigned id) {return (id>=27 && id<=30) || id==174 || (id>=184 && id<=200);}
+inline bool tactic_in_use(const World &w,unsigned id) {if(our_tactic(id))return our_tactic_made(id) || extra_tactic_in_use(id);uint8_t *t=tactic_at(w,id);return t && field<uint8_t>(t,off::TacticFamily)!=0;}
+inline bool shaped_tactic(unsigned id) {return own_shape(our_tactic(id)?stored_tactic(id):id);}   // with a cut-in and a writing: one of ours is to the game what its slot says
+inline unsigned drawn_as(unsigned id) {const unsigned as=our_tactic(id)?stored_tactic(id):id;return drawn_tactic(as)?as:0u;}   // the tactic of the original whose picture and writing the game shows for it when nothing is chosen, 0 = none
+// shaped: a number of the 고유 kind first, then one of ours made after such a one, then what is left of the 22 (which has an icon alone).
+inline unsigned free_tactic(const World &w,bool shaped=false) {
+    if(shaped)for(unsigned id=1;id<=MaxTactic;++id)if(own_shape(id) && spare_tactic(id) && tactic_at(w,id) && !tactic_in_use(w,id))return id;
+    if(shaped)if(const unsigned id=free_extra_tactic())return id;
+    for(unsigned id=1;id<=MaxTactic;++id)if(spare_tactic(id) && tactic_at(w,id) && !tactic_in_use(w,id))return id;
+    return free_extra_tactic();
+}
+inline unsigned free_plain_tactic(const World &w) {   // one of the 22: what a base can hold too (거점 전법 is a byte of the base)
+    for(const bool shaped:{true,false})for(unsigned id=1;id<=MaxTactic;++id)if(spare_tactic(id) && own_shape(id)==shaped && tactic_at(w,id) && !tactic_in_use(w,id))return id;
+    return 0;
+}
+inline unsigned free_plain_tactics(const World &w) {unsigned n=0;for(unsigned id=1;id<=MaxTactic;++id)n+=spare_tactic(id) && tactic_at(w,id) && !tactic_in_use(w,id);return n;}   // how many of them are left
+inline unsigned tactic_places_left(const World &w) {
+    unsigned n=0;for(unsigned id=1;id<=last_tactic();id=next_tactic(id))if(made_tactic(id) && tactic_at(w,id) && !tactic_in_use(w,id))++n;return n;
+}
+// The tactic of the original one of ours is made after when it starts as a copy of `from`: the original itself, the base of one of ours, and for one of the 22, which is
+// nothing without the mod, the one it borrows its icon from.
+inline unsigned base_for_copy(unsigned from) {
+    if(our_tactic(from))return std::max(1u,tactic_base(from));
+    if(from && from<=MaxTactic && !spare_tactic(from))return from;
+    const unsigned look=from<=MaxTactic?tactic_looks()[from]:0u;return look && look<=MaxTactic && !spare_tactic(look)?look:1u;
+}
 // ---- v6 base values (거점 상세: 병사·부상병·사기·금·군량·내구)
+// map1224-50: the largest 내구 of one city. The original works it out from the size each time it is asked (269760; +0x46 of a city is not read for it), so the
+// number stands in a table of ours that the DLL's cap hook answers from. 0 = the original's own. An edited game writes it again at every load.
+inline uint16_t *city_caps() {static uint16_t t[LastCity+1]={};return t;}
+using ClassCap=uint32_t(*)(unsigned cls,unsigned f);
+inline ClassCap &class_cap() {static ClassCap f=&cap_original;return f;}   // edui1227: the DLL answers with 규모별 상한 (limits::read)
+inline uint32_t city_cap_of(const uint8_t *city) {   // what a city without a number of its own can hold
+    const unsigned size=std::max(1u,std::min(CitySizeMax,static_cast<unsigned>(city[base_field(BaseFieldSize).offset])));
+    uint16_t no;memcpy(&no,city+0x4E,2);return class_cap()(no>=FirstTribeCity && no<=LastTribeCity?CapClassTribe:size,CapDurability);
+}
 inline uint32_t read_base_field(const World &w,unsigned base,unsigned f) {
     uint8_t *o=base_at(w,base);if(!o || !base_field_on(base,f))return 0;
+    if(f==BaseFieldGateCap && city_number(base))return base<=LastCity && city_caps()[base]?city_caps()[base]:city_cap_of(o);
     if(f==BaseFieldDurability) {uint8_t *bd=building_at(w,base);return bd?field<uint16_t>(bd,off::BuildingDurability):0;}
     const BaseField &bf=base_field(f);
     return bf.size==4?field<uint32_t>(o,bf.offset):bf.size==2?field<uint16_t>(o,bf.offset):field<uint8_t>(o,bf.offset);
 }
 inline uint32_t base_field_limit(const World &w,unsigned base,unsigned f) {   // 내구: the base's own cap
     if(f!=BaseFieldDurability)return base_field(f).max;
-    uint8_t *o=base_at(w,base);return o?field<uint16_t>(o,off::BaseDurabilityCap):0;
+    // edui1227: a city's is the number the page shows as its largest. It was +0x46, which keeps the number of the size the scenario began with: a city made larger could
+    // not be built up any further, one made smaller could be given more than it holds.
+    uint8_t *o=base_at(w,base);if(o && city_number(base))return read_base_field(w,base,BaseFieldGateCap);
+    return o?field<uint16_t>(o,off::BaseDurabilityCap):0;
 }
 inline bool apply_base_field(const World &w,const Op &o) {
     if(!op_valid(o))return false;
-    uint8_t *b=base_at(w,o.a);if(!b || o.c>base_field_limit(w,o.a,o.b))return false;
+    uint8_t *b=base_at(w,o.a);if(!b || o.c>std::max(base_field_limit(w,o.a,o.b),o.b==BaseFieldDurability?static_cast<uint32_t>(field<uint16_t>(b,off::BaseDurabilityCap)):0u))return false;   // what older files wrote still goes in
     if(o.b==BaseFieldDurability) {uint8_t *bd=base_building(w,o.a);if(!bd)return false;field<uint16_t>(bd,off::BuildingDurability)=static_cast<uint16_t>(o.c);return true;}
     const BaseField &bf=base_field(o.b);
     if(o.b==BaseFieldGateCap) {   // v9: the gate's cap; a current durability above it comes down to it
-        field<uint16_t>(b,bf.offset)=static_cast<uint16_t>(o.c);
+        if(city_number(o.a)) {if(o.a>LastCity)return false;city_caps()[o.a]=static_cast<uint16_t>(o.c);if(!o.c)return true;}
+        else field<uint16_t>(b,bf.offset)=static_cast<uint16_t>(o.c);
         if(uint8_t *bd=base_building(w,o.a))if(field<uint16_t>(bd,off::BuildingDurability)>o.c)field<uint16_t>(bd,off::BuildingDurability)=static_cast<uint16_t>(o.c);
         return true;
     }
@@ -1560,7 +2041,7 @@ inline BaseValues read_base_values(const World &w,unsigned base) {
 }
 inline unsigned put_base_changes(EditSet &s,unsigned base,const BaseValues &before,const BaseValues &after) {
     unsigned n=0;
-    for(unsigned f=0;f<BaseFields;++f)if(before.v[f]!=after.v[f] && s.put({OpKind::BaseFieldSet,base,f,after.v[f]}))++n;
+    for(unsigned f=0;f<BaseFields;++f)if(before.v[f]!=after.v[f] && !(f==BaseFieldGateCap && city_number(base)) && s.put({OpKind::BaseFieldSet,base,f,after.v[f]}))++n;
     return n;
 }
 // ---- v8 area values (거점 상세 → 지역: 인구·치안)
@@ -1628,13 +2109,16 @@ inline unsigned month_income(const World &w,unsigned base,bool farm) {
     return sum;
 }
 // ---- v9 force colour and diplomacy (scenario data)
+inline uint32_t read_force_more(const World &w,unsigned force,unsigned f);   // scenario_force_model.h
+inline bool apply_force_more(const World &w,const Op &o);
 inline uint32_t read_force_field(const World &w,unsigned force,unsigned f) {
     uint8_t *o=force_at(w,force);if(!o)return 0u;
-    return f==ForceFieldColor?field<uint8_t>(o,off::ForceColor):f==ForceFieldRank?field<uint8_t>(o,off::ForceRank):0u;
+    return f==ForceFieldColor?field<uint8_t>(o,off::ForceColor):f==ForceFieldRank?field<uint8_t>(o,off::ForceRank):read_force_more(w,force,f);
 }
 inline bool apply_force_field(const World &w,const Op &o) {
     if(!op_valid(o))return false;
     uint8_t *f=force_at(w,o.a);if(!f)return false;
+    if(o.b!=ForceFieldColor && o.b!=ForceFieldRank)return apply_force_more(w,o);
     field<uint8_t>(f,o.b==ForceFieldRank?off::ForceRank:off::ForceColor)=static_cast<uint8_t>(o.c);
     return true;
 }
@@ -1717,22 +2201,25 @@ inline std::wstring treasure_name(const World &w,unsigned id) {
     for(unsigned i=0;i<off::TreasureNameChars;++i) {wchar_t c=static_cast<wchar_t>(field<uint16_t>(t,off::TreasureName+i*2));if(!c)break;out+=c;}
     return out;
 }
-// In use: held (1) or hidden (2), or a spare slot (152..201) that got a kind (a new treasure). The original moves only those (325F80).
+// Held (1), hidden (2), lost (3), a trading nation's (4), waiting for its month (5), or a spare slot (152..201) that got a kind (a new treasure): the original hands
+// each of them over the same way (325F80). Not the poems nobody has written yet (6: their event gives them) and not the ones the original never lists (0).
 inline bool treasure_movable(const World &w,unsigned id) {
     uint8_t *t=treasure_at(w,id);if(!t || treasure_fixed(t) || !treasure_kind(t))return false;
     const unsigned st=field<uint8_t>(t,off::TreasureState);
-    return st==1 || st==2 || (id>=FirstSpareTreasure && st==0);
+    return (st>=1 && st<=5) || (id>=FirstSpareTreasure && st==0);
 }
-inline uint32_t read_treasure_field(uint8_t *t,unsigned f) {return t && f<TreasureFieldTemplate?field<uint8_t>(t,treasure_field_offset(f)):0;}
+inline uint32_t read_treasure_field(uint8_t *t,unsigned f) {if(t && f==TreasureFieldGive)return field<uint8_t>(t,0x4F)&1u;return t && f<TreasureFieldTemplate?field<uint8_t>(t,treasure_field_offset(f)):0;}
 inline bool apply_treasure_set(const World &w,const Op &o) {
     if(!op_valid(o))return false;
     uint8_t *t=treasure_at(w,o.a);if(!t || treasure_fixed(t))return false;
     if(o.b==TreasureFieldTemplate) {
         uint8_t *src=treasure_at(w,o.c);if(!src || !treasure_kind(src))return false;
-        field<uint8_t>(t,0x48)=field<uint8_t>(src,0x48);field<uint8_t>(t,0x4E)=field<uint8_t>(src,0x4E);field<uint8_t>(t,0x4F)=field<uint8_t>(src,0x4F);
+        field<uint8_t>(t,0x48)=field<uint8_t>(src,0x48);field<uint8_t>(t,0x4E)=field<uint8_t>(src,0x4E);
+        const uint8_t give=o.a>=FirstSpareTreasure?0u:1u;field<uint8_t>(t,0x4F)=static_cast<uint8_t>((field<uint8_t>(src,0x4F)&~give)|(field<uint8_t>(t,0x4F)&give));   // an original treasure keeps its own 양도
         field<uint8_t>(t,off::TreasurePicture)=field<uint8_t>(src,off::TreasurePicture);
         return true;
     }
+    if(o.b==TreasureFieldGive) {uint8_t &bits=field<uint8_t>(t,0x4F);bits=static_cast<uint8_t>((bits&~1u)|o.c);return true;}
     field<uint8_t>(t,treasure_field_offset(o.b))=static_cast<uint8_t>(o.c);
     return true;
 }
@@ -1740,7 +2227,7 @@ inline bool apply_treasure_owner(const World &w,const Op &o) {
     if(!op_valid(o) || !treasure_movable(w,o.a))return false;
     uint8_t *t=treasure_at(w,o.a);
     if(person_number_ok(o.c)) {
-        uint8_t *who=person_num(w,o.c);if(!who || field<uint8_t>(who,off::PersonStatus)==StDead)return false;   // baseid-95: the dead hold nothing
+        uint8_t *who=person_num(w,o.c);if(who?field<uint8_t>(who,off::PersonStatus)==StDead:!waits(w,o.c))return false;   // baseid-95: the dead hold nothing
         field<uint16_t>(t,off::TreasureOwner)=static_cast<uint16_t>(o.c);field<uint16_t>(t,off::TreasureLocation)=0;field<uint8_t>(t,off::TreasureState)=1;
     } else {
         const unsigned area=o.c-TreasureHidden;if(!area_at(w,area))return false;
@@ -1799,6 +2286,172 @@ inline unsigned free_treasure_slot(const World &w) {
 // ---- v6 formations (common data: the DLL writes the plain byte and the encoded vector entry, like tactics)
 inline uint8_t *formation_at(const World &w,unsigned id) {return id>=1 && id<=MaxFormation?entry(w,off::FormationTable,id):nullptr;}
 // ---- v7 geo advantages
+// ---- 명승지 (map1224-85, scenic_model.h). Not entry(): the original calls one dead whose cell has no area, and that is the very one the editor has to move.
+inline uint8_t *scenic_at(const World &w,unsigned id) {return w.root && id>=1 && id<=MaxScenic?*reinterpret_cast<uint8_t **>(w.root+ScenicTable+static_cast<size_t>(id)*8):nullptr;}
+inline uint32_t read_scenic(uint8_t *s,unsigned f) {return f==ScenicFieldCell?field<uint16_t>(s,ScenicCell):f==ScenicFieldLook?field<uint8_t>(s,ScenicLook):field<uint8_t>(s,ScenicPicture);}
+inline unsigned scenic_cell(const World &w,unsigned id) {uint8_t *s=scenic_at(w,id);return s?field<uint16_t>(s,ScenicCell):HexCount;}
+inline bool scenic_found(const World &w,unsigned id) {uint8_t *s=scenic_at(w,id);return s && (field<uint8_t>(s,ScenicState)&1u);}
+inline unsigned scenic_area(const World &w,unsigned id) {uint8_t *h=hex_at(w,scenic_cell(w,id));return h?field<uint16_t>(h,off::HexArea):0u;}   // 0 = nobody can find it (235DE0)
+inline std::wstring scenic_name(const World &w,unsigned id) {
+    std::wstring out;uint8_t *s=scenic_at(w,id);if(!s)return out;
+    for(unsigned i=0;i+1<ScenicNameUnits;++i) {const wchar_t c=static_cast<wchar_t>(field<uint16_t>(s,ScenicNameAt+i*2));if(!c)break;out+=c;}
+    return out;
+}
+inline unsigned scenic_on(const World &w,unsigned hex,unsigned but=0) {for(unsigned k=1;k<=MaxScenic;++k)if(k!=but && scenic_cell(w,k)==hex && hex)return k;return 0;}
+// Where one may be put: land of an area, no building of a place, no other scenic. Those of the original stand on open ground only.
+inline bool scenic_place_ok(const World &w,unsigned hex,unsigned id) {
+    uint8_t *h=hex_at(w,hex);if(!h || !hex || !field<uint16_t>(h,off::HexArea))return false;
+    const unsigned t=field<uint8_t>(h,off::HexTerrain);return !(t>=TerrainTown && t<=TerrainPort) && !impassable_terrain(t) && !scenic_on(w,hex,id);
+}
+inline bool apply_scenic(const World &w,const Op &o) {
+    uint8_t *s=scenic_at(w,o.a);if(!s || !op_valid(o))return false;
+    if(o.b==ScenicFieldCell)field<uint16_t>(s,ScenicCell)=static_cast<uint16_t>(o.c);
+    else field<uint8_t>(s,o.b==ScenicFieldLook?ScenicLook:ScenicPicture)=static_cast<uint8_t>(o.c);
+    return true;
+}
+inline bool apply_scenic_found(const World &w,const Op &o) {   // bit 0 alone: 2826B0 asks for nothing else, what bit 1 says is not known
+    uint8_t *s=scenic_at(w,o.a);if(!s || !op_valid(o))return false;
+    uint8_t &state=field<uint8_t>(s,ScenicState);state=static_cast<uint8_t>((state&~1u)|o.c);return true;
+}
+// 전법서 (CGemData, world+0x79118): five areas an officer can find one in and whether it still lies there (239CE0 reads both from the scenario and the save,
+// 281480 looks for the area with the mark on). A place the editor sets is one where it lies.
+inline uint8_t *book_at(const World &w,unsigned id) {return w.root && id>=1 && id<=MaxHiddenBook?*reinterpret_cast<uint8_t **>(w.root+BookTable+static_cast<size_t>(id)*8):nullptr;}
+// edui1227-34: 226DB0 goes over every officer at a new game and after a load. One trait of his that is not 「켜짐」 (flags bit 4): all nine are emptied. One tactic
+// that can not be used (flags bit 1) and stands in no 전법서: all ten become number 1. The original keeps such traits for the officers 5101..5200 and such tactics for
+// them and 4101..4200 (이민족), and passes those over. So what the player gives to anybody else is opened: the ops that do it, for the common data only, never for the
+// list of edits. A number whose switch the player set himself keeps his.
+constexpr int32_t TraitOpen=16;constexpr unsigned BookTactic=0x52,OfficerNumbers=6001;
+inline bool keeps_locked_traits(unsigned n) {return n>=5101 && n<=5200;}
+inline bool keeps_locked_tactics(unsigned n) {return keeps_locked_traits(n) || (n>=4101 && n<=4200);}
+inline bool in_a_book(const World &w,unsigned tactic) {for(unsigned k=1;k<=MaxHiddenBook;++k)if(uint8_t *b=book_at(w,k))if(b[BookTactic]==tactic)return true;return false;}
+struct GivenSpecials {   // 1 = the edits give it to an officer who may lose it; said = the player set its switch himself
+    std::array<uint8_t,LastTrait+1> trait{},trait_said{};std::array<uint8_t,LastTactic+1> tactic{},tactic_said{};
+    bool has(const Op &o) const {return o.kind==OpKind::TraitDef?o.a<=LastTrait && (trait[o.a] || trait_said[o.a]):o.a<=LastTactic && (tactic[o.a] || tactic_said[o.a]);}
+};
+inline GivenSpecials given_by(const std::vector<Op> &ops) {
+    std::vector<uint32_t> own(OfficerNumbers*(TraitSlots+TacticSlots),0);GivenSpecials g;
+    for(const Op &o:ops) {
+        if(o.kind==OpKind::TraitDef && o.b==TraitFieldFlags && o.a<=LastTrait)g.trait_said[o.a]=1;
+        else if(o.kind==OpKind::TacticDef && o.b==TacticFieldUsable && o.a<=MaxTactic)g.tactic_said[o.a]=1;
+        if(o.kind!=OpKind::PersonFieldSet || o.a>=OfficerNumbers)continue;
+        if(o.b>=FieldTrait && o.b<FieldTrait+TraitSlots) {if(!keeps_locked_traits(o.a))own[o.a*(TraitSlots+TacticSlots)+o.b-FieldTrait]=o.c;}   // the last word counts
+        else if(o.b>=FieldTactic && o.b<FieldTactic+TacticSlots && !keeps_locked_tactics(o.a))own[o.a*(TraitSlots+TacticSlots)+TraitSlots+o.b-FieldTactic]=o.c;
+    }
+    for(size_t k=0;k<own.size();++k)if(const uint32_t v=own[k]) {if(k%(TraitSlots+TacticSlots)<TraitSlots) {if(v<=LastTrait) {g.trait[v]=1;if(extra_number(v))if(const unsigned b=stored_trait(v))g.trait[b]=1;}}else if(v<=LastTactic) {g.tactic[v]=1;if(our_tactic(v))g.tactic[stored_tactic(v)]=1;}}
+    return g;
+}
+inline std::vector<Op> locked_given(const World &w,const std::vector<Op> &ops) {
+    const GivenSpecials g=given_by(ops);std::vector<Op> out;
+    for(unsigned id=1;id<256;++id)if(g.trait[id] && !g.trait_said[id])if(uint8_t *t=trait_at(w,id)) {const int32_t f=read_trait_field(t,TraitFieldFlags);if(!(f&TraitOpen))out.push_back(Op{OpKind::TraitDef,id,TraitFieldFlags,static_cast<uint32_t>(f|TraitOpen)});}   // those of 256.. the game switches on itself (206860)
+    for(unsigned id=1;id<=MaxTactic;++id)if(g.tactic[id] && !g.tactic_said[id])if(uint8_t *t=tactic_at(w,id))if(!read_tactic_field(t,TacticFieldUsable) && !in_a_book(w,id))out.push_back(Op{OpKind::TacticDef,id,TacticFieldUsable,1});
+    return out;
+}
+// edui1228-22 (user 「게임안에서는 적색개성밑에 파란개성이 있네」): a list of edits that says a trait slot by slot (a file made by hand, a preset, one of before) leaves them mixed; at a new
+// game everybody it gives a trait to has his in order. His lines say all nine slots from then on: they are read slot by slot onto the row of the original again, and one line alone
+// would put a trait over another one there. waiting: edits that are not in the world yet (deferred::ops); whose traits are among them comes later.
+inline unsigned order_given_traits(const World &w,std::vector<Op> &ops,const std::vector<Op> &waiting={}) {
+    const auto about=[](const Op &o) {return o.kind==OpKind::PersonFieldSet && o.a<OfficerNumbers && o.b>=FieldTrait && o.b<FieldTrait+TraitSlots;};
+    std::vector<size_t> last(OfficerNumbers,0);for(size_t i=0;i<ops.size();++i)if(about(ops[i]))last[ops[i].a]=i+1;
+    for(const Op &o:waiting)if(about(o))last[o.a]=0;
+    unsigned done=0;
+    for(unsigned n=0;n<OfficerNumbers;++n)if(last[n]) {
+        uint8_t *p=person_num(w,n);if(!p || !person_field_allowed(w,n,FieldTrait)) {last[n]=0;continue;}
+        const TraitRow was=trait_row(p),v=trait_order(w,trait_once(was));if(v==was) {last[n]=0;continue;}
+        put_trait_row(p,v);++done;
+    }
+    if(!done)return 0;
+    std::vector<Op> out;out.reserve(ops.size()+done*TraitSlots);
+    for(size_t i=0;i<ops.size();++i) {
+        const Op &o=ops[i];if(!about(o) || !last[o.a]) {out.push_back(o);continue;}
+        if(last[o.a]==i+1) {const TraitRow v=trait_row(person_num(w,o.a));for(unsigned k=0;k<TraitSlots;++k)out.push_back(Op{OpKind::PersonFieldSet,o.a,FieldTrait+k,v[k]});}
+    }
+    ops.swap(out);return done;
+}
+// Two more ways to lose all nine there: a trait twice (a file of before), and more of them than the game reads (`limit`: 5, or 9 with the nine traits of the AI mod;
+// 226FBF counts the filled ones). In the world of the game only; the file and the list of edits keep what the player gave. Returns the officers changed.
+inline bool readable_traits(uint8_t *p,unsigned limit) {const TraitRow v=trait_row(p);return TraitSlots-static_cast<unsigned>(std::count(v.begin(),v.end(),0u))<=limit;}
+inline unsigned keep_readable_traits(const World &w,const std::vector<Op> &ops,unsigned limit) {
+    std::vector<uint8_t> seen(OfficerNumbers,0);unsigned n=0;
+    for(const Op &o:ops)if(o.kind==OpKind::PersonFieldSet && o.b>=FieldTrait && o.b<FieldTrait+TraitSlots && o.a<OfficerNumbers && !seen[o.a]) {
+        seen[o.a]=1;uint8_t *p=person_num(w,o.a);if(!p || !person_field_allowed(w,o.a,FieldTrait))continue;
+        const TraitRow was=trait_row(p);TraitRow v=trait_once(was);
+        if(TraitSlots-static_cast<unsigned>(std::count(v.begin(),v.end(),0u))>limit) {v=trait_order(w,v);std::fill(v.begin()+limit,v.end(),0u);}
+        if(v==was)continue;
+        put_trait_row(p,v);++n;
+    }
+    return n;
+}
+inline unsigned book_area(const World &w,unsigned id,unsigned at) {uint8_t *o=at<BookPlaces?book_at(w,id):nullptr;return o && field<uint8_t>(o,BookThere+at)?field<uint16_t>(o,BookArea+at*2):0u;}
+inline bool apply_book(const World &w,const Op &o) {
+    uint8_t *b=book_at(w,o.a);if(!b || !op_valid(o))return false;
+    field<uint16_t>(b,BookArea+o.b*2)=static_cast<uint16_t>(o.c);field<uint8_t>(b,BookThere+o.b)=1;return true;   // the empty places of the original are marked 1 too
+}
+inline bool put_scenic_name(const World &w,unsigned id,const std::wstring &n) {
+    uint8_t *s=scenic_at(w,id);if(!s || n.empty())return false;
+    for(const unsigned at:{ScenicNameAt,ScenicReading})for(unsigned i=0;i<ScenicNameUnits;++i)field<uint16_t>(s,at+i*2)=i<n.size() && i+1<ScenicNameUnits?static_cast<uint16_t>(n[i]):static_cast<uint16_t>(0);
+    return true;
+}
+// The mark a cell carries of the scenic on it (hex +0x1E, u8; 243370 writes it at every new game and load). The original never moves one, so it never takes a mark away.
+inline unsigned scenic_marks(const World &w,bool write=true) {
+    std::vector<uint8_t> want(HexCount,static_cast<uint8_t>(0));unsigned n=0;
+    if(write)for(unsigned k=1;k<=MaxScenic;++k)if(const unsigned c=scenic_cell(w,k);c && c<HexCount && scenic_area(w,k))want[c]=static_cast<uint8_t>(k);
+    for(unsigned h=0;h<HexCount;++h)if(uint8_t *x=hex_at(w,h))if(field<uint8_t>(x,HexScenic)!=want[h]) {field<uint8_t>(x,HexScenic)=want[h];++n;}
+    return n;
+}
+// By area: has it a cell of its own. One that was taken off the map keeps its number, and what is hidden in it nobody finds.
+inline std::vector<uint8_t> areas_with_land(const World &w) {
+    std::vector<uint8_t> on(MaxArea+1,static_cast<uint8_t>(0));
+    for(unsigned h=0;h<HexCount;++h)if(uint8_t *x=hex_at(w,h)) {const unsigned a=field<uint16_t>(x,off::HexArea);if(a && a<=MaxArea)on[a]=1;}
+    return on;
+}
+// How a cell suits the model, by where the original has them: 0 = as there, 9 = it would look wrong.
+inline unsigned scenic_ground(const World &w,unsigned hex,unsigned look) {
+    uint8_t *x=hex_at(w,hex);if(!x)return 9;
+    const auto hill=[](unsigned t) {return (t>=8 && t<=11) || t==19 || t==20;};const auto water=[](unsigned t) {return (t>=12 && t<=14) || t==21 || t==24;};
+    const unsigned t=field<uint8_t>(x,off::HexTerrain);const bool flat=(t>=1 && t<=4);unsigned n[6],hills=0,waters=0;const unsigned c=hex_neighbors(hex,n);
+    for(unsigned i=0;i<c;++i)if(uint8_t *y=hex_at(w,n[i])) {const unsigned k=field<uint8_t>(y,off::HexTerrain);hills+=hill(k);waters+=water(k);}
+    if(look==8)return water(t)?waters==c?4u:1u:waters?0u:7u;   // 물가
+    if(water(t))return 9;
+    if(look==2 || look==3)return hill(t)?hills>=3?0u:1u:hills>=2?3u:6u;   // 큰 산, 푸른 산
+    if(look==4)return flat?hills?0u:2u:3u;   // 옛 관문
+    return look==7?0u:flat?0u:3u;
+}
+// The land nearest to a scenic nobody can find, for every such one: suits its model, one to an area as in the original (100 of them in 97 areas).
+inline std::vector<Op> scenic_rescue(const World &w) {
+    std::vector<Op> out;std::vector<uint8_t> taken(HexCount,static_cast<uint8_t>(0)),full(MaxArea+1,static_cast<uint8_t>(0));std::vector<unsigned> lost;
+    for(unsigned k=1;k<=MaxScenic;++k)if(scenic_at(w,k)) {const unsigned a=scenic_area(w,k);if(!a)lost.push_back(k);else {taken[scenic_cell(w,k)]=1;if(a<=MaxArea)full[a]=1;}}
+    for(unsigned k:lost) {
+        const unsigned from=scenic_cell(w,k),look=read_scenic(scenic_at(w,k),ScenicFieldLook);unsigned best=0,least=~0u;
+        for(unsigned h=1;h<HexCount;++h)if(uint8_t *x=hex_at(w,h)) {
+            const unsigned a=field<uint16_t>(x,off::HexArea),t=field<uint8_t>(x,off::HexTerrain);
+            if(!a || a>MaxArea || taken[h] || impassable_terrain(t) || (t>=TerrainTown && t<=TerrainPort))continue;
+            const unsigned score=(from<HexCount?hex_distance(from,h):0u)+scenic_ground(w,h,look)*3+full[a]*8u;if(score<least) {least=score;best=h;}
+        }
+        if(!best)break;
+        out.push_back(Op{OpKind::ScenicSet,k,ScenicFieldCell,best});taken[best]=1;full[field<uint16_t>(hex_at(w,best),off::HexArea)]=1;
+    }
+    return out;
+}
+// Hidden treasures (or books) in an area that has no land any more: the nearest one that has, a book never twice in the same.
+inline std::vector<Op> hidden_rescue(const World &w,bool books) {
+    std::vector<Op> out;const std::vector<uint8_t> on=areas_with_land(w);
+    const auto centre=[&](unsigned a) {uint8_t *o=area_at(w,a);return o?static_cast<unsigned>(field<uint16_t>(o,off::AreaCenter)):static_cast<unsigned>(HexCount);};
+    const auto near_area=[&](unsigned lost,const std::vector<unsigned> &no) {
+        const unsigned from=centre(lost);unsigned best=0,least=~0u;
+        for(unsigned a=1;a<=MaxArea;++a)if(on[a] && area_at(w,a) && std::find(no.begin(),no.end(),a)==no.end()) {const unsigned c=centre(a),d=from<HexCount && c<HexCount?hex_distance(from,c):1000u+a;if(d<least) {least=d;best=a;}}
+        return best;
+    };
+    const auto gone=[&](unsigned a) {return a && (a>MaxArea || !on[a]);};
+    if(!books) {for(unsigned t=1;t<=MaxTreasure;++t)if(uint8_t *o=treasure_at(w,t))if(field<uint8_t>(o,off::TreasureState)==2 && treasure_movable(w,t) && gone(field<uint16_t>(o,off::TreasureLocation)))
+        if(const unsigned a=near_area(field<uint16_t>(o,off::TreasureLocation),{}))out.push_back(treasure_hide_op(t,a));
+        return out;}
+    for(unsigned k=1;k<=MaxHiddenBook;++k) {
+        std::vector<unsigned> has;for(unsigned i=0;i<BookPlaces;++i)if(const unsigned a=book_area(w,k,i))if(!gone(a))has.push_back(a);
+        for(unsigned i=0;i<BookPlaces;++i)if(const unsigned was=book_area(w,k,i))if(gone(was))if(const unsigned a=near_area(was,has)) {out.push_back(Op{OpKind::BookPlace,k,i,a});has.push_back(a);}
+    }
+    return out;
+}
+inline unsigned scenic_nowhere(const World &w) {for(unsigned h=1;h<HexCount;++h)if(uint8_t *x=hex_at(w,h))if(!field<uint16_t>(x,off::HexArea) && !scenic_on(w,h))return h;return 0;}   // a cell of no area: the game has no such scenic then (235DE0)
 inline uint8_t *geo_at(const World &w,unsigned id) {return id>=1 && id<=MaxGeo?entry(w,GeoTable,id):nullptr;}
 inline uint8_t *state_at(const World &w,unsigned s) {return s<=MaxState?entry(w,StateTable,s):nullptr;}
 inline std::wstring geo_name(const World &w,unsigned id) {
@@ -1879,10 +2532,12 @@ inline unsigned settle_captives(const World &w) {
     });
     return n;
 }
+#include "scenario_force_model.h"   // map1224-20..23
+#include "scenario_ship_model.h"   // ships1226
 // 군사 and 시정 serve the force; 지역 담당관, 모병, 훈련 serve in the base the area / city belongs to (29DF00, 2EA250).
 inline unsigned settle_duties(const World &w) {
     unsigned n=0;
-    const auto drop=[&](uint16_t &who,bool stays) {if(who && !stays) {who=0;++n;}};
+    const auto drop=[&](uint16_t &who,bool stays) {if(who && !stays && !waits(w,who)) {who=0;++n;}};
     for(unsigned f=1;f<=MaxForce;++f)if(uint8_t *o=force_alive(w,f)?force_at(w,f):nullptr) {
         uint16_t &adviser=field<uint16_t>(o,off::ForceAdvisor);drop(adviser,served_force(w,adviser)==f);
         for(unsigned r=0;r<CouncilRows;++r)for(unsigned k=0;k<CouncilSeats;++k) {uint16_t &who=field<uint16_t>(o,CouncilAt+r*CouncilStep+k*2);drop(who,served_force(w,who)==f);}
@@ -1921,6 +2576,7 @@ inline unsigned settle_seats(const World &w) {
     std::vector<Pick> best(LastCity+1);std::vector<uint8_t> governs(MaxPersonNumber+1,0);
     for(unsigned b=1;b<=LastCity;++b)if(uint8_t *o=base_at(w,b)) {
         uint16_t &g=field<uint16_t>(o,off::BaseGovernor);if(!g)continue;
+        if(waits(w,g)) {governs[g]=1;continue;}
         uint8_t *p=person_num(w,g);const unsigned f=person_force_of(w,p);
         if(!f || f!=base_force(w,b) || field<uint16_t>(p,off::PersonHome)!=b) {g=0;++n;}else governs[g]=1;
     }
@@ -1952,7 +2608,7 @@ inline unsigned settle_corps(const World &w) {
     });
     for(unsigned s=1;s<=MaxCorps;++s)if(uint8_t *c=corps_at(w,s)) {
         const unsigned f=field<uint8_t>(c,off::CorpsForce),order=field<uint8_t>(c,off::CorpsOrder),lead=field<uint16_t>(c,off::CorpsLeader);
-        if(!f || !force_alive(w,f) || order<2)continue;
+        if(!f || !force_alive(w,f) || order<2 || waits(w,lead))continue;
         unsigned bases=0,people=0,best=0;std::tuple<unsigned,unsigned,unsigned,unsigned> top{};bool leads=false;
         for(unsigned b=1;b<=LastCity;b=next_base(b))if(uint8_t *o=base_at(w,b))if(field<uint8_t>(o,off::BaseCorps)==s)++bases;
         each_person(w,[&](unsigned id,uint8_t *p) {
@@ -1978,6 +2634,72 @@ inline unsigned settle_corps(const World &w) {
 }
 inline Settled settle_world(const World &w) {
     Settled s;s.captives=settle_captives(w);s.gates=settle_gates(w);s.corps=settle_corps(w);s.duties=settle_duties(w);s.seats=settle_seats(w);return s;
+}
+// map1224-67 (user 2026-12-24 「태수나 게임규칙 이런거는 자잘한건 수정해줘 무장배치나 그런것만 안바꿈녀 돼」): a scenario file changed by hand names on one side only what the
+// game keeps on two. What settle_world does not look at is put straight here; settle_world follows (structural_op). Who serves whom and where he stands stays.
+// Whom the game itself moves, right after it has read the file: a serving officer whose home belongs to another corps is of that corps from then on (226DB0 -> 242650, for
+// every officer; audit1226-30). Seen here first, or what is put straight below looks at the force he is about to leave (조위의 비장: two of 원소 live in a city of 조조).
+inline std::set<unsigned> follow_homes(const World &w) {
+    std::set<unsigned> came;
+    each_person(w,[&](unsigned n,uint8_t *p) {
+        const unsigned st=field<uint8_t>(p,off::PersonStatus),home=field<uint16_t>(p,off::PersonHome),from=person_force_of(w,p);if(st<=StRuler || st>StPlain || !from || !land_base(home))return;
+        const unsigned to=base_force(w,home);if(!to || to==from || !force_alive(w,to))return;
+        field<uint8_t>(p,off::PersonCorps)=field<uint8_t>(base_at(w,home),off::BaseCorps);came.insert(n);
+    });
+    return came;
+}
+struct Tidied {unsigned forces=0,dead=0,treasures=0,ties=0,friends=0,posts=0,moved=0;unsigned all() const {return forces+dead+treasures+ties+friends+posts+moved;}};
+inline Tidied tidy_world(const World &w) {
+    Tidied t;const std::set<unsigned> came=follow_homes(w);t.moved=static_cast<unsigned>(came.size());const auto serves=[](unsigned st) {return st>=StRuler && st<=StPlain;};
+    const auto status=[&](unsigned n) {uint8_t *p=person_num(w,n);return p?static_cast<unsigned>(field<uint8_t>(p,off::PersonStatus)):0u;};
+    std::vector<std::vector<unsigned>> men(MaxForce+1);std::vector<unsigned> lost;
+    each_person(w,[&](unsigned n,uint8_t *p) {
+        const unsigned f=person_force_of(w,p);if(f && f<=MaxForce)men[f].push_back(n);
+        const unsigned post=field<uint8_t>(p,off::PersonPost);
+        if(field<uint8_t>(p,off::PersonStatus)==StDead && (field<uint16_t>(p,off::PersonHome) || field<uint16_t>(p,off::PersonLocation) || field<uint8_t>(p,off::PersonCorps) || (post && post!=FreePost)))lost.push_back(n);
+    });
+    // a force whose ruler serves another one now and who left nobody behind: its land goes with him. Not the last rival (audit1226-3): the game is over
+    // when one force besides the tribes is left (429F90, 28A150, San14Library rules_time.md), and 간웅 keeps an empty one for that reason alone.
+    const auto rival=[&](unsigned f) {return f<FirstTribeForce && force_alive(w,f);};
+    unsigned rivals=0;for(unsigned f=1;f<FirstTribeForce;++f)rivals+=rival(f);
+    for(unsigned f=1;f<=MaxForce;++f)if(force_alive(w,f) && men[f].empty() && (!rival(f) || rivals>2)) {
+        const bool one=rival(f);const unsigned to=person_force_of(w,force_ruler(w,f));if(to && to!=f && force_alive(w,to) && remove_force(w,f,to)) {++t.forces;rivals-=one;}
+    }
+    // what a dead officer holds: to his child (a ruler first, else one who serves), else hidden where he lies, else it stays
+    std::map<unsigned,unsigned> heirs;
+    for(unsigned id=1;id<=MaxTreasure;++id)if(uint8_t *o=treasure_at(w,id))if(field<uint8_t>(o,off::TreasureState)==1 && status(field<uint16_t>(o,off::TreasureOwner))==StDead)heirs[field<uint16_t>(o,off::TreasureOwner)]=0;
+    if(!heirs.empty())each_person(w,[&](unsigned n,uint8_t *p) {
+        const unsigned st=field<uint8_t>(p,off::PersonStatus);if(!serves(st))return;
+        for(unsigned k:{RelFather,RelMother}) {const auto i=heirs.find(field<uint16_t>(p,relation_offset(k)));if(i!=heirs.end() && (!i->second || (st==StRuler && status(i->second)!=StRuler)))i->second=n;}
+    });
+    for(const auto &h:heirs)t.treasures+=pass_treasures(w,h.first,h.second,false);
+    for(unsigned n:lost) {bury(w,person_num(w,n));++t.dead;}
+    std::set<unsigned> named;
+    each_person(w,[&](unsigned n,uint8_t *p) {
+        const unsigned st=field<uint8_t>(p,off::PersonStatus);if(!st || st==StDead)return;
+        for(unsigned k=0;k<RelSlots;++k)if(k!=RelFather && k!=RelMother)if(const unsigned other=field<uint16_t>(p,relation_offset(k)))if(status(other)==StDead)named.insert(other);
+        const unsigned mate=field<uint16_t>(p,off::PersonSpouse);uint8_t *q=mate?person_num(w,mate):nullptr;if(!q || status(mate)==StDead || field<uint16_t>(q,off::PersonSpouse)==n)return;
+        if(!field<uint16_t>(q,off::PersonSpouse))field<uint16_t>(q,off::PersonSpouse)=static_cast<uint16_t>(n);else field<uint16_t>(p,off::PersonSpouse)=0;
+        ++t.ties;
+    });
+    for(unsigned n:named) {forget_dead(w,n);++t.ties;}
+    // 우호도 and 동맹: the side that has the alliance, else the colder one
+    for(unsigned a=1;a<=MaxForce;++a)for(unsigned b=a+1;b<=MaxForce;++b)if(force_alive(w,a) && force_alive(w,b)) {
+        uint8_t *x=force_at(w,a),*y=force_at(w,b);uint8_t &fa=field<uint8_t>(x,off::ForceFriendBase+b),&fb=field<uint8_t>(y,off::ForceFriendBase+a),&aa=field<uint8_t>(x,off::ForceAllianceBase+b),&ab=field<uint8_t>(y,off::ForceAllianceBase+a);
+        const unsigned ma=aa&0x7Fu,mb=ab&0x7Fu;if(fa==fb && ma==mb)continue;
+        const uint8_t v=ma!=mb?(ma>mb?fa:fb):std::min(fa,fb),m=static_cast<uint8_t>(std::max(ma,mb));
+        fa=fb=v;aa=static_cast<uint8_t>((aa&0x80u)|m);ab=static_cast<uint8_t>((ab&0x80u)|m);++t.friends;
+    }
+    // a post has one holder: one who was of the force already, the ruler, a corps leader, a governor, then 통솔, then the lower number
+    std::map<unsigned,unsigned> holder;
+    each_person(w,[&](unsigned n,uint8_t *p) {
+        const unsigned f=person_force_of(w,p),post=field<uint8_t>(p,off::PersonPost);if(!f || f>MaxForce || !post || post==FreePost)return;
+        unsigned &had=holder[(f<<8)|post];if(!had) {had=n;return;}
+        uint8_t *q=person_num(w,had);const auto key=[&](unsigned who,uint8_t *o) {return std::make_tuple(came.count(who)!=0,static_cast<unsigned>(field<uint8_t>(o,off::PersonStatus)),255u-field<uint8_t>(o,0xEC));};
+        uint8_t *out=p;if(key(n,p)<key(had,q)) {out=q;had=n;}
+        field<uint8_t>(out,off::PersonPost)=static_cast<uint8_t>(FreePost);++t.posts;
+    });
+    return t;
 }
 // The base whose owner, corps, governor or seat an op sets: a city or an original gate. A new gate goes with its home city.
 inline unsigned ruled_base(const Op &o) {
@@ -2014,7 +2736,12 @@ inline bool apply_structure_one(const World &w,const Op &o) {
     case OpKind::PersonFieldSet:return apply_person_field(w,o);
     case OpKind::PersonRelation:return apply_relation(w,o);
     case OpKind::PersonRevive:return apply_revive(w,o);
+    case OpKind::PersonNew:return apply_person_new(w,o);
+    case OpKind::Text:return apply_person_text(w,o);
+    case OpKind::NumberMap:case OpKind::NumberTag:case OpKind::UnitShip:case OpKind::ForceReborn:case OpKind::TacticHeld:return true;
+    case OpKind::Tidy:tidy_world(w);return true;
     case OpKind::RulerMove:return apply_ruler_move(w,o.a,o.b);
+    case OpKind::RulerSet:return apply_ruler_set(w,o);
     case OpKind::TraitDef:return apply_trait_def(w,o);
     case OpKind::TraitName:return apply_trait_name(w,o);
     case OpKind::BaseFieldSet:return apply_base_field(w,o);
@@ -2025,6 +2752,9 @@ inline bool apply_structure_one(const World &w,const Op &o) {
     case OpKind::TreasureSet:return apply_treasure_set(w,o);
     case OpKind::TreasureOwner:return apply_treasure_owner(w,o);
     case OpKind::TreasureName:return apply_treasure_name(w,o);
+    case OpKind::ScenicFound:return apply_scenic_found(w,o);
+    case OpKind::BookPlace:return apply_book(w,o);
+    case OpKind::TerrainCell:case OpKind::TerrainCorner:case OpKind::TerrainFine:case OpKind::TerrainPaint:case OpKind::TerrainDab:case OpKind::GateFree:return true;   // te1222: drawn with the marks; GateFree is read with the owners
     case OpKind::TerrainStyle:case OpKind::TerrainOption:case OpKind::TerrainLook:case OpKind::TerrainCopy:return true;   // te1221: drawing only (the DLL sends them with the marks)
     case OpKind::AreaNeutral: {   // 2026-12-21: the area's cells now (the edit screen and the new game's replay; refresh_owners keeps it)
         if(!area_can_be_neutral(w,o.a))return false;
@@ -2041,6 +2771,19 @@ inline size_t first_deferred(const EditSet &s) {
     for(size_t i=0;i<s.ops.size();++i)if(s.ops[i].kind==OpKind::NewForce)return i;
     return s.ops.size();
 }
+// map1224-68: where the ops start to wait, for a new force (NewForce) or for an officer who is not seated yet (first_waiting, scenario_editor_people.h). What follows waits too, so the
+// order stays; a place that goes or comes is the exception behind a waiting officer: the original rebuild has to see it.
+struct Split {size_t force=static_cast<size_t>(-1),officer=static_cast<size_t>(-1);std::vector<size_t> ends;   // ends (edui1228-30): the force that falls right in front of a basevoid goes with it
+    bool later(const Op &o,size_t i) const {return !early_op(o.kind) && (i>=force || (i>=officer && o.kind!=OpKind::BaseVoid && o.kind!=OpKind::BaseFound && !std::binary_search(ends.begin(),ends.end(),i)));}};
+inline Split split_of(const World &w,const EditSet &s) {   // a new game: the DLL and the engine share it
+    Split k;k.force=first_deferred(s);
+    for(size_t i=0;i<s.ops.size() && i<k.force;++i)if(op_waits(w,s.ops[i])) {k.officer=i;break;}
+    for(size_t i=0;i+1<s.ops.size();++i)if((s.ops[i].kind==OpKind::ForceDisband || s.ops[i].kind==OpKind::ForceExtinct) && s.ops[i+1].kind==OpKind::BaseVoid) {   // its own city: a 멸망 pressed before another city went keeps its place
+        const unsigned b=s.ops[i+1].a;unsigned f=base_force(w,b);for(size_t n=0;n<i;++n)if(s.ops[n].kind==OpKind::BaseOwner && s.ops[n].a==b)f=s.ops[n].b;
+        if(f==s.ops[i].a)k.ends.push_back(i);
+    }
+    return k;
+}
 // local379: the force an op ends (해산 / 흡수 / 멸망 of force a clear its record), 0 for every other op.
 inline unsigned ends_force(const Op &o) {return (o.kind==OpKind::ForceDisband || o.kind==OpKind::ForceAbsorb || o.kind==OpKind::ForceExtinct)?o.a:0u;}
 inline unsigned player_force(const World &w) {
@@ -2053,6 +2796,16 @@ inline bool spares_player(const World &w,const Op &o) {const unsigned f=ends_for
 // baseid-35 (user 2026-12-18 「무장 넣는게 왜 편집기에서 안되는거야?」): officers in a new gate. At a new game the structural ops run before the gates
 // stand, so an op that names a new gate puts the officer into the gate's home city first; people_to_gates brings him over when it stands.
 inline bool new_gate_number(unsigned b) {return b>MaxBase && b<=LastNewGate && !new_city(b);}
+// gate_home_city for many gates of one list: the list is read once (map1223-80: 63 officers in new gates read 230,000 ops twice each, 0.1 s at a start).
+struct GateHomes {
+    std::vector<uint32_t> area,city;   // area by gate number; the last AreaBase by area (0 none)
+    explicit GateHomes(const std::vector<Op> &ops):area(256,0),city(MaxArea+1u,0) {
+        for(const Op &o:ops)if(o.kind==OpKind::BaseCreate)area[o.a&0xFFu]=o.c;else if(o.kind==OpKind::AreaBase && o.a<=MaxArea)city[o.a]=o.b;
+    }
+    unsigned of(const World &w,unsigned gate) const {   // the world is asked now: it changes while a list is applied
+        const unsigned a=gate<area.size()?area[gate]:0u;return !a?0u:a<=MaxArea && city[a]?city[a]:area_city(w,a);
+    }
+};
 inline unsigned gate_home_city(const World &w,const std::vector<Op> &ops,unsigned gate) {
     unsigned area=0;for(const Op &o:ops)if(o.kind==OpKind::BaseCreate && (o.a&0xFFu)==gate)area=o.c;
     unsigned city=area?area_city(w,area):0u;for(const Op &o:ops)if(area && o.kind==OpKind::AreaBase && o.a==area)city=o.b;
@@ -2068,15 +2821,32 @@ inline unsigned people_to_gates(const World &w,const std::vector<Op> &ops) {
         else if(o.kind==OpKind::PersonRevive)last[o.a]=static_cast<uint8_t>(new_gate_number(o.b)?o.b:0u);
         else if(o.kind==OpKind::PersonHomeSet)last[o.a]=0;
     }
-    unsigned moved=0;
+    unsigned moved=0;const GateHomes homes(ops);
     for(unsigned n=1;n<=MaxPersonNumber;++n)if(last[n])if(uint8_t *p=person_num(w,n)) {
-        uint8_t &st=field<uint8_t>(p,off::PersonStatus);const unsigned city=gate_home_city(w,ops,last[n]);
+        uint8_t &st=field<uint8_t>(p,off::PersonStatus);const unsigned city=homes.of(w,last[n]);
         if((st!=StPlain && st!=StFree && st!=StGovernor) || !base_at(w,last[n]) || field<uint16_t>(p,off::PersonLocation)!=city || field<uint16_t>(p,off::PersonHome)!=city)continue;
+        const bool nobody=!base_force(w,last[n]);
+        if(st!=StFree && nobody) {   // te1222: a gate without an owner has only 재야 (settle_gate_people)
+            clear_governor_of(w,n);st=StFree;field<uint8_t>(p,off::PersonCorps)=0;field<uint8_t>(p,off::PersonPost)=static_cast<uint8_t>(FreePost);field<uint8_t>(p,off::PersonLoyalty)=0;
+        }
         if(st!=StFree && person_force_of(w,p)!=base_force(w,last[n]))continue;
         if(st==StGovernor)st=StPlain;   // he filled the empty seat of the city meanwhile: settle_world, which follows, gives both seats again
         field<uint16_t>(p,off::PersonHome)=last[n];field<uint16_t>(p,off::PersonLocation)=last[n];++moved;
     }
     return moved;
+}
+// te1222: a gate of nobody belongs to its city again. Those who became 재야 in it stay 재야 there, and the new game has to say so too (without
+// these ops it would put them back into the city's service). Who came in with 무장 넣기 serves until then in the new game: PersonFree first.
+inline std::vector<Op> gate_stayers(const World &w,const std::vector<Op> &ops,unsigned gate) {
+    std::vector<Op> out;
+    each_person(w,[&](unsigned number,uint8_t *p) {
+        if(field<uint8_t>(p,off::PersonStatus)==StFree && (field<uint16_t>(p,off::PersonHome)==gate || field<uint16_t>(p,off::PersonLocation)==gate)) {
+            bool serves=false;for(const Op &o:ops)if(o.a==number) {if(o.kind==OpKind::PersonMove)serves=o.b!=0;else if(o.kind==OpKind::PersonFree || o.kind==OpKind::PersonRevive)serves=false;}
+            if(serves)out.push_back(Op{OpKind::PersonFree,number,0,0});
+            out.push_back(Op{OpKind::PersonRevive,number,gate,0});
+        }
+    });
+    return out;
 }
 // Edit session: a new gate follows its home city to another force (or to none); its officers do what those of a city in that case do
 // (apply_base_owner_one): to their ruler's home base, or 재야 where they are when nobody holds the gate.
@@ -2102,22 +2872,53 @@ inline unsigned gate_people(const World &w,unsigned gate) {
     return n;
 }
 // Structural ops in the order they were made (the edit screen applied them live in that order) up to `end`, then the map.
-inline Counts apply_structure(const World &w,const EditSet &s,size_t end=static_cast<size_t>(-1),std::vector<Op> *not_done=nullptr) {
-    Counts c;
+// map1224-80: an officer who comes back leaves behind the dead he liked, disliked or was married to: no scenario of the game has a living officer with one (audit rule 32,
+// and 2979B0 takes a dead officer out of everyone's lists). Those the same list brings back stay, whatever the order. A living husband or wife who was
+// left alone by the death names the one who is back again (rule 26), and one who married again does not.
+inline void leave_dead(const World &w,unsigned id,bool wed,const std::set<unsigned> &back) {
+    uint8_t *p=person_num(w,id);if(!p)return;
+    bool left=false;
+    for(unsigned k=0;k<RelSlots;++k)if(k!=RelFather && k!=RelMother && k!=RelSworn) {
+        uint16_t &other=field<uint16_t>(p,relation_offset(k));uint8_t *q=other?person_num(w,other):nullptr;
+        if(q && field<uint8_t>(q,off::PersonStatus)==StDead && !back.count(other)) {other=0;left=true;}
+    }
+    if(uint8_t *mate=wed?person_num(w,field<uint16_t>(p,off::PersonSpouse)):nullptr)if(field<uint8_t>(mate,off::PersonStatus)!=StDead) {
+        uint16_t &his=field<uint16_t>(mate,off::PersonSpouse);if(!his)his=static_cast<uint16_t>(id);else if(his!=id)field<uint16_t>(p,off::PersonSpouse)=0;
+    }
+    if(left)for(const unsigned at:{static_cast<unsigned>(off::PersonLikes),static_cast<unsigned>(off::PersonHates)}) {   // the game's lists have no hole
+        uint16_t kept[8]={};unsigned n=0;for(unsigned k=0;k<8;++k)if(const uint16_t v=field<uint16_t>(p,at+k*2))kept[n++]=v;
+        for(unsigned k=0;k<8;++k)field<uint16_t>(p,at+k*2)=kept[k];
+    }
+}
+// After a pass over the ops [`end` of them ran]: everyone who came back or was given a friend. `waits`: those a later pass brings back.
+inline void leave_the_dead(const World &w,const std::vector<Op> &ops,const std::set<unsigned> &waits={}) {
+    std::set<unsigned> back,friends;for(const Op &o:ops)if(o.kind==OpKind::PersonRevive)back.insert(o.a);else if(o.kind==OpKind::PersonRelation)friends.insert(o.a);
+    for(const unsigned id:back)friends.erase(id);
+    for(const auto *set:{&back,&friends})for(const unsigned id:*set)if(uint8_t *p=person_num(w,id))if(field<uint8_t>(p,off::PersonStatus)!=StDead)leave_dead(w,id,set==&back,waits);
+}
+inline Counts apply_structure(const World &w,const EditSet &s,const Split &split,std::vector<Op> *not_done=nullptr) {
+    Counts c;std::vector<Op> people;std::set<unsigned> waits;
     const auto count=[&](bool ok,const Op &o) {if(ok)++c.applied;else {++c.refused;if(not_done)not_done->push_back(o);}};
+    const GateHomes homes(s.ops);std::vector<uint8_t> small_place(MaxArea+1u,0);   // areas an edit makes a town or a port (map1223-80: asked once, a list has 40,000 ops)
+    for(const Op &k:s.ops)if(k.kind==OpKind::AreaKind && k.a<=MaxArea && (k.b==TerrainTown || k.b==TerrainPort))small_place[k.a]=1;
     for(size_t i=0;i<s.ops.size();++i) {
         const Op &o=s.ops[i];
-        if(i>=end && !treasure_op(o.kind))continue;       // v6: treasure ops never wait for the deferred replay
+        if(o.kind==OpKind::PersonRevive || o.kind==OpKind::PersonRelation) {if(!split.later(o,i))people.push_back(o);else if(o.kind==OpKind::PersonRevive)waits.insert(o.a);}
+        if(split.later(o,i))continue;       // v6: treasure ops never wait for the deferred replay
         if(map_level(o.kind) || load_level(o))continue;   // load_level: the DLL (fixdefs) after every load
         if(o.kind==OpKind::BaseFieldSet && !land_base(o.a))continue;   // a new gate's values: the DLL, when the gate stands
         if(o.kind==OpKind::PersonMove && new_gate_number(o.c) && !base_at(w,o.c)) {
-            Op city=o;city.c=gate_home_city(w,s.ops,o.c);count(apply_structure_op(w,city),o);continue;}
+            Op city=o;city.c=homes.of(w,o.c);count(apply_structure_op(w,city),o);continue;}
         if(o.kind==OpKind::PersonRevive && new_gate_number(o.b) && !base_at(w,o.b)) {
-            Op city=o;city.b=gate_home_city(w,s.ops,o.b);count(apply_structure_op(w,city),o);continue;}
+            Op city=o;city.b=homes.of(w,o.b);count(apply_structure_op(w,city),o);continue;}
+        // te1222-52: 무소속 of a place that was a gate or a city and becomes a town or a port by an edit of the map, which comes after this: refresh_owners paints it then.
+        if(o.kind==OpKind::AreaNeutral && o.a<=MaxArea && small_place[o.a]) {count(true,o);continue;}
         count(apply_structure_op(w,o),o);
     }
+    leave_the_dead(w,people,waits);
     return c;
 }
+inline Counts apply_structure(const World &w,const EditSet &s,size_t end=static_cast<size_t>(-1),std::vector<Op> *not_done=nullptr) {Split k;k.force=end;return apply_structure(w,s,k,not_done);}
 inline Counts apply_map(const World &w,const EditSet &s,bool live) {
     Counts c;
     bool homes=false;
@@ -2147,11 +2948,11 @@ inline unsigned convert_legacy(const World &w,EditSet &s) {
 inline bool person_field_follows(unsigned f) {
     return f<FieldLoyalty || f==FieldAffinity || (f>=FieldTrait && f<FieldTrait+TraitSlots) || (f>=FieldTactic && f<FieldTactic+TacticSlots) ||
         f==FieldYear+1 || f==FieldYear+2 || f==FieldFormation || f==FieldPrinciple || f==FieldPolicy || f==FieldPolicyLevel ||
-        (f>=FieldInner && f<FieldInner+InnerFields);
+        (f>=FieldInner && f<FieldInner+InnerFields) || (f>=FieldFace && f<=FieldCause);
 }
 inline bool follows_save(const Op &o) {
     if(map_level(o.kind) || load_level(o))return false;
-    return o.kind==OpKind::PersonFieldSet?person_field_follows(o.b):o.kind==OpKind::TraitDef || o.kind==OpKind::TraitName || o.kind==OpKind::TreasureSet || o.kind==OpKind::TreasureName;
+    return o.kind==OpKind::PersonFieldSet?person_field_follows(o.b):o.kind==OpKind::Text || o.kind==OpKind::TraitDef || o.kind==OpKind::TraitName || o.kind==OpKind::TreasureSet || o.kind==OpKind::TreasureName;
 }
 // The value to write for an officer field the save already has an edit of (`old`): an ability keeps what it grew in the game (now + new -
 // old), 진형 keeps the formations learned since (only the bits the edit changed), every other field is the new value.
@@ -2161,17 +2962,96 @@ inline uint32_t followed_value(const PersonField &f,uint32_t now,uint32_t old,ui
     const long long cap=person_field_max(f),v=static_cast<long long>(now)+std::min<long long>(next,cap)-std::min<long long>(old,cap);
     return static_cast<uint32_t>(std::max<long long>(f.min,std::min(v,cap)));
 }
-struct Followed {Counts officers,things;unsigned common=0;bool any() const {return officers.applied || officers.refused || things.applied || things.refused || common;}};
+// map1225-27 (user 「프리셋 이미 받은 사람들이 v19에서 v19.1로 다시받으면 어떻게 되려나??」): a scenario whose places were laid out anew. The save stands on
+// the old ground, so what is told by the number of an area, a city, a 주 or a cell (names, neighbours, 주, 지역이점, 명승지, 건설 상한) stays the save's own.
+inline bool ground_bound(const Op &o) {
+    return o.kind==OpKind::RiverRule || o.kind==OpKind::PlaceName || o.kind==OpKind::AreaLink || o.kind==OpKind::BaseLink || o.kind==OpKind::CityProvince || o.kind==OpKind::ScenicSet || o.kind==OpKind::GeoDef ||
+        o.kind==OpKind::FlagLetter || o.kind==OpKind::PaletteDef ||   // imjin1226-36: and the forces that stood on it (국호, 깃발, 색): the same number can be another force on the new map
+        o.kind==OpKind::ForceShip || o.kind==OpKind::ForceForm || o.kind==OpKind::CouncilRule ||   // ships1226-24: with its ships, its formations and its 시정
+        (o.kind==OpKind::AreaFieldSet && area_field_info(o.b).common) || (o.kind==OpKind::Text && (o.b==TextKingdomName || o.b==TextKingdomDesc || o.b==TextNavyDesc || o.b==TextStateName || o.b==TextGeoName || o.b==TextScenicName));
+}
+inline bool lays_places(OpKind k) {
+    return k==OpKind::AreaMove || k==OpKind::AreaCreate || k==OpKind::BaseCreate || k==OpKind::AreaKind || k==OpKind::BaseStand || k==OpKind::AreaVoid || k==OpKind::BaseVoid || k==OpKind::BaseFound;
+}
+inline bool same_ground(const std::vector<Op> &x,const std::vector<Op> &y) {
+    using Row=std::tuple<unsigned,uint32_t,uint32_t,uint32_t>;std::vector<Row> rows[2];
+    for(unsigned i=0;i<2;++i) {
+        for(const Op &o:i?y:x)if(lays_places(o.kind))rows[i].push_back(Row(static_cast<unsigned>(o.kind),o.a,o.b,o.c));
+        std::sort(rows[i].begin(),rows[i].end());
+    }
+    return rows[0]==rows[1];
+}
+// edui1228-22: a save whose list says all nine slots of an officer (order_given_traits, or the editor) and a scenario that says the same traits in other slots, or only some of them: they are
+// compared by what they are, not by where. What the scenario has new comes, what it says no more goes when it says all nine as well, and what he won in the game stays behind them.
+// So is a save from before whose scenario says all nine now (the editor saved it since): its empty slots would empty the ones he won. Slot by slot only when neither says all nine.
+struct TraitLines {TraitRow v{};unsigned said=0;bool whole() const {return said==(1u<<TraitSlots)-1;}bool has(uint32_t t) const {return std::find(v.begin(),v.end(),t)!=v.end();}};
+inline bool trait_line(const Op &o) {return o.kind==OpKind::PersonFieldSet && o.b>=FieldTrait && o.b<FieldTrait+TraitSlots;}
+inline std::map<uint32_t,TraitLines> trait_lines(const std::vector<Op> &ops) {
+    std::map<uint32_t,TraitLines> r;for(const Op &o:ops)if(trait_line(o)) {TraitLines &t=r[o.a];t.v[o.b-FieldTrait]=o.c;t.said|=1u<<(o.b-FieldTrait);}
+    return r;
+}
+inline void follow_traits(const World &w,std::vector<Op> &mark,const std::map<uint32_t,TraitLines> &had,const std::map<uint32_t,TraitLines> &want,Counts &c) {
+    for(const auto &e:want) {
+        const auto h=had.find(e.first);const TraitLines was=h==had.end()?TraitLines{}:h->second,&now=e.second;if(!was.whole() && !now.whole())continue;
+        std::vector<uint32_t> come,gone;
+        for(const uint32_t t:now.v)if(t && !was.has(t) && std::find(come.begin(),come.end(),t)==come.end())come.push_back(t);
+        if(now.whole())for(const uint32_t t:was.v)if(t && !now.has(t))gone.push_back(t);
+        if(come.empty() && gone.empty())continue;   // a list that says less than all nine is made whole below: the next load has nothing to do
+        uint8_t *p=person_num(w,e.first);if(!p || !person_field_allowed(w,e.first,FieldTrait)) {++c.refused;continue;}
+        const auto without=[&](const TraitRow &r) {std::vector<uint32_t> v;for(const uint32_t t:r)if(t && std::find(gone.begin(),gone.end(),t)==gone.end())v.push_back(t);return v;};
+        std::vector<uint32_t> row=without(trait_row(p)),told=without(was.v);
+        for(const uint32_t t:come) {
+            if(extra_number(t) && !extra_made(t)) {++c.refused;continue;}
+            if(std::find(row.begin(),row.end(),t)==row.end()) {if(row.size()>=TraitSlots) {++c.refused;continue;}row.push_back(t);}
+            if(told.size()<TraitSlots)told.push_back(t);
+        }
+        const auto place=[&](uint32_t t) {return std::find(now.v.begin(),now.v.end(),t)-now.v.begin();};   // as the scenario has them; what it does not say (won in the game) after them
+        if(now.whole())for(auto *v:{&row,&told})std::stable_sort(v->begin(),v->end(),[&](uint32_t a,uint32_t b) {return place(a)<place(b);});
+        TraitRow to{};std::copy(row.begin(),row.end(),to.begin());put_trait_row(p,to);++c.applied;
+        mark.erase(std::remove_if(mark.begin(),mark.end(),[&](const Op &o){return trait_line(o) && o.a==e.first;}),mark.end());
+        told.resize(TraitSlots,0u);for(unsigned k=0;k<TraitSlots;++k)mark.push_back(Op{OpKind::PersonFieldSet,e.first,FieldTrait+k,told[k]});
+    }
+}
+struct Followed {Counts officers,things;unsigned common=0,made=0,no_place=0;bool ground=true;bool any() const {return officers.applied || officers.refused || things.applied || things.refused || common;}};
 // `mark` = the save's list, changed to what the world holds afterwards (the next save's marker); `now` = the scenario file's list. A refused op
 // (an officer who died, a treasure the save does not have) leaves the old entry, so the next load asks again.
-inline Followed follow_scenario(const World &w,EditSet &mark,const EditSet &now) {
-    Followed r;
+// te1223: a new officer the scenario got after the save was made. He is what the scenario says he is; whom he serves is the game's own affair, so
+// he stands as 재야 in the town the edits left him in, or is 미등장 until his year.
+inline bool newcomer_op(const Op &o) {
+    return (o.kind==OpKind::PersonFieldSet && o.b!=FieldLoyalty && o.b!=FieldPost && o.b!=FieldGovernorFirst) || o.kind==OpKind::PersonRelation;
+}
+inline unsigned newcomer_town(const std::vector<Op> &ops,unsigned n) {
+    unsigned town=0;
+    for(const Op &o:ops)if(o.a==n) {
+        const unsigned b=o.kind==OpKind::PersonNew || o.kind==OpKind::PersonMove?o.c:o.kind==OpKind::PersonHomeSet || o.kind==OpKind::PersonRevive?o.b:0u;if(city_number(b))town=b;
+    }
+    return town;
+}
+inline Followed follow_scenario(const World &w,EditSet &mark,const EditSet &file) {
+    Followed r;EditSet now=file;std::set<uint32_t> fresh;
+    {   // the numbers of this game: what the save was started with keeps its own, what came later takes a free one
+        Numbers known=known_numbers(mark.ops,now.ops);std::set<uint32_t> given_new[2];made_numbers(mark.ops,given_new[0],given_new[1]);
+        const Numbers was=known;const auto mine=[&](unsigned k,uint32_t v) {for(const auto &e:was.of(k))if(e.second==v)return true;return false;};   // map1224-46: held by the very same one; another one of the scenario is a stranger
+        r.no_place=find_places(now.ops,known,[&](unsigned k,uint32_t v) {return k==NumberTrait?extra_number(v)?given_new[0].count(v)!=0:trait_in_use(w,v):new_person_in_use(w,v);},   // traits1227: ours stand in the save as edits alone
+            mine);
+        const std::set<uint32_t> tactics=made_of(mark.ops,NumberTactic);   // traits1227-9: what the file has made since on a number that is another one's in this save goes to a free one
+        r.no_place+=place_numbers_of(now.ops,known,NumberTactic,[&](unsigned,uint32_t v) {return our_tactic(v) && tactics.count(v)!=0;},mine,[](unsigned,uint32_t) {return 0u;},false);
+        renumber(now.ops,known);drop_maps(mark.ops);keep_numbers(mark,known);hear_extras(now.ops);   // traits1227: an officer can be given what the file has made since
+        for(const Op &o:now.ops)if(o.kind==OpKind::PersonNew && !given_new[1].count(o.a)) {
+            Op put=o;put.c=newcomer_town(now.ops,o.a);if(new_person_in_use(w,o.a) || !apply_structure_op(w,put))continue;   // no place, or his town is not there: the next load asks again
+            mark.put(put);fresh.insert(o.a);++r.made;
+        }
+        for(const Op &o:now.ops)if(fresh.count(o.a) && newcomer_op(o) && !follows_save(o) && apply_structure_op(w,o))mark.put(o);
+        for(const Op &o:now.ops)if(o.kind==OpKind::NumberTag && (o.a!=NumberPerson || fresh.count(o.b) || given_new[1].count(o.b)))mark.put(o);
+    }
     const auto key=[](const Op &o){return (static_cast<uint64_t>(o.kind)<<56)|(static_cast<uint64_t>(o.a)<<24)|o.b;};
+    const std::map<uint32_t,TraitLines> had_traits=trait_lines(mark.ops),want_traits=trait_lines(now.ops);
     std::map<uint64_t,size_t> had,want;   // the last op of a target is its value (field edits are kept in order)
     for(size_t i=0;i<mark.ops.size();++i)if(follows_save(mark.ops[i]))had[key(mark.ops[i])]=i;
     for(size_t i=0;i<now.ops.size();++i)if(follows_save(now.ops[i]))want[key(now.ops[i])]=i;
     for(size_t i=0;i<now.ops.size();++i) {
         const Op &o=now.ops[i];if(!follows_save(o) || want[key(o)]!=i)continue;
+        if(trait_line(o)) {const auto t=had_traits.find(o.a);if(want_traits.at(o.a).whole() || (t!=had_traits.end() && t->second.whole()))continue;}   // edui1228-22: below
         const auto old=had.find(key(o));
         if(old!=had.end() && mark.ops[old->second].c==o.c)continue;
         Op put=o;bool ok=true;
@@ -2185,9 +3065,22 @@ inline Followed follow_scenario(const World &w,EditSet &mark,const EditSet &now)
         ++c.applied;
         if(old!=had.end())mark.ops[old->second]=o;else mark.ops.push_back(o);
     }
+    follow_traits(w,mark.ops,had_traits,want_traits,r.officers);
     std::vector<Op> before,after;
-    for(const Op &o:mark.ops)if(load_level(o))before.push_back(o);
-    for(const Op &o:now.ops)if(load_level(o))after.push_back(o);
+    r.ground=same_ground(mark.ops,now.ops);
+    for(const Op &o:mark.ops)if(load_level(o)) {before.push_back(o);if(!r.ground && ground_bound(o))after.push_back(o);}
+    for(const Op &o:now.ops)if(load_level(o) && (r.ground || !ground_bound(o)))after.push_back(o);
+    // imjin1226-36: a new officer the scenario no longer has still lives in the save: what is told of him stays
+    {std::set<uint32_t> traits,people;made_numbers(mark.ops,traits,people);const auto told=[&](uint32_t n) {for(const Op &o:now.ops)if(o.kind==OpKind::PersonNew && o.a==n)return true;return false;};
+     for(const Op &o:before)if(o.kind==OpKind::Text && o.b==TextBio && people.count(o.a) && !told(o.a))after.push_back(o);
+     // traits1227: nor is one of our traits taken from the officers of the save
+     std::set<uint32_t> now_made,nobody;made_numbers(now.ops,now_made,nobody);
+     std::set<uint32_t> old_traits,old_tactics;for(const uint32_t t:traits)if(extra_number(t) && !now_made.count(t))old_traits.insert(t);
+     {const std::set<uint32_t> still=made_of(now.ops,NumberTactic);for(const uint32_t t:made_of(mark.ops,NumberTactic))if(our_tactic(t) && !still.count(t))old_tactics.insert(t);}
+     if(!old_traits.empty() || !old_tactics.empty())for(const Op &o:before) {
+         bool old=false;Op x=o;each_number(x,[&](NumberKind k,uint32_t &v) {old=old || (k==NumberTrait && old_traits.count(v)) || (k==NumberTactic && old_tactics.count(v));});
+         if(old)after.push_back(o);
+     }}
     const auto has=[](const std::vector<Op> &v,const Op &o){for(const Op &e:v)if(e.kind==o.kind && e.a==o.a && e.b==o.b && e.c==o.c)return true;return false;};
     for(const Op &o:after)if(!has(before,o))++r.common;
     for(const Op &o:before)if(!has(after,o))++r.common;
@@ -2234,7 +3127,7 @@ inline bool new_force_base_ok(const World &w,unsigned base) {
 // Officers holding trait `trait` in any of the 9 slots.
 inline std::vector<unsigned> trait_holders(const World &w,unsigned trait) {
     std::vector<unsigned> out;if(!trait)return out;
-    each_person(w,[&](unsigned n,uint8_t *p){for(unsigned k=0;k<TraitSlots;++k)if(field<uint16_t>(p,off::PersonTraits+k*2)==trait){out.push_back(n);break;}});
+    each_person(w,[&](unsigned n,uint8_t *p){const TraitRow v=trait_row(p);if(std::find(v.begin(),v.end(),trait)!=v.end())out.push_back(n);});
     return out;
 }
 // Relation kinds of 인연 검색, in the order the panel lists them.
@@ -2424,6 +3317,17 @@ inline unsigned compute_adjacency(const World &w,const EditSet &s,std::vector<Ad
     for(unsigned h=0;h<HexCount;++h)if(uint8_t *x=hex_at(w,h))now_area[h]=field<uint16_t>(x,off::HexArea);
     old_area=now_area;
     std::vector<unsigned> edited;
+    // te1222-28: ground made impassable (the cell had an area) and impassable ground made passable (it had none) open and close borders too.
+    std::vector<uint8_t> ground(HexCount,0);
+    for(const Op &o:s.ops)if(o.kind==OpKind::Terrain && o.a<HexCount)ground[o.a]=impassable_terrain(o.b)?2:1;
+    const auto left=[&](unsigned h,unsigned a) {if(a && a<=MaxArea && ground[h]==2 && !now_area[h] && !old_area[h]) {old_area[h]=static_cast<uint16_t>(a);edited.push_back(h);}};
+    for(const Op &o:s.ops)if(o.kind==OpKind::HexArea && o.a<HexCount) {
+        left(o.a,o.c);
+        if(!o.c && ground[o.a]==1 && now_area[o.a]==o.b && old_area[o.a]) {old_area[o.a]=0;edited.push_back(o.a);}
+    }
+    // a cell with a HexArea op is told of there: c 0 = it had no area before the edits (opened and walled again)
+    for(const Op &o:s.ops)if(o.kind==OpKind::HexArea && o.a<HexCount && ground[o.a]==2)ground[o.a]=3;
+    for(unsigned h=0;h<HexCount;++h)if(ground[h]==2)left(h,walled_areas()[h]);
     for(const Op &o:s.ops)if(o.kind==OpKind::HexArea && o.a<HexCount && o.c && o.c<=MaxArea && now_area[o.a]==o.b && o.c!=o.b) {old_area[o.a]=static_cast<uint16_t>(o.c);edited.push_back(o.a);}
         else if(o.kind==OpKind::AreaCreate) {const unsigned h=area_create_centre(o);if(h<HexCount && now_area[h]==o.a) {
             unsigned from=o.c;for(const Op &e:s.ops) {if(&e==&o)break;if(e.kind==OpKind::HexArea && e.a==h && e.c)from=e.c;}   // the cell had gone to the source by an edit
@@ -2497,7 +3401,7 @@ inline unsigned compute_links(const World &w,const EditSet &s,std::vector<Adjace
     n=0;for(unsigned a=1;a<=MaxArea;++a)n+=changed[a];
     return n;
 }
-inline bool moves_cells(const EditSet &s) {for(const Op &o:s.ops)if(o.kind==OpKind::HexArea || creates_area(o.kind))return true;return false;}
+inline bool moves_cells(const EditSet &s) {for(const Op &o:s.ops)if(o.kind==OpKind::HexArea || creates_area(o.kind) || (o.kind==OpKind::Terrain && impassable_terrain(o.b)))return true;return false;}
 // ---- v5 어울림 붓 (natural brush, user 2026-12-02 결정 A): terrain pairs learnt from the current map; never makes a neighbour pair the
 // map does not have; a gradient from the centre (고산 inside, 저산 outside); a random edge; towns, cities, gates and ports never change.
 // v9 (user 2026-12-04 「어울림붓이 너무 … 헥스 중심이랄까? 좀더 테두리 타일하고도 어울리게」): the table also counts how often each
@@ -2634,7 +3538,10 @@ inline std::vector<Op> plan_natural(const World &w,const PairTable &pairs,unsign
 // no game data: name, intro, the original scenario it is built on (base), a check value of that original file, the edit ops.
 // The list number (105..149) is not in the file: every PC gives its own (numbers.txt). Hand-editing name / intro in Notepad works.
 constexpr const char *ScenarioHeader="san14-scenario 2",*ScenarioHeaderV1="san14-scenario 1";   // v5: 2 = officer numbers, 1 = slot indexes
-constexpr unsigned FirstNumber=105,LastNumber=149;
+constexpr unsigned FirstNumber=105,LastNumber=198;   // the original list asks for 0..198 (32F6A0)
+// map1224-58: 150..154 are scenarios of the original (DLC). From 155 on 371070 calls a number a DLC of its own, so the DLL answers for ours there.
+constexpr bool list_number(unsigned n) {return n>=FirstNumber && n<=LastNumber && (n<150 || n>154);}
+constexpr bool list_number_extra(unsigned n) {return n>=155 && list_number(n);}
 constexpr unsigned NameChars=16,IntroChars=200;   // header +0x1A6 holds 17 UTF-16 units, +0x14 holds 201 (both with the closing 0)
 // v6 (user 2026-12-03 「시나리오 설명·년도·사실/가상」): year 0 = the original's, fact -1 = the original's (1 사실, 0 가상). Only the scenario
 // year changes; officers' years stay (user 「무장 등장연도는 안미는게 좋겠다」).
@@ -2642,7 +3549,10 @@ constexpr unsigned NameChars=16,IntroChars=200;   // header +0x1A6 holds 17 UTF-
 // header u16 face numbers at +0x1D7 / +0x1D9 / +0x1DB (officer +0xA6; 0xFFFF none; 관도대전 = 36 유비, 60 조조, 5 원소, measured on
 // 0010_KO). faces[i] -1 = the original's.
 constexpr unsigned HeaderFaces=3,HeaderFaceAt0=0x1D7,FaceNone=0xFFFF;
-struct Scenario {std::wstring name,intro;int base=-1;uint64_t base_check=0;EditSet edits;unsigned year=0;int fact=-1;int faces[HeaderFaces]={-1,-1,-1};
+struct Scenario {std::wstring name,intro;int base=-1;uint64_t base_check=0;EditSet edits;std::string body;unsigned year=0,month=0;int fact=-1;int faces[HeaderFaces]={-1,-1,-1};uint32_t face_tags[HeaderFaces]={};   // map1224-45: what a picture 7000.. of the list is, as NumberTag
+    std::string around;   // map1223-73: the land drawn around the map on the screens before a game (decode_around); kept as it is by every save
+    std::string picture;   // map1223-82: its own painted picture for that place (start_picture.h), kept the same way
+    std::vector<std::string> roster;   // map1224-39: who serves whom as it was saved, a line for each force (scenario_seat.h)
     std::vector<std::pair<unsigned,unsigned>> rulers;};   // baseid-86: force number -> its ruler where the edits were made; there = the numbers must be fitted to this world
 inline std::string escape_line(const std::wstring &w) {
     std::string out;
@@ -2659,6 +3569,29 @@ inline std::wstring unescape_line(const std::string &s) {
     }
     return widen(out);
 }
+// map1223-73 (user 2026-12-23 「프리셋 시나리오는 우리가 준비한 지도로 대체해야하는거아냐?」): `around 500 375 <runs>`, a run = a letter a..p (0 not known,
+// 1 water, 2..15 land by its height) and how often it stands (nothing = once). Made by tools/map_mock/battle_around.js. False = not a whole picture.
+constexpr unsigned AroundWide=500,AroundHigh=375;
+inline bool decode_around(const std::string &text,std::vector<uint8_t> &cells) {
+    cells.clear();const std::string head=std::to_string(AroundWide)+" "+std::to_string(AroundHigh)+" ";constexpr size_t All=static_cast<size_t>(AroundWide)*AroundHigh;
+    if(text.compare(0,head.size(),head))return false;
+    cells.reserve(All);
+    for(size_t i=head.size();i<text.size();) {
+        const char c=text[i++];if(c<'a' || c>'p') {cells.clear();return false;}
+        size_t n=0;bool counted=false;for(;i<text.size() && text[i]>='0' && text[i]<='9';++i) {counted=true;n=n*10+static_cast<size_t>(text[i]-'0');if(n>All)break;}
+        if(!counted)n=1;
+        if(!n || cells.size()+n>All) {cells.clear();return false;}
+        cells.insert(cells.end(),n,static_cast<uint8_t>(c-'a'));
+    }
+    if(cells.size()!=All) {cells.clear();return false;}
+    return true;
+}
+// `picture <JPEG base64> <PNG base64>`: only its form is looked at here, the terrain renderer decodes it.
+inline bool picture_line(const std::string &text) {
+    if(text.size()<16 || text.size()>=(32u<<20))return false;
+    size_t gaps=0;for(const char c:text)if(c==' ')++gaps;else if(!((c>='A' && c<='Z') || (c>='a' && c<='z') || (c>='0' && c<='9') || c=='+' || c=='/' || c=='='))return false;
+    return gaps==1 && text.front()!=' ';
+}
 inline std::string serialize_scenario(const Scenario &s) {
     std::string out=ScenarioHeader;out+="\n";
     out+="name "+escape_line(s.name)+"\n";
@@ -2666,15 +3599,21 @@ inline std::string serialize_scenario(const Scenario &s) {
     out+="base "+std::to_string(s.base)+"\n";
     char check[24];snprintf(check,sizeof(check),"%016llx",static_cast<unsigned long long>(s.base_check));
     out+=std::string("basecheck ")+check+"\n";
-    if(s.year>=YearMin && s.year<=YearMax)out+="year "+std::to_string(s.year)+"\n";
+    if(s.year>=YearMin && s.year<=GameYearLast)out+="year "+std::to_string(s.year)+"\n";
+    if(s.month>=1 && s.month<=12)out+="month "+std::to_string(s.month)+"\n";   // map1224-50
+    if(!s.body.empty())out+="body "+s.body+"\n";   // map1224-42: scenario_body.h
     if(s.fact==0 || s.fact==1)out+="fact "+std::to_string(s.fact)+"\n";
     if(s.faces[0]>=0 || s.faces[1]>=0 || s.faces[2]>=0)out+="faces "+std::to_string(s.faces[0])+" "+std::to_string(s.faces[1])+" "+std::to_string(s.faces[2])+"\n";   // local403
+    if(s.face_tags[0] || s.face_tags[1] || s.face_tags[2])out+="facetags "+std::to_string(s.face_tags[0])+" "+std::to_string(s.face_tags[1])+" "+std::to_string(s.face_tags[2])+"\n";
+    if(!s.around.empty())out+="around "+s.around+"\n";
+    if(!s.picture.empty())out+="picture "+s.picture+"\n";
     for(const auto &r:s.rulers)out+="ruler "+std::to_string(r.first)+" "+std::to_string(r.second)+"\n";
-    for(const Op &o:s.edits.ops)out+=std::string(op_word(o.kind))+" "+std::to_string(o.a)+" "+std::to_string(o.b)+" "+std::to_string(o.c)+"\n";
+    for(const std::string &r:s.roster)out+="roster "+r+"\n";
+    out+=op_lines(s.edits.ops);
     return out;
 }
 inline bool parse_scenario(const std::string &text,Scenario &out,unsigned *skipped=nullptr) {
-    out=Scenario();unsigned bad=0;size_t pos=0;bool header=false;
+    out=Scenario();unsigned bad=0;size_t pos=0;bool header=false;OpPlaces seen;
     while(pos<text.size()) {
         size_t end=text.find('\n',pos);if(end==std::string::npos)end=text.size();
         std::string line=text.substr(pos,end-pos);pos=end+1;
@@ -2690,14 +3629,19 @@ inline bool parse_scenario(const std::string &text,Scenario &out,unsigned *skipp
         if(word=="intro") {out.intro=unescape_line(rest);continue;}
         if(word=="base") {out.base=atoi(rest.c_str());continue;}
         if(word=="basecheck") {out.base_check=strtoull(rest.c_str(),nullptr,16);continue;}
-        if(word=="year") {const int y=atoi(rest.c_str());out.year=y>=static_cast<int>(YearMin) && y<=static_cast<int>(YearMax)?static_cast<unsigned>(y):0u;continue;}
+        if(word=="year") {const int y=atoi(rest.c_str());out.year=y>=static_cast<int>(YearMin) && y<=static_cast<int>(YearMax)?std::min(static_cast<unsigned>(y),GameYearLast):0u;continue;}   // map1224-16: a start after 350 ended at once
+        if(word=="body") {uint64_t from=0,to=0;if(scenario_body::checks(rest,from,to))out.body=rest;else ++bad;continue;}
+        if(word=="month") {const int v=atoi(rest.c_str());out.month=v>=1 && v<=12?static_cast<unsigned>(v):0u;continue;}
         if(word=="fact") {const int f=atoi(rest.c_str());out.fact=f==0 || f==1?f:-1;continue;}
         if(word=="faces") {int v[HeaderFaces]={-1,-1,-1};const char *q=rest.c_str();char *e=nullptr;unsigned got=0;
             for(unsigned i=0;i<HeaderFaces;++i) {const long x=strtol(q,&e,10);if(e==q)break;v[i]=static_cast<int>(x);q=e;++got;}
             if(got==HeaderFaces)for(unsigned i=0;i<HeaderFaces;++i)out.faces[i]=v[i]>=0 && v[i]<=static_cast<int>(FaceNone)?v[i]:-1;continue;}   // local403
+        if(word=="facetags") {const char *q=rest.c_str();char *e=nullptr;for(unsigned i=0;i<HeaderFaces;++i) {out.face_tags[i]=static_cast<uint32_t>(strtoul(q,&e,10));if(e==q)break;q=e;}continue;}
+        if(word=="around") {std::vector<uint8_t> cells;if(decode_around(rest,cells))out.around=rest;else ++bad;continue;}
+        if(word=="roster") {if(rest.size()<200000 && out.roster.size()<=MaxForce)out.roster.push_back(rest);else ++bad;continue;}
+        if(word=="picture") {if(picture_line(rest))out.picture=rest;else ++bad;continue;}
         if(word=="ruler") {char *e=nullptr;const unsigned long f=strtoul(rest.c_str(),&e,10),p=strtoul(e,nullptr,10);if(f && f<=MaxForce && person_number_ok(p))out.rulers.push_back({static_cast<unsigned>(f),static_cast<unsigned>(p)});continue;}
-        Op o{};
-        if(!parse_op_line(word,rest,o) || !out.edits.put(o))++bad;
+        bad+=read_op_line(word,rest,out.edits,seen);
     }
     out.edits.base=out.base;out.edits.name=out.name;
     if(skipped)*skipped=bad;
@@ -2706,27 +3650,67 @@ inline bool parse_scenario(const std::string &text,Scenario &out,unsigned *skipp
 // ---- baseid-86 프리셋 (user 2026-12-19 「프리셋 기능이 각각 있으면 좋을거같아. (편집한 사항만 다른시나에도 적용하는)」): the edits of some kinds, taken to
 // another scenario. Officers, cities, areas, traits and tactics have the same numbers in every scenario; a force has not, so it is named by its
 // ruler, and an officer who was moved goes to whoever holds that city there.
-enum PresetKind:unsigned {PresetPeople=0,PresetBases,PresetGround,PresetPlaces,PresetData,PresetKinds};
+// te1222 (user 2026-12-22 「다른 시나리오에도 적용할 수 있는 프리셋 없는 프리셋을 구분」): three bundles go to any scenario, the fourth only to one made on
+// the same original scenario. Older files hold the plain op list, so they fall into the new bundles by themselves.
+enum PresetKind:unsigned {PresetGround=0,PresetPlaces,PresetData,PresetScene,PresetKinds};
+constexpr unsigned PresetAnywhere=(1u<<PresetGround)|(1u<<PresetPlaces)|(1u<<PresetData);
 // baseid-94 (user 2026-12-19 「프리셋 적용했더니 도겸군 지역이 원소군에 있고 뭐지..?」): whose land an area is (AreaBase) goes with the cities that were
 // made or taken away; on its own it gave the land of a city that stayed a city to the next one.
 inline bool builds_places(const std::vector<Op> &ops) {
     for(const Op &o:ops)if(o.kind==OpKind::AreaCreate || o.kind==OpKind::BaseCreate || o.kind==OpKind::BaseVoid || o.kind==OpKind::BaseFound || o.kind==OpKind::BaseStand || o.kind==OpKind::AreaVoid || o.kind==OpKind::AreaKind)return true;
     return false;
 }
-inline unsigned preset_kind(OpKind k,bool built=false) {   // built = builds_places of the whole list
+// The making and moving of places and their land: joined to one another, so they go in only when a new scenario is made. built = builds_places of
+// the whole list (then whose land an area is goes with them).
+inline bool places_op(OpKind k,bool built=false) {
     switch(k) {
-    case OpKind::AreaBase:return built?PresetPlaces:PresetBases;
-    case OpKind::PersonMove:case OpKind::PersonFree:case OpKind::PersonKill:case OpKind::PersonCapture:case OpKind::PersonRevive:case OpKind::PersonFieldSet:
-    case OpKind::PersonRelation:case OpKind::PersonHomeSet:return PresetPeople;
-    case OpKind::Terrain:return PresetGround;
+    case OpKind::AreaBase:return built;
     case OpKind::HexArea:case OpKind::AreaCreate:case OpKind::BaseCreate:case OpKind::BaseState:case OpKind::AreaMove:case OpKind::PlaceName:case OpKind::GateTurn:case OpKind::GateAngle:
-    case OpKind::AreaKind:case OpKind::AreaLink:case OpKind::BaseVoid:case OpKind::BaseFound:case OpKind::BaseStand:case OpKind::AreaVoid:return PresetPlaces;
-    case OpKind::TraitDef:case OpKind::TraitName:case OpKind::TacticDef:case OpKind::FormationDef:case OpKind::GeoDef:case OpKind::PerkDef:case OpKind::CapDef:case OpKind::PostTrait:
-    case OpKind::PostSet:case OpKind::TreasureTrait:case OpKind::TreasureSet:case OpKind::TreasureName:case OpKind::TreasureOwner:case OpKind::PaletteDef:return PresetData;
-    default:return PresetBases;
+    case OpKind::AreaKind:case OpKind::AreaLink:case OpKind::BaseLink:case OpKind::BaseVoid:case OpKind::BaseFound:case OpKind::BaseStand:case OpKind::AreaVoid:case OpKind::GateFree:return true;
+    default:return false;
     }
 }
-inline std::vector<Op> preset_ops(const std::vector<Op> &ops,unsigned kinds) {const bool built=builds_places(ops);std::vector<Op> out;for(const Op &o:ops)if(kinds>>preset_kind(o.kind,built)&1u)out.push_back(o);return out;}
+inline bool person_op(OpKind k) {   // an op of one officer (a = his number)
+    switch(k) {
+    case OpKind::PersonMove:case OpKind::PersonFree:case OpKind::PersonKill:case OpKind::PersonCapture:case OpKind::PersonRevive:case OpKind::PersonFieldSet:
+    case OpKind::PersonRelation:case OpKind::PersonHomeSet:return true;
+    default:return false;
+    }
+}
+inline unsigned officer_of(const Op &o) {return person_op(o.kind) || o.kind==OpKind::PersonNew || (o.kind==OpKind::Text && officer_text(o.b))?o.a:0u;}
+inline unsigned preset_kind(const Op &o) {
+    switch(o.kind) {
+    case OpKind::ForceExtinct:return tribe_force_number(o.a)?PresetPlaces:PresetScene;   // te1222-34 (user 2026-12-22 「이민족은 일반 무장편집하고 따로」): a tribe goes with its city and its land
+    case OpKind::Terrain:return PresetGround;
+    case OpKind::AreaBase:case OpKind::AreaFieldSet:case OpKind::AreaNeutral:case OpKind::CapDef:case OpKind::CityProvince:case OpKind::TribeDef:case OpKind::ScenicSet:case OpKind::ScenicFound:case OpKind::BookPlace:case OpKind::RiverRule:return PresetPlaces;
+    case OpKind::BaseFieldSet:return o.b==BaseFieldSize || o.b==BaseFieldGateCap || o.b==BaseFieldTactic?PresetPlaces:PresetScene;   // 규모, 최대 내구, 거점 전법; 병사·금·군량 are the scenario's
+    case OpKind::PersonFieldSet:return o.b==FieldLoyalty || o.b==FieldPost || o.b==FieldGovernorFirst || (o.b>=FieldMeritRank && o.b<=FieldMeritArea) || o.b==FieldJoined?PresetScene:PresetData;
+    case OpKind::Text:if(o.b==TextNavyDesc)return PresetScene;if(o.b==TextStateName || o.b==TextScenicName)return PresetPlaces;   // map1224-30: with the cities of the 주; the name of a 지역이점 goes with its effects (GeoDef)
+        return PresetData;
+    case OpKind::PersonNew:case OpKind::NumberTag:
+    case OpKind::PersonRelation:case OpKind::TraitDef:case OpKind::TraitName:case OpKind::TacticDef:case OpKind::FormationDef:case OpKind::GeoDef:case OpKind::PerkDef:case OpKind::PostTrait:
+    case OpKind::PostSet:case OpKind::TreasureTrait:case OpKind::TreasureSet:case OpKind::TreasureName:case OpKind::PaletteDef:
+    case OpKind::PolicyDef:case OpKind::PolicyLevel:case OpKind::PolicyTrait:case OpKind::PrincipleDef:case OpKind::ShipDef:case OpKind::TraitShip:case OpKind::TraitForm:case OpKind::FormBase:case OpKind::TraitShow:case OpKind::FormMatch:case OpKind::FormFacing:case OpKind::FaceBreath:return PresetData;
+    default:return ground_draw_op(o.kind)?PresetGround:places_op(o.kind)?PresetPlaces:PresetScene;
+    }
+}
+// te1222-28: the HexArea ops that only follow a Terrain op of the same cell (impassable: the area it left; opened: the one it joined). The
+// ground brings them by itself, so a preset put into the scenario on the screen does not name them as land it cannot move.
+inline std::vector<Op> without_followers(const std::vector<Op> &ops) {
+    std::vector<uint8_t> ground(HexCount,0);for(const Op &o:ops)if(o.kind==OpKind::Terrain && o.a<HexCount)ground[o.a]=impassable_terrain(o.b)?2:1;
+    std::vector<Op> out;for(const Op &o:ops)if(!(o.kind==OpKind::HexArea && o.a<HexCount && (ground[o.a]==2 || (ground[o.a]==1 && !o.c))))out.push_back(o);
+    return out;
+}
+// te1222 (watch of local696): a preset whose cell has a shape or a pattern and no Terrain op stood on the original terrain. Where this scenario
+// has painted that cell, its terrain goes back to the original first: 188 of 235 cells were land under water. original = by cell.
+inline std::vector<Op> ground_resets(const std::vector<Op> &preset,const std::vector<Op> &here,const std::vector<uint8_t> &original) {
+    std::vector<uint8_t> drawn(HexCount,0);
+    for(const Op &o:preset)if(o.a<HexCount) {if(ground_cell_op(o.kind))drawn[o.a]|=1;else if(o.kind==OpKind::Terrain)drawn[o.a]|=2;}
+    std::vector<uint8_t> done(HexCount,0);std::vector<Op> out;
+    for(const Op &o:here)if(o.kind==OpKind::Terrain && o.a<HexCount && o.a<original.size() && drawn[o.a]==1 && !done[o.a]) {done[o.a]=1;out.push_back(Op{OpKind::Terrain,o.a,original[o.a],0});}
+    return out;
+}
+inline std::vector<Op> preset_ops(const std::vector<Op> &ops,unsigned kinds) {std::vector<Op> out;for(const Op &o:ops)if(kinds>>preset_kind(o)&1u)out.push_back(o);return out;}
 inline std::vector<std::pair<unsigned,unsigned>> force_rulers(const World &w) {
     std::vector<std::pair<unsigned,unsigned>> out;
     for(unsigned f=1;f<=MaxForce;++f)if(force_alive(w,f))if(const unsigned p=field<uint16_t>(force_at(w,f),off::ForceRuler))out.push_back({f,p});
@@ -2734,7 +3718,7 @@ inline std::vector<std::pair<unsigned,unsigned>> force_rulers(const World &w) {
 }
 // The ops as this world needs them, in their order; what has no place here goes to `drops` with the reason. `whole` = the whole preset when `ops`
 // is a part of it: a city, gate or area made by an op that is not taken is not here, whatever stands under that number now.
-enum DropWhy:unsigned {DropForce=1,DropBase,DropCorps,DropPlace,DropRefused,DropLastCity,DropMap};   // DropLastCity: the op is the 해산 the fit put in
+enum DropWhy:unsigned {DropForce=1,DropBase,DropCorps,DropPlace,DropRefused,DropLastCity,DropMap,DropScene,DropAfterForce,DropNewForce,DropNoOne,DropLeads,DropCaptive,DropFull};   // DropLastCity: the op is the 해산 the fit put in
 struct Drop {Op op;unsigned why;};
 inline bool makes_base(const std::vector<Op> &ops,unsigned b) {
     for(const Op &o:ops)if(o.kind==OpKind::BaseCreate?(o.a&0xFFu)==b:o.a==b && (o.kind==OpKind::BaseFound || o.kind==OpKind::BaseStand))return true;   // BaseCreate: number, kind, wall in one
@@ -2753,14 +3737,28 @@ inline bool other_map(const World &w,const std::vector<Op> &ops) {
     }
     return false;
 }
+// te1223: the new traits and officers of a preset take free numbers here, unless this scenario has the same one already (same number, same name).
+inline std::vector<Op> fit_numbers(const World &w,std::vector<Op> ops) {
+    const auto same=[&](unsigned kind,uint32_t v) {
+        if(kind==NumberTrait) {
+            uint32_t n[3]={0,0,0};bool any=false;for(const Op &o:ops)if(o.kind==OpKind::TraitName && o.a==v && o.b<3) {n[o.b]=o.c;any=true;}
+            uint8_t *t=trait_at(w,v);return !any || (t && !memcmp(n,t+off::TraitName,10));
+        }
+        uint8_t *p=person_num(w,v);
+        for(const Op &o:ops)if(o.kind==OpKind::Text && o.a==v && officer_name_text(o.b) && person_text(p,o.b)!=text_of(o.c))return false;
+        return true;
+    };
+    Numbers n;find_places(ops,n,[&](unsigned k,uint32_t v) {return k==NumberTrait?trait_in_use(w,v):new_person_in_use(w,v);},same);
+    renumber(ops,n);return ops;
+}
 inline std::vector<Op> fit_ops(const World &w,const std::vector<Op> &ops,const std::vector<std::pair<unsigned,unsigned>> &rulers,std::vector<Drop> &drops,const std::vector<Op> *whole=nullptr) {
     if(other_map(w,ops)) {
         std::vector<Op> rest;std::vector<Drop> gone;
-        for(const Op &o:ops) {const unsigned k=preset_kind(o.kind,true);if(k==PresetPlaces || k==PresetGround)gone.push_back(Drop{o,DropMap});else rest.push_back(o);}
+        for(const Op &o:ops) {if(places_op(o.kind,true) || o.kind==OpKind::Terrain || ground_draw_op(o.kind))gone.push_back(Drop{o,DropMap});else rest.push_back(o);}
         std::vector<Op> out=fit_ops(w,rest,rulers,drops,whole?whole:&ops);drops.insert(drops.end(),gone.begin(),gone.end());return out;
     }
     const std::vector<std::pair<unsigned,unsigned>> here=force_rulers(w);
-    const auto to=[&](unsigned f)->unsigned {for(const auto &r:rulers)if(r.first==f) {for(const auto &h:here)if(h.second==r.second)return h.first;return 0;}return 0;};
+    const auto to=[&](unsigned f)->unsigned {if(tribe_force_number(f))return force_alive(w,f)?f:0u;for(const auto &r:rulers)if(r.first==f) {for(const auto &h:here)if(h.second==r.second)return h.first;return 0;}return 0;};
     const auto stands=[&](unsigned b) {return b && b<=LastCity && (makes_base(ops,b) || (!(whole && makes_base(*whole,b)) && base_at(w,b)!=nullptr));};
     const auto land=[&](unsigned a) {return a && a<=MaxArea && (makes_area(ops,a) || (!(whole && makes_area(*whole,a)) && area_at(w,a)!=nullptr));};
     std::vector<unsigned> owner(LastCity+1,0u);for(unsigned b=1;b<=LastCity;b=next_base(b))owner[b]=base_force(w,b);
@@ -2786,7 +3784,9 @@ inline std::vector<Op> fit_ops(const World &w,const std::vector<Op> &ops,const s
         }
         case OpKind::PersonCapture:if(base(o.c) && o.b)force(o.b);break;
         case OpKind::PersonRevive:case OpKind::PersonHomeSet:base(o.b);break;
-        case OpKind::GovernorSet:case OpKind::BaseFieldSet:case OpKind::CityProvince:base(o.a);break;
+        case OpKind::PersonNew:base(o.c);break;
+        case OpKind::GovernorSet:case OpKind::BaseFieldSet:case OpKind::CityProvince:case OpKind::RiverRule:base(o.a);break;
+        case OpKind::BaseLink:if(base(o.a&0xFFFFu))base(o.a>>16);break;
         case OpKind::AreaFieldSet:if(!land(o.a))why=DropBase;break;
         case OpKind::AreaBase:if(!land(o.a))why=DropBase;else base(o.b);break;
         case OpKind::BaseOwner:
@@ -2795,8 +3795,11 @@ inline std::vector<Op> fit_ops(const World &w,const std::vector<Op> &ops,const s
             if(!why) {const unsigned was=owner[o.a];owner[o.a]=o.b;if(city_number(o.a))for(unsigned g:city_gates(w,o.a))if(g<=LastCity && owner[g]==was)owner[g]=o.b;}
             break;
         case OpKind::RulerMove:if(base(o.b))force(o.a);break;
-        case OpKind::ForceSet:force(o.a);break;
-        case OpKind::ForceDisband:case OpKind::ForceExtinct:force(o.a);if(!why)all_of(o.a,0);break;
+        case OpKind::Text:if(o.b==TextNavyDesc)force(o.a);break;
+        case OpKind::ForceSet:case OpKind::FlagLetter:case OpKind::RulerSet:case OpKind::CouncilRule:case OpKind::ForceShip:case OpKind::ForceForm:force(o.a);break;
+        case OpKind::ForceDisband:case OpKind::ForceExtinct:
+            if(tribe_force_number(o.a) && !force_alive(w,o.a))continue;   // te1222-34: gone here too
+            force(o.a);if(!why)all_of(o.a,0);break;
         case OpKind::ForceAbsorb:force(o.a);if(!why)force(o.b);if(!why)all_of(o.a,o.b);break;
         case OpKind::ForceDiplo: {uint32_t other=o.b&0xFFu;force(other);if(!why)force(o.a);o.b=(o.b&~0xFFu)|other;break;}
         case OpKind::CorpsMerge:case OpKind::CorpsNew:case OpKind::CorpsLeader:case OpKind::CorpsBase:why=DropCorps;break;
@@ -2806,7 +3809,7 @@ inline std::vector<Op> fit_ops(const World &w,const std::vector<Op> &ops,const s
             const unsigned f=owner[o.a];
             if(f && city_number(o.a)) {
                 if((owner[o.b]!=f || alone(o.a)) && again(at_op,o.a)) {o.c|=BaseStays;stays[o.a]=1;break;}
-                if(alone(o.a)) {const Op end{OpKind::ForceDisband,f,0,0};out.push_back(end);drops.push_back(Drop{end,DropLastCity});all_of(f,0);}
+                if(alone(o.a)) {const bool tribe=tribe_force_number(f);const Op end{tribe?OpKind::ForceExtinct:OpKind::ForceDisband,f,0,0};out.push_back(end);if(!tribe)drops.push_back(Drop{end,DropLastCity});all_of(f,0);}
             }
             owner[o.a]=0;break;
         }
@@ -2834,9 +3837,14 @@ inline uint64_t file_check(const std::string &bytes) {
 // v6: +0x1C8 year (u16) and +0x1D3 사실/가상 (1 / 0) are header bytes too. The body is LWC-compressed, so its own name and dates are
 // written on the runtime CWorldData at a new game instead (patch_world_data).
 constexpr unsigned HeaderVersionAt=0,HeaderTagAt=4,HeaderIntroAt=0x14,HeaderNameAt=0x1A6,HeaderYearAt=0x1C8,HeaderCategoryAt=0x1CA,
-    HeaderNumberAt=0x1CE,HeaderSize=0x1D3,HeaderFactAt=0x1D3;
+    HeaderNumberAt=0x1CE,HeaderMonthAt=0x1CD,HeaderSize=0x1D3,HeaderFactAt=0x1D3;
 inline bool scenario_header_ok(const std::string &b) {
     return b.size()>HeaderSize && static_cast<unsigned char>(b[HeaderVersionAt])==0x66 && !memcmp(b.data()+HeaderTagAt,"SN14SCEXVER0001",15);
+}
+// A DLC scenario file is the same file under a byte stream (original 3729D0 reads it, 372A60 writes it, the same step both ways). The start
+// value is what the original path function 32F4D0 hands out with the path, after its own check that the DLC is owned; it is never kept here.
+inline void dlc_stream(std::string &b,uint32_t state) {
+    for(char &c:b) {state=state*0x6C078965u+12345u;c=static_cast<char>(static_cast<unsigned char>(c)^((state>>16)&0xFF)^((state>>24)&0xFF));}
 }
 inline std::wstring header_text(const std::string &b,unsigned at,unsigned chars) {
     std::wstring out;
@@ -2857,20 +3865,23 @@ inline void put_header_text(std::string &b,unsigned at,unsigned chars,const std:
         b[at+2*i]=static_cast<char>(c&0xFF);b[at+2*i+1]=static_cast<char>((c>>8)&0xFF);
     }
 }
+inline unsigned header_month(const std::string &b) {return scenario_header_ok(b)?static_cast<unsigned char>(b[HeaderMonthAt]):0;}
 inline unsigned header_year(const std::string &b) {return scenario_header_ok(b)?static_cast<unsigned char>(b[HeaderYearAt])|(static_cast<unsigned char>(b[HeaderYearAt+1])<<8):0;}
 inline int header_fact(const std::string &b) {return scenario_header_ok(b)?static_cast<unsigned char>(b[HeaderFactAt]):-1;}
 inline unsigned header_face(const std::string &b,unsigned i) {
     if(!scenario_header_ok(b) || i>=HeaderFaces || b.size()<HeaderFaceAt0+2*HeaderFaces)return FaceNone;
     const unsigned at=HeaderFaceAt0+2*i;return static_cast<unsigned char>(b[at])|(static_cast<unsigned char>(b[at+1])<<8);
 }
-inline bool patch_scenario_header(std::string &b,unsigned number,const std::wstring &name,const std::wstring &intro,unsigned year=0,int fact=-1,const int *faces=nullptr) {
-    if(!scenario_header_ok(b) || number<FirstNumber || number>LastNumber)return false;
+inline bool patch_scenario_header(std::string &b,unsigned number,const std::wstring &name,const std::wstring &intro,unsigned year=0,int fact=-1,const int *faces=nullptr,unsigned shown_add=0,unsigned month=0) {   // shown_add: the list shows the year with it (the game takes its year from the body)
+    if(!scenario_header_ok(b) || !list_number(number))return false;
     put_header_text(b,HeaderNameAt,NameChars,name);
     put_header_text(b,HeaderIntroAt,IntroChars,intro);
     b[HeaderCategoryAt]=1;
     b[HeaderNumberAt]=static_cast<char>(number);
-    if(year>=YearMin && year<=YearMax) {b[HeaderYearAt]=static_cast<char>(year&0xFF);b[HeaderYearAt+1]=static_cast<char>(year>>8);}
+    if(year<YearMin || year>GameYearLast)year=shown_add?header_year(b):0;
+    if(year) {year+=shown_add;b[HeaderYearAt]=static_cast<char>(year&0xFF);b[HeaderYearAt+1]=static_cast<char>(year>>8);}
     if(fact==0 || fact==1)b[HeaderFactAt]=static_cast<char>(fact);
+    if(month>=1 && month<=12)b[HeaderMonthAt]=static_cast<char>(month);
     if(faces && b.size()>=HeaderFaceAt0+2*HeaderFaces)
         for(unsigned i=0;i<HeaderFaces;++i)if(faces[i]>=0) {const unsigned at=HeaderFaceAt0+2*i;b[at]=static_cast<char>(faces[i]&0xFF);b[at+1]=static_cast<char>((faces[i]>>8)&0xFF);}
     return true;
@@ -2878,18 +3889,25 @@ inline bool patch_scenario_header(std::string &b,unsigned number,const std::wstr
 // Runtime CWorldData (world +0x871E8) right after the original read the body at a new game (339CF0; before the rebuild): its name (the
 // 무장 설정 heading, up to 8 characters) and the start / current date years. The years change only when both still hold the original
 // header year (any other value: the layout is not the one measured; nothing is written). Returns bit 0 name, bit 1 years.
-inline unsigned patch_world_data(uint8_t *wd,const std::wstring &name,unsigned year,unsigned original_year) {
+// map1224-86: 사실/가상 of the list is the header's; the body has its own (+0x50, 1/0, the same in all 37 scenarios), and that one opens the choice
+// 「역사 이벤트 발생」 of the new game's settings (657A50, 623900). A scenario of heroes out of their time (+0x44 = 2) never has 1.
+inline unsigned patch_world_data(uint8_t *wd,const std::wstring &name,unsigned year,unsigned original_year,unsigned month=0,unsigned original_month=0,int fact=-1) {
     if(!wd)return 0;
     unsigned done=0;
     if(!name.empty()) {
         for(unsigned i=0;i<=off::WorldNameChars;++i)field<uint16_t>(wd,off::WorldName+i*2)=static_cast<uint16_t>(i<off::WorldNameChars && i<name.size()?name[i]:0);
         done|=1;
     }
-    if(year>=YearMin && year<=YearMax && original_year && year!=original_year &&
+    if(year>=YearMin && year<=GameYearLast && original_year && year!=original_year &&
        field<uint16_t>(wd,off::WorldStartYear)==original_year && field<uint16_t>(wd,off::WorldNowYear)==original_year) {
         field<uint16_t>(wd,off::WorldStartYear)=static_cast<uint16_t>(year);field<uint16_t>(wd,off::WorldNowYear)=static_cast<uint16_t>(year);
         done|=2;
     }
+    if(month>=1 && month<=12 && original_month && month!=original_month && field<uint8_t>(wd,off::WorldStartMonth)==original_month && field<uint8_t>(wd,off::WorldNowMonth)==original_month) {
+        field<uint8_t>(wd,off::WorldStartMonth)=static_cast<uint8_t>(month);field<uint8_t>(wd,off::WorldNowMonth)=static_cast<uint8_t>(month);
+        done|=4;   // map1224-50
+    }
+    if((fact==0 || (fact==1 && field<uint32_t>(wd,off::WorldKind)==1)) && field<uint32_t>(wd,off::WorldKind)<=2 && field<uint32_t>(wd,off::WorldFact)<=1 && field<uint32_t>(wd,off::WorldFact)!=static_cast<uint32_t>(fact)) {field<uint32_t>(wd,off::WorldFact)=static_cast<uint32_t>(fact);done|=8;}
     return done;
 }
 // List numbers: a scenario keeps the number it had (numbers.txt "<number> <file name>"), a new one takes the smallest free number.
@@ -2897,12 +3915,60 @@ inline unsigned patch_world_data(uint8_t *wd,const std::wstring &name,unsigned y
 inline std::vector<unsigned> assign_numbers(const std::vector<std::wstring> &files,const std::vector<std::pair<unsigned,std::wstring>> &previous) {
     std::vector<unsigned> out(files.size(),0);bool used[LastNumber+1]={};
     for(size_t i=0;i<files.size();++i)
-        for(const auto &p:previous)if(p.second==files[i] && p.first>=FirstNumber && p.first<=LastNumber && !used[p.first]) {out[i]=p.first;used[p.first]=true;break;}
+        for(const auto &p:previous)if(p.second==files[i] && list_number(p.first) && !used[p.first]) {out[i]=p.first;used[p.first]=true;break;}
     for(size_t i=0;i<files.size();++i) {
         if(out[i])continue;
-        for(unsigned n=FirstNumber;n<=LastNumber;++n)if(!used[n]) {out[i]=n;used[n]=true;break;}
+        for(unsigned n=FirstNumber;n<=LastNumber;++n)if(list_number(n) && !used[n]) {out[i]=n;used[n]=true;break;}
     }
     return out;
+}
+// map1224-57·59: the scenarios that come with the mod (scenario_editor_packs.inl). A list line is "<check> <file>", a line of what was given "<pack> <check> <file>".
+struct PackRow {std::wstring pack,file;uint64_t check=0;};
+inline bool pack_file_ok(const std::wstring &f) {return f.size()>7 && f.find_first_of(L"\\/:*?\"<>|")==std::wstring::npos && !f.compare(f.size()-7,7,L".s14scn");}
+inline std::vector<PackRow> parse_pack(const std::string &text,bool given) {
+    std::vector<PackRow> out;size_t pos=0;bool head=false;
+    while(pos<text.size()) {
+        size_t end=text.find('\n',pos);if(end==std::string::npos)end=text.size();
+        std::string line=text.substr(pos,end-pos);pos=end+1;while(!line.empty() && line.back()=='\r')line.pop_back();
+        if(!head) {if(line!=(given?"san14-scenario-packs-given 1":"san14-scenario-pack 1"))return {};head=true;continue;}
+        PackRow r;if(given) {const size_t s=line.find(' ');if(s==std::string::npos)continue;r.pack=widen(line.substr(0,s));line.erase(0,s+1);}
+        if(line.size()<18 || line[16]!=' ' || line.find_first_not_of("0123456789abcdef")!=16)continue;
+        r.check=strtoull(line.substr(0,16).c_str(),nullptr,16);r.file=widen(line.substr(17));if(pack_file_ok(r.file))out.push_back(r);
+    }
+    return out;
+}
+inline std::string pack_text(const std::vector<PackRow> &rows) {
+    std::string out="san14-scenario-packs-given 1\n";
+    for(const PackRow &r:rows) {char n[24];snprintf(n,sizeof(n),"%016llx",static_cast<unsigned long long>(r.check));out+=utf8(r.pack)+" "+n+" "+utf8(r.file)+"\n";}
+    return out;
+}
+// map1225-27 (user 「프리셋 이미 받은 사람들이 v19에서 v19.1로 다시받으면 어떻게 되려나?? 파일이 두개 만들어지나?」): where the new version of a given scenario goes.
+// One he did not touch is replaced where it is (one file, the same number in the list). One he changed is his and stays; the new version stands beside it as
+// 「새 <제목>」, and the version after that replaces this one in turn. One he took away does not come back, the copies beside it that he kept still follow (audit1226-5). The title of the copy says it too (pack_titled).
+constexpr unsigned PackPlaces=9;
+inline std::wstring pack_place_name(const std::wstring &file,unsigned k) {return k<=1?file:(k==2?L"새 ":L"새"+std::to_wstring(k-1)+L" ")+file;}
+inline PackRow *pack_row(std::vector<PackRow> &given,const std::wstring &pack,const std::wstring &file) {
+    for(PackRow &g:given)if(g.pack==pack && g.file==file)return &g;
+    return nullptr;
+}
+// The file to write, empty = none. look(file, check) = is it in the player's folder, and its check.
+template<class Look> inline std::wstring pack_target(std::vector<PackRow> &given,const PackRow &now,const Look &look) {
+    bool gone=false;   // the last one he was given is not there any more
+    for(unsigned k=1;k<=PackPlaces;++k) {
+        const std::wstring file=pack_place_name(now.file,k);const PackRow *was=pack_row(given,now.pack,file);uint64_t here=0;const bool there=look(file,here);
+        if(!was) {if(!there)return gone?std::wstring():file;if(k==1)return L"";continue;}   // never given: his own of that name stays
+        if(!there) {gone=true;continue;}   // audit1226-5: one he kept beside it still follows the mod
+        if(k==1 && here==now.check)return L"";
+        if(here==was->check)return file;
+        gone=false;
+    }
+    return L"";
+}
+inline std::string pack_titled(const std::string &bytes,const std::wstring &file) {   // the same scenario under the title of its file
+    const size_t at=bytes.find("\nname ");if(at==std::string::npos)return bytes;
+    size_t end=bytes.find('\n',at+1);if(end==std::string::npos)end=bytes.size();
+    if(end && bytes[end-1]=='\r')--end;
+    return bytes.substr(0,at+6)+utf8(file.substr(0,file.size()-7))+bytes.substr(end);
 }
 // local385 (user 2026-12-04 「저장할때 시나리오 제목이랑 파일이름 싱크」): a saved entry's file follows its name. `file` already fits
 // when it is <stem><ext> or <stem> (k)<ext> (the form a new file takes when another file has the name); ASCII letters compare without
@@ -2938,7 +4004,7 @@ inline std::vector<std::pair<unsigned,std::wstring>> parse_numbers(const std::st
         if(!header) {if(line!="san14-scenario-numbers 1")return {};header=true;continue;}
         size_t sp=line.find(' ');if(sp==std::string::npos)continue;
         unsigned n=static_cast<unsigned>(atoi(line.substr(0,sp).c_str()));
-        if(n>=FirstNumber && n<=LastNumber)out.push_back({n,widen(line.substr(sp+1))});
+        if(list_number(n))out.push_back({n,widen(line.substr(sp+1))});
     }
     return out;
 }
@@ -2949,8 +4015,8 @@ inline std::vector<std::pair<unsigned,std::wstring>> parse_numbers(const std::st
 enum ProbeKind : uint8_t {PrTerrain=1,PrHexArea,PrAreaBase,PrBaseField,PrAreaField,PrPersonField,PrPersonStatus,PrPersonForce,PrPersonLocation,
     PrPersonHome,PrRelation,PrBaseOwner,PrForceRuler,PrRulerLocation,PrTreasureField,PrTreasureOwner,PrTreasureState,PrTreasureLocation,
     PrTreasureName,PrTraitField,PrTraitName,PrTacticField,PrFormation,PrGeo,PrPerk,PrForceField,PrDiplo,PrPalette,PrCap,
-    PrPost,PrPostTrait,PrTreasureTrait,PrCityState};   // local403: 관직 수치 (field = PostField, read by the original getters) / 관직 개성 (the DLL table); ui1210-36 명품 개성
-constexpr unsigned PrKindLast=PrCityState;
+    PrPost,PrPostTrait,PrTreasureTrait,PrCityState,PrPolicy,PrPolicyLevel,PrPolicyTrait,PrFlagLetter,PrPrinciple,PrCouncil,PrScenic,PrScenicFound,PrBook,PrShip,PrForceShip,PrTraitShip,PrForceForm,PrTraitForm,PrFormBase,PrTraitShow,PrFormMatch,PrFormFacing,PrKinds};   // local403: 관직 수치 (field = PostField, read by the original getters) / 관직 개성 (the DLL table); ui1210-36 명품 개성
+constexpr unsigned PrKindLast=PrKinds-1;
 struct Probe {uint8_t kind,field;uint32_t target;};
 inline bool operator<(const Probe &x,const Probe &y) {return x.kind!=y.kind?x.kind<y.kind:x.target!=y.target?x.target<y.target:x.field<y.field;}
 inline bool operator==(const Probe &x,const Probe &y) {return x.kind==y.kind && x.field==y.field && x.target==y.target;}
@@ -2959,8 +4025,8 @@ constexpr uint32_t ProbeMissing=0xFFFFFFFFu;
 inline bool structural_op(OpKind k) {
     switch(k) {
     case OpKind::PersonCapture:case OpKind::PersonMove:case OpKind::PersonFree:case OpKind::PersonKill:case OpKind::ForceDisband:case OpKind::ForceAbsorb:case OpKind::CorpsMerge:
-    case OpKind::BaseOwner:case OpKind::NewForce:case OpKind::PersonRevive:case OpKind::RulerMove:case OpKind::ForceExtinct:
-    case OpKind::CorpsNew:case OpKind::CorpsLeader:case OpKind::CorpsBase:case OpKind::GovernorSet:case OpKind::BaseVoid:case OpKind::BaseFound:return true;
+    case OpKind::BaseOwner:case OpKind::NewForce:case OpKind::PersonRevive:case OpKind::RulerMove:case OpKind::RulerSet:case OpKind::ForceExtinct:
+    case OpKind::CorpsNew:case OpKind::CorpsLeader:case OpKind::CorpsBase:case OpKind::GovernorSet:case OpKind::BaseVoid:case OpKind::BaseFound:case OpKind::Tidy:return true;
     default:return false;
     }
 }
@@ -2982,7 +4048,7 @@ inline std::vector<Probe> probes_of(const EditSet &s) {
         case OpKind::CorpsNew:person(o.b);break;
         case OpKind::CorpsLeader:person(o.c);break;
         case OpKind::GovernorSet:person(o.b);break;
-        case OpKind::TreasureSet:if(o.b<TreasureFieldTemplate)out.push_back({PrTreasureField,b,o.a});break;
+        case OpKind::TreasureSet:if(o.b!=TreasureFieldTemplate)out.push_back({PrTreasureField,b,o.a});break;
         case OpKind::TreasureOwner:out.push_back({PrTreasureOwner,0,o.a});out.push_back({PrTreasureState,0,o.a});out.push_back({PrTreasureLocation,0,o.a});break;
         case OpKind::TreasureName:out.push_back({PrTreasureName,b,o.a});break;
         case OpKind::TraitDef:out.push_back({PrTraitField,b,o.a});break;
@@ -2999,6 +4065,25 @@ inline std::vector<Probe> probes_of(const EditSet &s) {
         case OpKind::PostTrait:out.push_back({PrPostTrait,0,o.a});break;
         case OpKind::TreasureTrait:out.push_back({PrTreasureTrait,0,o.a});break;
         case OpKind::CityProvince:out.push_back({PrCityState,0,o.a});break;
+        case OpKind::RulerSet:person(o.b);break;
+        case OpKind::PrincipleDef:out.push_back({PrPrinciple,b,o.a});break;
+        case OpKind::CouncilRule:out.push_back({PrCouncil,b,o.a});break;
+        case OpKind::ScenicSet:out.push_back({PrScenic,b,o.a});break;
+        case OpKind::ScenicFound:out.push_back({PrScenicFound,0,o.a});break;
+        case OpKind::BookPlace:out.push_back({PrBook,b,o.a});break;
+        case OpKind::ShipDef:out.push_back({PrShip,b,o.a});break;
+        case OpKind::ForceShip:out.push_back({PrForceShip,b,o.a});break;
+        case OpKind::TraitShip:out.push_back({PrTraitShip,0,o.a});break;
+        case OpKind::ForceForm:out.push_back({PrForceForm,b,o.a});break;
+        case OpKind::TraitForm:out.push_back({PrTraitForm,b,o.a});break;
+        case OpKind::FormBase:out.push_back({PrFormBase,b,o.a});break;
+        case OpKind::FormFacing:out.push_back({PrFormFacing,b,o.a});break;
+        case OpKind::FormMatch:out.push_back({PrFormMatch,static_cast<uint8_t>(match_kind(o.b)),o.a|(match_to(o.b)<<8)});break;
+        case OpKind::TraitShow:out.push_back({PrTraitShow,0,o.a});break;
+        case OpKind::PolicyDef:out.push_back({PrPolicy,b,o.a});break;
+        case OpKind::PolicyLevel:out.push_back({PrPolicyLevel,b,o.a});break;
+        case OpKind::PolicyTrait:out.push_back({PrPolicyTrait,0,o.a});break;
+        case OpKind::FlagLetter:out.push_back({PrFlagLetter,0,o.a});break;
         default:break;
         }
         if(structural_op(o.kind))structure=true;
@@ -3032,13 +4117,28 @@ inline uint32_t probe_value(const World &w,const Probe &p,ProbeReader dll) {
     case PrTreasureState: {uint8_t *t=treasure_at(w,p.target);return t?field<uint8_t>(t,off::TreasureState):ProbeMissing;}
     case PrTreasureLocation: {uint8_t *t=treasure_at(w,p.target);return t?field<uint16_t>(t,off::TreasureLocation):ProbeMissing;}
     case PrTreasureName: {uint8_t *t=treasure_at(w,p.target);return t && p.field<3?field<uint32_t>(t,off::TreasureName+p.field*4u):ProbeMissing;}
-    case PrTraitField: {uint8_t *t=trait_at(w,p.target);return t && p.field<TraitFields?static_cast<uint32_t>(read_trait_field(t,p.field)):ProbeMissing;}
+    case PrTraitField: {uint8_t *t=trait_at(w,p.target);return t && p.field<TraitFields?p.field==TraitFieldBase?trait_base(p.target):static_cast<uint32_t>(read_trait_field(t,p.field)):ProbeMissing;}
     case PrTraitName: {uint8_t *t=trait_at(w,p.target);return t && p.field<3?field<uint32_t>(t,off::TraitName+p.field*4u):ProbeMissing;}
-    case PrTacticField: {uint8_t *t=tactic_at(w,p.target);return t && p.field<TacticFields?read_tactic_field(t,p.field):ProbeMissing;}
+    case PrTacticField: {uint8_t *t=tactic_at(w,p.target);return t && p.field<TacticFields?read_tactic(w,p.target,p.field):ProbeMissing;}
     case PrForceField:return force_at(w,p.target)?read_force_field(w,p.target,p.field):ProbeMissing;
     case PrCityState: {uint8_t *c=city_number(p.target)?base_at(w,p.target):nullptr;return c?field<uint8_t>(c,CityState):ProbeMissing;}
+    case PrPrinciple:return principle_at(w,p.target)?read_principle(w,p.target,p.field):ProbeMissing;
+    case PrScenicFound:return scenic_at(w,p.target)?(scenic_found(w,p.target)?1u:0u):ProbeMissing;
+    case PrBook:return book_at(w,p.target)?book_area(w,p.target,p.field):ProbeMissing;
+    case PrScenic: {uint8_t *s=scenic_at(w,p.target);return s && p.field<ScenicFields?read_scenic(s,p.field):ProbeMissing;}
+    case PrShip:return our_form(p.target) || formation_at(w,p.target)?read_ship(w,p.target,p.field):ProbeMissing;
+    case PrForceShip:return p.target<=MaxForce && p.field<ShipStages?form_rules().stage[p.target][p.field]:ProbeMissing;
+    case PrTraitShip:return p.target<=LastTrait?form_rules().trait[p.target]:ProbeMissing;
+    case PrForceForm:return p.target<=MaxForce && p.field<FormPlaces?form_rules().land[p.target][p.field]:ProbeMissing;
+    case PrTraitForm:return p.target<=LastTrait && p.field<FormPlaces?form_rules().trait_land[p.target][p.field]:ProbeMissing;
+    case PrFormBase: {if(!own_form(p.target))return ProbeMissing;const FormDef &d=form_rules().defs[p.target];return p.field==FormBaseShape?d.shape:p.field==FormBaseMark?d.mark:d.base;}
+    case PrFormFacing:return match_form(p.target) && p.field<FrontParts?front_value(form_rules(),p.target,p.field):ProbeMissing;
+    case PrFormMatch: {const uint32_t a=p.target&0xFFu,d=p.target>>8;return match_form(a) && match_form(d) && p.field<MatchKinds?match_value(form_rules(),a,d,p.field):ProbeMissing;}
+    case PrTraitShow:return p.target<=LastTrait?sortie_shows()[p.target]:ProbeMissing;
+    case PrCouncil:return p.target<=MaxForce && p.field<CouncilRowCount?council_rules[p.target][p.field]:ProbeMissing;
+    case PrPolicy:return policy_at(w,p.target)?read_policy(w,p.target,p.field):ProbeMissing;
     case PrDiplo:return force_at(w,p.target&0xFFu)?read_diplo(w,p.target&0xFFu,p.target>>8,p.field):ProbeMissing;
-    case PrFormation:case PrGeo:case PrPerk:case PrPalette:case PrCap:case PrPost:case PrPostTrait:case PrTreasureTrait:return dll?dll(w,p):ProbeMissing;   // local404: + 관직
+    case PrFormation:case PrGeo:case PrPerk:case PrPalette:case PrCap:case PrPost:case PrPostTrait:case PrTreasureTrait:case PrPolicyLevel:case PrPolicyTrait:case PrFlagLetter:return dll?dll(w,p):ProbeMissing;   // local404: + 관직
     }
     return ProbeMissing;
 }
@@ -3053,21 +4153,39 @@ inline bool op_fixed_value(const Op &o,Probe &p,uint32_t &v) {
     case OpKind::FormationDef:p={PrFormation,b,o.a};v=o.c;return true;
     case OpKind::GeoDef:if(o.b==GeoFieldLook)return false;p={PrGeo,b,o.a};v=o.c;return true;
     case OpKind::PerkDef:p={PrPerk,0,o.a};v=o.c;return true;
-    case OpKind::TraitDef:if(o.b!=TraitFieldSelf)return false;p={PrTraitField,b,o.a};v=o.c;return true;
+    case OpKind::TraitDef:if(o.b!=TraitFieldSelf && o.b!=TraitFieldColor && o.b!=TraitFieldFlags)return false;p={PrTraitField,b,o.a};v=o.c;return true;
     case OpKind::PaletteDef:p={PrPalette,0,o.a};v=o.c;return true;
     case OpKind::CityProvince:p={PrCityState,0,o.a};v=o.c;return true;
+    case OpKind::PrincipleDef:p={PrPrinciple,b,o.a};v=o.c;return true;
+    case OpKind::CouncilRule:p={PrCouncil,b,o.a};v=o.c;return true;
+    case OpKind::ScenicSet:p={PrScenic,b,o.a};v=o.c;return true;
+    case OpKind::ScenicFound:p={PrScenicFound,0,o.a};v=o.c;return true;
+    case OpKind::BookPlace:p={PrBook,b,o.a};v=o.c;return true;
+    case OpKind::ShipDef:p={PrShip,b,o.a};v=o.c;return true;
+    case OpKind::ForceShip:p={PrForceShip,b,o.a};v=o.c;return true;
+    case OpKind::TraitShip:p={PrTraitShip,0,o.a};v=o.c;return true;
+    case OpKind::ForceForm:p={PrForceForm,b,o.a};v=o.c;return true;
+    case OpKind::TraitForm:p={PrTraitForm,b,o.a};v=o.c;return true;
+    case OpKind::FormBase:p={PrFormBase,b,o.a};v=o.c;return true;
+    case OpKind::FormFacing:p={PrFormFacing,b,o.a};v=o.c;return true;
+    case OpKind::FormMatch:p={PrFormMatch,static_cast<uint8_t>(match_kind(o.b)),o.a|(match_to(o.b)<<8)};v=o.c;return true;
+    case OpKind::TraitShow:p={PrTraitShow,0,o.a};v=o.c;return true;
+    case OpKind::PolicyDef:p={PrPolicy,b,o.a};v=o.c;return true;
+    case OpKind::PolicyLevel:p={PrPolicyLevel,b,o.a};v=o.c;return true;
+    case OpKind::PolicyTrait:p={PrPolicyTrait,0,o.a};v=o.c;return true;
     case OpKind::CapDef:p={PrCap,b,o.a};v=o.c;return true;
     case OpKind::PostSet:p={PrPost,b,o.a};v=o.c;return true;   // local403: common data, put back at every load
     case OpKind::PostTrait:p={PrPostTrait,0,o.a};v=o.c;return true;
     case OpKind::TreasureTrait:p={PrTreasureTrait,0,o.a};v=o.c;return true;
     case OpKind::AreaFieldSet:if(!area_field_info(o.b).common)return false;p={PrAreaField,b,o.a};v=o.c;return true;
-    case OpKind::BaseFieldSet:if(o.b!=BaseFieldGateCap)return false;p={PrBaseField,b,o.a};v=o.c;return true;   // v9: put back at every load
+    case OpKind::BaseFieldSet:if(o.b!=BaseFieldGateCap || !o.c)return false;p={PrBaseField,b,o.a};v=o.c;return true;   // v9: put back at every load
     default:return false;
     }
 }
 inline void fixed_expect(const EditSet &s,std::vector<Expect> &out) {   // the last op of each probe wins
     std::vector<std::pair<Expect,size_t>> all;
-    for(size_t i=0;i<s.ops.size();++i) {Probe p;uint32_t v;if(op_fixed_value(s.ops[i],p,v))all.push_back({Expect{p,v},i});}
+    std::set<unsigned> walled;for(const Op &o:s.ops)if(o.kind==OpKind::Terrain) {if(impassable_terrain(o.b))walled.insert(o.a);else walled.erase(o.a);}
+    for(size_t i=0;i<s.ops.size();++i) {Probe p;uint32_t v;if(op_fixed_value(s.ops[i],p,v))all.push_back({Expect{p,s.ops[i].kind==OpKind::HexArea && walled.count(s.ops[i].a)?0u:v},i});}   // te1222-28: an impassable cell has no area
     std::stable_sort(all.begin(),all.end(),[](const std::pair<Expect,size_t> &x,const std::pair<Expect,size_t> &y) {return x.first.p<y.first.p;});
     out.clear();
     for(size_t i=0;i<all.size();++i)if(i+1==all.size() || !(all[i+1].first.p==all[i].first.p))out.push_back(all[i].first);
@@ -3205,4 +4323,9 @@ inline std::wstring fork_name(const std::wstring &name,const std::vector<std::ws
     return stem.substr(0,NameChars);
 }
 #include "void_late_model.h"
+#include "preset_places.h"
+#include "tribe_settle_model.h"   // map1224-16
 }
+#include "scenario_share.h"   // map1224-42
+#include "scenario_seat.h"   // map1224-39
+#include "scenario_guests.h"   // edui1227-34

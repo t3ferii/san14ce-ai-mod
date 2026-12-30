@@ -7,7 +7,7 @@ struct Officer {
     std::wstring text;
     unsigned revision=0;
 };
-static auto &definitions=*new std::array<Definition,356>;
+static auto &definitions=*new std::array<Definition,1356>;   // traits1227: with those of the package
 static auto &officers=*new std::unordered_map<Obj,Officer>;
 static unsigned revision;
 static void clear(){officers.clear();for(auto &d:definitions)d=Definition{};}
@@ -16,7 +16,7 @@ static const Definition &definition(Obj root,unsigned id) {
     Definition &d=definitions[id];
     if(!d.read) {
         d.read=true;
-        Obj data=pointer(root,0x7DD18+id*8);
+        Obj data=host_links::trait_record(root,id);
         if(data && (related(data[0xB6]) || related(data[0xBA]))) {
             const wchar_t *name=reinterpret_cast<const wchar_t *>(data+0x10);
             size_t length=wcsnlen(name,80);
@@ -29,7 +29,7 @@ static const Officer &read(Obj root,Obj person) { COST_SCOPE("ro_trait_read");
     auto result=officers.try_emplace(person);
     Officer &c=result.first->second;
     std::array<unsigned short,9> slots;
-    memcpy(slots.data(),person+0x118,sizeof(slots));
+    for(unsigned k=0;k<slots.size();++k)slots[k]=static_cast<unsigned short>(host_links::officer_trait(person,k));
     if(!result.second && slots==c.slots)return c;
     c.slots=slots;c.text.clear();c.revision=++revision;
     std::array<unsigned,9> seen{};unsigned count=0;
@@ -58,7 +58,7 @@ static Obj make_text(Obj layout,unsigned color) {
     fn<void(__fastcall *)(Obj,int)>(GA(GA_876460))(text,kTraitFont);
     fn<void(__fastcall *)(Obj,int)>(GA(GA_877D90))(text,0); // native left/top alignment
     fn<void(__fastcall *)(Obj,unsigned)>(GA(GA_875D10))(text,color);
-    fn<Frame>(GA(GA_869280))(text); // CCmnText, NOT parts-layout begin
+    fn<PartFn>(GA(GA_869280))(text); // CCmnText, NOT parts-layout begin
     return text;
 }
 static bool create_text(Panel &p,Obj layout) { COST_SCOPE("ro_heavy_create_text5");HeavyTimer timer;

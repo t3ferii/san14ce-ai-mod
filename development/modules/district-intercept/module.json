@@ -1,5 +1,5 @@
 {
- "schema": 2,
+ "schema": 3,
  "id": "district-intercept",
  "title": "district-intercept",
  "host": "convenience",
@@ -80,7 +80,8 @@
    "owner": "district_intercept",
    "len": 6,
    "policy": "refuse_if_changed",
-   "src": "src/native_district_intercept_link.inl"
+   "src": "src/native_district_intercept_link.inl",
+   "rva": "0x1EDC30"
   },
   {
    "key": "GA_C4003",
@@ -90,7 +91,8 @@
    "owner": "district_intercept",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_district_intercept_link.inl"
+   "src": "src/native_district_intercept_link.inl",
+   "rva": "0xC4003"
   }
  ],
  "registry": {
@@ -99,5 +101,6 @@
   "unity": [],
   "flags": []
  },
+ "address_build": "1a4a447d",
  "notes": ""
 }

@@ -4,7 +4,11 @@
 //   reloaded on every phase change. After a slow first synchronous load, the same
 //   name is loaded once more, asynchronously, into a hidden base CUILayout that is
 //   never destroyed, so the resource stays resident (at most kKeepMax names).
-// [diagnostics] layout_wait=1: append waits >= 2 ms to data\diagnostics\layout_wait.csv.
+// [diagnostics] layout_wait=1: append every load to data\diagnostics\layout_wait.csv (until 2026-12-25 only waits >= 2 ms).
+// uiview1225 (user 2026-12-25 「훅을 걸어서 감지하면 … 내가 누를 수 있는데까지 눌러볼테니까」): the same rows are the UI record the offline UI viewer is
+// checked against (docs/UI_VIEWER_PROPOSAL.md 7): which original code (return addresses) loads which layout under which parent, and a
+// 'click' row per mouse press with the control under the mouse, its parents and its click handler. No hook of its own: the four load sites above and Layout's
+// wndproc_subscribe. Observe only; diagnostic builds only.
 // Same arguments, same caller thread; the original always runs. Evidence:
 // REA_Analysis/stall_20261018/README.md. Call sites: 676767, 86CFA5, 86DEC9 (E8
 // rel32) and 86E0C0 (whole thin wrapper replaced: its call crosses a 16-byte block).
@@ -29,6 +33,88 @@ static const unsigned char kWrapperBytes[0x33]={0x48,0x83,0xEC,0x48,0x48,0x8B,0x
 static LARGE_INTEGER frequency,origin;
 static HANDLE file=INVALID_HANDLE_VALUE;
 static SRWLOCK lock=SRWLOCK_INIT;
+#ifndef NO_RUNTIME_LOG
+static double seconds_since(const LARGE_INTEGER &t) {return static_cast<double>(t.QuadPart-origin.QuadPart)/static_cast<double>(frequency.QuadPart);}
+static void write_row(const char *line,int n) {
+    if(n<=0)return;
+    AcquireSRWLockExclusive(&lock);DWORD written;WriteFile(file,line,static_cast<DWORD>(n),&written,nullptr);ReleaseSRWLockExclusive(&lock);
+}
+static volatile PVOID input_manager;   // 10F20's static object, taken on the game thread; the window procedure only reads its fields
+static LONG input_bound;
+static bool peek(const void *from,void *to,size_t n) {   // a control can die between two reads: never fault on it
+    SIZE_T got=0;return from && ReadProcessMemory(GetCurrentProcess(),from,to,n,&got) && got==n;
+}
+static unsigned image_rva(const void *p) {
+    const uintptr_t a=reinterpret_cast<uintptr_t>(p),b=reinterpret_cast<uintptr_t>(image);
+    return a>=b && a-b<0x3000000?static_cast<unsigned>(a-b):0;
+}
+// The handler a control runs for an event: 869690 keeps (event, functor) nodes per control in the 27D4130 table. Written as the functor's
+// class and its next four words (addresses inside the game as rva, the rest raw): one shared functor class serves many buttons by id.
+static void handler_text(const unsigned char *control,char *out,size_t size) {
+    *out=0;
+    void *index_at=nullptr,*table=nullptr,*node=nullptr;unsigned index=0,limit=0;
+    if(!peek(control+0x78,&index_at,8) || !peek(index_at,&index,4) || !peek(image+GA(GA_27D4170),&limit,4) || index>=limit ||
+       !peek(image+GA(GA_27D4140),&table,8) || !table || !peek(static_cast<unsigned char *>(table)+index*8ull,&node,8))return;
+    for(int guard=0;node && guard<32;++guard) {
+        void *pair[2]={};int event=0;
+        if(!peek(node,pair,16) || !peek(pair[0],&event,4))return;
+        if(event==0x7FFFFFFE) {   // click
+            void *functor=nullptr,*words[5]={};
+            if(!peek(static_cast<unsigned char *>(pair[0])+0x40,&functor,8) || !peek(functor,words,sizeof(words)))return;
+            size_t used=0;
+            for(int k=0;k<5;++k) {
+                const unsigned rva=image_rva(words[k]);
+                const int n=rva?_snprintf_s(out+used,size-used,_TRUNCATE,"%sr%X",k?">":"",rva):_snprintf_s(out+used,size-used,_TRUNCATE,"%s%p",k?">":"",words[k]);
+                if(n<0)return;
+                used+=static_cast<size_t>(n);
+            }
+            return;
+        }
+        node=pair[1];
+    }
+}
+// Every press is a row, also with nothing of the UI under the mouse (a city or an army on the map: control 0), so a window is never
+// credited to the press before it.
+static int ui_click(void *,unsigned msg,uintptr_t,intptr_t at,void *) {
+    const char *button=msg==WM_LBUTTONDOWN?"L":msg==WM_LBUTTONDBLCLK?"D":msg==WM_RBUTTONDOWN?"R":nullptr;
+    if(!button)return 0;
+    const auto *manager=static_cast<const unsigned char *>(InterlockedCompareExchangePointer(&input_manager,nullptr,nullptr));
+    void *control=nullptr,*vtable=nullptr;unsigned id=0;int box[4]={};char parents[8*17+1]="",handler[5*18+1]="";
+    if(manager)peek(manager+0x170,&control,8);   // 0x170 = control under the mouse (875FF0)
+    if(const auto *c=static_cast<const unsigned char *>(control)) {
+        peek(c,&vtable,8);peek(c+0x80,&id,4);peek(c+0x20,box,sizeof(box));handler_text(c,handler,sizeof(handler));
+        size_t used=0;const unsigned char *at_node=c;
+        for(int k=0;k<8;++k) {
+            void *up=nullptr;if(!peek(at_node+8,&up,8) || !up)break;
+            const int n=_snprintf_s(parents+used,sizeof(parents)-used,_TRUNCATE,"%s%p",k?">":"",up);if(n<0)break;
+            used+=static_cast<size_t>(n);at_node=static_cast<const unsigned char *>(up);
+        }
+    }
+    LARGE_INTEGER now;QueryPerformanceCounter(&now);char line[640];
+    write_row(line,_snprintf_s(line,sizeof(line),_TRUNCATE,"%.3f,%lu,0,0,click,%s,%d,%d,%p,%X,%X,%d|%d|%d|%d,%s,%s\r\n",seconds_since(now),GetCurrentThreadId(),button,
+        static_cast<int>(static_cast<short>(at&0xFFFF)),static_cast<int>(static_cast<short>((at>>16)&0xFFFF)),control,image_rva(vtable),id,box[0],box[1],box[2],box[3],parents,handler));
+    return 0;   // never consumes
+}
+static void record_load(const LARGE_INTEGER &begin,double ms,int async,const char *name,Obj self,Obj parent) {
+    void *frames[48]={};const USHORT got=RtlCaptureStackBackTrace(1,48,frames,nullptr);
+    unsigned rvas[layout_keep_core::kChain]={};unsigned count=0;
+    for(USHORT i=0;i<got && count<layout_keep_core::kChain;++i)if(const unsigned rva=image_rva(frames[i]))rvas[count++]=rva;
+    char chain[layout_keep_core::kChain*8+1];layout_keep_core::chain_text(rvas,count,chain,sizeof(chain));
+    char line[512];
+    write_row(line,_snprintf_s(line,sizeof(line),_TRUNCATE,"%.3f,%lu,%.1f,%d,%.120s,%p,%p,%s\r\n",seconds_since(begin),GetCurrentThreadId(),ms,async,name?name:"",
+        static_cast<void *>(self),static_cast<void *>(parent),chain));
+    if(!InterlockedCompareExchangePointer(&input_manager,nullptr,nullptr))
+        InterlockedExchangePointer(&input_manager,fn<Obj(__fastcall *)()>(GA(GA_10F20))());
+    if(!InterlockedCompareExchange(&input_bound,0,0)) {   // as native_awards subscribe(): the overlay may have bound the window already
+        HWND fg=GetForegroundWindow();DWORD pid=0;if(fg)GetWindowThreadProcessId(fg,&pid);
+        if(const San14LayoutApiV1 *api=fg && pid==GetCurrentProcessId()?layout_client::get():nullptr) {
+            InterlockedExchange(&input_bound,1);
+            const int subscribed=api->wndproc_subscribe(&ui_click,nullptr),bound=api->wndproc_bind(GetAncestor(fg,GA_ROOT));
+            log_event("ui_record_input",subscribed>=0?1u:0u,static_cast<unsigned>(bound),0);
+        }
+    }
+}
+#endif
 static bool keep_enabled;
 static SRWLOCK keep_lock=SRWLOCK_INIT;
 static std::vector<std::string> kept;          // names already held
@@ -89,12 +175,9 @@ static void timed_inner(Load next,Obj self,unsigned a,unsigned b,Obj parent,cons
     QueryPerformanceCounter(&end);
     const double ms=static_cast<double>(end.QuadPart-begin.QuadPart)*1000.0/static_cast<double>(frequency.QuadPart);
     if(layout_keep_core::wanted(keep_enabled,async,name,ms))keep(name,a,b,extra,tail);
-    if(ms<2.0 || file==INVALID_HANDLE_VALUE)return;
-    char line[256];
-    const double at=static_cast<double>(begin.QuadPart-origin.QuadPart)/static_cast<double>(frequency.QuadPart);
-    int n=_snprintf_s(line,sizeof(line),_TRUNCATE,"%.3f,%lu,%.1f,%d,%.120s\r\n",at,GetCurrentThreadId(),ms,async,name?name:"");
-    if(n<=0)return;
-    AcquireSRWLockExclusive(&lock);DWORD written;WriteFile(file,line,static_cast<DWORD>(n),&written,nullptr);ReleaseSRWLockExclusive(&lock);
+#ifndef NO_RUNTIME_LOG
+    if(file!=INVALID_HANDLE_VALUE)record_load(begin,ms,async,name,self,parent);
+#endif
 }
 template<unsigned I> static void __fastcall timed(Obj self,unsigned a,unsigned b,Obj parent,const char *name,unsigned long long extra,int async,unsigned long long tail) { COST_SCOPE("layout_timed_site");
     timed_call(next_pick(next_load[I],kLoad),self,a,b,parent,name,extra,async,tail);
@@ -114,7 +197,11 @@ bool install() {
     keep_enabled=mod_features.layout_keep;
     // 8.7: R1 FastMenu (PinSlowLayouts) already keeps slow layouts resident; yield the keep part, never the timing.
     if(keep_enabled && layout_client::yield_to_peer("layout_keep",kSites[0]))keep_enabled=false;
+#ifndef NO_RUNTIME_LOG
     const bool diagnostics=dev_group() && GetPrivateProfileIntW(L"diagnostics",L"layout_wait",0,config)!=0;
+#else
+    const bool diagnostics=false;
+#endif
     const bool names=layout_client::names_wanted();   // P4: Layout events need the layout names from these three sites
     if(!keep_enabled && !diagnostics && !names)return true;
     // The CALL targets are judged by the Layout hook manager; only the 86E0C0 wrapper bytes stay recorded for the static check.
@@ -124,7 +211,7 @@ bool install() {
         if(!wcscat_s(path,L"\\layout_wait.csv"))
             file=CreateFileW(path,FILE_APPEND_DATA,FILE_SHARE_READ,nullptr,OPEN_ALWAYS,FILE_ATTRIBUTE_NORMAL,nullptr);
         if(file!=INVALID_HANDLE_VALUE) {
-            const char head[]="session_seconds,thread,wait_ms,async,layout\r\n";DWORD written;WriteFile(file,head,sizeof(head)-1,&written,nullptr);
+            const char head[]="session_seconds,thread,wait_ms,async,layout,object,parent,callers\r\n";DWORD written;WriteFile(file,head,sizeof(head)-1,&written,nullptr);
         }
     }
     layout_client::Transaction tx;

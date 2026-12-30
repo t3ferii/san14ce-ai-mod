@@ -441,6 +441,17 @@ int main() {
         require(!opening_tile && !expanded_state && domestic_calls==before+1,"all disable paths clear picker context");
         enabled=mod_features.convenience=mod_features.terrain_edit=true;
     }
+    {   // audit1226-13: terrain_edit_engine_absent. The terrain engine is not there (refused, or of another build): the game's own menu and click run
+        const auto *engine_was=terrain_edit_bridge::engine;terrain_edit_bridge::Engine other=*engine_was;other.size-=8;
+        const terrain_edit_bridge::Engine *absent[]={nullptr,&other};
+        for(const auto *e:absent) {
+            terrain_edit_bridge::engine=engine_was;open_picker();opening_tile=tile_data;terrain_edit_bridge::engine=e;
+            const unsigned calls=domestic_calls;click_tile(tile_data);
+            require(!screen_active() && !opening_tile && !expanded_state && domestic_calls==calls+1,"terrain_edit_engine_absent: the original click");
+            native_count=4;opening_tile=tile_data;hex_menu_state(hex_state);require(passed_count==4 && !expanded_state && !opening_tile,"terrain_edit_engine_absent: the original menu, four entries");
+        }
+        terrain_edit_bridge::engine=engine_was;require(screen_active(),"the engine is back");
+    }
     enabled=false;unsigned before=domestic_calls;
     require(domestic_click(nullptr,nullptr)==93 && domestic_calls==before+1 && !passed_domestic && !passed_arg,"disabled null callback delegates");enabled=true;
     changes.clear();open_picker();opening_tile=tile_data;before_world_change();require(!expanded_state && !opening_tile,"world boundary clears empty picker context");

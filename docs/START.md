@@ -17,9 +17,10 @@
 
 ## 2. 작업 종류에 따라 더 읽는 것
 
-- **기능을 새로 만들기·옮기기·다른 기능 코드 빌려 쓰기·스위치 나누기와 합치기: `docs/NEW_FEATURE_GUIDE.md`를 먼저, 전부 읽는다**(2026-12-16). 어느 DLL에 두나, 고칠 파일과 순서, DLL끼리 잇는 법, 낡은 방식 목록이 한 장에 있다. 다른 문서의 DLL 구조 설명과 다르면 이 안내서가 맞다.
+- **기능을 새로 만들기·옮기기·다른 기능 코드 빌려 쓰기·스위치 나누기와 합치기: `docs/NEW_FEATURE_GUIDE.md`를 먼저, 전부 읽는다**(2026-12-16). **스위치를 만들거나 나누거나 기능을 빌려 오면 그 안의 0-1절 「스위치 한 순서」를 위에서 아래로 한다**(드러난 의존 + 모드 버튼 바로 적용, 2026-12-22). 어기면 `tools/check_switch_rules.py`가 빌드와 설치를 막는다. 어느 DLL에 두나, 고칠 파일과 순서, DLL끼리 잇는 법, 낡은 방식 목록이 한 장에 있다. 다른 문서의 DLL 구조 설명과 다르면 이 안내서가 맞다.
+- **지도의 3D 모형을 새로 만들거나 고치기(배, 병기, 건물): `docs/NEW_MODEL_GUIDE.md`를 먼저, 전부 읽는다**(2026-12-26). Blender에서 게임 파일, 설치, 깃발 그림까지의 순서와 아직 안 해 본 것이 있다.
 - 기능 추가·수정·삭제(안내서 다음): `docs/FEATURE_RULES.md` → `docs/FEATURE_CHANGE_CHECKLIST.md` → `docs/MODULES.md`의 관련 행 → 해당 소스·`docs/NATIVE_FUNCTIONS.md`. **새 설정 키는 [FEATURE_CHANGE_CHECKLIST](FEATURE_CHANGE_CHECKLIST.md) 2-1절 「한 장 순서」를 위에서 아래로**(스킬 `san14-add-setting`은 그중 2단계뿐: 바로 적용·값 목록 설치기·픽스처·로그는 직접, 2026-12-12).
-- 원작 동작·원인 진단: `San14Library/docs/orig/README.md`(대도서관) → 읽기 좋은 C++ 복원본(`San14Library/recon/rules/RULES_STATUS.tsv`에서 주소 grep, pass면 그 `.cpp` 먼저) → `tools/decomp_cache.py` → `tools/ghidra_full.py` → 원작 답 비교는 리프트(`San14Library/recon/lift/PLAN.md`) (SESSION_RULES §7, MOD_DEV_LESSONS D11). 추측하지 않는다.
+- 원작 동작·원인 진단: **[ORIGINAL_EVIDENCE](ORIGINAL_EVIDENCE.md)의 순서로 한다**(말로 찾기 `tools/orig.py find` → 근거 카드 `card` → 원작 실행대 `tools/original_bench.py`, 2026-12-27). 자세한 자료의 차례: `San14Library/docs/orig/README.md`(대도서관) → 읽기 좋은 C++ 복원본(`San14Library/recon/rules/RULES_STATUS.tsv`에서 주소 grep, pass면 그 `.cpp` 먼저) → `tools/decomp_cache.py` → `tools/ghidra_full.py` → 원작 답 비교는 리프트(`San14Library/recon/lift/PLAN.md`) (SESSION_RULES §7, MOD_DEV_LESSONS D11). 추측하지 않는다.
 - UI: `docs/UI_FAILURES_AND_RECIPES.md`(증상표) → `docs/UI_ADD_GUIDE.md`(원작 목록 옆 패널·입력칸·고르기 창은 7절) → `docs/NATIVE_PANELS.md`(원작식 창) → `docs/UI_RESOURCE_LIFECYCLE.md`(끄기·해제). 이미 실패한 방식(버튼 생성 시점·선택 모드·전체 저장·내부 클리핑·외교 퇴장·옛 덧그림 위임 창·덧그린 칸의 시간 문턱 끄기)으로 되돌리지 않는다.
 - 전투 AI: `docs/COMBAT_REDESIGN.md`(지금 기준) → `docs/COMBAT_AI.md`. 일기토: `docs/MANUAL_DUEL.md`. 시나리오 편집기: `docs/SCENARIO_EDITOR.md`. 조조전: `docs/CCZ_*.md`.
 - 실게임 로그 확인: 스킬 `san14-log-review`. 설치: 스킬 `san14-handoff` (SESSION_RULES §5).

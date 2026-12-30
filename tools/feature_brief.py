@@ -115,7 +115,7 @@ def brief(name: str, modules: dict, items: list, ini: dict, extra_kw: list[str],
     mine = [it for it in items if it.get("module") == name and not it.get("retired")]
     kws = {name, *extra_kw}
     out.append("")
-    out.append(f"## settings ({len(mine)}; ini = {INI.relative_to(ROOT.parent) if INI.exists() else '없음'})")
+    out.append(f"## settings ({len(mine)}; ini = {INI if INI.exists() else '없음'})")
     for it in mine[: cap * 2]:
         sec, key = it.get("section", ""), it.get("key", "")
         kws.add(key)

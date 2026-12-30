@@ -58,7 +58,11 @@ int main() {
     check(lines.size()==1 && lines[0]=="pc_speed" && last_a>0 && last_b>0 && last_h>0,"first reading: the speeds only");
     for(unsigned i=0;i<kListEvery-1;++i)reading();
     check(lines.size()==kListEvery,"the list is read every third time");
-    const LONGLONG until=now();while(static_cast<double>(now()-until)*probe.tick_ns<120e6)sink=register_work(1000);   // 120 ms of our own work
+    // 120 ms of our own work, by this thread's CPU time: on a PC busy with other checks 120 ms of the clock gave it less than 50 (map1223-66)
+    const auto used=[] {FILETIME c,e,k,u;GetThreadTimes(GetCurrentThread(),&c,&e,&k,&u);
+        return ((static_cast<uint64_t>(k.dwHighDateTime)<<32|k.dwLowDateTime)+(static_cast<uint64_t>(u.dwHighDateTime)<<32|u.dwLowDateTime))/10000;};
+    const uint64_t before=used();const LONGLONG until=now();
+    while(used()-before<120 && static_cast<double>(now()-until)*probe.tick_ns<10e9)sink=register_work(1000);
     reading();
     unsigned loads=0,threads=0;for(const auto &l:lines) {loads+=l=="pc_load";threads+=l=="pc_thread";}
     check(loads==1 && threads>=1 && last_b>=50,"the second list gives the shares and names this busy thread");

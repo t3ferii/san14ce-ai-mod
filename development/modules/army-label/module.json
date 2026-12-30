@@ -1,5 +1,5 @@
 {
- "schema": 2,
+ "schema": 3,
  "id": "army-label",
  "title": "army-label",
  "host": "convenience",
@@ -42,5 +42,6 @@
   "unity": [],
   "flags": []
  },
+ "address_build": "1a4a447d",
  "notes": ""
 }

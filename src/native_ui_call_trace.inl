@@ -24,10 +24,10 @@ static void emit(const char *s,unsigned a,unsigned b=0,unsigned c=0){if(writer)w
 static void bits(const char *s,unsigned id,uintptr_t value){emit(s,id,static_cast<unsigned>(value),static_cast<unsigned>(value>>32));}
 [[maybe_unused]] static void begin(uintptr_t base,Writer out){writer=out;image_base=base;sequence=0;for(auto &n:samples)n=0;InterlockedExchange(&enabled,1);emit("ccz_ui_trace_start",1,GetCurrentThreadId(),0);bits("ccz_ui_image",0,base);}
 static void start(uintptr_t base,Writer out){if(!InterlockedCompareExchange(&enabled,0,0))begin(base,out);}
-static void end(){if(active())emit("ccz_ui_trace_end",static_cast<unsigned>(sequence));InterlockedExchange(&enabled,0);}
+[[maybe_unused]] static void end(){if(active())emit("ccz_ui_trace_end",static_cast<unsigned>(sequence));InterlockedExchange(&enabled,0);}
 struct Silence {bool value;explicit Silence(bool v):value(v){if(value)++muted;}~Silence(){if(value)--muted;}};
 static bool sample(unsigned stage,unsigned count){return active() && stage<256 && samples[stage]++<count;}
-static unsigned target(uintptr_t address){return address>=image_base && address-image_base<0x3000000?static_cast<unsigned>(address-image_base):0;}
+[[maybe_unused]] static unsigned target(uintptr_t address){return address>=image_base && address-image_base<0x3000000?static_cast<unsigned>(address-image_base):0;}
 struct Stamp {unsigned id=0,stage=0;LARGE_INTEGER time{};ULONG64 cycles=0;};
 static Stamp enter(unsigned stage,unsigned rva){
     Stamp s;if(!active())return s;
@@ -84,11 +84,11 @@ template<class F>static auto run(unsigned stage,F &&f)->decltype(f()){
     }catch(...){if(s.id)emit("ccz_ui_cpp_throw",s.id,stage,0);throw;}
 }
 #else
-[[maybe_unused]] static void begin(uintptr_t,Writer){}static void start(uintptr_t,Writer){}static void end(){}
+[[maybe_unused]] static void begin(uintptr_t,Writer){}static void start(uintptr_t,Writer){}[[maybe_unused]] static void end(){}
 struct Silence {explicit Silence(bool){}};
 static bool sample(unsigned,unsigned){return false;}
-static unsigned target(uintptr_t){return 0;}
-static void memory(unsigned,const void *,unsigned){}
+[[maybe_unused]] static unsigned target(uintptr_t){return 0;}
+[[maybe_unused]] static void memory(unsigned,const void *,unsigned){}
 template<class F,class... A>static auto call(unsigned,unsigned,F f,A... args)->decltype(f(args...)){return f(args...);}
 template<class F>static auto run(unsigned,F &&f)->decltype(f()){return f();}
 #endif

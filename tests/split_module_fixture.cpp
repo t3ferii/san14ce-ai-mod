@@ -33,6 +33,7 @@ static void speed_fixture_log(const char *kind,unsigned reason=0,unsigned delta=
 #include "../src/native_speed_buttons.inl"
 #pragma pop_macro("log_event")
 #include "../src/split_module_api.h"
+static const unsigned kFreeBit=1u<<11;   // SAN14SplitFixtureFeatures: domestic_free (bit 12 = ccz_sprites)
 static unsigned checks;
 static void check(bool value,const char *label) {++checks;if(!value){fprintf(stderr,"%s\n",label);exit(1);}}
 static Obj speed_state_manager;
@@ -509,7 +510,7 @@ int main(int argc,char **argv) {
         // 2026-11-05 local3 (user: a refused optional feature switches only itself off): "--opt-<feature>" makes that ONE optional
         // publication step fail after it really wrote its hooks (fail_after(2000+step), src/native_split_install.inl). The module
         // must still publish, the failed feature must be taken back and off, every other feature must stay published and on.
-        // Core failures stay whole-module rollbacks (--base-failure above: fail_after(3) fails core link 3).
+        // indep1222-3: --base-failure is one more of these (core link 2, the city tick); --core-<step> covers every shared place.
         struct Optional {const char *mode;unsigned step,bit;};
         static const Optional optionals[]={{"--opt-merit",3,2},{"--opt-recruit",4,64},{"--opt-recruit-ai",6,1024},{"--opt-injury",7,128},
             {"--opt-awards",8,512},{"--opt-loyalty",9,256},{"--opt-expert",10,16},
@@ -532,6 +533,128 @@ int main(int argc,char **argv) {
         if(empty)disable(4);
         if(combat_guard || both)image[0xD3516]^=1;
         if(base_failure)base_api->fail_after(3);
+        // indep1222-3 (user 2026-12-22 「각각 스위치가 독립적으로 작동하게」): one shared place refused, at its preparation (p) or after its
+        // hook was really written; only the switches riding it go off, their bytes are the original ones, every neighbour is in.
+        struct Core {const char *mode;unsigned fail,off;};   // off: feature bits that must go
+        static const Core cores[]={{"--core-0",1,16},{"--core-1",2,16},{"--core-2",3,4|128|512|kFreeBit},{"--core-3",4,kFreeBit},{"--core-4",5,kFreeBit},
+            {"--core-5",6,8},{"--core-p0",5000,16},{"--core-p1",5001,16},{"--core-p2",5002,4|128|512|kFreeBit},{"--core-p3",5003,kFreeBit},
+            {"--core-p4",5004,kFreeBit},{"--core-p5",5005,8},{"--slot-domestic-1",0x40000000u|0x1349E98,4|kFreeBit},
+            {"--slot-domestic-2",0x40000000u|0x134F918,4|kFreeBit},{"--slot-hud-1",0x40000000u|0x1478268,32|64},
+            {"--slot-hud-2",0x40000000u|0x1478280,32|64},{"--slot-dialog-1",0x40000000u|0x13AF618,1u<<12|64},
+            {"--slot-dialog-3",0x40000000u|0x13AF608,1u<<12|64}};
+        for(const Core &c:cores)if(!strcmp(mode,c.mode)) {
+            disable(8|16);   // the report, 등용 조언 and the sprites on: every shared slot is in use
+            unsigned char before[3][8];const unsigned text[3]={0x1EE815,0x36F83,0x16AEF4};
+            for(unsigned i=0;i<3;++i)memcpy(before[i],image+text[i],8);
+            base_api->fail_after(c.fail);
+            check(install_fixture(image,api),"a refused shared place leaves the module in");
+            const unsigned on=features(),all_on=4|8|16|32|64|128|256|512|1024|(1u<<12)|kFreeBit;
+            check((on&all_on)==(all_on&~c.off),"exactly the switches riding the refused place are off");
+            const bool rules=!(c.off&16),tick=!(c.off&128),domestic=!(c.off&4),free=!(c.off&kFreeBit),hud=!(c.off&32),dialogs=c.fail!=(0x40000000u|0x13AF618) && c.fail!=(0x40000000u|0x13AF608);
+            check((memcmp(before[2],image+text[2],8)!=0)==rules && (image[0x2B2A90]==0xE9)==rules && (image[0x658DF0]==0xE9)==rules,"pair scope, adjacency and the expert hooks go or stay together");
+            check((image[0x297070]==0xE9)==tick,"the city tick");
+            check((memcmp(before[0],image+text[0],8)!=0)==free && (memcmp(before[1],image+text[1],8)!=0)==free,"the cost and budget links go or stay together");
+            check((image[0x304D70]==0xE9)==!(c.off&8),"population");
+            check((pointer(image,0x1349E98)!=image+0x36E80)==domestic && (pointer(image,0x134F918)!=image+0x7B0B0)==domestic,"the two domestic slots go or stay together");
+            check((pointer(image,0x1478268)!=image+0x896710)==hud && (pointer(image,0x1478280)!=image+0x87A690)==hud,"the two HUD slots go or stay together");
+            check((pointer(image,0x13AF618)!=image+0x2FD830)==dialogs && (pointer(image,0x13AF640)!=image+0x259B10)==dialogs && (pointer(image,0x13AF608)!=image+0x2583C0)==dialogs,"the three dialog slots go or stay together");
+            check(image[0x175950]==0xE9 && pointer(image,0x1347518)!=image+0x201C0,"the combat module is untouched");
+            check(image[0x3FA342]==0xE8 && pointer(image,0x134FE18)!=image+0x7C300,"the save host and 컴퓨터 등용 stay");
+            base_api->rollback();combat_fixture->rollback();
+            for(unsigned i=0;i<3;++i)check(!memcmp(before[i],image+text[i],8),"rollback leaves the original bytes");
+            check(image[0x297070]!=0xE9 && image[0x304D70]!=0xE9 && pointer(image,0x1349E98)==image+0x36E80 && pointer(image,0x1478268)==image+0x896710 && pointer(image,0x13AF618)==image+0x2FD830,"and the original slots");
+            printf("{\"status\":\"split_core_fixture_passed\",\"case\":\"%s\",\"checks\":%u}\n",mode,checks);
+            return 0;
+        }
+        // indep1222-3: one place of the combat module refused after it was really written, or foreign from the start (-g): only the switch
+        // that rides it goes off; the command's own places and the whole convenience module stay.
+        auto combat_features=reinterpret_cast<Features>(GetProcAddress(combat,"SAN14SplitFixtureFeatures"));
+        struct Node {const char *mode;unsigned slot,original,off;};
+        static const Node nodes[]={{"--node-person",0x13542C0,0x8F810,1u<<13},{"--node-foothold",0x1350268,0x7EBA0,7u<<14},{"--node-minus",0x13547C8,0x92080,1u<<14},
+            {"--node-threshold",0x1354D80,0x922F0,1u<<16},{"--node-hire",0x134B390,0x2DAB0,1u<<17},{"--node-trade",0x134CC78,0x54CE0,1u<<18},
+            {"--node-build-1",0x1349260,0x2AB90,1u<<19},{"--node-build-2",0x1349F48,0x37210,1u<<19},{"--node-build-3",0x134A000,0x3A200,1u<<19},{"--node-damage",0,0,1u<<20}};
+        for(const Node &c:nodes)for(int foreign=0;foreign<2;++foreign) {
+            char name[40];sprintf_s(name,"%s%s",c.mode,foreign?"-g":"");
+            if(strcmp(mode,name))continue;
+            *reinterpret_cast<Obj *>(image+0x1354D80)=image+0x922F0;
+            reinterpret_cast<Disable>(GetProcAddress(combat,"SAN14SplitFixtureDisable"))(128);   // every switch that has a place of its own on
+            unsigned char damage[5];memcpy(damage,image+0x175950,5);
+            if(foreign) {if(c.slot)*reinterpret_cast<Obj *>(image+c.slot)=image+0x1234;else image[0x175950]^=1;}
+            else combat_fixture->fail_after(c.slot?0x40000000u|c.slot:2u);
+            check(install_fixture(image,api),"a refused combat place leaves both modules in");
+            const unsigned on=combat_features(),all_on=0xFFu<<13;
+            check((on&all_on)==(all_on&~c.off),"exactly the switches riding the refused place are off");
+            for(const Node &n:nodes)if(n.slot) {
+                const bool hooked=pointer(image,n.slot)!=image+n.original && pointer(image,n.slot)!=image+0x1234;
+                // 92080 serves only the recheck fix, which rides 7EBA0 too
+                const bool out=n.slot==c.slot || (n.off&c.off && n.off==(1u<<19)) || (c.slot==0x1350268 && (n.slot==0x13547C8 || n.slot==0x1354D80));
+                check(hooked==!out,"every other node slot is in, the refused switch's own are original");
+            }
+            check(pointer(image,0x1347518)!=image+0x201C0 && pointer(image,0x1346C98)!=image+0x1F380 && pointer(image,0x134E518)!=image+0x69AB0 && pointer(image,0x134DF20)!=image+0x61C90,"the command's four nodes are in");
+            check(image[0x27AAC0]==0xE9 && image[0x1EDC30]==0xE9 && (image[0x175950]==0xE9)==(c.slot!=0),"the build permission and the departure entry are in; the damage entry follows its switch");
+            check(image[0x2B2A90]==0xE9 && image[0x304D70]==0xE9,"the convenience module is untouched");
+            if(c.off&(0xFu<<13)) {   // the switches a live key can put on again
+                reinterpret_cast<void(__cdecl *)()>(GetProcAddress(combat,"SAN14SplitFixtureLiveOn"))();
+                if(c.slot==0x1354D80 && !foreign)   // a row of its own (kCombatEval): the late install tries again; switch and slot agree
+                    check(((combat_features()&c.off)!=0)==(pointer(image,c.slot)!=image+c.original),"the threshold switch is on exactly while its slot is ours");
+                else {
+                check(!(combat_features()&c.off),"the mod window cannot put a refused place's switches on");
+                check(pointer(image,c.slot)==image+(foreign?0x1234u:c.original),"nor write its slot");
+                }
+            }
+            base_api->rollback();combat_fixture->rollback();
+            for(const Node &n:nodes)if(n.slot)check(pointer(image,n.slot)==image+(foreign && n.slot==c.slot?0x1234u:n.original),"rollback leaves the original slots (or the other mod's)");
+            if(!foreign || c.slot)check(!memcmp(damage,image+0x175950,5),"and the damage entry");
+            printf("{\"status\":\"split_core_fixture_passed\",\"case\":\"%s\",\"checks\":%u}\n",mode,checks);
+            return 0;
+        }
+        // indep1222-3: who holds the combat module's places that other tabs use (native_combat_standin.inl).
+        if(!strncmp(mode,"--owner-",8)) {
+            const char *which=mode+8;
+            const bool none=!strcmp(which,"none"),refused=!strcmp(which,"refused"),in=!strcmp(which,"in"),late_in=!strcmp(which,"late-in"),late_refused=!strcmp(which,"late-refused");
+            check(none || refused || in || late_in || late_refused,"known owner case");
+            const bool late=late_in || late_refused;
+            static const SplitCombatApi absent={sizeof(SplitCombatApi),split_module_abi,+[](unsigned char *)->bool{return false;},+[]()->bool{return false;},+[](){},+[](){},+[](int){}};
+            auto combat_disable=reinterpret_cast<Disable>(GetProcAddress(combat,"SAN14SplitFixtureDisable"));
+            auto late_run=reinterpret_cast<void(__cdecl *)()>(GetProcAddress(base,"SAN14SplitFixtureLate"));
+            *reinterpret_cast<Obj *>(image+0x1354D80)=image+0x922F0;
+            disable(64|(late?32u:0u));combat_disable(64);
+            const unsigned sites[]={0xB8EF,0xB95A,0x184FF9,0x1CBA11,0x26AB48,0xC39F4,0xAFFA3,0xAFFB0};
+            unsigned char before[8][5];for(unsigned i=0;i<8;++i) {memcpy(before[i],image+sites[i],5);check(before[i][0]==0xE8,"captured CALL");}
+            // The module a CALL now leads to: relay jump FF 25 / 48 B8 .. = its thunk's address.
+            auto owner_of=[&](unsigned site)->HMODULE {
+                int d;memcpy(&d,image+site+1,4);Obj to=image+site+5+d;
+                for(unsigned i=0;i<16;++i) {uintptr_t v;memcpy(&v,to+i,8);HMODULE m=nullptr;
+                    if(GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,reinterpret_cast<LPCWSTR>(v),&m) && (m==base || m==combat))return m;}
+                return nullptr;
+            };
+            auto held=[&](HMODULE want) {
+                for(unsigned i=0;i<8;++i) {
+                    const bool changed=memcmp(before[i],image+sites[i],5)!=0;
+                    check(changed==(want!=nullptr),want?"the owner's CALL is in":"nobody takes the CALL");
+                    if(want)check(owner_of(sites[i])==want,"the CALL leads to its one owner");
+                }
+                check((image[0x1EDC30]==0xE9)==(want!=nullptr),"the departure entry has the same owner");
+            };
+            if(refused)combat_fixture->fail_after(1);
+            check(install_fixture(image,none?&absent:api),"the convenience module is in");
+            check(image[0x2B2A90]==0xE9,"with its own hooks");
+            if(late) {
+                held(nullptr);
+                if(late_refused)combat_fixture->fail_after(1);
+                late_run();
+            }
+            held(in || late_in?combat:base);
+            check((image[0x175950]==0xE9)==(in || late_in),"no combat rule without the combat module");
+            static AmbushTable written={sizeof(AmbushTable),kAmbushVersion,0,{},{}};bool read=false;
+            const bool march=reinterpret_cast<bool(__cdecl *)(AmbushTable *,bool *)>(GetProcAddress(base,"SAN14SplitFixtureAmbush"))(&written,&read);
+            check(march==!(in || late_in) && read,"the stand-in applies the hidden march, reading the table the ambush module writes, only when it holds the places");
+            base_api->rollback();combat_fixture->rollback();
+            for(unsigned i=0;i<8;++i)check(!memcmp(before[i],image+sites[i],5),"rollback leaves the original CALLs");
+            check(image[0x1EDC30]!=0xE9,"and the departure entry");
+            printf("{\"status\":\"split_owner_fixture_passed\",\"case\":\"%s\",\"checks\":%u}\n",mode,checks);
+            return 0;
+        }
         if(optional>=0)base_api->fail_after(2000+optionals[optional].step);
         if(combat_failure)combat_fixture->fail_after(1);
         if(base_prepare || both)base_api->fail_after(1000);
@@ -591,8 +714,8 @@ int main(int argc,char **argv) {
             if(optional==6)check(image[0x2B2A90]!=0xE9 && pointer(image,0x142C748)==image+0x660E20,"failed expert takes its core link and UI slots back");
         }
         check(combat_owned==!(combat_guard || combat_failure || both),"combat failure affects combat ownership only");
-        check(base_owned==!(empty || base_failure || base_prepare || both),"convenience failure or empty set leaves combat intact");
-        if(base_failure)check(image[0x297070]!=0xE9 && pointer(image,0x1349E98)==image+0x36E80,"core link failure rolls the whole convenience module back");
+        check(base_owned==!(empty || base_prepare || both),"convenience failure or empty set leaves combat intact");
+        if(base_failure)check(image[0x297070]!=0xE9 && image[0x304D70]==0xE9 && image[0x658DF0]==0xE9,"indep1222-3: a refused city tick takes its subscribers out, the rest of the module stays");
         if(ccz_guard || off || recheck) {
             check((features()&1)==0 && pointer(image,0x145B8D8)==image+0x7E18E0 && pointer(image,0x1478268)==image+0x896710,"removed tactic slots remain native and foreign CCZ/HUD owners are preserved");
         }
@@ -619,7 +742,8 @@ int main(int argc,char **argv) {
           "combat module leaves expert settings UI and input callbacks untouched");
     if(argc==3) {
         base_api->fail_after(3);
-        check(!base_api->publish(),"failure after partial base publication reported");
+        check(base_api->publish() && image[0x297070]!=0xE9 && image[0x2B2A90]==0xE9 && image[0x304D70]==0xE9,"indep1222-3: a refused city tick is taken back alone");
+        base_api->rollback();   // the coordinator's whole rollback still restores everything
         check(shared_slots_native(),"failed convenience publication restores advisor HUD, CCZ dialogs and removed tactic slots");
         check(image[0x2B2A90]!=0xE9 && image[0x297070]!=0xE9 && pointer(image,0x1349E98)==image+0x36E80,"partially published base hooks rolled back");
         combat_fixture->rollback();check(code_ready(),"coordinated failure restores original complete code CRC");

@@ -14,25 +14,41 @@
 // title1217-2 (user 「원작 버튼들은 저렇게 일찍 사라지는데 모드로 만든 버튼들은 좀 늦게 사라지더라」): the menu handlers play "menu_out" (874890) and push their
 // own state, so the title's frame 50DEC0 and the sync in it stop while our rows still stand. The root's submit (vt+0x18, 875280 calls it every
 // frame for every layout, whichever state is on top) does the sync now and follows the animation (871190 playing, node alpha +0x113).
+// formrules1228 (user 2026-12-28 「시작화면 모드 버튼에서 눌러서 편집할 수 있게」): 47 -> 49 nodes, node47 = a sixth slot, node48 its art: 「진형 규칙」 above 시나리오 편집 while the editor
+// offers its window (service title.forms). It works like the 고용무장 row: open, a tick a frame, the rows hidden meanwhile.
 #include "game_addresses.h"
 #include "native_ui_call_trace.inl"
-#include "native_mod_window.inl"
 #include "host_links.h"   // title.menu (service_contracts.h)
+#ifndef TITLE_EDITOR_ONLY
+#include "native_mod_window.inl"
 #include "hire_title_bridge.h"   // 고용무장 편집기 window (SAN14F_hire.dll)
+#else
+// edui1228-16: SAN14_ScenarioEditor.dll compiles this file for a game without SAN14_Convenience.dll (scenario_editor_rows.cpp, the only definer of TITLE_EDITOR_ONLY). The one row is
+// 「시나리오 편집」, in the lowest slot and always shown: the windows of the other rows are not in that DLL.
+namespace mod_window {static bool is_open() {return false;}static bool open(Obj) {return false;}static void tick(Obj,unsigned,bool) {}static void leave(Obj,Obj) {}}
+namespace ccz_settings {static void abandon() {}static void tick(Obj) {}static bool show() {return false;}}
+namespace hire_title_bridge {
+struct Window {bool (*open)(void *),(*is_open)();void (*tick)(void *,unsigned,bool),(*leave)(void *,void *);};
+static const Window *const window=nullptr;static bool ready() {return false;}
+}
+#endif
 namespace ccz_title {
-const unsigned kVtable=GA(GA_13E7E98),kRoot=GA(GA_13E7D08),kPane=GA(GA_13E7F10),kButton=37,kCount=39,kEditorButton=39,kEditorCount=41,kModButton=41,kModCount=43,kHireNode=43,kHireCount=45,kTopNode=45,kTopCount=47;
+const unsigned kVtable=GA(GA_13E7E98),kRoot=GA(GA_13E7D08),kPane=GA(GA_13E7F10),kButton=37,kCount=39,kEditorButton=39,kEditorCount=41,kModButton=41,kModCount=43,kHireNode=43,kHireCount=45,kTopNode=45,kTopCount=47,kFormsNode=47,kFormsCount=49;
 static Obj current,pane,button,editor_pane,editor_button,initializing;static bool requested,editor_requested,visibility_logged,initializing_button_added;
 static Obj mod_pane,mod_button;static bool mod_requested;   // 「설정」
 static Obj fold_pane,fold_button;static bool fold_requested,unfolded;   // 「모드」 and whether the rows above it show
 static bool menu_gone;   // "menu_out" was played last (not "menu_in")
 static Obj hire_pane,hire_button;static bool hire_requested;   // hire1217
 static bool hire_open() {return hire_title_bridge::window && hire_title_bridge::window->is_open();}
+static Obj forms_pane,forms_button;static bool forms_requested;   // formrules1228
+static bool forms_open() {const San14TitleFormsV1 *t=host_links::title_forms();return t && t->is_open();}
+static bool window_open() {return mod_window::is_open() || hire_open() || forms_open();}   // one at a time
 static unsigned logged_phase=~0u;
 // Edit request in flight: 4A6140 pushes CWaitState -> scenario list onto the state stack and the title stays in phase 0x13 underneath
 // (local365 live), and between two setup screens the title is the top state (572670) for a frame or two (local366/367 live: dropped
 // at 13.5 s). So the request is given up only after the title was the top state in phase 0x13 for 2 s without a break.
 static bool editor_waiting,editor_covered;static ULONGLONG editor_click_ms,editor_idle_since;
-static constexpr int menu_ids[]={13,20,22,24,26,28,30,32,37,39,41,43,45};
+static constexpr int menu_ids[]={13,20,22,24,26,28,30,32,37,39,41,43,45,47};
 constexpr unsigned kMenuRows=sizeof(menu_ids)/sizeof(menu_ids[0]);
 static Obj intro_rows[kMenuRows]={};static unsigned intro_visible[kMenuRows]={};
 static Obj cover_rows[kMenuRows]={};static bool covering;   // compat1210: rows hidden while the mod window is up
@@ -123,7 +139,7 @@ static void trace_phase(Obj,unsigned,unsigned){}
 static unsigned phase_frames;
 static bool guards_match(){
     // Slot/CALL ownership is judged by the Layout hook manager; the function bodies are fingerprinted below.
-    for(const auto &g:guards){unsigned long long h=0xCBF29CE484222325ull;for(unsigned i=0;i<g.size;++i)h=(h^image[g.rva+i])*0x100000001B3ull;if(h!=g.hash)return false;}
+    for(const auto &g:guards){unsigned long long h=0xCBF29CE484222325ull;for(unsigned i=0;i<g.size;++i)h=(h^image[g.rva+i])*0x100000001B3ull;if(h!=g.hash) {start_state::add("title code_changed at=%X",g.rva);return false;}}
     return true;
 }
 static void start_click_trace(){ui_call_trace::start(reinterpret_cast<uintptr_t>(image),[](const char *kind,unsigned a,unsigned b,unsigned c){log_event(kind,a,b,c);});}
@@ -140,13 +156,14 @@ static void *callback_vtable[]={reinterpret_cast<void *>(&callback_copy),reinter
 static void clicked(Obj control){
     start_click_trace();
     ui_call_trace::run(ui_call_trace::Clicked,[&]{
-        log_event("ccz_title_clicked",control==button?1u:control==editor_button?2u:control==mod_button?3u:control==hire_button?4u:control==fold_button?5u:0u,current?dword(current,0x470):~0u,control?dword(control,0x40):0);
+        log_event("ccz_title_clicked",control==button?1u:control==editor_button?2u:control==mod_button?3u:control==hire_button?4u:control==fold_button?5u:control==forms_button?6u:0u,current?dword(current,0x470):~0u,control?dword(control,0x40):0);
         if(current && control && dword(current,0x470)==0x13 && !(dword(control,0x40)&8)){
             if(control==button)requested=true;
             else if(control==editor_button)editor_requested=true;
             else if(control==mod_button)mod_requested=true;
             else if(control==hire_button)hire_requested=true;
             else if(control==fold_button)fold_requested=true;
+            else if(control==forms_button)forms_requested=true;
         }
     });
 }
@@ -180,32 +197,37 @@ static bool make_row(Obj root,unsigned node,const wchar_t *text,Obj &row_pane,Ob
     row_pane=object;row_button=control;
     return true;
 }
-// Rows bottom-up into the slots the layout has (39 nodes: 37; then one more slot per two nodes up to 45): 「모드」 at the bottom, above it 설정,
-// 시나리오 편집 with the editor ready, 고용무장 편집기 with its package running, 조조전 with the 조조전 feature. An older layout install gets fewer
+// Rows bottom-up into the slots the layout has (39 nodes: 37; then one more slot per two nodes up to 47): 「모드」 at the bottom, above it 설정,
+// 시나리오 편집 and 진형 규칙 with the editor ready, 고용무장 편집기 with its package running, 조조전 with the 조조전 feature. An older layout install gets fewer
 // slots and loses the upper rows; with one slot there is nothing to fold, so that row is 「모드」 and opens the mod window itself.
+static bool title_said;   // start_state: one line a run
 static bool add_button(Obj state){
     Obj root=pointer(state,0x4B8);
     const unsigned count=root && pointer(root,0)==image+kRoot?dword(root+0x130,0x10):0;
-    if(count!=kCount && count!=kEditorCount && count!=kModCount && count!=kHireCount && count!=kTopCount){log_event("ccz_title_layout_missing",count);return false;}
-    const unsigned slots[]={kButton,kEditorButton,kModButton,kHireNode,kTopNode};
+    if(count!=kCount && count!=kEditorCount && count!=kModCount && count!=kHireCount && count!=kTopCount && count!=kFormsCount){if(!title_said) {title_said=true;start_state::add("title no_screen_data nodes=%u",count);}log_event("ccz_title_layout_missing",count);return false;}
+    const unsigned slots[]={kButton,kEditorButton,kModButton,kHireNode,kTopNode,kFormsNode};
     const unsigned have=(count-kCount)/2+1;
     unsigned next=0,where=0;
-    Obj p=nullptr,b=nullptr,ep=nullptr,eb=nullptr,mp=nullptr,mb=nullptr,hp=nullptr,hb=nullptr,fp=nullptr,fb=nullptr;
+    Obj p=nullptr,b=nullptr,ep=nullptr,eb=nullptr,mp=nullptr,mb=nullptr,hp=nullptr,hb=nullptr,fp=nullptr,fb=nullptr,rp=nullptr,rb=nullptr;
     auto row=[&](const wchar_t *text,Obj &row_pane,Obj &row_button,unsigned shift){
         if(next>=have)return;
         if(make_row(root,slots[next],text,row_pane,row_button)){if(shift<32)where|=slots[next]<<shift;}else row_pane=row_button=nullptr;
         ++next;
     };
-    const bool editor=editor_link::on(),hire=hire_title_bridge::ready();
+    const bool editor=editor_link::on(),hire=hire_title_bridge::ready();const San14TitleFormsV1 *forms=host_links::title_forms();
+#ifndef TITLE_EDITOR_ONLY
     if(have>1)row(L"모드",fp,fb,32);
     row(have>1?L"설정":L"모드",mp,mb,16);
+#endif
     if(editor)row(L"시나리오 편집",ep,eb,8);
+    if(forms && forms->ready())row(L"진형 규칙",rp,rb,32);
     if(hire)row(L"고용무장 편집기",hp,hb,24);
     if(mod_features.ccz_sprites)row(L"조조전",p,b,0);
-    log_event("ccz_title_button_added",(p?1u:0u)|(ep?2u:0u)|(editor?4u:0u)|(mp?8u:0u)|(hp?16u:0u)|(fp?32u:0u),count,where);
-    if(!p && !ep && !mp && !hp && !fp)return false;
-    current=state;pane=p;button=b;editor_pane=ep;editor_button=eb;mod_pane=mp;mod_button=mb;hire_pane=hp;hire_button=hb;fold_pane=fp;fold_button=fb;
-    requested=editor_requested=mod_requested=hire_requested=fold_requested=false;
+    log_event("ccz_title_button_added",(p?1u:0u)|(ep?2u:0u)|(editor?4u:0u)|(mp?8u:0u)|(hp?16u:0u)|(fp?32u:0u)|(rp?64u:0u),count,where);
+    if(!title_said) {title_said=true;start_state::add("title mod_button=%d nodes=%u",fp || mp?1:0,count);}   // the first title screen of a run
+    if(!p && !ep && !mp && !hp && !fp && !rp)return false;
+    current=state;pane=p;button=b;editor_pane=ep;editor_button=eb;mod_pane=mp;mod_button=mb;hire_pane=hp;hire_button=hb;fold_pane=fp;fold_button=fb;forms_pane=rp;forms_button=rb;
+    requested=editor_requested=mod_requested=hire_requested=fold_requested=forms_requested=false;
     unfolded=!fp;menu_gone=false;   // folded at first; without 「모드」 there is nothing to open the rows with
     return true;
 }
@@ -221,8 +243,10 @@ static void __fastcall attach_after_native(Obj root,int id,Obj object,int order)
 static void intro_visibility(Obj state);
 static unsigned long long __fastcall initialize(Obj state){ COST_SCOPE("initialize");
     visibility_logged=false;logged_phase=~0u;phase_frames=0;initializing=state;initializing_button_added=false;
+#ifndef TITLE_EDITOR_ONLY   // no mod window there: nothing is switched while the game runs
     const LONG visit=InterlockedIncrement(&settings_live::title_visits);   // read by layout_residue::group_allowed: counted in release builds too (hire1217-26)
     log_event("settings_live_title_visit",static_cast<unsigned>(visit),0,0);   // compat1211-20
+#endif
     memset(intro_rows,0,sizeof(intro_rows));
     unsigned long long result;
     {TraceCall trace(GA(GA_506ED0),0);result=next_pick(next_initialize,GA(GA_506ED0))(state);}
@@ -232,8 +256,9 @@ static unsigned long long __fastcall initialize(Obj state){ COST_SCOPE("initiali
 }
 static void __fastcall leave(Obj state,Obj arg){ COST_SCOPE("leave");
     if(hire_title_bridge::window)hire_title_bridge::window->leave(state,arg);   // hire1217: both windows belong to this screen
+    if(const San14TitleFormsV1 *t=host_links::title_forms())t->leave(state,arg);   // formrules1228
     mod_window::leave(state,arg);   // compat1210: the mod window pane goes before the native destroy sequence
-    if(current==state){ccz_settings::abandon();current=pane=button=editor_pane=editor_button=nullptr;mod_pane=mod_button=hire_pane=hire_button=fold_pane=fold_button=nullptr;hire_requested=fold_requested=unfolded=menu_gone=false;requested=editor_requested=editor_waiting=mod_requested=false;memset(intro_rows,0,sizeof(intro_rows));memset(cover_rows,0,sizeof(cover_rows));covering=false;}
+    if(current==state){ccz_settings::abandon();current=pane=button=editor_pane=editor_button=nullptr;mod_pane=mod_button=hire_pane=hire_button=fold_pane=fold_button=forms_pane=forms_button=nullptr;forms_requested=hire_requested=fold_requested=unfolded=menu_gone=false;requested=editor_requested=editor_waiting=mod_requested=false;memset(intro_rows,0,sizeof(intro_rows));memset(cover_rows,0,sizeof(cover_rows));covering=false;}
     next_pick(next_leave,GA(GA_4FBB70))(state,arg);   // native owns the extra pane through its layout manager
 }
 // 86F250 requires both low visibility bits. The old 0xA mask copied the
@@ -277,7 +302,7 @@ static void follow(Obj root){
         if(!out && fold_pane)unfolded=false;
     }
     struct Row {Obj pane,button;bool shown;};
-    const Row rows[]={{fold_pane,fold_button,true},{mod_pane,mod_button,unfolded},{editor_pane,editor_button,unfolded},{hire_pane,hire_button,unfolded},{pane,button,unfolded}};
+    const Row rows[]={{fold_pane,fold_button,true},{mod_pane,mod_button,unfolded},{editor_pane,editor_button,unfolded},{forms_pane,forms_button,unfolded},{hire_pane,hire_button,unfolded},{pane,button,unfolded}};
     for(const Row &r:rows){
         if(!r.pane)continue;
         sync(r.pane,peer,r.shown,alpha);
@@ -347,13 +372,13 @@ static void __fastcall frame(Obj state,Obj a,Obj b){ COST_SCOPE("frame");
     if(current==state)intro_visibility(state);
     if(ui_call_trace::sample(ui_call_trace::TitleFrame,4))ui_call_trace::call(ui_call_trace::TitleFrame,GA(GA_50DEC0),next_pick(next_frame,GA(GA_50DEC0)),state,a,b);
     else next_pick(next_frame,GA(GA_50DEC0))(state,a,b);
-    if(current!=state || (!pane && !editor_pane && !mod_pane && !hire_pane && !fold_pane))return;
+    if(current!=state || (!pane && !editor_pane && !mod_pane && !hire_pane && !fold_pane && !forms_pane))return;
     Obj root=pointer(state,0x4B8);if(!root)return;
     Obj peer=fn<Obj(__fastcall *)(Obj,int)>(GA(GA_92F390))(root+0x130,32);
     follow(root);
     intro_visibility(state);
-    Obj shown=fold_pane?fold_pane:mod_pane?mod_pane:pane?pane:editor_pane?editor_pane:hire_pane;
-    Obj shown_button=fold_pane?fold_button:mod_pane?mod_button:pane?button:editor_pane?editor_button:hire_button;
+    Obj shown=fold_pane?fold_pane:mod_pane?mod_pane:pane?pane:editor_pane?editor_pane:hire_pane?hire_pane:forms_pane;
+    Obj shown_button=fold_pane?fold_button:mod_pane?mod_button:pane?button:editor_pane?editor_button:hire_pane?hire_button:forms_button;
     if(!visibility_logged && peer){
         visibility_logged=true;log_event("ccz_title_visibility_flags",dword(peer,0x40),dword(shown,0x40),shown_button?dword(shown_button,0x40):0);
     }
@@ -367,10 +392,10 @@ static void __fastcall frame(Obj state,Obj a,Obj b){ COST_SCOPE("frame");
     ++phase_frames;
     if(phase==19 && (phase_frames==2 || phase_frames==8 || phase_frames==30))trace_phase(root,phase,phase_frames);
     if(fold_pane){   // title1217-1
-        if((requested || editor_requested || mod_requested || hire_requested) && unfolded){unfolded=false;follow(root);}   // a pick folds the rows
+        if((requested || editor_requested || mod_requested || hire_requested || forms_requested) && unfolded){unfolded=false;follow(root);}   // a pick folds the rows
         if(fold_requested){
             fold_requested=false;
-            if(phase==0x13 && !menu_gone && !(dword(fold_button,0x40)&8) && !mod_window::is_open() && !hire_open()){
+            if(phase==0x13 && !menu_gone && !(dword(fold_button,0x40)&8) && !window_open()){
                 unfolded=!unfolded;follow(root);
                 log_event("ccz_title_fold",unfolded?1u:0u,phase);
             }
@@ -412,7 +437,7 @@ static void __fastcall frame(Obj state,Obj a,Obj b){ COST_SCOPE("frame");
     if(mod_pane){
         if(mod_requested){
             mod_requested=false;
-            if(phase==0x13 && !(dword(mod_button,0x40)&8) && !mod_window::is_open() && !hire_open()){
+            if(phase==0x13 && !(dword(mod_button,0x40)&8) && !window_open()){
                 const bool ok=mod_window::open(state);
                 log_event("ccz_title_mod_open",ok?1u:0u,phase);
             }
@@ -422,7 +447,7 @@ static void __fastcall frame(Obj state,Obj a,Obj b){ COST_SCOPE("frame");
     if(hire_pane){   // hire1217
         if(hire_requested){
             hire_requested=false;
-            if(phase==0x13 && !(dword(hire_button,0x40)&8) && !mod_window::is_open() && hire_title_bridge::ready() && !hire_open()) {
+            if(phase==0x13 && !(dword(hire_button,0x40)&8) && hire_title_bridge::ready() && !window_open()) {
                 const bool ok=hire_title_bridge::window->open(state);   // outside log_event: release builds drop its arguments (hire1217-26)
                 log_event("ccz_title_hire_open",ok?1u:0u,phase);
             }
@@ -430,7 +455,17 @@ static void __fastcall frame(Obj state,Obj a,Obj b){ COST_SCOPE("frame");
         if(hire_open())
             hire_title_bridge::window->tick(state,phase,fn<bool(__fastcall *)(Obj)>(GA(GA_572670))(state));
     }
-    if(mod_pane || hire_pane)cover(state,mod_window::is_open() || hire_open());
+    if(forms_pane)if(const San14TitleFormsV1 *t=host_links::title_forms()){   // formrules1228
+        if(forms_requested){
+            forms_requested=false;
+            if(phase==0x13 && !(dword(forms_button,0x40)&8) && t->ready() && !window_open()){
+                const bool ok=t->open(state);
+                log_event("ccz_title_forms_open",ok?1u:0u,phase);
+            }
+        }
+        if(t->is_open())t->tick(state,phase,fn<bool(__fastcall *)(Obj)>(GA(GA_572670))(state));
+    }
+    if(mod_pane || hire_pane || forms_pane)cover(state,window_open());
     if(!pane)return;
     ccz_settings::tick(state);
     if(!requested)return;requested=false;

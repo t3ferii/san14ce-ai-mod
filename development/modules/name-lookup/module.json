@@ -1,5 +1,5 @@
 {
- "schema": 2,
+ "schema": 3,
  "id": "name-lookup",
  "title": "name-lookup",
  "host": "convenience",
@@ -74,7 +74,8 @@
    "owner": "name_lookup",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_name_lookup.inl"
+   "src": "src/native_name_lookup.inl",
+   "rva": "0xE0BF80"
   }
  ],
  "registry": {
@@ -95,5 +96,6 @@
   "unity": [],
   "flags": []
  },
+ "address_build": "1a4a447d",
  "notes": ""
 }

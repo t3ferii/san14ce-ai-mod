@@ -32,7 +32,7 @@ check(len(ranges)==14,'5 core patches + 9 UI sites (got %d)'%len(ranges))   # lo
 for path in (P/'src').glob('*'):
     # 사용자 2026-11-05 Layout 호환 설계 §8: layout_registry.h is the Layout manager's data-only registry of these very patch
     # sites (owner traits9, yield-only); tests/verify_layout_registry.py checks it against this same payload table.
-    if path.suffix not in ('.cpp','.h','.inl') or path.name in ('native_traits9.inl','traits9_sites.h','modpack_tables.h','layout_registry.h','game_addresses_data.inl'):continue
+    if path.suffix not in ('.cpp','.h','.inl') or path.name in ('native_traits9.inl','traits9_sites.h','stats200_tables.h','layout_registry.h','game_addresses_data.inl'):continue
     # game_addresses_data.inl (generated, 2026-11-05) is the address table: its RVA/id integer literals are table data, never a hook site.
     values={int(x,16) for x in re.findall(r'0[xX][0-9a-fA-F]+',path.read_text(encoding='utf-8'))}
     # trait_hover (2026-11-06) only reads the traits9-patched count compare 23064A (83 FB 05|09) to detect nine traits; no write.
@@ -58,7 +58,9 @@ check(0x118+9*2==0x12A and 0x12A<0x12C,'nine traits fit existing record before n
 # list, start guard) is native_save_host.inl, the merit bonds' own sidecar stayed. The path, the reader, the writer and the binding are the
 # old lines; the host gives the bond store to the plugin's own snapshot and restore. merit_bond.h (format) is unchanged; the merit
 # fixture's persistence test passes as it was.
-SAVE_CONTRACT_PIN={'src/native_merit_save.inl': '0022004aa1044f6c14b0be80792996064304541bf69c3fff9e95995952f15056', 'src/native_save_host.inl': 'ea27a7eaad3c527fe0bf464839205db0367de5ba5fddb878aa9a7be23fc82ba3', 'src/native_awards_save.inl': 'd52436cf9a654ca13d1f24d00b0a5a58c162c6b9664875a3faa5024265876b5f', 'src/sidecar_cache.h': 'eacc735d3f39fe57698485cc28c3080b283399dd6d6af5e9eb6759b597ede1ec', 'src/merit_bond.h': '7d8cdaeb50571796bede1da56ed45ed7f0018b154c75cc3d2fe0008875f3966c', 'src/save_binding.h': 'bcb431dc6c4996f8402c8a9e8a1c00cf9776c13001d791386487e451ae4ca1b4'}
+# Reviewed 2026-12-26: 070b087d (hookret1225, in v19.1.1) changed native_save_host.inl by one word: merit_file_write answers int, not unsigned
+# char, so the original reads a clean EAX. What is written, in which order and to which file is unchanged.
+SAVE_CONTRACT_PIN={'src/native_merit_save.inl': '0022004aa1044f6c14b0be80792996064304541bf69c3fff9e95995952f15056', 'src/native_save_host.inl': 'eb8d69f996bf8bba88cc947b29a9565c6855fcc363412e17faf137500fff3430', 'src/native_awards_save.inl': 'd52436cf9a654ca13d1f24d00b0a5a58c162c6b9664875a3faa5024265876b5f', 'src/sidecar_cache.h': 'eacc735d3f39fe57698485cc28c3080b283399dd6d6af5e9eb6759b597ede1ec', 'src/merit_bond.h': '7d8cdaeb50571796bede1da56ed45ed7f0018b154c75cc3d2fe0008875f3966c', 'src/save_binding.h': 'bcb431dc6c4996f8402c8a9e8a1c00cf9776c13001d791386487e451ae4ca1b4'}
 for name,expected in SAVE_CONTRACT_PIN.items():
     check(hashlib.sha256((P/name).read_bytes().replace(b'\r\n',b'\n')).hexdigest()==expected,
           'save source matches reviewed contract '+name)

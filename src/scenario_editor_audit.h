@@ -89,7 +89,9 @@ inline void run(const World &w,Result &out,unsigned most=HitMax) {
     std::vector<uint8_t> governs(MaxPersonNumber+1,0);
     unsigned corps_bases[MaxCorps+2]={},force_bases[MaxForce+2]={};
     std::vector<unsigned> owned;std::vector<uint8_t> lived(256,0);
-    each_person(w,[&](unsigned,uint8_t *p) {const unsigned h=field<uint16_t>(p,off::PersonHome),f=person_force_of(w,p);if(f && h && h<256 && f==holder(w,h) && field<uint16_t>(p,off::PersonLocation)==h)lived[h]=1;});
+    // 284560 never seats a hired officer (+0x15E bit 14) nor one of the tribes (2C9230): a city where only they are has no governor in the original either (유럽 삼국지, 2026-12-25)
+    const auto seats=[&](unsigned n,uint8_t *p) {return !(field<uint16_t>(p,0x15E)&0x4000u) && !(n>=0x100F && n<=0x1068 && (n-0x100F)%20<10);};
+    each_person(w,[&](unsigned n,uint8_t *p) {const unsigned h=field<uint16_t>(p,off::PersonHome),f=person_force_of(w,p);if(f && h && h<256 && f==holder(w,h) && seats(n,p) && field<uint16_t>(p,off::PersonLocation)==h)lived[h]=1;});
     for(unsigned b=1;b<=LastBase;++b)if(uint8_t *o=base_at(w,b)) {
         const unsigned s=field<uint8_t>(o,off::BaseCorps),g=field<uint16_t>(o,off::BaseGovernor);
         if(s<=MaxCorps && s)++corps_bases[s];

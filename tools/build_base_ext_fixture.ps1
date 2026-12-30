@@ -1,5 +1,5 @@
 ﻿param()
-# Base number extension (docs/BASE_EXT_PLAN.md): the pure model, then the stage 1 hooks on the analysis copy of the EXE (both DLL builds:
+# Base number extension (development/archive/docs_20261227/BASE_EXT_PLAN.md): the pure model, then the stage 1 hooks on the analysis copy of the EXE (both DLL builds:
 # diagnostic and public /DNO_RUNTIME_LOG). Mock checks, never the live game.
 $ErrorActionPreference='Stop'
 $taskProject=Split-Path -Parent $PSScriptRoot
@@ -19,7 +19,9 @@ try {
         foreach($taskCase in @(
             @{name='base_ext_model_fixture';source='base_ext_model_fixture';defines=@();arguments=@()},
             @{name='base_ext_hooks_fixture';source='base_ext_hooks_fixture';defines=@();arguments=@($taskExe)},
-            @{name='base_ext_hooks_public_fixture';source='base_ext_hooks_fixture';defines=@('/DNO_RUNTIME_LOG');arguments=@($taskExe)})) {
+            @{name='base_ext_hooks_public_fixture';source='base_ext_hooks_fixture';defines=@('/DNO_RUNTIME_LOG');arguments=@($taskExe)},
+            @{name='duel_ground_fixture';source='duel_ground_fixture';defines=@();arguments=@($taskExe)},   # the duel stage on a changed map (docs/DUEL_STAGE_GROUND.md)
+            @{name='duel_ground_public_fixture';source='duel_ground_fixture';defines=@('/DNO_RUNTIME_LOG');arguments=@($taskExe)})) {
             $taskDefines=$taskCase.defines;$taskArguments=$taskCase.arguments
             & cl.exe /nologo /W4 /WX /utf-8 /O2 /MT /std:c++17 /EHsc $taskDefines (Join-Path $taskProject "tests/$($taskCase.source).cpp") "/Fe$($taskCase.name).exe" "/Fo$($taskCase.name).obj" /link kernel32.lib
             if($LASTEXITCODE -ne 0){throw "$($taskCase.name) build failed"}

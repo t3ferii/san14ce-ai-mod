@@ -184,6 +184,11 @@ struct San14LayoutApiV1 {
     // the new bytes of a hook_bytes entry whose site holds the original now (REMOVED by unhook, or still PENDING). Nothing is written to the
     // site; the next rehook writes them. 0 = taken, -1 = not a byte patch, another length, or the old bytes are in place.
     int (*hook_patch)(int handle,const uint8_t *patch,uint32_t len);
+    // Appended by the 포위점령 button (encirclebtn1224, user 2026-12-24 「포위점령 버튼도 원작 ui 방식대로 생성해서 아이콘만 교체하는거지?」; size-gated,
+    // UI thread, open scope). ui_icon_toggle(layout,node,icon): the button of the row at the upper right (저울, 망원경 ...) on an empty node of
+    // `layout`, made in the same calls as 887300 makes 망원경; icon = the game's icon number. ui_icon_mark(button,on): its golden rim, 0 = done.
+    void *(*ui_icon_toggle)(void *layout,int node,int icon);
+    int (*ui_icon_mark)(void *button,int on);
 };
 // destroy() results: 0 destroyed now, 1 hidden and left to its owner layout (freed when the owner dies), -1 rejected (not created by us / outside an event).
 enum : int {LAYOUT_DESTROY_DONE=0,LAYOUT_DESTROY_DEFERRED=1,LAYOUT_DESTROY_REJECTED=-1};

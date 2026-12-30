@@ -1,6 +1,7 @@
 # 원작 UI에 버튼 추가 — 정답과 빠른 조사 순서
 
 새 버튼·메뉴는 이 문서를 먼저 따른다. 원작 목록 창 옆 패널·입력칸·고르기 창은 7절을 따른다. 실제로 화면에 보이고 눌린 두 사례에서 나온 정답을 맨 앞에 두었다.
+- **코드를 쓰기 전에 원작 화면 위에 그려 본다**: `tools/ui_explorer/preview.py`(쓰는 법은 파일 머리글, 설명은 `docs/UI_VIEWER_PROPOSAL.md` 6-3절). 칸 눌림·겹침·안 보인 적이 있는 모양을 먼저 알린다. 게임에서 보인다는 증거는 아니다.
 - 새 **창**(고르기 창·목록 판·확인 창)은 처음부터 7절의 list_re 복사 + `ui_sublayout`으로 만든다. 설명자 창(`ui_window`, 870410)은 비치는 판이라 작은 단추 묶음 말고는 쓰지 않는다(출진 습득·명품 판 local497~500 실패, MOD_DEV_LESSONS BA).
 - 2026-10-23 「반란」(군주선택 하단 바): [NATIVE_FUNCTIONS](NATIVE_FUNCTIONS.md)의 반란 항목, `research/lord_change/build_footer.py`, `src/native_lord_change.inl`
 - 2026-10-25 숙련 설정2 「소·중·대」 순환 버튼(local11, 11번 시도 끝에 성공): [시도 기록](HISTORY.md), `research/expert_settings/build_preset_layout.py`, `src/native_expert_settings.inl`
@@ -39,6 +40,14 @@
 - 원작이 실제로 쓰는 (kind, style) 조합만 쓴다. 확인된 실패 조합:
   - kind 1 + style 3 또는 21~23: 숙련 숫자 행에서 안 보임(local4~7).
   - kind 0 + style 5: 클릭하면 튕김(`ADC009` 주소 0x2 쓰기, local9).
+
+## 켜고 끄는 아이콘 버튼 (2026-12-24 encirclebtn1224, 실게임 미확인)
+
+- 원작 오른쪽 위 버튼 줄처럼 둥근 틀과 아이콘이 있는 버튼은 Layout `ui_icon_toggle(화면, 노드, 아이콘 번호)`로 만들고, 열려 있다는 금색 테두리는 `ui_icon_mark(버튼, 켬)`으로 켠다. 버튼 자체의 그림은 `cmn_btn_fnc_check`에 있으므로 부모 화면 자료에는 빈 노드 하나만 더한다.
+- 아이콘은 원작 아이콘 표의 빈 자리(시험용 `TEST_star3`, 번호 2C9)에 우리 그림을 넣은 복사본으로 준다. 원작 파일은 고치지 않는다. `TEST_star`(2C7)는 원작이 자리 채움으로 쓰므로 건드리지 않는다.
+- 버튼 줄(vtable 1476A08)의 보이기(+0x38 = 880F50 → 869210)는 노드 표를 따라 등록하므로 따로 등록하지 않는다. 예: `src/native_encircle.inl`의 `row_setup`, 화면 자료는 `research/encircle_button/build_button.py`.
+- 화면 자료 묶음을 다시 만들 때의 바탕은 **게임 폴더** `AI_TacticsMod/build/input_package/traits9_layout.*`(설치본)이다. 개발 폴더의 같은 이름은 설치 때 갱신되지 않는 옛 사본이다(2026-12-24 local725 뒤 29개와 32개로 다름).
+- 새 훅 주인은 `tests/layout_p3_fixture.cpp`의 주인 목록과 줄 수, `tests/verify_layout_registry.py`의 줄 수, `tests/verify_settings_live.py`의 `ROW_OWNERS`에도 같은 변경에서 적는다. 빠뜨리면 설치 전 점검에서야 멈춘다.
 
 ## 안 보일 때 진단 순서 (추측으로 고치지 않는다)
 
@@ -164,6 +173,8 @@
 - 단추: 결정 왼쪽, 뒤로 오른쪽, ▲▼는 아래 줄의 108 폭 단추. 오른쪽 클릭 = 뒤로, 휠 = 목록 넘김. 무장 목록을 열면 찾기 칸이 바로 입력 상태.
 - 제목 판: 제외 무장·제외 도시 제목은 원작 실행 무장 판(`000_cmn_base_txt_jikkou`, 210×32) 위 가운데 글자. 판 다음에 글자가 오도록 노드 순서를 둔다.
 - 원작 부품이 이상하게 보이면 그리기로 갈아타지 않는다. 창 등록(`ui_activate`, vt+0x38)·표시 순서·`ui_label` 판부터 본다.
+
+- **우리가 그리는 창의 버튼과 스크롤도 원작 그림을 먼저 쓴다**(사용자 2026-12-24 「버튼 그림만 쫌 바꿀까 아 너무 AI티가나고」, 「스크롤도 원작 스크롤 자료 찾아서 넣어줄 수 있나? AI티나는게 싫어서」, 결과 「잘됐어」). 그림 표 `fea5f28c`의 `000_cmn_btn_hanyo_l_0~3`(평소 상아색, 마우스 금색, 누름·켜짐 적갈색, 못 누름 검은색), 손잡이 `000_cmn_scr_bar_1`(금색)·`_2`(끄는 동안 적갈색), 줄 `000_cmn_scr_base`. 흰 손잡이 `_0`은 쓰지 않는다. 전체 목록은 대도서관 `data_formats_archives.md`의 「공용 단추와 스크롤 막대 그림」이다. 읽고 늘여 그리는 예는 `src/group_board_panel.h`의 `load_marks`, `Canvas::button`이다. 켜진 버튼은 마우스를 올려도 적갈색으로 둔다(금색이 되면 켜졌는지 안 보인다).
 
 ### 7.6a 여러 열 목록 창 — 정답 (명품 판 local504~515, 사용자 확인 local515 「아주 훌륭해 진짜 세련됐다」)
 - **새 스크롤 목록의 필수 세 가지(사용자 2026-12-10 ui1210-28, 2026-12-17 hire1217-20 「여러번 말한건데 문서화가 안됐나」)**: ① 손잡이는 흰 틀이 아니라 금색 상자 ② 휠로 넘김 ③ 손잡이·막대를 마우스로 잡아 끌기. 셋 중 하나라도 없으면 완성이 아니다. 같은 본문을 복사해 새 창을 만들 때 모드 창의 흰 손잡이를 그대로 가져오지 않는다. 가장 짧은 예: `src/native_hire_window.inl`의 `nGold`·`window_proc`·`drag_frame`.

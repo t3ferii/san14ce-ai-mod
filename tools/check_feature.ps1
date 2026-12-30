@@ -78,7 +78,7 @@ foreach($taskRoute in $taskRoutes) {
     if(-not $taskData -or -not ($taskData.Value.PSObject.Properties['steps'] -or $taskData.Value.PSObject.Properties['runner'])) {throw "Unknown fixture route: $taskRoute"}
 }
 if($taskRoutes.Count -eq 0 -and -not $Build) {return}
-$taskRunArgs=@('-B','-X','utf8',(Join-Path $PSScriptRoot 'run_checks.py'),'--routes',($taskRoutes -join ','))
+$taskRunArgs=@('-B','-X','utf8',(Join-Path $PSScriptRoot 'run_checks.py'),'--routes',($taskRoutes -join ','),'--keep-going')   # one failure does not hide the next one (edui1228-31)
 if($Jobs -gt 0) {$taskRunArgs+=@('--jobs',"$Jobs")}
 if($Priority) {$taskRunArgs+=@('--priority',$Priority)}
 if($Results) {$taskRunArgs+=@('--results',$Results)}

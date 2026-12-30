@@ -8,13 +8,19 @@
 // "yes" for 11/12. Nothing is written into the army; Army+0x37 keeps the real action, so the player's own
 // orders, combat and the close-range engage in 61F10 (direct +0x37 read, not condition 29) stay original.
 // Mobility: half, applied in sortie_movement (native_sortie.inl) on top of the native 2B2550 value.
+// indep1222-3: with the combat module off or refused SAN14_Convenience.dll compiles and installs the same effects (never both).
 // Switch off / DLL absent = the CALL is restored and the table is never read (off = original).
 #include "ambush_shared.h"
 
 static Obj allocate_near(Obj call,unsigned bytes);   // defined later in native_adapter.cpp
 
 namespace ambush_hook {
-static AmbushTable shared={sizeof(AmbushTable),kAmbushVersion,0,{}};
+#ifdef SPLIT_BASE   // indep1222-3: SAN14_Convenience.dll as the stand-in (native_combat_standin.inl): the table the ambush module writes
+static AmbushTable &shared_table() {static AmbushTable none={sizeof(AmbushTable),kAmbushVersion,0,{},{}};AmbushTable *t=ambush_standin::table;return t?*t:none;}
+#define shared shared_table()
+#else
+static AmbushTable shared={sizeof(AmbushTable),kAmbushVersion,0,{},{}};
+#endif
 using Cond=unsigned long long(__fastcall *)(Obj,Obj,unsigned *);
 using Resolve=char(__fastcall *)(Obj,unsigned,unsigned long long *,int);
 
@@ -149,6 +155,9 @@ static bool publish() { COST_SCOPE("ambush:publish");
 #endif
     return ok;
 }
+#ifdef SPLIT_BASE
+#undef shared
+#endif
 }   // namespace ambush_hook
 
 #if defined(SPLIT_COMBAT) && !defined(SPLIT_MODULE_FIXTURE)

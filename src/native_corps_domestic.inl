@@ -14,6 +14,7 @@
 //    corps the next two condition-116 checks after N2507 (exactly those two gates; the decorator links its subtrees inline) pass,
 //    so the two officer bundles run every turn. Gold, troop and allowance rules of the bundles stay original.
 #include "base_roster.h"
+#include "personnel_parts.h"   // the pieces publish reports
 #include "game_addresses.h"
 #include "computer_tactics.h"
 namespace corps_domestic {
@@ -317,31 +318,36 @@ static void restore() { COST_SCOPE("corps_domestic:restore");
 }
 // With injury protection on, its links already wrap both nodes with the same functions; without it, only the needed slot.
 // compat1211-25: the two slots injury shares go into the journal rows the caller names (patch_journal::kRows = none).
-static bool publish(unsigned search_row=patch_journal::kRows,unsigned candidate_row=patch_journal::kRows) { COST_SCOPE("corps_domestic:publish");
-    if(!wanted())return true;
-    bool ok=true;
+// indep1222-3: returns the pieces that were refused (personnel_parts kCorps, kCorpsSearch, kCorpsLearn), each taken back alone. Before, one
+// refused place of the computer rules also took 태수 (governor_lead), a switch of its own, out.
+static unsigned publish(unsigned search_row=patch_journal::kRows,unsigned candidate_row=patch_journal::kRows) { COST_SCOPE("corps_domestic:publish");
+    if(!wanted())return 0;
+    unsigned failed=0;
+    const bool wrapped=personnel_links::injury_on();   // injury publishes both slots itself while on (native_injury_links.inl)
     if(mod_features.officer_first) {
         int delta=0;
         memcpy(&delta,image+call.site+1,4);
-        ok=ready && image[call.site]==0xE8 && delta==call.original && call_publish(call);
+        bool ok=ready && image[call.site]==0xE8 && delta==call.original && call_publish(call);
+        if(ok && !wrapped) {
+            patch_journal::Scope scope(candidate_row);
+            ok=candidate_slot=patch_pointer(GA(GA_1355B18),GA(GA_7F4F0),reinterpret_cast<void *>(&personnel_officer_candidates));
+        }
+        if(!ok) {call_restore(call);ready=false;failed|=personnel_parts::kCorps;}
     }
-    const bool wrapped=personnel_links::injury_on();   // injury publishes both slots itself while on (native_injury_links.inl)
     // local362: governor_lead refuses the governor's search through the same wrapper
-    if(ok && (mod_features.ai_search2 || mod_features.governor_lead) && !wrapped) {
+    if((mod_features.ai_search2 || mod_features.governor_lead) && !wrapped) {
         patch_journal::Scope scope(search_row);
-        ok=search_slot=patch_pointer(GA(GA_134C580),GA(GA_54AD0),reinterpret_cast<void *>(&personnel_search_command));
+        search_slot=patch_pointer(GA(GA_134C580),GA(GA_54AD0),reinterpret_cast<void *>(&personnel_search_command));
+        if(!search_slot)failed|=personnel_parts::kCorpsSearch;
     }
     // local362: the original learn node slot (no other module writes it)
-    if(ok && mod_features.ai_learn)
-        ok=learn_slot=patch_pointer(GA(GA_134C288),GA(GA_54330),reinterpret_cast<void *>(&learn_command));
-    if(ok && mod_features.officer_first && !wrapped) {
-        patch_journal::Scope scope(candidate_row);
-        ok=candidate_slot=patch_pointer(GA(GA_1355B18),GA(GA_7F4F0),reinterpret_cast<void *>(&personnel_officer_candidates));
+    if(mod_features.ai_learn) {
+        learn_slot=patch_pointer(GA(GA_134C288),GA(GA_54330),reinterpret_cast<void *>(&learn_command));
+        if(!learn_slot)failed|=personnel_parts::kCorpsLearn;
     }
-    if(!ok)restore();
 #ifndef NO_RUNTIME_LOG
-    log_event("corps_domestic_installed",ok?1u:0u,(mod_features.ai_search2?1u:0u)|(mod_features.ai_learn?2u:0u)|(mod_features.governor_lead?4u:0u),mod_features.officer_first);
+    log_event("corps_domestic_installed",failed?0u:1u,(mod_features.ai_search2?1u:0u)|(mod_features.ai_learn?2u:0u)|(mod_features.governor_lead?4u:0u)|failed<<8,mod_features.officer_first);
 #endif
-    return ok;
+    return failed;
 }
 }

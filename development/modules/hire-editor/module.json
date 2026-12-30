@@ -1,5 +1,5 @@
 {
- "schema": 2,
+ "schema": 3,
  "id": "hire-editor",
  "title": "hire-editor",
  "host": "convenience",
@@ -67,6 +67,39 @@
  "uses": [],
  "hooks": [
   {
+   "key": "GA_25CCC1",
+   "kind": "call",
+   "via": "direct",
+   "dll": "SAN14F_hire",
+   "owner": "hire",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_hire.inl",
+   "rva": "0x25CCC1"
+  },
+  {
+   "key": "GA_2886FB",
+   "kind": "call",
+   "via": "direct",
+   "dll": "SAN14F_hire",
+   "owner": "hire",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_hire.inl",
+   "rva": "0x2886FB"
+  },
+  {
+   "key": "GA_3369DF",
+   "kind": "call",
+   "via": "direct",
+   "dll": "SAN14F_hire",
+   "owner": "hire",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_hire.inl",
+   "rva": "0x3369DF"
+  },
+  {
    "key": "GA_336B2B",
    "kind": "jump",
    "via": "direct",
@@ -74,7 +107,52 @@
    "owner": "hire",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_hire.inl"
+   "src": "src/native_hire.inl",
+   "rva": "0x336B2B"
+  },
+  {
+   "key": "GA_431DCC",
+   "kind": "call",
+   "via": "direct",
+   "dll": "SAN14F_hire",
+   "owner": "hire",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_hire.inl",
+   "rva": "0x431DCC"
+  },
+  {
+   "key": "GA_70FD20",
+   "kind": "call",
+   "via": "direct",
+   "dll": "SAN14F_hire",
+   "owner": "hire",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_hire.inl",
+   "rva": "0x70FD20"
+  },
+  {
+   "key": "GA_74C160",
+   "kind": "call",
+   "via": "direct",
+   "dll": "SAN14F_hire",
+   "owner": "hire",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_hire.inl",
+   "rva": "0x74C160"
+  },
+  {
+   "key": "GA_77F678",
+   "kind": "call",
+   "via": "direct",
+   "dll": "SAN14F_hire",
+   "owner": "hire",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_hire.inl",
+   "rva": "0x77F678"
   }
  ],
  "registry": {
@@ -83,10 +161,10 @@
     "name": "hire",
     "module": "hire-editor",
     "cond": "defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)",
-    "off_id": 0,
+    "off_id": 130,
     "wanted": "mod_features.hire_editor",
-    "install": "(package_rows::install(\"hire\"),true)",
-    "refused": "",
+    "install": "package_rows::install(\"hire\")",
+    "refused": "split_feature_off(mod_features.hire_editor,130,5)",
     "after": [],
     "seq": 125
    }
@@ -95,5 +173,6 @@
   "unity": [],
   "flags": []
  },
+ "address_build": "1a4a447d",
  "notes": ""
 }

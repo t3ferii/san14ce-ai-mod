@@ -19,6 +19,16 @@
 #include "game_addresses.h"
 namespace district_intercept {
 using Dispatch=Obj(__fastcall *)(unsigned *,int);
+// report1222-1 (2026-12-22): two callers use the army 1EDC30 returns without asking whether there is one (`mov [rax+13Ch]` right after the CALL):
+// the player's own 출정 screen (772CB0, CALL at 772E75; it takes delegated corps too) and the scenario event that sends named officers
+// (3C2EC0, CALL at 3C3399). For them a refusal is a crash, and neither is a computer decision: their order goes to the original as it
+// is, before any rule of ours. `back` = the return address of the 1EDC30 hook.
+static bool needs_army(uintptr_t back) {
+    const uintptr_t at=back-reinterpret_cast<uintptr_t>(image);
+    const struct {unsigned from,size;} callers[2]={{GA(GA_772CB0),0x335},{GA(GA_3C2EC0),0x552}};
+    for(const auto &c:callers)if(c.from && at>c.from && at<=c.from+c.size)return true;
+    return false;
+}
 enum Verdict {Allow,BlockSupport,BlockDomestic};
 constexpr unsigned kPolicyDomestic=4,kPolicySupport=5; // corps +17
 static bool military(unsigned action) {return action==1 || action==4 || action==5 || action==7 || action==14;}

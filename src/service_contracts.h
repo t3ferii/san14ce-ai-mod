@@ -63,6 +63,73 @@ constexpr uint32_t San14CopyNone=65535u;   // "no copy source" (decimal: check_a
 inline const San14TerrainMarksV2Copy *san14_terrain_marks_copy(const San14TerrainMarksV2 *t) {
     return t && t->size>=sizeof(San14TerrainMarksV2Copy)?reinterpret_cast<const San14TerrainMarksV2Copy *>(t):nullptr;
 }
+// Appended 2026-12-22 (te1222, cells with a shape of their own; terrain_shape.h has the words): read only when size says they are there
+// (san14_terrain_marks_shape). marks_shape = marks_copy with one shape a mark (word San14NoShape = none; fine / paint 0 = usual / automatic)
+// and the corners and small-brush pixels the flush changes. A corner's value is its height, San14NoShape = back to the older height; a dab's
+// value is its six fields, 0 = none. handles: the drawn corners (0..5) and centre (6) of a cell now. original_handles: the original map,
+// 48400 centres and terrain_shape::Corners corners. Both false while the heights are not known.
+struct San14TerrainShape {uint32_t word,fine,paint;};
+struct San14TerrainValue {uint32_t id,value;};
+constexpr uint32_t San14NoShape=4294967295u;
+struct San14TerrainMarksV2Shape {
+    uint32_t size;
+    void (__cdecl *mark)(unsigned hex,unsigned next,unsigned original);
+    void (__cdecl *marks)(const San14TerrainMark *marks,unsigned count);
+    void (__cdecl *sync)(unsigned new_world);
+    void (__cdecl *marks_ex)(const San14TerrainMark *marks,const uint8_t *flags,unsigned count);
+    float (__cdecl *ground)(unsigned hex);
+    void (__cdecl *marks_copy)(const San14TerrainMark *marks,const uint8_t *flags,const uint32_t *source,unsigned count);
+    void (__cdecl *retouch)();
+    float (__cdecl *original_ground)(unsigned hex);
+    void (__cdecl *marks_shape)(const San14TerrainMark *marks,const uint8_t *flags,const uint32_t *source,const San14TerrainShape *shapes,unsigned count,
+        const San14TerrainValue *corners,unsigned corner_count,const San14TerrainValue *dabs,unsigned dab_count);
+    bool (__cdecl *handles)(unsigned hex,float *seven);
+    bool (__cdecl *original_handles)(float *centres,float *corners);
+    bool (__cdecl *original_picture)(unsigned hex,unsigned side,float *heights,uint8_t *materials);   // side x side samples over the cell's box (936 x 811 map units), row by row
+};
+inline const San14TerrainMarksV2Shape *san14_terrain_marks_shape(const San14TerrainMarksV2 *t) {
+    return t && t->size>=sizeof(San14TerrainMarksV2Shape)?reinterpret_cast<const San14TerrainMarksV2Shape *>(t):nullptr;
+}
+// Appended 2026-12-23 (map1223-50, the quick map): one file a scenario with the whole map's finished picture. how: 0 = this world has none,
+// 1 = use the file (a save), 2 = use it and make it when it is not right (a new game), 3 = make it now (the scenario was saved). Call it
+// before the world's marks. Returns for 3: 2 = made, 1 = made after the next drawing, 0 = none (few changed cells, or it could not be written).
+struct San14TerrainMarksV2Quick {
+    San14TerrainMarksV2Shape shape;
+    unsigned (__cdecl *quick_map)(const wchar_t *file,unsigned how);
+};
+inline const San14TerrainMarksV2Quick *san14_terrain_marks_quick(const San14TerrainMarksV2 *t) {
+    return t && t->size>=sizeof(San14TerrainMarksV2Quick)?reinterpret_cast<const San14TerrainMarksV2Quick *>(t):nullptr;
+}
+// Appended 2026-12-23 (map1223-62, the small map of the info and save windows): its painted picture, 57x64 BC3 blocks (58368 bytes). how: 0 =
+// copy this world's picture into bytes (returns 1 = it differs from the shipped one), 1 = show bytes, 2 = show the shipped one (bytes null),
+// 3 = show this world's again (bytes null). 0 = not known / nothing to do.
+struct San14TerrainMarksV2Small {
+    San14TerrainMarksV2Quick quick;
+    unsigned (__cdecl *small_map)(void *bytes,unsigned size,unsigned how);
+};
+inline const San14TerrainMarksV2Small *san14_terrain_marks_small(const San14TerrainMarksV2 *t) {
+    return t && t->size>=sizeof(San14TerrainMarksV2Small)?reinterpret_cast<const San14TerrainMarksV2Small *>(t):nullptr;
+}
+
+// Appended 2026-12-23 (map1223-73, the picture around the map of the screens before a game): the land around the world being loaded, 500x375
+// cells row by row (0 not known, 1 water, 2..15 land by its height); null = none known. Call it before the world's marks.
+struct San14TerrainMarksV2Around {
+    San14TerrainMarksV2Small small_map;
+    void (__cdecl *around)(const uint8_t *cells,unsigned wide,unsigned high);
+};
+inline const San14TerrainMarksV2Around *san14_terrain_marks_around(const San14TerrainMarksV2 *t) {
+    return t && t->size>=sizeof(San14TerrainMarksV2Around)?reinterpret_cast<const San14TerrainMarksV2Around *>(t):nullptr;
+}
+
+// Appended 2026-12-23 (map1223-82): the scenario's own painted picture for the same place, the text of its `picture` line (start_picture.h;
+// null = none). It wins over `around`, which stays the answer when the picture cannot be read. Copied; call it before `around`.
+struct San14TerrainMarksV2Picture {
+    San14TerrainMarksV2Around around;
+    void (__cdecl *picture)(const char *text,unsigned size);
+};
+inline const San14TerrainMarksV2Picture *san14_terrain_marks_picture(const San14TerrainMarksV2 *t) {
+    return t && t->size>=sizeof(San14TerrainMarksV2Picture)?reinterpret_cast<const San14TerrainMarksV2Picture *>(t):nullptr;
+}
 
 // ---- editor.session v1: provider the scenario editor, consumers in SAN14_Convenience.dll (advisor overlay, auto commands). Any thread.
 #define SAN14_SVC_EDITOR_SESSION "editor.session"
@@ -70,6 +137,16 @@ static const uint32_t san14_editor_session_version=1;
 struct San14EditorSessionV1 {
     uint32_t size;
     bool (__cdecl *active)();   // true while an edit panel stands (300 ms heartbeat)
+};
+
+// ---- editor.texts v1 (te1223, 2026-12-23): provider the scenario editor, consumers SAN14F_tactics.dll (tactic balloon) and SAN14F_merit.dll
+// (biography pages). The text the scenario's author wrote, nullptr when there is none; the pointer stays good for the process. Any thread.
+#define SAN14_SVC_EDITOR_TEXTS "editor.texts"
+static const uint32_t san14_editor_texts_version=1;
+struct San14EditorTextsV1 {
+    uint32_t size;
+    const wchar_t *(__cdecl *tactic)(unsigned tactic);    // 1..200, at most 150 characters
+    const wchar_t *(__cdecl *officer)(unsigned number);   // officer number 1..6000, at most 300 characters
 };
 
 // ---- title.menu v1: extension point of the title screen (SAN14_Convenience.dll native_ccz_title.inl). Original UI thread.
@@ -84,6 +161,19 @@ struct San14TitleEntryV1 {
     bool (__cdecl *ready)();     // the row is shown only while true
     bool (__cdecl *request)();   // row pressed; true = the caller runs the original new game handler
     void (__cdecl *idle)();      // the title menu has been idle for 2 s (a pending request is dropped)
+};
+
+// ---- title.forms v1 (formrules1228, 2026-12-28): provider the scenario editor (its second unit), consumer the title screen (native_ccz_title.inl of whichever module runs it): the row and the
+// window of the formation rules for the original scenarios. Original UI thread.
+#define SAN14_SVC_TITLE_FORMS "title.forms"
+static const uint32_t san14_title_forms_version=1;
+struct San14TitleFormsV1 {
+    uint32_t size;
+    bool (__cdecl *ready)();                                   // the row is shown only while true
+    bool (__cdecl *open)(void *state);                         // title frame, phase 0x13, after a click on the row
+    bool (__cdecl *is_open)();                                 // the menu rows stay hidden while true
+    void (__cdecl *tick)(void *state,unsigned phase,bool top); // every title frame while is_open()
+    void (__cdecl *leave)(void *state,void *next);             // the title goes: before the native destroy sequence
 };
 
 // ---- item.extra_trait v1: extension point of the treasure (myeongpum) board (native_awards.inl). kind 0 = post, 1 = treasure; 0 = no trait.
@@ -144,7 +234,7 @@ struct San14CoreOverlayV1 {      // core.overlay: order = draw order, gate_order
 // thread inside the native save and load: snapshot (save phase 1; false = this save's file is not written, manifest FAILED), write (save
 // phase 3, after the .s14 is on disk; false = FAILED), begin_load, restore (nullptr = no matching save: back to the start state; true = a
 // file was restored). owner = the plugin's name (the list's hash), ext 1..11 of [a-z0-9_] (the manifest label). active false = manifest
-// OFF, not written. active, snapshot, begin_load may be null (always, none, none); log_ok / log_fail null = silent. The entry keeps the
+// OFF, not written (with keep: the last file handed on). active, snapshot, begin_load may be null (always, none, none); log_ok / log_fail null = silent. The entry keeps the
 // file's format and checks it against the job's hash itself. No exception leaves a call. Taken once at prepare (core_ext_save.h).
 struct San14SaveJobV1 {
     uint32_t size;
@@ -161,6 +251,7 @@ struct San14CoreSavePluginV1 {
     bool (__cdecl *write)(const San14SaveJobV1 *job,San14SaveWrittenV1 *out);
     void (__cdecl *begin_load)();
     bool (__cdecl *restore)(const San14SaveJobV1 *job);
+    uint32_t keep;                                         // 1 = a save written while active() says false gets this game's last file again (save_host.h)
 };
 
 // ---- features.state v1 (2026-12-14, refactor stage 1.5): provider SAN14_Convenience.dll (split_publish), consumers feature packages. Any thread.
@@ -193,9 +284,12 @@ struct San14CombatLinksV1 {
     AmbushTable *(__cdecl *ambush)(unsigned version);                                                    // SAN14CombatAmbush
     unsigned (__cdecl *describe_army)(unsigned version,unsigned army,wchar_t *out,unsigned capacity);    // SAN14CombatDescribeArmy
     bool (__cdecl *season_mobility)(unsigned version,int (__cdecl *source)(int cell));                   // SAN14CombatSeasonMobility
-    unsigned (__cdecl *route_panel)(unsigned version,unsigned known,move_days::RoutePanel *out);         // SAN14CombatRoutePanel
+    unsigned (__cdecl *route_panel)(unsigned version,unsigned known,move_days::RoutePanel *out);         // always null since report1222-3 (the count lives in SAN14F_info.dll)
     WallAgeTable *(__cdecl *wall_age)(unsigned version);                                                 // SAN14CombatWallAge
     const SplitCombatLive *(__cdecl *live)();                                                            // SAN14CombatLive
+    // te1222-40: true while this module puts the bases beside the road into the lists of the attacking groups (march_relay.h). The scenario
+    // editor does it when this is false or there is no combat module. Game AI threads.
+    bool (__cdecl *march_relays)();                                                                      // SAN14CombatMarchRelays
 };
 
 // ---- overlay.first v1 (2026-12-14, refactor stage 4.7): provider SAN14_Convenience.dll (terrain_edit_service, at split_publish),
@@ -210,6 +304,78 @@ struct San14OverlayFirstV1 {
     void (__cdecl *install)();
 };
 
+// ---- combat.reach v2 (2026-12-26, ships1226-16 and 24, user 「판옥선은 누선보다 사거리가 1 길었으면 좋겠네」, 「세력마다 무장마다 그 번호를 확장표로 대체」): provider
+// SAN14_Convenience.dll (native_expert_links.inl range_service, at split_publish), consumer the scenario editor (host_links.h combat_reach). The seven places where the
+// original makes the reach of an attack belong to Convenience (안행 사거리); each asks 2C9080, which is the editor's while one of its edits is in the game. set() hands over
+// a function that says what this thread's last 2C9080 was answered with: cells (1..3) | formation << 8, the formation being what stands there for that troop (a number of the
+// original, 15..18 the editor's ships, 21..32 the player's formations); 0 = the original's own answer. It has to stand as long as the process (game and AI threads).
+// ready() = all seven places answer with it now: 0 while 숙련 모드 공방 설정 (battle_rules) is off or was refused, or when another mod keeps the reach; three cells are then
+// two, as the original's bit says. Both are called on the game UI thread.
+#define SAN14_SVC_COMBAT_REACH "combat.reach"
+static const uint32_t san14_combat_reach_version=2;
+struct San14CombatReachV2 {
+    uint32_t size;
+    int (__cdecl *ready)();
+    void (__cdecl *set)(uint32_t (__cdecl *answer)());
+};
+
+// ---- editor.forms v1 (2026-12-26, ships1226-24): provider the scenario editor, consumers every feature that reads the formation of a troop itself instead of asking the
+// original's functions for its values. A troop holds the original's number of its formation always; what stands in its place for its leader and its force is asked here.
+// look(troop) = the formation its flag shows, a number of the original, or 100h | 15..18 for a ship of the editor. reach(troop) = 1..3 cells, 0 = ask as before.
+// value(force, place 1..14, 0 기동 / 1 공군 / 2 공성 / 3 파성 / 4 방어) = what the force has there, -1 = the original's row. Any thread; stands for the whole process.
+#define SAN14_SVC_EDITOR_FORMS "editor.forms"
+static const uint32_t san14_editor_forms_version=1;
+struct San14EditorFormsV1 {
+    uint32_t size;
+    uint32_t (__cdecl *look)(void *troop);
+    int (__cdecl *reach)(void *troop);
+    int (__cdecl *value)(uint32_t force,uint32_t place,uint32_t stat);
+};
+
+// ---- editor.matchup v1 (2026-12-27, traits1227-2): provider the scenario editor, consumer 예상 피해량 (SAN14F_info.dll native_damage_preview.inl), which works out the damage of an
+// ordinary attack itself. damage(from, to, was) = what the side or the rear of the one that is hit where they stand now (앞·옆·뒤, facing1228; a service of its own until 2026-12-28) and
+// then the scenario's 진형 상성 make of the original's 16B180 between these two; `was` when one of them is no troop or nothing is said about their formations. The same functions stand
+// behind the real attack, so the number shown is the number that comes. Any thread that may call the game; stands for the whole process.
+#define SAN14_SVC_EDITOR_MATCHUP "editor.matchup"
+static const uint32_t san14_editor_matchup_version=1;
+struct San14EditorMatchupV1 {
+    uint32_t size;
+    int (__cdecl *damage)(void *from,void *to,int was);
+};
+
+// ---- editor.strikes v1 (2026-12-29, formrules1228-19): provider the scenario editor, consumer SAN14_CombatAI.dll (where the gate defence stands; whether a troop still attacks the city it was
+// sent to). troop(troop, from, to) = 1 when it could attack the cell `to` (or the building there) from the cell `from` by turning alone, 0 when not, -1 when its formation attacks the
+// original's cells: the asker does what it did before. Any thread that may call the game; stands for the whole process.
+#define SAN14_SVC_EDITOR_STRIKES "editor.strikes"
+static const uint32_t san14_editor_strikes_version=1;
+struct San14EditorStrikesV1 {
+    uint32_t size;
+    int (__cdecl *troop)(void *troop,uint32_t from,uint32_t to);
+};
+
+// ---- editor.rivers v1 (2026-12-27, audit1226-24): provider the scenario editor, consumer the 조타 요격 of SAN14_CombatAI.dll (native_river_castles.inl). What the scenario's
+// file says about it (OpKind::RiverRule), by base number 0..127. The arrays stand for the whole process and change with the game in memory; stamp changes with them. Any thread.
+#define SAN14_SVC_EDITOR_RIVERS "editor.rivers"
+static const uint32_t san14_editor_rivers_version=1;
+struct San14EditorRiversV1 {
+    uint32_t size;
+    const volatile uint8_t *castle;    // its place in the order from 1, 0 = not named; none named = the rule chooses
+    const volatile uint8_t *closed;    // 1 = the ships keep out of this city's river regions
+    const volatile uint32_t *helped;   // the city the others sail for, 0 = each force's own first one
+    const volatile uint32_t *stamp;
+};
+
+// ---- editor.faces v1 (2026-12-27, audit1226-1): provider the scenario editor, consumers every feature that reads portraits out of files itself (own_face.inl: the group board of
+// SAN14F_info.dll, the report of SAN14F_advisor.dll). A picture that came with a scenario has a number 7000..7999 of this PC and lies in a file only the editor knows.
+// small_file(face, out, room) writes the path of its small size with the ending 0 and returns its length; 0 = no such picture, or room is too little. Any thread but a drawing one
+// (it may make the loose copy); stands for the whole process.
+#define SAN14_SVC_EDITOR_FACES "editor.faces"
+static const uint32_t san14_editor_faces_version=1;
+struct San14EditorFacesV1 {
+    uint32_t size;
+    uint32_t (__cdecl *small_file)(uint32_t face,wchar_t *out,uint32_t room);
+};
+
 // ---- base.roster v1 (2026-12-18, baseid-10): provider the scenario editor, consumers every feature that asks whether a
 // base number is a city or a gate (base_roster.h). Any thread; the arrays stand for the whole process and change with the game in memory.
 #define SAN14_SVC_BASE_ROSTER "base.roster"
@@ -218,6 +384,48 @@ struct San14BaseRosterV1 {
     uint32_t size;
     const volatile unsigned char *kind;   // by number 0..255: 5 city, 6 gate, 0 neither
     const volatile uint32_t *last;        // the highest number in use, 61 without new bases
+};
+
+// ---- traits.extra v1 (2026-12-27, traits1227-6): provider SAN14_ScenarioEditor.dll (scenario_editor_rows.cpp; SAN14F_extra_traits.dll until local781), consumers the scenario editor (it alone writes) and every feature that shows
+// an officer's traits (host_links.h extra_traits). Traits first..last stand beside the original's 356 in memory of the package; an officer's own slot holds the original
+// trait one of them was made after (0 = none), and the cell of the slot names ours. A cell counts only while the slot still holds its base.
+// The table stands for the whole process; ready() is 0 while the switch is off or a hook was refused, and then nobody may write. Game thread for the functions.
+#define SAN14_SVC_EXTRA_TRAITS "traits.extra"
+static const uint32_t san14_extra_traits_version=1;
+struct San14ExtraTraitCellV1 {uint16_t base,extra;};
+struct San14ExtraTraitsV1 {
+    uint32_t size;
+    uint32_t first,last;                      // 356, 1355
+    uint32_t people,row_cells;                // rows: people * row_cells cells, by the officer's number and slot
+    uint32_t object_size;                     // E8h, the original's record
+    uint8_t *objects;                         // of number first
+    San14ExtraTraitCellV1 *rows;
+    const uint16_t *bases;                    // by number 0..last: the original trait it was made after, 0 = a new one
+    int (__cdecl *ready)();
+    void (__cdecl *clear)();                  // every trait of ours empty, no officer has one
+    int (__cdecl *make)(uint32_t number,uint32_t base);    // the record as the original trait `base` is now, 0 = an empty new one; 0 = refused
+    void (__cdecl *settle)(uint32_t number);  // a new one: what the original works out itself for its new traits (206860)
+    uint32_t (__cdecl *loaded)(void *(__cdecl *person)(uint32_t number));   // after a load, the rows written: the armies' slots of the save become ours again; how many. person = who has the number (nullptr: the game's own table, filled late in a load)
+};
+
+// ---- tactics.extra v1 (traits1227-6, provided by SAN14_ScenarioEditor.dll, taken by the scenario editor and by every feature that shows tactics): tactics 256..1255 beside the
+// original's 200. The original's bytes (officer +130h, troop +1Dh) hold the number a tactic of ours was made after; the cell beside the slot names it and ours, and counts only
+// while the slot still holds that number. A save has the bytes alone: who had which of ours is for the provider of the edits to keep (scenario editor: the marker beside the save).
+#define SAN14_SVC_EXTRA_TACTICS "tactics.extra"
+static const uint32_t san14_extra_tactics_version=1;
+struct San14ExtraTacticCellV1 {uint16_t base,extra;};
+struct San14ExtraTacticsV1 {
+    uint32_t size;
+    uint32_t first,last;                      // 256, 1255
+    uint32_t people,row_cells;                // rows: people * row_cells cells, by the officer's number and slot (ten are used)
+    uint32_t armies,army_cells;               // army_rows: by the troop's place in the table of the world, three are used
+    uint32_t object_size;                     // 90h, the original's record; ours have no encoded copy (+70h empty), the plain bytes count
+    uint8_t *objects;                         // of number first
+    San14ExtraTacticCellV1 *rows,*army_rows;
+    const uint16_t *bases;                    // by number 0..last: the original tactic it was made after, 0 = there is none of this number
+    int (__cdecl *ready)();
+    void (__cdecl *clear)();                  // every tactic of ours empty, nobody has one
+    int (__cdecl *make)(uint32_t number,uint32_t base);    // the record as the original tactic `base` (1..200) is now, 0 = empty; 0 = refused
 };
 
 // ---- core.module v1 + core.runtime v1 (2026-12-14, refactor stage 2 pilots; docs/PACKAGE_RULES.md 1.6).
@@ -271,8 +479,7 @@ struct San14CoreStageV1 {
 //    (core_services.h services::run_appear_prefetch: face_keep and the Host entries) with the army appearance state, so the moved
 //    frame hook calls the same subscribers in the same order. A table whose size stops before it leaves it unbound (no prefetch).
 //  Appended 2026-12-15 (s54d, path-fast and path-count; a table whose size stops before them leaves them unbound):
-//  leg_sink: the convenience module's move_days::leg_sink cell (every build). route_display sets it there while its switch is on; the
-//    moved path_fast site in the route editor reads it at every call, as it did in the same DLL. Unbound = no sink (the site forwards).
+//  leg_sink: retired, always null since report1222-3 (the route display owns the route editor site); the field keeps its place.
 //  progress_profile: true when the convenience module's force-AI span profile is on (native_progress.inl progress_native_active and
 //    progress_native_profile). progress_scope: true while the calling thread is inside one of its timed AI roots (its progress_sample).
 //    Both nullptr without a runtime log; path_count reads them at install and at every search, as before the move.

@@ -25,14 +25,15 @@ inline const LayoutRow layout_rows[]={
     {"speed_buttons",LR_JUMP,GA(GA_89ABF7), GA(GA_893A10),LF_CY},    // 3  std::function tail jump (E9, block offset 7)
     {"speed_buttons",LR_VT,  GA(GA_1477190),GA(GA_88E5D0),LF_CY},    // 4  popup hover
     // 5-6 lord_change
+    {"encircle_button",LR_VT,GA(GA_1476B90),GA(GA_887300),LF_C},   // the row of buttons at the upper right: setup (포위점령 button, encirclebtn1224)
+    {"encircle_button",LR_VT,GA(GA_1476A08),GA(GA_8809B0),LF_C},   // its destructor
+    {"encircle_ground",LR_CALL,GA(GA_18D6E9),GA(GA_18D9A0),LF_C},   // the map's cell layers, once a frame: which layers show (포위점령 areas, uiview1226-13)
     {"lord_change",LR_CALL,GA(GA_5064FC),GA(GA_862220),LF_C},
     {"lord_change",LR_VT,  GA(GA_13E8118),GA(GA_535D90),LF_C},
-    // 내정 단축 (ui1213-1/2, native_domestic_shortcut.inl): area 지역내정 direct open, camera skip, picker first; 본성 내정 panel
-    {"domestic_shortcut",LR_CALL,GA(GA_76FC85),GA(GA_689820),LF_C},   // 76F930 index 0: CStrategyDomesticState {city,area}
-    {"domestic_shortcut",LR_VT,  GA(GA_1441688),GA(GA_72B800),LF_C},  // CStrategyDomesticState entry
-    {"domestic_shortcut",LR_CALL,GA(GA_72B892),GA(GA_110D0),LF_C},    // entry camera block (zoom read)
-    {"domestic_shortcut",LR_VT,  GA(GA_1441898),GA(GA_725350),LF_C},  // CStrategyAreaDomesticState entry (its picker in the same call, ui1213-59)
-    {"domestic_shortcut",LR_VT,  GA(GA_14418B8),GA(GA_7343D0),LF_C},  // CStrategyAreaDomesticState update (picker first, ui1213-12)
+    // 내정 단축 (ui1213-1/2, native_domestic_shortcut.inl; indep1222-1: one owner for each half, so a refused place takes only its own half out): 거점 지역내정 without the camera move; 본성 내정 panel
+    {"area_direct",LR_CALL,GA(GA_76FC85),GA(GA_689820),LF_C},   // 76F930 index 0: CStrategyDomesticState {city,area}
+    {"area_direct",LR_VT,  GA(GA_1441688),GA(GA_72B800),LF_C},  // CStrategyDomesticState entry
+    {"area_direct",LR_CALL,GA(GA_72B892),GA(GA_110D0),LF_C},    // entry camera block (zoom read)
     {"domestic_shortcut",LR_VT,  GA(GA_143F530),GA(GA_7235F0),LF_C},  // CStrategyUserCityHexState leave (내정 panel release, ui1213-11)
     {"domestic_shortcut",LR_VT,  GA(GA_143F548),GA(GA_73A640),LF_C},  // CStrategyUserCityHexState update (내정 panel follows the 내정 group pane)
     {"domestic_shortcut",LR_VT,  GA(GA_1441620),GA(GA_735720),LF_C},  // CStrategyCityDomesticState update (picker open)
@@ -90,6 +91,8 @@ inline const LayoutRow layout_rows[]={
     {"stat_exp",LR_CALL,GA(GA_7F7FAF),GA(GA_231770),LF_C},{"stat_exp",LR_CALL,GA(GA_7F7FC0),GA(GA_85E750),LF_C},
     {"stat_exp",LR_CALL,GA(GA_7F7FD9),GA(GA_231770),LF_C},{"stat_exp",LR_CALL,GA(GA_7F7FEA),GA(GA_85E750),LF_C},
     {"stat_exp",LR_CALL,GA(GA_7F8003),GA(GA_231770),LF_C},{"stat_exp",LR_CALL,GA(GA_7F8014),GA(GA_85E750),LF_C},
+    {"save_limits",LR_CALL,GA(GA_323593),GA(GA_31BDB0),LF_C},   // a save with more officers than there is room for (audit1226-4)
+    {"save_limits",LR_CALL,GA(GA_32BC7E),GA(GA_32AA80),LF_C},
     // 26 dispatch_days
     {"dispatch_days",LR_CALL,GA(GA_89A373),GA(GA_9332B0),LF_C},
     // 27 damage_preview: the 7FA230 entry patch is replaced by its two callers (8.3; 7FA1FD crosses the block)

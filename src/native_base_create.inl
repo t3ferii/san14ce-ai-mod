@@ -105,11 +105,11 @@ static RaidForce next_raid_force;static RaidTrait next_raid_trait;static int rai
 static volatile unsigned tribes_ended;
 static bool tribe_ended(unsigned force) {return sedit::tribe_force_number(force) && (tribes_ended>>(force-sedit::FirstTribeForce)&1u) && !sedit::force_alive(game_world(),force);}
 static unsigned __fastcall hook_raid_force(Obj area) {
-    const unsigned f=next_raid_force(area);if(!tribe_ended(f))return f;
+    const unsigned f=next_raid_force(area);if(!tribe_ended(f) && !tribes::settled(f))return f;   // map1224-16: a tribe set down elsewhere raids no city of its old 주
     editor_log("scenario_editor_tribe_raid",f);return kBandits;   // the tribe whose raid became the bandits'
 }
 static int __fastcall hook_raid_trait(Obj city,int trait,int others) {
-    return trait>=static_cast<int>(kTribeTrait) && tribe_ended(static_cast<unsigned>(trait)-kTribeTrait+sedit::FirstTribeForce)?1:next_raid_trait(city,trait,others);
+    return trait>=static_cast<int>(kTribeTrait) && (tribe_ended(static_cast<unsigned>(trait)-kTribeTrait+sedit::FirstTribeForce) || tribes::settled(static_cast<unsigned>(trait)-kTribeTrait+sedit::FirstTribeForce))?1:next_raid_trait(city,trait,others);
 }
 // baseid-131: the opening camera goes only to cities it can show (base_create_model.h).
 using OpeningFn=void(__fastcall *)(Obj,Obj,Obj,Obj);static OpeningFn next_opening;static int opening_handle;static uint8_t city_heir[sedit::LastCity+1];
@@ -157,6 +157,12 @@ static int __fastcall hook_register(Obj world,int new_game) {
     return next_register(world,new_game);
 }
 #include "native_base_wide.inl"
+// report1222-2: a new gate or city was wanted and this run cannot make one (it stays so until the game is started again). The release build has no
+// log, so the reason goes to the fail notes: which hooks are in, whether the wide places were taken, whether the world is the longer one.
+static void note_not_ready() {
+    fail_note::add("editor.gates","off hooks=%X more=%X listed=%u grown=%u world=%u",data?installed():0u,more_installed(),wide_listed?1u:0u,wide_world?1u:0u,
+                   wide_world && wide_world==pointer(image,GA(GA_2780F60))?1u:0u);
+}
 // ---- baseid-42: the 3D shape of a new city (1A235A0: 0..2 three kinds of town, 3 and 4 the tribes'). It takes its home city's while that shape has
 // models left: each pool got kMoreCities more (hook_model_pool).
 constexpr unsigned kMoreCities=22,kShapes=3;
@@ -486,19 +492,33 @@ static void count_gate(const sedit::Op &o,Obj g) {
     data->base[n]=reinterpret_cast<uint64_t>(g);   // the edits see it now, the game from refresh() on
 }
 // The gate belongs to its home city's owner and corps (edits may move the area to another city, or the city to another force).
-static void gate_owner(const sedit::World &w,const Made &m) {
+// te1222: with gatefree 1 it is nobody's; fresh = it was just made, so it is as empty as a base nobody holds.
+static void gate_owner(const sedit::World &w,const Made &m,const std::vector<sedit::Op> &ops,bool fresh=false) {
     const unsigned home=sedit::area_city(w,m.op.c);
     if(!sedit::city_number(home))return;
     uint8_t *city=sedit::base_at(w,home),*from=sedit::building_at(w,home),*b=sedit::building_slot(w,m.n);Obj g=gate_object(m.n);
     if(!city || !from || !b)return;
     g[sedit::BaseAdjacent]=static_cast<uint8_t>(home);g[sedit::off::BaseCorps]=city[sedit::off::BaseCorps];b[sedit::off::BuildingOwner]=from[sedit::off::BuildingOwner];
+    if(sedit::gate_free(ops,m.n)) {g[sedit::off::BaseCorps]=0;b[sedit::off::BuildingOwner]=0;sedit::field<uint16_t>(g,sedit::off::BaseGovernor)=0;if(fresh)sedit::empty_base_values(g);}
 }
-static void gates_follow(const sedit::World &w) {unsigned n=0;if(data)for(const Made &m:made) {gate_owner(w,m);n+=sedit::settle_gate_people(w,m.n);}if(n)sedit::settle_world(w);}
+static void gates_follow(const sedit::World &w) {unsigned n=0;if(data)for(const Made &m:made) {gate_owner(w,m,edit::current.ops);n+=sedit::settle_gate_people(w,m.n);}if(n)sedit::settle_world(w);}
 static uint8_t *made_gate(unsigned n) {return data && n>=sedit::FirstNewBase && n<=sedit::LastNewBase && !sedit::new_city(n)?reinterpret_cast<uint8_t *>(data->base[n]):nullptr;}
 // What the edits give a gate on top of its first values: the area's name until it has one of its own, then its numbers (병사, 내구 ...).
 static void gate_edits(const sedit::World &w,const Made &m,const std::vector<sedit::Op> &ops,bool values) {
     for(const sedit::Op &o:ops)if(o.kind==sedit::OpKind::PlaceName && o.a==m.op.c)sedit::apply_place_name(w,sedit::Op{o.kind,sedit::PlaceBase|m.n,o.b,o.c});
     if(values)for(const sedit::Op &o:ops)if(o.kind==sedit::OpKind::BaseFieldSet && o.a==m.n)sedit::apply_base_field(w,o);
+}
+// te1222: a gate that stands is given to nobody or back to its city: owner, people and numbers as the new game makes them from the edits (make_one, finish).
+static bool gate_values(const sedit::World &w,unsigned n,const std::vector<sedit::Op> &ops) {
+    for(const Made &m:made)if(m.n==n) {
+        Obj g=gate_object(n);
+        sedit::empty_base_values(g);sedit::field<uint32_t>(g,sedit::off::BaseTroops)=sedit::NewGateTroops;sedit::field<uint8_t>(g,sedit::off::BaseMorale)=sedit::NewGateMorale;
+        gate_owner(w,m,ops,true);
+        for(const sedit::Op &o:ops)if(o.kind==sedit::OpKind::BaseFieldSet && o.a==n)sedit::apply_base_field(w,o);
+        if(sedit::settle_gate_people(w,n))sedit::settle_world(w);
+        return true;
+    }
+    return false;
 }
 // ---- baseid-31 (user 2026-12-18 「실시간으로 보여야 직관적이다라는게 내 의견이야」): the gates of the running edit session, taken down and put up again around an
 // edit that changes which there are. The steps of the original's rebuild 331FE0 for one gate, and their reverse: the lists of bases 321180
@@ -513,6 +533,9 @@ static void gate_stamps(const sedit::World &w,unsigned n,unsigned area,bool on) 
 // baseid-35: the officers' place is the gate's number, and the numbers may be others after the edit: while the gates are down each stays with his gate's area.
 struct GatePerson {uint16_t *at;unsigned area;};
 static std::vector<GatePerson> gate_persons;
+#ifdef SEDIT_HARNESS
+static void (*harness_gates_down)(const sedit::World &);static unsigned (*harness_gates_stand)(const sedit::World &,const std::vector<sedit::Op> &);   // the game's lists and maker are not there
+#endif
 static void people_down(const sedit::World &w) {
     gate_persons.clear();
     sedit::each_person(w,[&](unsigned,uint8_t *p) {
@@ -522,6 +545,7 @@ static void people_down(const sedit::World &w) {
         }
     });
 }
+[[maybe_unused]] static void people_known() {gate_persons.clear();}   // 되돌리기 wrote where the officers were, by the numbers its list has
 static void people_up(const sedit::World &w) {   // an area without a gate now: its home city
     for(const GatePerson &g:gate_persons) {
         unsigned to=0;for(const Made &m:made)if(m.op.c==g.area)to=m.n;
@@ -530,6 +554,9 @@ static void people_up(const sedit::World &w) {   // an area without a gate now: 
     gate_persons.clear();
 }
 static void gates_down(const sedit::World &w) {
+#ifdef SEDIT_HARNESS
+    if(harness_gates_down) {people_down(w);harness_gates_down(w);return;}
+#endif
     if(!data || made.empty() || !GA(GA_21A350))return;
     people_down(w);
     const unsigned n=static_cast<unsigned>(made.size());
@@ -543,11 +570,18 @@ static void gates_down(const sedit::World &w) {
     for(unsigned h=0;h<sedit::HexCount;++h)if(uint8_t *x=sedit::hex_at(w,h)) {uint16_t &f=sedit::field<uint16_t>(x,sedit::off::HexFacility);if(f>=sedit::FirstNewBase && f<sedit::FirstNewBase+n)f=0;}
     drop_gates(w);
 }
+static void gate_first(const sedit::World &w,const Made &m,const std::vector<sedit::Op> &ops) {   // a gate just made: owner, values and names of the edits
+    gate_owner(w,m,ops,true);gate_edits(w,m,ops,true);
+    for(const sedit::Op &p:ops)if(p.kind==sedit::OpKind::PlaceName && p.a==(sedit::PlaceBase|m.n))sedit::apply_place_name(w,p);
+}
 static unsigned gates_stand(const sedit::World &w,const std::vector<sedit::Op> &ops) {   // 0 all stand, else why one does not (BaseCreateWhy, wide_on + 16)
+#ifdef SEDIT_HARNESS
+    if(harness_gates_stand)return harness_gates_stand(w,ops);
+#endif
     if(!made.empty())return sedit::BaseCreateTaken;
     std::vector<sedit::Op> list;for(const sedit::Op &o:ops)if(o.kind==sedit::OpKind::BaseCreate)list.push_back(o);
     if(list.empty())return 0;
-    if(!ready() || !wide_ready() || !GA(GA_3214C0))return sedit::BaseCreateNoHooks;
+    if(!ready() || !wide_ready() || !GA(GA_3214C0)) {note_not_ready();return sedit::BaseCreateNoHooks;}
     std::sort(list.begin(),list.end(),[](const sedit::Op &x,const sedit::Op &y){return sedit::new_base(x)<sedit::new_base(y);});
     const ULONGLONG from=now_ms();
     sedit::extra_base=&made_gate;
@@ -559,8 +593,7 @@ static unsigned gates_stand(const sedit::World &w,const std::vector<sedit::Op> &
         Obj g=ready_gate(n);if(!g) {why=sedit::BaseCreateNoHooks;break;}
         sedit::base_create(w,now,g,true);
         count_gate(o,g);
-        gate_owner(w,made.back());gate_edits(w,made.back(),ops,true);
-        for(const sedit::Op &p:ops)if(p.kind==sedit::OpKind::PlaceName && p.a==(sedit::PlaceBase|n))sedit::apply_place_name(w,p);
+        gate_first(w,made.back(),ops);
     }
     const unsigned n=static_cast<unsigned>(made.size());
     if(!n)return why;
@@ -582,7 +615,7 @@ static unsigned gates_stand(const sedit::World &w,const std::vector<sedit::Op> &
     editor_log("scenario_editor_base_up",n|(why<<8)|(listed<<16),static_cast<unsigned>(now_ms()-from));
     return why;
 }
-static unsigned gates_up(const sedit::World &w,const std::vector<sedit::Op> &ops) {const unsigned why=gates_stand(w,ops);if(!gate_persons.empty())people_up(w);return why;}
+static unsigned gates_up(const sedit::World &w,const std::vector<sedit::Op> &ops) {const unsigned why=gates_stand(w,ops);if(!gate_persons.empty())people_up(w);if(!made.empty())sedit::settle_world(w);return why;}   // the seats of the gates made again
 // ---- new game / load, after the original read its data: begin(), then the map ops in their order (each BaseCreate comes to make_one through
 // sedit::base_maker, so it finds the ground, the cells and the centre the ops before it left), then finish().
 static const sedit::EditSet *making;static bool making_new;
@@ -622,6 +655,7 @@ static void begin(const sedit::World &w,const sedit::EditSet &set,bool new_game)
 static void finish(const sedit::World &w) {
     const bool new_game=making_new;const sedit::EditSet *set=making;
     sedit::base_maker=nullptr;making=nullptr;
+    if(set && (!ready() || !wide_ready()))for(const sedit::Op &o:set->ops)if(o.kind==sedit::OpKind::BaseCreate || sedit::is_new_city_op(o)) {note_not_ready();break;}
     // a new city whose basestand was refused has no building: it goes out of use again
     unsigned cities=0;for(unsigned c=sedit::FirstNewBase;c<=sedit::LastCity;++c)if(city_made[c]) {if(city_stands(w,c))++cities;else sedit::field<uint8_t>(city_object(c),sedit::BaseDead)=1;}
     if(made.empty() && !cities)return;
@@ -638,7 +672,7 @@ static void finish(const sedit::World &w) {
         if(!n && !cities)return;
     }
     for(const Made &m:made) {
-        if(new_game)gate_owner(w,m);   // the ops after it may have moved the area to another city
+        if(new_game && set)gate_owner(w,m,set->ops,true);   // the ops after it may have moved the area to another city
         // its area's new name, until a name of its own is written (fixdefs, later); the numbers the edits gave it (a save has them already)
         if(set)gate_edits(w,m,set->ops,new_game);
     }
@@ -708,8 +742,8 @@ static void log_bases() {
     editor_log("scenario_editor_base_original",wrong,data->searched);   // original gates whose number changed (0), path searches for pairs without a table entry
 }
 // ---- where the gate models come from (user 2026-12-18 「모델을 어디서 불러오는지 훅도 같이 설치해서 진단하면」): logs only
-using GateBindFn=void(__fastcall *)(Obj,Obj);using TakeModel=Obj(__fastcall *)(Obj,unsigned,int);
-static GateBindFn next_gate_model;static TakeModel next_take;
+using GateBindFn=void(__fastcall *)(Obj,Obj);
+static GateBindFn next_gate_model;
 static volatile LONG bind_lines,take_count[0x61],take_empty[0x61];
 static void __fastcall hook_gate_model(Obj model,Obj gate) {   // vt+0x38 of the gate model class = 1C9630
     next_gate_model(model,gate);
@@ -718,18 +752,23 @@ static void __fastcall hook_gate_model(Obj model,Obj gate) {   // vt+0x38 of the
     const auto u=[&](unsigned at){return *reinterpret_cast<uint32_t *>(model+at);};
     editor_log("scenario_editor_gate_model",*reinterpret_cast<uint16_t *>(gate+sedit::BaseNumber)|(static_cast<unsigned>(*reinterpret_cast<float *>(model+0x50))<<16),(u(0x74)&0xFF)|((u(0x9C)&0xFF)<<8)|((u(0x70)&0xFF)<<16)|((u(0x98)&0xFF)<<24));
 }
-static Obj __fastcall hook_take_model(Obj manager,unsigned id,int any) {   // 1CA380 -> 1C7390: one ready instance of model id from the manager's pool
-    Obj r=next_take(manager,id,any);
-    if(id<=0x60) {
-        const LONG n=r?InterlockedIncrement(&take_count[id]):InterlockedIncrement(&take_empty[id]);
-        if(n==1)editor_log(r?"scenario_editor_model_first":"scenario_editor_model_none",id,r?static_cast<unsigned>(reinterpret_cast<uintptr_t>(r)>>4):static_cast<unsigned>(take_count[id]));
-    }
-    return r;
+static void note_take(unsigned id,Obj r) {
+    if(id>0x60)return;
+    const LONG n=r?InterlockedIncrement(&take_count[id]):InterlockedIncrement(&take_empty[id]);
+    if(n==1)editor_log(r?"scenario_editor_model_first":"scenario_editor_model_none",id,r?static_cast<unsigned>(reinterpret_cast<uintptr_t>(r)>>4):static_cast<unsigned>(take_count[id]));
 }
 static void log_models() {
     for(unsigned id:{2u,0x37u})editor_log("scenario_editor_model_taken",id|(static_cast<unsigned>(take_empty[id])<<8),static_cast<unsigned>(take_count[id]));
 }
 #endif
+static ship_models::TakeFn next_take;
+static Obj __fastcall hook_take_model(Obj manager,unsigned id,int any) {   // 1CA380 -> 1C7390: one ready instance of model id from the manager's pool (ships1226: of the right ship)
+    Obj r=ship_models::take(next_take,manager,id,any);
+#ifndef NO_RUNTIME_LOG
+    note_take(id,r);
+#endif
+    return r;
+}
 // Room for the new gates' models (docs/BASE_EXT_CREATE.md 6-7, 10-1). The 3D manager makes its pools once, at the start state: ten gate models (1C6A40 ->
 // 1C4810) and ten instances of each gate model id 37h..3Ah (1C67B0 -> 1C4230, counts in the table 1A24040). The loader 1C4CD0 fills what
 // the pool holds, 3314D0 -> 2258C0 binds every registered gate, 333B40 lets them go. A pool that cannot grow is made in its own size.
@@ -741,26 +780,28 @@ static unsigned committed_mb() {   // what the process has committed, MB (the co
     return K32GetProcessMemoryInfo(GetCurrentProcess(),reinterpret_cast<PROCESS_MEMORY_COUNTERS *>(&m),sizeof(m))?static_cast<unsigned>(m.PrivateUsage>>20):0;
 }
 // baseid-42: the city models (51 of them) get 66 more, and the instances of the three kinds of town (ids 0Bh..2Eh) kMoreCities each.
-static unsigned char __fastcall hook_city_pool(Obj pool,uint64_t count,Obj heap,char index) {
+static int __fastcall hook_city_pool(Obj pool,uint64_t count,Obj heap,char index) {
     const unsigned more=sedit::LastCity-sedit::FirstNewBase+1;
     const unsigned char grown=next_city_pool(pool,count+more,heap,index),r=grown?grown:next_city_pool(pool,count,heap,index);
     editor_log("scenario_editor_city_pools",static_cast<unsigned>(count)+(grown?more:0),grown_cities|(committed_mb()<<8));   // city models, instance pools that grew (36), MB
     return r;
 }
-static unsigned char __fastcall hook_gate_pool(Obj pool,uint64_t count,Obj heap,char index) {
+static int __fastcall hook_gate_pool(Obj pool,uint64_t count,Obj heap,char index) {
     const unsigned char more=next_gate_pool(pool,count+kNewGates,heap,index),r=more?more:next_gate_pool(pool,count,heap,index);
     editor_log("scenario_editor_model_pools",static_cast<unsigned>(count)+(more?kNewGates:0),grown_models);   // gate models, instance pools that grew (4)
     return r;
 }
-static unsigned char __fastcall hook_model_pool(Obj pool,uint64_t count,Obj heap,char index) {   // pool n of the manager = model id n, 0x90 bytes each
+static int __fastcall hook_model_pool(Obj pool,uint64_t count,Obj heap,char index) {   // pool n of the manager = model id n, 0x90 bytes each
     if(!first_pool || pool<first_pool || pool>=first_pool+0x61*0x90) {first_pool=pool;grown_models=grown_cities=0;}
     const unsigned id=static_cast<unsigned>((pool-first_pool)/0x90);
     if(id>=0x37 && id<=0x3A && next_model_pool(pool,count+kNewGates,heap,index)) {++grown_models;return 1;}
     if(id>=0x0B && id<=0x2E && next_model_pool(pool,count+kMoreCities,heap,index)) {++grown_cities;return 1;}
+    for(const bool troops:{true,false})if(const unsigned more=ship_models::more_places(id,troops))if(next_model_pool(pool,count+more,heap,index)) {ship_models::grew(more);return 1;}   // ships1226, troops1227
     return next_model_pool(pool,count,heap,index);
 }
 static void install_pools() {
     if(!GA(GA_1C6A40) || !GA(GA_1C67B0) || !GA(GA_1C4810) || !GA(GA_1C4230) || !GA(GA_21462A8) || pointer(image,GA(GA_21462A8)))return;   // the pools are there already
+    if(model_handles[1]>0)ship_models::install();   // ships1226: without the hook of 1C7390 누선 could get one of them
     pool_handles[0]=layout->hook_call(BaseModelOwner,GA(GA_1C6A40)+0x7B,GA(GA_1C4810),reinterpret_cast<void *>(&hook_gate_pool),reinterpret_cast<void **>(&next_gate_pool),LAYOUT_ALL_OR_NONE);
     if(GA(GA_1C45B0))pool_handles[2]=layout->hook_call(BaseModelOwner,GA(GA_1C6A40)+0x61,GA(GA_1C45B0),reinterpret_cast<void *>(&hook_city_pool),reinterpret_cast<void **>(&next_city_pool),LAYOUT_ALL_OR_NONE);
     pool_handles[1]=layout->hook_call(BaseModelOwner,GA(GA_1C67B0)+0x4C,GA(GA_1C4230),reinterpret_cast<void *>(&hook_model_pool),reinterpret_cast<void **>(&next_model_pool),LAYOUT_ALL_OR_NONE);
@@ -912,7 +953,7 @@ static void install() {
 #endif
 static void install_more() {   // after install() made the page
     if(!relay || !layout->hook_call || !layout->hook_vtable)return;
-    unsigned bad=0;if(!more_expected(bad)) {editor_log("scenario_editor_base_rejected",bad,0);return;}
+    unsigned bad=0;if(!more_expected(bad)) {fail_note::add("editor.gates","more bad=%u",bad);editor_log("scenario_editor_base_rejected",bad,0);return;}
     unsigned ok=0;
     for(unsigned i=0;i<MoreCount;++i) {
         const MoreRow &r=more_rows[i];
@@ -922,8 +963,8 @@ static void install_more() {   // after install() made the page
     models_handle=layout->hook_call(BaseCreateOwner,GA(GA_506ED0)+9,GA(GA_331710),reinterpret_cast<void *>(&hook_models_off),reinterpret_cast<void **>(&next_models_off),LAYOUT_ALL_OR_NONE);ok+=models_handle>0;
 #ifndef NO_RUNTIME_LOG
     if(GA(GA_13A3520) && GA(GA_1C9630))model_handles[0]=layout->hook_vtable(BaseModelOwner,GA(GA_13A3520),GA(GA_1C9630),reinterpret_cast<void *>(&hook_gate_model),reinterpret_cast<void **>(&next_gate_model),0);
-    if(GA(GA_1CA460) && GA(GA_1C7390))model_handles[1]=layout->hook_call(BaseModelOwner,GA(GA_1CA460),GA(GA_1C7390),reinterpret_cast<void *>(&hook_take_model),reinterpret_cast<void **>(&next_take),0);
 #endif
+    if(GA(GA_1CA460) && GA(GA_1C7390))model_handles[1]=layout->hook_call(BaseModelOwner,GA(GA_1CA460),GA(GA_1C7390),reinterpret_cast<void *>(&hook_take_model),reinterpret_cast<void **>(&next_take),0);
     if(GA(GA_25E7D0) && GA(GA_2AAC40))raid_handles[0]=layout->hook_call(BaseModelOwner,GA(GA_25E7D0)+0x133,GA(GA_2AAC40),reinterpret_cast<void *>(&hook_raid_force),reinterpret_cast<void **>(&next_raid_force),0);
     if(GA(GA_1FC530) && GA(GA_2CAF30))raid_handles[1]=layout->hook_call(BaseModelOwner,GA(GA_1FC530)+0x3CD,GA(GA_2CAF30),reinterpret_cast<void *>(&hook_raid_trait),reinterpret_cast<void **>(&next_raid_trait),0);
     if(GA(GA_4466E0) && GA(GA_4215E0))opening_handle=layout->hook_call(BaseModelOwner,GA(GA_4466E0)+0x1C4,GA(GA_4215E0),reinterpret_cast<void *>(&hook_opening),reinterpret_cast<void **>(&next_opening),0);

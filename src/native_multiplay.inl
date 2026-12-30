@@ -349,7 +349,7 @@ static const save_host::SidecarPlugin sidecar_plugin={"multiplay",L"multiplay",1
     []() {side_snapshot();},
     [](const save_host::Job &job,save_host::Written &out) {return side_write(*static_cast<const merit::SaveCoordinator::Completed *>(job.source),out);},
     []() {side_cache.clear();side_reset();},
-    [](const save_host::Job *job) {return side_restore(job?static_cast<const merit::SaveCoordinator::Completed *>(job->source):nullptr);}};
+    [](const save_host::Job *job) {return side_restore(job?static_cast<const merit::SaveCoordinator::Completed *>(job->source):nullptr);},true};
 // ---------------------------------------------------------------- install
 static bool prepare_entry(CodeLink &link,unsigned rva,Obj at,void *hook) {
     absolute_jump(at,hook);   // whole-body replacement: no displaced bytes, no return into the original

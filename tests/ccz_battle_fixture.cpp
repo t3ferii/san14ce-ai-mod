@@ -111,7 +111,7 @@ static void __fastcall band_orig_target(Obj,unsigned char,unsigned short){++band
 static void __fastcall band_orig_unit_target(Obj){}
 static unsigned __fastcall band_orig_max_morale(Obj){return 100;}
 static unsigned band_captures=0;
-static bool __fastcall band_orig_capture(Obj,Obj){++band_captures;return true;}
+static int __fastcall band_orig_capture(Obj,Obj){++band_captures;return 1;}
 // 2026-11-22: inside the duel generator 2CCC60 a live band answers its raw force 51 (the original 1..45 filter drops it)
 static unsigned band_duel_seen=0;
 static Obj band_duel_unit=nullptr;

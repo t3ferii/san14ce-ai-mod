@@ -1,5 +1,5 @@
 {
- "schema": 2,
+ "schema": 3,
  "id": "corps-domestic",
  "title": "corps-domestic",
  "host": "convenience",
@@ -87,7 +87,8 @@
    "owner": "corps_domestic",
    "len": 8,
    "policy": "refuse_if_changed",
-   "src": "src/native_corps_domestic.inl"
+   "src": "src/native_corps_domestic.inl",
+   "rva": "0x134C288"
   },
   {
    "key": "GA_134C580",
@@ -97,7 +98,8 @@
    "owner": "corps_domestic",
    "len": 8,
    "policy": "refuse_if_changed",
-   "src": "src/native_corps_domestic.inl"
+   "src": "src/native_corps_domestic.inl",
+   "rva": "0x134C580"
   },
   {
    "key": "GA_1355B18",
@@ -107,7 +109,8 @@
    "owner": "corps_domestic",
    "len": 8,
    "policy": "refuse_if_changed",
-   "src": "src/native_corps_domestic.inl"
+   "src": "src/native_corps_domestic.inl",
+   "rva": "0x1355B18"
   },
   {
    "key": "GA_C4383",
@@ -117,7 +120,8 @@
    "owner": "corps_domestic",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_corps_domestic.inl"
+   "src": "src/native_corps_domestic.inl",
+   "rva": "0xC4383"
   }
  ],
  "registry": {
@@ -126,5 +130,6 @@
   "unity": [],
   "flags": []
  },
+ "address_build": "1a4a447d",
  "notes": ""
 }

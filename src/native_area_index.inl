@@ -30,6 +30,7 @@ static Check original;
 static SRWLOCK lock=SRWLOCK_INIT;
 static area_index_core::Cache<Obj> cache;
 static volatile LONG dirty;
+static unsigned short tiles[area_index_core::kAreas+1];   // te1222-29: area +0x76 (its cell count) when the lists were made
 static CodeLink link;
 #ifndef NO_RUNTIME_LOG
 static bool verify;
@@ -73,6 +74,9 @@ static int __fastcall check(Obj area) { COST_SCOPE_HOT("check");
                 Obj g=reinterpret_cast<Obj>(id.world);
                 cache.rebuild(id,[g](unsigned i) {return pointer(g,0xE270+i*8);},
                     [](Obj c) {return c?word(c,0x12):0u;});
+                for(unsigned i=1;i<=area_index_core::kAreas;++i) {
+                    Obj one=reinterpret_cast<Obj>(id.area0)+i*area_index_core::kAreaStride;tiles[i]=word(one,0x76);
+                }
             } catch(...) {cache.invalidate();ReleaseSRWLockExclusive(&lock);return original(area);}
             if(!(id==identity())) {cache.invalidate();ReleaseSRWLockExclusive(&lock);return original(area);}
             InterlockedExchange(&dirty,0);
@@ -89,6 +93,9 @@ static int __fastcall check(Obj area) { COST_SCOPE_HOT("check");
             ReleaseSRWLockShared(&lock);return original(area);
         }
     }
+    // te1222-29: the map editor changes which cells an area has in the same world object. A cell that left is seen by its area below; one
+    // that joined is not in the list, so a cell count other than the one at the rebuild makes the lists again.
+    if(word(area,0x76)!=tiles[idx]) {InterlockedExchange(&dirty,1);ReleaseSRWLockShared(&lock);return original(area);}
     Native native;
     const auto result=cache.evaluate(idx,area[0x6E],native);
     if(!result.usable)InterlockedExchange(&dirty,1);

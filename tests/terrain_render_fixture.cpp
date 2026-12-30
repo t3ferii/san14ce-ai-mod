@@ -169,7 +169,8 @@ int main() {
     require(!record_count && events.empty(),"80 title render targets without initial data consume no capacity");
     d.Width=d.Height=2048;d.Usage=D3D11_USAGE_IMMUTABLE;
     for(unsigned i=0;i<31;++i) {const unsigned formats[]={70,76,79,97};d.Format=static_cast<DXGI_FORMAT>(formats[i%4]);invoke(&d,&initial,&out);}
-    require(!record_count && events.empty(),"2048 BC assets stay excluded even with initial data");
+    for(const auto &event:events)require(!strcmp(event.name,"small_map_missed"),"a 2048 BC asset is no ground asset (map1223-62: only the small map may say it looked at one)");
+    require(!record_count,"2048 BC assets stay excluded even with initial data");
     d.Width=d.Height=4096;d.Format=DXGI_FORMAT_BC7_UNORM;invoke(&d,&initial,&out);
     d.Width=d.Height=2048;d.Format=DXGI_FORMAT_R32_TYPELESS;invoke(&d,&initial,&out);
     d.Width=d.Height=2049;d.Format=DXGI_FORMAT_R32_FLOAT;invoke(&d,&initial,&out);

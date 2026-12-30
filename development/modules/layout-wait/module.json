@@ -1,5 +1,5 @@
 {
- "schema": 2,
+ "schema": 3,
  "id": "layout-wait",
  "title": "layout-wait",
  "host": "convenience",
@@ -13,7 +13,50 @@
  "conflicts": [],
  "owns": [
   "src/native_layout_wait.inl",
-  "src/layout_keep_policy.h"
+  "src/layout_keep_policy.h",
+  "tools/ui_record.py",
+  "tools/ui_explorer/border_view.py",
+  "tools/ui_explorer/build.py",
+  "tools/ui_explorer/check.py",
+  "tools/ui_explorer/cli.py",
+  "tools/ui_explorer/draw.py",
+  "tools/ui_explorer/emu.py",
+  "tools/ui_explorer/examples/preview_example.json",
+  "tools/ui_explorer/extra.py",
+  "tools/ui_explorer/info.py",
+  "tools/ui_explorer/faces.py",
+  "tools/ui_explorer/ground.py",
+  "tools/ui_explorer/library.py",
+  "tools/ui_explorer/links.py",
+  "tools/ui_explorer/lists.py",
+  "tools/ui_explorer/mod.py",
+  "tools/ui_explorer/notes.py",
+  "tools/ui_explorer/own.py",
+  "tools/ui_explorer/page.py",
+  "tools/ui_explorer/photo.py",
+  "tools/ui_explorer/preview.py",
+  "tools/ui_explorer/radio.py",
+  "tools/ui_explorer/res.py",
+  "tools/ui_explorer/save.py",
+  "tools/ui_explorer/scene.py",
+  "tools/ui_explorer/settings.py",
+  "tools/ui_explorer/watch.py",
+  "tools/ui_explorer/world.py",
+  "tools/ui_explorer/events.json",
+  "tools/ui_explorer/events.py",
+  "tools/ui_explorer/kinds.json",
+  "tools/ui_explorer/kinds.py",
+  "tools/ui_explorer/newgame.py",
+  "tools/ui_explorer/share.py",
+  "tools/ui_explorer/share/README.md",
+  "tools/ui_explorer/share/current_image.py",
+  "tools/ui_explorer/share/make.py",
+  "tools/ui_explorer/share/place.py",
+  "tools/ui_explorer/share/san14_paths.py",
+  "tools/ui_explorer/share/test_ui_explorer.py",
+  "tools/ui_explorer/share/ui_record.py",
+  "tools/ui_explorer/walk.py",
+  "tools/ui_explorer/seen.json"
  ],
  "sources": [
   "src/native_layout_wait.inl",
@@ -64,7 +107,8 @@
    "owner": "layout_wait",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x678E27"
   },
   {
    "key": "GA_86F355",
@@ -74,7 +118,8 @@
    "owner": "layout_wait",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x86F355"
   },
   {
    "key": "GA_870279",
@@ -84,7 +129,8 @@
    "owner": "layout_wait",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x870279"
   },
   {
    "key": "GA_87049C",
@@ -94,7 +140,8 @@
    "owner": "layout_keep_wrap",
    "len": 5,
    "policy": "chain",
-   "src": "src/layout_registry.h"
+   "src": "src/layout_registry.h",
+   "rva": "0x87049C"
   }
  ],
  "registry": {
@@ -115,5 +162,6 @@
   "unity": [],
   "flags": []
  },
+ "address_build": "1a4a447d",
  "notes": ""
 }

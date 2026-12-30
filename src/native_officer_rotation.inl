@@ -28,6 +28,7 @@
 // original move cost while it has 명령서 left (a corps with none still swaps; the count never goes below 0).
 #include "base_roster.h"
 #include "game_addresses.h"
+#include "host_links.h"   // traits.extra (traits1227)
 #include <algorithm>
 #include <cmath>
 #include <unordered_map>
@@ -53,7 +54,7 @@ static constexpr int kDrainMonths=6;
 static constexpr unsigned kScoreOfficers=24;   // 10.9: the strongest officers of a city that are scored (a roster seats at most 7)
 static constexpr double kScoreScale=500.0;      // 10.9: city value = sqrt(roster score) / kScoreScale (about the old 통솔-sum scale)
 // Ally-area traits (condition 9 = own-force units in range, 21 = own male units): 효장 용장 강장 독장 구심 악주 명경 독려 응원.
-static constexpr unsigned kSupport[]={10,11,12,13,21,23,45,46,96};
+static constexpr unsigned kSupport[]={10,11,12,13,21,23,45,46,96,102,192};   // 102, 192 = 보좌 (sortie1228-7, user 2026-12-28)
 static constexpr int kCooldown=3;   // months a swapped officer is not picked again (no monthly back-and-forth)
 static constexpr int kHeld=12;      // the original AI sent him elsewhere again (it wants him there): leave him for a year
 static int done_month=-1;
@@ -191,7 +192,7 @@ static bool likes(Obj a,Obj b) {
 }
 static bool support(Obj p) {
     for(unsigned slot=0;slot<9;++slot) {
-        const unsigned t=fn<unsigned(__fastcall *)(Obj,unsigned)>(GA(GA_232030))(p,slot);
+        const unsigned t=host_links::trait_base(fn<unsigned(__fastcall *)(Obj,unsigned)>(GA(GA_232030))(p,slot));
         for(unsigned s:kSupport)if(t==s)return true;
     }
     return false;
@@ -227,8 +228,10 @@ static int city_score_from(const Pass &s,unsigned c,const std::vector<const Entr
     sortie::Officer off[kScoreOfficers];sortie::Facts pf[kScoreOfficers];unsigned char lk[kScoreOfficers*kScoreOfficers]={};
     for(size_t i=0;i<k;++i){off[i]=m[i]->off;pf[i]=m[i]->pf;}
     for(size_t i=0;i<k;++i)for(size_t j=i+1;j<k;++j)if(likes(m[i]->p,m[j]->p))lk[i*kScoreOfficers+j]=lk[j*kScoreOfficers+i]=1;
-    unsigned seats[7];double score=0;
-    if(!sortie::power_roster(off,pf,lk,kScoreOfficers,static_cast<unsigned>(k),s.coef,seats,s.budget[c],7,nullptr,wedges,&score))return 0;
+    // sortie1228-1: the units of a departure changed (unit_count), the placement of officers did not: it keeps the number of the table before.
+    unsigned seats[7],fronts=0,wedge_n=0,led=0;double score=0;
+    if(k<2 || !sortie::power_units(sortie::unit_count_most(s.budget[c]),off,pf,lk,kScoreOfficers,static_cast<unsigned>(k),s.coef,seats,s.budget[c],fronts,wedge_n,score,led))return 0;
+    if(wedges)*wedges=wedge_n;
     return static_cast<int>(std::sqrt(score)/kScoreScale);
 }
 static int city_score(const Pass &s,unsigned c,const Entry *add,const Entry *remove) {
@@ -424,41 +427,37 @@ static void drain(Pass &s) {
 // based elsewhere goes there one way (to the held river castle with the fewest 조타 officers, kind 6), then stays.
 static constexpr unsigned kHelmTrait=154;
 // local184: 여강 is 13 (17 was 여남 - local172 had changed only the comments).
-static constexpr unsigned kHelmCastles[7]={13,25,28,32,35,36,37};   // local169: 강릉 35 added
 // local184 (user 2026-11-15 "시상을 최우선으로 조타를 배치하고 그다음 건업 그다음 강릉 그다음 강하 ... 장사 무릉 이순서로"): the placement
 // order of the held river castles; local185 (user "시상 > 건업 > 여강 강릉 강하.. 이렇게 바꿔주고"): 여강 third.
-static constexpr unsigned kHelmOrder[7]={28,25,13,35,32,36,37};
+// audit1226-24: that order is river_castles.h's table for the original map; another map has its rule or the scenario's own list (river::now()).
 static bool helm_trait(Obj p) {
-    for(unsigned slot=0;slot<9;++slot)if(fn<unsigned(__fastcall *)(Obj,unsigned)>(GA(GA_232030))(p,slot)==kHelmTrait)return true;
+    for(unsigned slot=0;slot<9;++slot)if(host_links::trait_base(fn<unsigned(__fastcall *)(Obj,unsigned)>(GA(GA_232030))(p,slot))==kHelmTrait)return true;
     return false;
 }
 static void helm_place(Pass &s) { COST_SCOPE("officer_rotation:helm_place");
     if(!mod_features.helm_intercept)return;
     unsigned crew[kMaxCity+1]={};bool held[kMaxCity+1]={};bool any=false;
-    unsigned mine=0;
-    for(unsigned c:kHelmCastles)if(force_of_city(city_of(c))==s.force) {held[c]=true;any=true;++mine;}
+    const river_castles::Chosen &all=river::now();const auto holds=[&](unsigned c){return force_of_city(city_of(c))==s.force;};
+    uint8_t order[river_castles::Bases];const unsigned mine=river_castles::of_force(all,holds,order);   // the held ones, the first to be manned first
+    for(unsigned i=0;i<mine;++i) {held[order[i]]=true;any=true;}
     // local153 (user 2026-11-14 "장강 도시를 다른 세력이 점령하지 않고 한세력이 모두 점령하고 있으면 고정할필요 없지 않아? ... 장강에 다른세력이
     // 있으면 조타가 대기해야해"): the force holding all six river castles has no rival on the river - no pin, the swap is free again
     // (the pin lives only in this pass's entries, so it lifts by itself).
-    if(!any || mine==sizeof(kHelmCastles)/sizeof(*kHelmCastles))return;
+    if(!any || river_castles::alone(all,holds))return;
     std::vector<Entry *> helms;
     for(Entry &e:s.all)if(helm_trait(e.p)) {helms.push_back(&e);if(held[e.city])++crew[e.city];}
     // local184: a held river castle without a 조타 officer takes one from the lowest-ranked held castle with two or more, in
     // kHelmOrder (시상 first), before the pin.
-    for(unsigned i=0;i<7;++i) {
-        const unsigned c=kHelmOrder[i];if(!held[c] || crew[c])continue;
-        for(unsigned j=6;j>i;--j) {
-            const unsigned d=kHelmOrder[j];if(!held[d] || crew[d]<2)continue;
-            Entry *pick=nullptr;for(Entry *e:helms)if(e->city==d && e->movable && !s.used(e->p)) {pick=e;break;}
-            if(pick && move_one(s,*pick,c,6)) {--crew[d];++crew[c];pick->movable=false;break;}
-        }
-    }
+    river_castles::fill_empty(order,mine,crew,[&](unsigned d,unsigned c) {
+        Entry *pick=nullptr;for(Entry *e:helms)if(e->city==d && e->movable && !s.used(e->p)) {pick=e;break;}
+        if(!pick || !move_one(s,*pick,c,6))return false;
+        pick->movable=false;return true;
+    });
     for(Entry *e:helms) {
         if(held[e->city]) {e->movable=false;continue;}   // pinned at his river castle
         if(!e->movable || s.used(e->p))continue;
         // to the held castle with the fewest 조타 officers, ties by kHelmOrder (local184)
-        unsigned to=0;
-        for(unsigned c:kHelmOrder)if(held[c] && (!to || crew[c]<crew[to]))to=c;
+        const unsigned to=river_castles::fewest(order,mine,crew);
         if(to && move_one(s,*e,to,6)) {++crew[to];e->movable=false;}
     }
 }

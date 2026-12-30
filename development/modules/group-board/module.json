@@ -1,0 +1,187 @@
+{
+ "schema": 3,
+ "id": "group-board",
+ "title": "group-board",
+ "host": "convenience",
+ "build": "split",
+ "status": "active",
+ "hub": false,
+ "alias_of": "",
+ "depends": [],
+ "conflicts": [],
+ "owns": [
+  "src/group_board_panel.h",
+  "src/group_board_art.h",
+  "src/group_board_route.h",
+  "src/native_group_board.inl",
+  "src/face_reader.inl",
+  "src/own_face.inl",
+  "tests/group_board_fixture.cpp",
+  "tests/group_board_hooks_fixture.cpp",
+  "tools/build_group_board_fixture.ps1",
+  "tools/gen_group_board_art.py",
+  "tools/group_board_art/frame.webp",
+  "tools/group_board_art/parts.webp",
+  "tools/group_board_art/parts2.webp",
+  "tools/group_board_art/parts3.webp"
+ ],
+ "sources": [
+  "src/group_board_panel.h",
+  "src/ship_marks_data.inl",
+  "src/group_board_art.h",
+  "src/group_board_route.h",
+  "src/native_group_board.inl",
+  "src/host_links.h",
+  "src/face_reader.inl",
+  "src/own_face.inl",
+  "src/advisor_face_files.h",
+  "src/encircle_outline.h",
+  "src/encircle_ps.h",
+  "src/route_display_vs.h",
+  "src/native_route_display.inl",
+  "src/move_days_core.inl",
+  "src/build_retry.h",
+  "src/fail_note.h",
+  "src/start_state.h",
+  "src/package_ui_links.h",
+  "src/package_info.cpp",
+  "src/package_core.h",
+  "src/native_core.inl",
+  "src/native_patch_core.inl",
+  "src/service_contracts.h",
+  "src/base_roster.h"
+ ],
+ "tests": [
+  "group-board",
+  "split-module"
+ ],
+ "hook_owners": [],
+ "checks": [
+  "group-board",
+  "split-module"
+ ],
+ "ini": [
+  {
+   "section": "officer_ui",
+   "key": "board_routes"
+  },
+  {
+   "section": "officer_ui",
+   "key": "group_board"
+  }
+ ],
+ "installer": {
+  "items": [
+   {
+    "section": "officer_ui",
+    "key": "group_board"
+   },
+   {
+    "section": "officer_ui",
+    "key": "board_routes"
+   }
+  ]
+ },
+ "ui": [],
+ "provides": [],
+ "uses": [],
+ "hooks": [
+  {
+   "key": "GA_7E1D06",
+   "kind": "call",
+   "via": "direct",
+   "dll": "SAN14F_info",
+   "owner": "group_board",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_group_board.inl",
+   "rva": "0x7E1D06"
+  },
+  {
+   "key": "GA_7E1D64",
+   "kind": "call",
+   "via": "direct",
+   "dll": "SAN14F_info",
+   "owner": "group_board",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_group_board.inl",
+   "rva": "0x7E1D64"
+  },
+  {
+   "key": "GA_7E577B",
+   "kind": "call",
+   "via": "direct",
+   "dll": "SAN14F_info",
+   "owner": "group_board",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_group_board.inl",
+   "rva": "0x7E577B"
+  },
+  {
+   "key": "GA_7E5B22",
+   "kind": "call",
+   "via": "direct",
+   "dll": "SAN14F_info",
+   "owner": "group_board",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_group_board.inl",
+   "rva": "0x7E5B22"
+  },
+  {
+   "key": "GA_7EA109",
+   "kind": "call",
+   "via": "direct",
+   "dll": "SAN14F_info",
+   "owner": "group_board",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_group_board.inl",
+   "rva": "0x7EA109"
+  },
+  {
+   "key": "GA_7EE991",
+   "kind": "call",
+   "via": "direct",
+   "dll": "SAN14F_info",
+   "owner": "group_board",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_group_board.inl",
+   "rva": "0x7EE991"
+  },
+  {
+   "key": "GA_7EEB13",
+   "kind": "call",
+   "via": "direct",
+   "dll": "SAN14F_info",
+   "owner": "group_board",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_group_board.inl",
+   "rva": "0x7EEB13"
+  }
+ ],
+ "registry": {
+  "rows": [
+   {
+    "name": "group_board",
+    "module": "group-board",
+    "cond": "defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)",
+    "off_id": 103,
+    "wanted": "mod_features.group_board",
+    "install": "package_rows::install(\"group_board\") && (unified_overlay::install(),true)",
+    "refused": "split_feature_off(mod_features.group_board,103,5)",
+    "after": [],
+    "seq": 430
+   }
+  ],
+  "subscriptions": [],
+  "unity": [],
+  "flags": []
+ },
+ "address_build": "1a4a447d",
+ "notes": ""
+}

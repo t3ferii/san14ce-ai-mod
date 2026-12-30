@@ -22,9 +22,9 @@ def check(v,label):
     checks+=1
 # F-03 (2026-11-07, docs/MODULARIZATION_PLAN.md section 6): every stats200 write goes through the Layout manager as owner "stats200" (one all-or-none
 # transaction); the unit writes no image bytes itself and has no revert of its own (the manager's unhook only puts back bytes that are still ours).
-src=(P/'src/native_modpack.inl').read_text(encoding='utf-8')
+src=''.join((P/'src'/n).read_text(encoding='utf-8') for n in ('native_stats200.inl','native_modpack.inl'))
 for gone in ('modpack_write','modpack_revert','prepare_link(','publish_link(','restore_link(','VirtualProtect(image'):
-    check(gone not in src,'native_modpack.inl no longer contains '+gone)
+    check(gone not in src,'native_stats200.inl and native_modpack.inl no longer contain '+gone)
 check('layout_client::Transaction transaction;' in src and src.count('layout_client::bytes("stats200"')==2 and src.count('layout_client::span("stats200"')==2,
       'stats200 rows (code, data) and the two relay spans are registered in one transaction')
 check('LF_Y' in src and 'modpack_copy_before' in src,'rows carry the runtime image bytes as `before`, flags LF_Y')

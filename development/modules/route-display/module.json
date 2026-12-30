@@ -1,5 +1,5 @@
 {
- "schema": 2,
+ "schema": 3,
  "id": "route-display",
  "title": "route-display",
  "host": "convenience",
@@ -10,8 +10,13 @@
  "depends": [],
  "conflicts": [],
  "owns": [
+  "src/route_display_rules.h",
+  "tests/route_display_rules_fixture.cpp",
+  "tests/outline_count.py",
   "src/native_route_display.inl",
   "src/build_retry.h",
+  "src/native_sortie_days.inl",
+  "src/native_move_outline.inl",
   "src/move_days_core.inl",
   "src/route_display.hlsl",
   "src/route_display_vs.h",
@@ -21,13 +26,17 @@
   "src/native_route_display.inl",
   "src/build_retry.h",
   "src/fail_note.h",
+  "src/start_state.h",
+  "src/native_sortie_days.inl",
+  "src/native_move_outline.inl",
   "src/move_days_core.inl",
   "src/route_display.hlsl",
   "src/route_display_vs.h",
   "src/route_display_ps.h",
   "src/package_info.cpp",
   "src/package_core.h",
-  "src/host_links.h",
+  "src/native_core.inl",
+  "src/native_patch_core.inl",
   "src/service_contracts.h",
   "src/base_roster.h"
  ],
@@ -55,17 +64,168 @@
  "ui": [],
  "provides": [],
  "uses": [],
- "hooks": [],
+ "hooks": [
+  {
+   "key": "GA_187E90+1104",
+   "kind": "call",
+   "via": "direct",
+   "dll": "SAN14F_info",
+   "owner": "route_display",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_route_display.inl",
+   "rva": "0x1882E0"
+  },
+  {
+   "key": "GA_187E90+1132",
+   "kind": "call",
+   "via": "direct",
+   "dll": "SAN14F_info",
+   "owner": "route_display",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_route_display.inl",
+   "rva": "0x1882FC"
+  },
+  {
+   "key": "GA_188780+26",
+   "kind": "call",
+   "via": "direct",
+   "dll": "SAN14F_info",
+   "owner": "route_display",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_route_display.inl",
+   "rva": "0x18879A",
+   "diagnostic": true
+  },
+  {
+   "key": "GA_1887C0+84",
+   "kind": "call",
+   "via": "direct",
+   "dll": "SAN14F_info",
+   "owner": "route_display",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_route_display.inl",
+   "rva": "0x188814",
+   "diagnostic": true
+  },
+  {
+   "key": "GA_18B750+1562",
+   "kind": "call",
+   "via": "direct",
+   "dll": "SAN14F_info",
+   "owner": "route_display",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_route_display.inl",
+   "rva": "0x18BD6A",
+   "diagnostic": true
+  },
+  {
+   "key": "GA_267D90",
+   "kind": "jump",
+   "via": "direct",
+   "dll": "SAN14F_info",
+   "owner": "sortie_days",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_sortie_days.inl",
+   "rva": "0x267D90"
+  },
+  {
+   "key": "GA_44D210+1302",
+   "kind": "call",
+   "via": "direct",
+   "dll": "SAN14F_info",
+   "owner": "route_display",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_route_display.inl",
+   "rva": "0x44D726"
+  },
+  {
+   "key": "GA_735610+83",
+   "kind": "call",
+   "via": "direct",
+   "dll": "SAN14F_info",
+   "owner": "route_display",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_route_display.inl",
+   "rva": "0x735663",
+   "diagnostic": true
+  },
+  {
+   "key": "GA_78F3E0+609",
+   "kind": "call",
+   "via": "direct",
+   "dll": "SAN14F_info",
+   "owner": "route_display",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_route_display.inl",
+   "rva": "0x78F641",
+   "diagnostic": true
+  },
+  {
+   "key": "GA_7C5000+478",
+   "kind": "call",
+   "via": "direct",
+   "dll": "SAN14F_info",
+   "owner": "route_display",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_route_display.inl",
+   "rva": "0x7C51DE"
+  },
+  {
+   "key": "GA_7C6C00+176",
+   "kind": "call",
+   "via": "direct",
+   "dll": "SAN14F_info",
+   "owner": "route_display",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_route_display.inl",
+   "rva": "0x7C6CB0",
+   "diagnostic": true
+  },
+  {
+   "key": "GA_7CDE00+156",
+   "kind": "call",
+   "via": "direct",
+   "dll": "SAN14F_info",
+   "owner": "route_display",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_route_display.inl",
+   "rva": "0x7CDE9C",
+   "diagnostic": true
+  },
+  {
+   "key": "GA_B7D0",
+   "kind": "jump",
+   "via": "direct",
+   "dll": "SAN14F_info",
+   "owner": "sortie_days",
+   "len": 5,
+   "policy": "refuse_if_changed",
+   "src": "src/native_sortie_days.inl",
+   "rva": "0xB7D0"
+  }
+ ],
  "registry": {
   "rows": [
    {
     "name": "route_display",
     "module": "route-display",
     "cond": "defined(SPLIT_BASE) && !defined(SPLIT_MODULE_FIXTURE)",
-    "off_id": 0,
-    "wanted": "mod_features.route_display",
-    "install": "(package_rows::install(\"route_display\"),unified_overlay::install(),true)",
-    "refused": "",
+    "off_id": 138,
+    "wanted": "mod_features.route_display || mod_features.move_estimate",
+    "install": "package_rows::install(\"route_display\") && (unified_overlay::install(),true)",
+    "refused": "split_feature_off(mod_features.route_display,138,5);split_feature_off(mod_features.move_estimate,138,5)",
     "after": [],
     "seq": 168
    }
@@ -74,5 +234,6 @@
   "unity": [],
   "flags": []
  },
+ "address_build": "1a4a447d",
  "notes": ""
 }

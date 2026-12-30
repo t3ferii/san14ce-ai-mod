@@ -1,5 +1,5 @@
 {
- "schema": 2,
+ "schema": 3,
  "id": "rank-fast",
  "title": "rank-fast",
  "host": "convenience",
@@ -68,7 +68,8 @@
    "owner": "rank_fast",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_rank_fast.inl"
+   "src": "src/native_rank_fast.inl",
+   "rva": "0x505D2"
   },
   {
    "key": "GA_50629",
@@ -78,7 +79,8 @@
    "owner": "rank_fast",
    "len": 5,
    "policy": "refuse_if_changed",
-   "src": "src/native_rank_fast.inl"
+   "src": "src/native_rank_fast.inl",
+   "rva": "0x50629"
   }
  ],
  "registry": {
@@ -99,5 +101,6 @@
   "unity": [],
   "flags": []
  },
+ "address_build": "1a4a447d",
  "notes": ""
 }

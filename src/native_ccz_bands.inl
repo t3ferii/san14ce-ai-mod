@@ -291,5 +291,5 @@ static bool restore_sidecar(const save_host::Job *job) {
     return loaded;
 }
 const save_host::SidecarPlugin sidecar_plugin={"bands",L"bands",1,nullptr,"band_save_failed",&active,&snapshot,&write_sidecar,
-    &begin_load,&restore_sidecar};
+    &begin_load,&restore_sidecar,true};
 }

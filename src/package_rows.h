@@ -18,7 +18,7 @@
 #include "host_services.h"
 #include "service_contracts.h"
 namespace package_rows {
-constexpr unsigned kMax=24;
+constexpr unsigned kMax=32;
 inline const San14CoreModuleV1 *rows[kMax];
 inline unsigned row_count,refused;
 constexpr unsigned kMaxStages=8;

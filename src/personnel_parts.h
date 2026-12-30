@@ -11,6 +11,9 @@ enum : unsigned {
     kAwards=0x1000,kCorps=0x2000,
     kDomesticSlots=kDomesticOfficer|kDomesticSelection,kInjuryAll=kInjury|kSearchSlot|kCandidateSlot,
     kAll=0x3FFF,
+    // Only in the result of publish(kCorps) (indep1222-3): kCorps = 시설 담당 (officer_first), these two = the search slot (ai_search2,
+    // governor_lead) and the learn slot (ai_learn). Each piece is refused alone.
+    kCorpsSearch=0x4000,kCorpsLearn=0x8000,
     kGuard=0x40000000,                      // prepare: only the steps' start checks, nothing is written
     kRestore=0x80000000                     // publish: take the steps back
 };

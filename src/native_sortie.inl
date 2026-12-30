@@ -1,4 +1,5 @@
 #include "base_roster.h"
+#include "host_links.h"   // editor.forms (ships1226-24)
 #include "game_addresses.h"
 #include "sortie_policy.h"
 #include "tribe_sortie_policy.h"
@@ -107,10 +108,18 @@ struct SortieGroup {
 };
 static SortieGroup sortie_groups[501];
 static SRWLOCK sortie_state_lock=SRWLOCK_INIT;
+// report-12 (user 2026-12-24 「응 고쳐줘」): a corps of the player force, direct or delegated (2350F0, as sortie_big_takeover). Demo play has
+// no player, so every corps stays a computer's there. Before this only the direct corps was left out when a departure was formed, so a
+// delegated corps got the mod's siege roster and the 4,000 reserve.
+static bool sortie_player_corps(Obj corps) {
+    if(!mod_features.delegated_exclude || !valid(corps))return false;
+    Obj context=world()?pointer(world(),0x871E8):nullptr;
+    return context && context[0x3A]!=0 && fn<int(__fastcall *)(Obj)>(GA(GA_2350F0))(corps)!=0;
+}
 static bool sortie_auto_person(Obj person) { COST_SCOPE("sortie:sortie_auto_person");
     if(!valid(person) || !world() || tribe_person(person))return false;   // tribe_hands_off: tribe sorties stay original
     Obj district=table(0xE0D0,person[0xE0],51),context=pointer(world(),0x871E8);
-    return valid(district) && context &&
+    return valid(district) && context && !sortie_player_corps(district) &&
         district!=fn<Obj(__fastcall *)(Obj)>(GA(GA_330B50))(context);
 }
 // local18 delegated_exclude (user 2026-11-10 "플레이어 위임군단이랑 플레이어 직할 군대는 컴퓨터 위임군단에 적용되는 규칙에서
@@ -158,7 +167,7 @@ static bool sortie_recover(Obj army,Obj group,SortieGroup &g) { COST_SCOPE("sort
         if(f!=1 && f!=3 && f!=4 && f!=7 && !(base_roster::gate(word(group,0x16)) && sortie::siege(f)) && !support)return false;
         facts[count]={word(a,0x12),1u<<f,troops,support,0,base_roster::gate(word(group,0x16))};actors[count++]=a;total+=troops;
     }
-    unsigned chosen[7];if(!sortie::roster(facts,count,chosen,total))return false;
+    unsigned chosen[7];if(!sortie::roster(facts,count,chosen))return false;   // every army that already left gets a seat: the table of unit_count is for departures
     unsigned assigned=0;
     for(unsigned i=0;i<7;++i)if(chosen[i]<count) {
         g.army[i]=actors[chosen[i]];g.commander[i]=word(g.army[i],0x12);++assigned;
@@ -217,6 +226,16 @@ static unsigned sortie_support(Obj p) { COST_SCOPE("sortie:sortie_support");
     }
     return (found&1)+((found>>1)&1)+((found>>2)&1);
 }
+// The support traits of anyone, man or woman (sortie1228-4, sortie::Officer::aid): 응원 96, 악주 23, 보좌 192 (effect 108, +25 on the
+// relation score of the units beside him, 2A8D50; 102 = the older record of the same name). The original five slots, as sortie_support.
+static unsigned sortie_aid(Obj p) {
+    unsigned found=0;
+    for(unsigned i=0;i<5;++i) {
+        const unsigned t=word(p,0x118+i*2);
+        found|=t==96?sortie::aid_cheer:t==23?sortie::aid_music:t==192 || t==102?sortie::aid_assist:0u;
+    }
+    return found;
+}
 // local58 (user 2026-11-11 "범위개성이 친애처럼 출진 목록에 들어가는지 ... 여무장 응원 악주는 1000명 지원부대로 나가겠지만 다른
 // 범위개성은 통솔이 높은경우도 있어서 목록에만 들어가고 군사 배분 제한은 안돼"): ally-area traits in the original five slots
 // (as sortie_support): 효장 10, 용장 11, 강장 12, 독장 13, 구심 21, 악주 23, 명경 45, 독려 46, 94, 응원 96.
@@ -249,8 +268,8 @@ static bool sortie_likes(Obj a,Obj b) {
 static sortie::Facts sortie_power_facts(Obj p) {
     sortie::Facts f;f.lead=fn<int(__fastcall *)(Obj,unsigned,unsigned)>(GA(GA_231770))(p,0,0xFFF);
     for(unsigned i=0;i<5;++i) {
-        const unsigned id=word(p,0x118+i*2);if(!id || id>0x163)continue;
-        Obj t=pointer(world(),0x7DD18+id*8u);if(!valid(t))continue;
+        const unsigned id=host_links::officer_trait(p,i);if(!id)continue;   // traits1227: with the strength he has; the numbers above are the slots' own, what ours was made after
+        Obj t=host_links::trait_record(world(),id);if(!t || !valid(t))continue;
         const unsigned c0=t[0xA4],c1=t[0xAC];
         const bool area=c0==9 || c0==21 || c1==9 || c1==21,plain=!c0 && !c1;
         if(!area && !plain)continue;
@@ -266,21 +285,24 @@ static sortie::Facts sortie_power_facts(Obj p) {
 // a plain formation) and the force's 진형강화 (policy effects 1..7 = formations 1..7, 41E570, KB rules_combat 4.1).
 static sortie::Coefficients sortie_coefficients(Obj force) {
     sortie::Coefficients c=sortie::default_coefficients();
+    unsigned number=0;for(unsigned n=1;n<=51 && valid(force) && !number;++n)if(table(0xDF30,n,51)==force)number=n;
     for(unsigned f=1;f<8;++f) {
         Obj fo=table(0x77428,f,20);
         if(valid(fo)) {const int a=fo[0x83],d=fo[0x86];if(a>0 && a<=45)c.attack[f]=a;if(d>0 && d<=40)c.defense[f]=d;}
+        if(number) {c.attack[f]=host_links::form_value(number,f,1,c.attack[f]);c.defense[f]=host_links::form_value(number,f,4,c.defense[f]);}   // ships1226-24: what stands there for this force
         if(valid(force)) {const int b=fn<int(__fastcall *)(Obj,unsigned)>(GA(GA_41E570))(force,f);c.boost[f]=b<0?0:b>40?40:b;}
     }
     return c;
 }
-static void sortie_command(Obj node,Obj target,Obj person,unsigned formation,unsigned soldiers,unsigned *cmd,bool gate_rear=false) { COST_SCOPE("sortie:sortie_command");
+static void sortie_command(Obj node,Obj target,Obj person,unsigned formation,unsigned soldiers,unsigned *cmd) { COST_SCOPE("sortie:sortie_command");
     memset(cmd,0,0x78);
     for(unsigned i=8;i<=12;++i)cmd[i]=48400;
     cmd[14]=255;cmd[24]=48400;cmd[25]=48400;
     // Both vector/vtable words are native command defaults, not heap objects.
     memcpy(cmd+20,image+GA(GA_134B3D0),16);
     fn<void(__fastcall *)(Obj,Obj,Obj,unsigned *,unsigned)>(GA(GA_43A50))(node,target,person,cmd,soldiers);
-    if(gate_rear)formation=cmd[3];
+    // The caller's formation always stands. 43A50's own choice is the officer's fastest formation (추행 before any engine), and until
+    // report-12 it replaced the engine / 안행 that sortie::formation had picked for the middle and rear seats against a gate.
     cmd[2]=soldiers;cmd[3]=formation;
     fn<void(__fastcall *)(Obj,Obj,unsigned *)>(GA(GA_D1120))(person,table(0x77428,formation,20),cmd);
 }
@@ -387,7 +409,21 @@ static void tribe_departure_note(const unsigned *command,Obj person) {
         valid(base)?dword(base,0x3C):0u);
 }
 #endif
-static Obj __fastcall sortie_dispatch(unsigned *command,int spend) {
+// A fresh departure can reuse the same native object and commander.
+static void sortie_fresh_army(Obj army) {
+    if(!valid(army) || army_id(army)<=0 || army_id(army)>500)return;
+    unsigned fresh=army_id(army);
+    progress[fresh]={};campaign_hits[fresh]={};ranged_hits[fresh]={};
+    sortie_escort_clear(fresh);
+    if(Progress *p=observe_capture(army)) {p->dispatched=true;p->dispatch_day=game_day();}
+}
+static Obj sortie_dispatch_from(unsigned *command,int spend,uintptr_t back) {
+    // report1222-1: the player's 출정 screen and the event sortie need an army back and are no computer decision: the original, untouched.
+    if(!sortie_probe && district_intercept::needs_army(back)) {
+        const Obj army=original_sortie_dispatch(command,spend);
+        if(enabled && command && command[0] && sortie_auto_person(table(0x158,command[0],6000)))sortie_fresh_army(army);
+        return army;
+    }
     order_layer::Scope family_scope(order_layer::kCampaign);   // local360 order layer
     COST_SCOPE("sortie_dispatch");
     NativePhase phase("sortie_dispatch");
@@ -461,17 +497,12 @@ static Obj __fastcall sortie_dispatch(unsigned *command,int spend) {
     // army_mod_label: the departure reason (the innermost army_journal::Reason of the code that ordered it)
     if(valid(army) && army_journal::on())army_journal::origin(army,army_journal::reason?army_journal::reason:
         sortie_planner_node?L"원작 공격 계획(모드 편성 실패 → 원작 편성)":sortie_auto_departure_scope?L"원작 군단 출진 노드":L"원작 출진");
-    // A fresh departure can reuse the same native object and commander.
-    if(valid(army) && army_id(army)>0 && army_id(army)<=500) {
-        unsigned fresh=army_id(army);
-        progress[fresh]={};campaign_hits[fresh]={};ranged_hits[fresh]={};
-        sortie_escort_clear(fresh);
-        if(Progress *p=observe_capture(army)) {p->dispatched=true;p->dispatch_day=game_day();}
-    }
+    sortie_fresh_army(army);
     if(mod_features.departures && weak && person[0xA9]!=1 && !sortie_cohort_dispatch_scope && valid(army)) {Progress *p=observe_capture(army);
         if(p) {p->city=word(goal,0x4E);p->campaign=true;p->siege_city=p->city;}}
     return army;
 }
+static Obj __fastcall sortie_dispatch(unsigned *command,int spend) {return sortie_dispatch_from(command,spend,reinterpret_cast<uintptr_t>(_ReturnAddress()));}
 static Obj sortie_issue(unsigned *cmd,int spend) { COST_SCOPE("sortie:sortie_issue");
     ++sortie_auto_departure_scope;++sortie_mod_issue_depth;Obj army=sortie_dispatch(cmd,spend);--sortie_mod_issue_depth;--sortie_auto_departure_scope;return army;
 }
@@ -498,19 +529,20 @@ static bool sortie_departure_from(Obj node,Obj target,const std::vector<Obj> &so
         GameList people;list_init(people,GA(GA_13466B0));
         fn<void(__fastcall *)(Obj,GameList *)>(GA(GA_2D9530))(city,&people);
         fn<void(__fastcall *)(GameList *)>(GA(GA_2A26B0))(&people);
-        fn<void(__fastcall *)(GameList *,int,int,int)>(GA(GA_D4350))(&people,0,1,0);
+        fn<void(__fastcall *)(GameList *,int,int,int,int,int)>(GA(GA_D4350))(&people,0,1,0,0,0);   // four formation kinds: 1 only
         sortie::Officer facts[128];Obj actors[128];unsigned count=0;
         int rank[128];bool area[128];
         for(Link *l=list_first(people);l && count<128;l=l->next) {
             Obj p=l->value;if(!sortie_auto_person(p) || p[0x161])continue;
             int capacity=fn<int(__fastcall *)(Obj)>(GA(GA_232C00))(p);
             if(capacity<1000 || capacity>65535)continue;
+            const unsigned led=static_cast<unsigned>(capacity);
             int score=fn<int(__fastcall *)(Obj,unsigned,unsigned)>(GA(GA_231770))(p,0,0xFFF);
             unsigned support=sortie_support(p);
             // Female officers only fill the 1,000 support seat; an ally-area trait holder over 통솔 60 joins the list.
             const bool ranged=!support && p[0xA9]!=1 && score>60 && sortie_area_trait(p);
             if(p[0xA9]==1) {if(!support)continue;capacity=1000;}
-            facts[count]={word(p,0x10),dword(p,0x12C),static_cast<unsigned>(capacity),support,score+static_cast<int>(support*200),base_roster::gate(word(target,0x4E))};
+            facts[count]={word(p,0x10),dword(p,0x12C),static_cast<unsigned>(capacity),support,score+static_cast<int>(support*200),base_roster::gate(word(target,0x4E)),sortie_aid(p),led};
             // local58: rank = score + 8 for an ally-area trait (list only: capacity and seat rules stay as they are).
             rank[count]=facts[count].score+(ranged?8:0);area[count]=ranged;
             actors[count++]=p;
@@ -535,20 +567,23 @@ static bool sortie_departure_from(Obj node,Obj target,const std::vector<Obj> &so
             for(unsigned m=k;m>strong;--m)swap_at(m,m-1);
             ++strong;
         }
-        unsigned chosen[7],capacities[7]={},soldiers[7],commands[7][30],number=0;
+        constexpr unsigned kSeats=sortie::seats;
+        unsigned chosen[kSeats],capacities[kSeats]={},soldiers[kSeats],commands[kSeats][30],number=0;
         // 10.9 stage 2: the power score picks the seats (안행 first); the older seat matching stays the fallback.
         bool powered=false;
+        sortie::Facts power[128];for(unsigned k=0;k<count;++k)power[k]=sortie_power_facts(actors[k]);
         {
             const sortie::Coefficients coef=sortie_coefficients(owner);
-            sortie::Facts power[128];for(unsigned k=0;k<count;++k)power[k]=sortie_power_facts(actors[k]);
             const unsigned liked_n=count<40?count:40;
             std::vector<unsigned char> likes(static_cast<size_t>(count)*count,0);
             for(unsigned i=0;i<liked_n;++i)for(unsigned j=i+1;j<liked_n;++j)if(sortie_likes(actors[i],actors[j]))likes[i*count+j]=likes[j*count+i]=1;
             unsigned fronts=0,wedges=0;
-            powered=sortie::power_roster(facts,power,likes.data(),count,strong,coef,chosen,stock,7,&fronts,&wedges) ||
-                    sortie::power_roster(facts,power,likes.data(),count,count,coef,chosen,stock,7,&fronts,&wedges);
-            // city, fronts | wedges << 8 | support << 16, budget
-            if(powered)log_event("sortie_power_roster",word(city,0x4E),fronts|(wedges<<8)|((chosen[3]<count?1u:0u)<<16),stock);
+            powered=sortie::power_roster(facts,power,likes.data(),count,strong,count,coef,chosen,stock,7,&fronts,&wedges);
+#ifndef NO_RUNTIME_LOG
+            // city, fronts | wedges << 8 | support seats << 16 | their traits (응원 1, 악주 2, 보좌 4) << 20, budget
+            unsigned aids=0,aid_kinds=0;for(unsigned i:{3u,7u,8u})if(chosen[i]<count) {++aids;aid_kinds|=facts[chosen[i]].aid;}
+            if(powered)log_event("sortie_power_roster",word(city,0x4E),fronts|(wedges<<8)|(aids<<16)|(aid_kinds<<20),stock);
+#endif
         }
         if(!powered && !sortie::roster(facts,strong,chosen,stock) && !sortie::roster(facts,count,chosen,stock)) {
 #ifndef NO_RUNTIME_LOG
@@ -571,29 +606,44 @@ static bool sortie_departure_from(Obj node,Obj target,const std::vector<Obj> &so
                 }
             }
         }
+        if(!powered)sortie::seat_supports(facts,power,count,stock,chosen);
         // local58 diagnostic: seats taken by an ally-area trait holder (1) or someone in 친애 with the leader (2).
-        for(unsigned i=0;i<7;++i)if(chosen[i]<count) {
+        for(unsigned i=0;i<kSeats;++i)if(chosen[i]<count) {
             const unsigned k=chosen[i],why=(area[k]?1u:0u)|(actors[k]!=leader && sortie_likes(leader,actors[k])?2u:0u);
             if(why)log_event("sortie_roster_bonus",facts[k].id,why|(i<<4),word(leader,0x10));
         }
         Obj district=nullptr;
-        for(unsigned i=0;i<7;++i)if(chosen[i]<count) {
-            capacities[i]=facts[chosen[i]].capacity;++number;
+        for(unsigned i:{0u,1u,2u,4u,5u,6u,3u,7u,8u})if(chosen[i]<count) {
             Obj d=table(0xE0D0,actors[chosen[i]][0xE0],51);
+            if(sortie::role(i)==2 && district!=d) {chosen[i]=128;continue;}   // a support officer of another corps stays home
+            capacities[i]=sortie::seat_capacity(facts[chosen[i]],leadership(chosen[i]),i);++number;
             if(district && district!=d) {number=0;break;}district=d;
         }
         if(!number || !valid(district)) {skip(city,4,stock);continue;}
         if(district[0x14]<number) {
-            for(unsigned slot:{4u,2u,5u,3u,1u})if(capacities[slot] && number>district[0x14]) {capacities[slot]=0;--number;}
+            for(unsigned slot:{8u,7u,4u,2u,5u,3u,1u})if(capacities[slot] && number>district[0x14]) {capacities[slot]=0;--number;}
             if(number<2 || number>district[0x14]) {skip(city,5,stock);continue;}
         }
         unsigned front_mask=0;
-        for(unsigned i=0;i<7;++i)if(capacities[i]) {
-            sortie_command(node,target,actors[chosen[i]],sortie::formation(facts[chosen[i]],i),capacities[i],commands[i],
-                facts[chosen[i]].gate && sortie::role(i)==1);
+        for(unsigned i=0;i<kSeats;++i)if(capacities[i]) {
+            sortie_command(node,target,actors[chosen[i]],sortie::formation(facts[chosen[i]],i),capacities[i],commands[i]);
             // Fronts and officers with 통솔 90+ receive the larger share of the extra soldiers.
             if(commands[i][3]==1 || commands[i][3]==4 || leadership(chosen[i])>=90)front_mask|=1u<<i;
             if(sortie::siege(commands[i][3]) && capacities[i]>8000)capacities[i]=8000;
+        }
+        auto money=*reinterpret_cast<int(__fastcall **)(Obj)>(pointer(city,0)+0x90);
+        unsigned free_armies=0,free_groups=0;
+        for(unsigned i=1;i<=500;++i) {if(!valid(table(0x7E838,i,500)))++free_armies;if(!valid(table(0x7F8D8,i,500)))++free_groups;}
+        {   // sortie1228-4: the two added support seats never cost the army its departure (gold, free army or group slots)
+            unsigned gold=0;
+            auto price=[&](unsigned i)->unsigned {
+                Obj land=table(0x77428,commands[i][3],20),water=table(0x77428,commands[i][4],20);
+                return valid(land) && valid(water)?word(land,0x9A)+word(water,0x9A):0u;
+            };
+            for(unsigned i=0;i<kSeats;++i)if(capacities[i])gold+=price(i);
+            for(unsigned slot:{8u,7u})if(capacities[slot] && (money(city)<static_cast<int>(gold) || free_armies<number || free_groups<number+1)) {
+                gold-=price(slot);capacities[slot]=0;--number;
+            }
         }
         // This 1,000 is an immediately dispatched companion, not a garrison.
         // Use all stock across main+helper when a legal spare officer and a
@@ -601,7 +651,7 @@ static bool sortie_departure_from(Obj node,Obj target,const std::vector<Obj> &so
         unsigned companion_budget=0;
         if(mod_features.support && base_roster::city(word(target,0x4E)) && stock>=5500 && district[0x14]>number) {
             bool spare=false;for(unsigned k=0;k<count;++k) {
-                bool used=false;for(unsigned i=0;i<7;++i)if(capacities[i] && chosen[i]==k)used=true;
+                bool used=false;for(unsigned i=0;i<kSeats;++i)if(capacities[i] && chosen[i]==k)used=true;
                 if(!used && !actors[k][0x161] && facts[k].capacity>=1000 && sortie_field_formation(actors[k]))spare=true;
             }
             unsigned city_hex=fn<unsigned(__fastcall *)(Obj)>(GA(GA_22F190))(target),available_bases=0;
@@ -617,32 +667,32 @@ static bool sortie_departure_from(Obj node,Obj target,const std::vector<Obj> &so
                 }
             }
             list_free(nearby);
-            unsigned paired[7];if(spare && available_bases && sortie::allocate(capacities,stock-1000,paired,front_mask))companion_budget=1000;
+            unsigned paired[kSeats];if(spare && available_bases && sortie::allocate(capacities,stock-1000,paired,front_mask))companion_budget=1000;
         }
         if(!sortie::allocate(capacities,stock-companion_budget,soldiers,front_mask)) {skip(city,6,stock);continue;}
         unsigned cost=0,total=0;bool ready=true;
-        for(unsigned i=0;i<7;++i)if(capacities[i]) {
+        for(unsigned i=0;i<kSeats;++i)if(capacities[i]) {
             unsigned f=commands[i][3];commands[i][2]=soldiers[i];
             Obj land=table(0x77428,f,20),water=table(0x77428,commands[i][4],20);
             if(!valid(land) || !valid(water)) {ready=false;break;}
             cost+=word(land,0x9A)+word(water,0x9A);total+=soldiers[i];
         }
-        auto money=*reinterpret_cast<int(__fastcall **)(Obj)>(pointer(city,0)+0x90);
-        unsigned free_armies=0,free_groups=0;
-        for(unsigned i=1;i<=500;++i) {if(!valid(table(0x7E838,i,500)))++free_armies;if(!valid(table(0x7F8D8,i,500)))++free_groups;}
         if(!ready || money(city)<static_cast<int>(cost) || free_armies<number || free_groups<number+1) {skip(city,!ready?7:money(city)<static_cast<int>(cost)?8:9,stock);continue;}
-        GameList created;list_init(created);SortieGroup g={};Obj temporary[7]={};
+        GameList created;list_init(created);SortieGroup g={};Obj temporary[kSeats]={};
+        Obj sent[kSeats]={};   // every army made; g keeps the seven seats of the formation
         bool issued=true;
         unsigned seat_fronts=0,seat_wedges=0;for(unsigned i:{0u,1u,5u})seat_fronts+=capacities[i]?1u:0u;for(unsigned i:{6u,2u,4u})seat_wedges+=capacities[i]?1u:0u;
-        army_journal::Reason roster_why(army_journal::on()?army_journal::format_reason(L"%s · %s 전열%u+안행%u%s · 병력 %u",
-            army_journal::reason?army_journal::reason:L"모드 편성",powered?L"점수 편성":L"자리 편성",seat_fronts,seat_wedges,capacities[3]?L"+지원1":L"",total):
+        unsigned seat_aids=0;for(unsigned i:{3u,7u,8u})seat_aids+=capacities[i]?1u:0u;
+        army_journal::Reason roster_why(army_journal::on()?army_journal::format_reason(L"%s · %s 전열%u+안행%u+지원%u · 병력 %u",
+            army_journal::reason?army_journal::reason:L"모드 편성",powered?L"점수 편성":L"자리 편성",seat_fronts,seat_wedges,seat_aids,total):
             army_journal::reason);
-        for(unsigned i=0;i<7;++i)if(capacities[i]) {
+        for(unsigned i=0;i<kSeats;++i)if(capacities[i]) {
             ++sortie_cohort_dispatch_scope;
             Obj army=actors[chosen[i]][0x161]?nullptr:sortie_issue(commands[i],1);
             --sortie_cohort_dispatch_scope;
             if(!valid(army)) {issued=false;break;}
-            g.army[i]=army;g.commander[i]=word(army,0x12);
+            if(sortie::role(i)==2 && soldiers[i]>1000)log_event("sortie_support_strong",facts[chosen[i]].id,soldiers[i],static_cast<unsigned>(leadership(chosen[i])));   // sortie1228-11
+            sent[i]=army;if(i<7) {g.army[i]=army;g.commander[i]=word(army,0x12);}
             temporary[i]=table(0x7F8D8,word(army,0x58),500);
             if(!list_add(created,army)) {issued=false;break;}
         }
@@ -653,8 +703,8 @@ static bool sortie_departure_from(Obj node,Obj target,const std::vector<Obj> &so
         if(!issued) {
             // Native cancellation owns soldier/resource bookkeeping.
             if(valid(g.group))fn<void(__fastcall *)(Obj)>(GA(GA_9F860))(g.group);
-            else for(unsigned i=0;i<7;++i)if(valid(g.army[i])) {
-                Obj old=table(0x7F8D8,word(g.army[i],0x58),500);
+            else for(Obj army:sent)if(valid(army)) {
+                Obj old=table(0x7F8D8,word(army,0x58),500);
                 if(valid(old))fn<void(__fastcall *)(Obj)>(GA(GA_9F860))(old);
             }
             list_free(created);log_event("sortie_departure_failed",0,total,word(city,0x4E));return false;
@@ -667,8 +717,8 @@ static bool sortie_departure_from(Obj node,Obj target,const std::vector<Obj> &so
         if(node && !list_add(*reinterpret_cast<GameList *>(node+0x98),g.group)) {
             fn<void(__fastcall *)(Obj)>(GA(GA_9F860))(g.group);return false;
         }
-        float power=0;for(Obj army:g.army)if(army)power+=fn<float(__fastcall *)(Obj)>(GA(GA_B6F50))(army);
-        if(node)*reinterpret_cast<int *>(node+0x84)-=static_cast<int>(power);
+        float strength=0;for(Obj army:sent)if(army)strength+=fn<float(__fastcall *)(Obj)>(GA(GA_B6F50))(army);
+        if(node)*reinterpret_cast<int *>(node+0x84)-=static_cast<int>(strength);
         // group_advance=0: the formation only shapes the departure; the original AI moves each army.
         g.active=mod_features.group_advance;g.root=world();g.city=word(target,0x4E);g.center=word(g.army[6],0x2A);
         g.facing=sortie_facing(g.center,fn<unsigned(__fastcall *)(Obj)>(GA(GA_22F190))(target));
@@ -736,7 +786,7 @@ static bool sortie_escort_member(Obj army) { COST_SCOPE("sortie:sortie_escort_me
     if(e.root!=world() || e.army!=army || e.commander!=word(army,0x12)) {
         Obj group=table(0x7F8D8,word(army,0x58),500);
         Obj p=table(0x158,word(army,0x12),6000),leader=nullptr;
-        if(!valid(group) || !attack_mode(word(group,0x14)) || word(army,0x16)>1000 || !sortie_support(p))return false;
+        if(!valid(group) || !attack_mode(word(group,0x14)) || word(army,0x16)>1000 || !(sortie_support(p) || sortie_aid(p)))return false;   // sortie1228-4: a man in a support seat as the women
         for(unsigned i=1;i<=500;++i) {
             Obj a=table(0x7E838,i,500);
             if(a!=army && sortie_controlled(a) && belongs_to_troops(a,group) &&
@@ -770,7 +820,7 @@ static void sortie_support_attach(Obj node,Obj group) {
         GameList candidates;list_init(candidates,GA(GA_13466B0));
         fn<void(__fastcall *)(Obj,GameList *)>(GA(GA_2D9530))(city,&candidates);
         fn<void(__fastcall *)(GameList *)>(GA(GA_2A26B0))(&candidates);
-        fn<void(__fastcall *)(GameList *,int,int,int)>(GA(GA_D4350))(&candidates,0,1,0);
+        fn<void(__fastcall *)(GameList *,int,int,int,int,int)>(GA(GA_D4350))(&candidates,0,1,0,0,0);
         Obj chosen=nullptr;unsigned traits=0;
         for(Link *l=list_first(candidates);l;l=l->next) {
             Obj p=l->value;
@@ -813,7 +863,8 @@ static uint64_t sortie_plan(Obj node,Obj context,Obj subject,unsigned index) {
     order_layer::Scope family_scope(order_layer::kCampaign);   // local360 order layer
     COST_SCOPE("sortie_plan");
     // [combat] sortie_formation=0: native planners only (no mod groups, so group steps stay idle).
-    if(!enabled || !mod_features.sortie_formation)return original_sortie_planners[index](node,context,subject);
+    // report-12: a player corps (subject = the corps, 2FE10 reads its +0x10 force and +0x14 orders) is planned by the original alone.
+    if(!enabled || !mod_features.sortie_formation || sortie_player_corps(subject))return original_sortie_planners[index](node,context,subject);
     Obj previous=sortie_planner_node;sortie_planner_node=node;
     Obj previous_failed=sortie_big_failed_node;sortie_big_failed_node=nullptr;
     // The original AI decides whether to send. A plan of 40,000+ soldiers, or any plan from source cities of which one holds

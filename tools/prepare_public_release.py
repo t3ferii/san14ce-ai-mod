@@ -33,6 +33,15 @@ def enrich_layout(layout):
         except Exception: locator=None
         assert not locator or not (locator.group(3) and 24 <= int(locator.group(3),16) <= 31), 'original_entry points to mod bank 24..31: '+str(r['ktid'])
 
+def check_index_entries(layout,bind,declared=None):
+    """The declaration for other modders lists the index entries we redirect; it must match the banks that ship."""
+    declared=declared or read(P/'development/index_entries.json')
+    shipped={'0002/screenlayout.rdb':sorted(r['ktid'] for r in layout['records'])}
+    for g in bind['indexes']:   # ships and troops are two parts of one index: both count
+        k='0002/%s.rdb'%g['index'].lower();shipped[k]=sorted(set(shipped.get(k,[]))|{r['ktid'] for r in g['records']})
+    assert shipped=={k:v for k,v in declared.items() if k!='_'},'development/index_entries.json differs from the shipped banks: update it, then run gen_module_manifests.py --apply'
+
+
 def main():
     a=argparse.ArgumentParser()
     a.add_argument('version');a.add_argument('--layout',required=True)
@@ -59,7 +68,7 @@ def main():
               'SAN14_Layout.dll':['SAN14LayoutGetApi','SAN14LayoutInitialize','SAN14LayoutPublish'],
               # 2026-12-04 user 「멀티플레이 180 탭 퇴역」: SAN14_ModPack.dll (4계절) and SAN14_Multiplay.dll (2P) are still built
               # (code kept for a later upgrade) but no longer shipped; their keys are retired and never read.
-              'SAN14_ScenarioEditor.dll':['SAN14EditorInitialize'],
+              'SAN14_ScenarioEditor.dll':['SAN14EditorAlone','SAN14EditorInitialize'],
               # 2026-12-12: service broker between our DLLs, loaded by dinput8 right after Layout.
               'SAN14_Host.dll':['SAN14HostGetApi','SAN14HostInitialize']}
     # 리팩토링 2단계 (2026-12-14): feature packages SAN14F_<id>.dll (src/package_<id>.cpp) export only SAN14FeatureDescribe.
@@ -88,6 +97,7 @@ def main():
     motion=(P/args.motion).resolve()
     bind=read(motion/'duel_motion.json')
     assert bind['format']==2 and all(sha(motion/g['file'])==g['bank_sha256'] for g in bind['indexes']),'Motion bank hash mismatch'
+    check_index_entries(j,bind)
     stage.mkdir()
     for n in ['duel_motion.json']+[g['file'] for g in bind['indexes']]:shutil.copyfile(motion/n,stage/n)
     for n in expected:shutil.copyfile(binary/n,stage/n)
@@ -105,9 +115,10 @@ def main():
     m['split_modules'].update(files=files,source_sha256=inputs,source_sha256_by_module={n:inputs for n in expected},
         runtime_log_writers_compiled_out=True,gameplay_verified=False,startup_verified=False)
     m['gui_installer'].update(sha256=sha(stage/gui))
-    # The title editor needs the complete lazy-loaded gallery as well as the battle atlas.
-    m['ccz_assets']={n:sha(P/n) for n in ('assets/ccz/ccz_units.bin','assets/ccz/ccz_catalog.bin','assets/ccz/band_portraits.bin')}   # 2026-12-09 band portraits
+    # 2026-12-26 (ships1226-30): the unit pictures, the band portraits and 확대전장 are not in the package; the installer receives them from 자료실.
+    import library_build;shutil.copyfile(library_build.fits(),stage/'library.json');m['library']={'file':'library.json','sha256':sha(stage/'library.json')};m.pop('ccz_assets',None)
     m['advisor_assets']={'assets/advisor/skins.bin':sha(P/'assets/advisor/skins.bin')}   # 2026-12-18 report window skins
+    import scenario_packs;m['scenario_assets']=scenario_packs.shipped(('seungrii',))   # 2026-12-24 승리이 님의 시나리오
     # v15.17..2026-12-03: SAN14_ModPack.dll / season bake read the 4계절 data (data/season). 2026-12-04: the 4계절 keys are retired and
     # the DLL is not shipped, so the package carries no season data (the guarded Apply removes the old copy; GitHub keeps it).
     m.pop('season_assets',None)

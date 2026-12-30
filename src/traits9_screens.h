@@ -12,6 +12,9 @@ namespace t9s {
 struct Rect {int x,y,w,h;};
 
 // 6칸 이상이거나, 5칸 이하라도 마지막 개성이 6번째 칸(번호 5) 이후에 있으면 9칸으로 그린다(26B0, 1930/16A0 공통).
+// indep1222-8: 툴팁(trait_hover)이 없을 때 일기토 숨김·해제 네 칸을 9칸 기능이 직접 거는가. yielded = 편의 DLL의 칸 trait_hover.yield(다른 모드의
+// 툴팁에 양보 중); 칸이 없으면 걸지 않는다.
+inline bool own_duel(bool hover,const bool *yielded) {return !hover && yielded && !*yielded;}
 inline bool wants_grid(unsigned n,const int *slots) {return n>5 || (n!=0 && slots[n-1]>4);}
 
 // 모든 화면: 원작 라벨 5개를 재서 9칸 배치(2280). 5개 모두 폭 20~2400, 높이 10~500, 높이 같음(부모 일치는 호출자가 본다).

@@ -34,6 +34,30 @@ inline void assign(unsigned (&want)[2],int post,unsigned id) {
     want[post]=id;
     if(id && want[1-post]==id)want[1-post]=0;
 }
+// The pending posts (모병담당, 훈련담당) become the city's own (report-13, 2026-12-24). read(k) = the officer the city holds, set(k, id) =
+// the original's own setter (0 = refused, e.g. no 명령서). Only a post the user changed is set, and only while the city still holds what
+// the user saw. Both posts are read before either is set, because setting one clears the same officer's other post. done: 0 nothing to
+// do or refused, 0xEE the city changed meanwhile. Afterwards the choices start again from the city, so nothing is paid twice.
+template<class Read,class Set>
+inline bool settle(unsigned (&orig)[2],unsigned (&want)[2],unsigned (&done)[2],Read read,Set set) {
+    const unsigned now[2]={read(0),read(1)};
+    bool any=false;
+    for(int k=0;k<2;++k) {
+        done[k]=0;
+        if(want[k]==orig[k])continue;
+        any=true;
+        done[k]=now[k]!=orig[k]?0xEEu:set(k,want[k]);
+    }
+    for(int k=0;k<2;++k)orig[k]=want[k]=read(k);
+    return any;
+}
+// A post the user did not touch follows the city (the 지역내정 screen's 결정 can clear it while the menu waits). true = one moved.
+inline bool follow(unsigned (&orig)[2],unsigned (&want)[2],unsigned first,unsigned second) {
+    const unsigned now[2]={first,second};
+    bool moved=false;
+    for(int k=0;k<2;++k)if(want[k]==orig[k] && now[k]!=orig[k]) {orig[k]=want[k]=now[k];moved=true;}
+    return moved;
+}
 // Faces of one frame: a face that is not in memory makes 932DD0 wait for its file (about 20 ms), so at most one per frame, and none in
 // the frame that builds the panel. An empty post needs no file.
 struct FaceTurn {

@@ -104,7 +104,7 @@ static void personnel_stage_restore(uint32_t parts) {
     using namespace personnel_parts;
     auto &c=personnel_code;
     if(parts&kAwards)restore_awards(c.awards);
-    if(parts&(kInjury|kHerbal))restore_injury(c.injury);
+    if(parts&(kInjury|kHerbal))restore_injury(c.injury,(parts&kInjury)!=0,(parts&kHerbal)!=0);
 #ifdef CORPS_DOMESTIC_HOOKS
     if(parts&kCorps)corps_domestic::restore();
 #endif
@@ -132,7 +132,7 @@ static uint32_t personnel_stage_publish(uint32_t parts) {
     const uint32_t hurt=parts&(kInjury|kHerbal|kSearchSlot|kCandidateSlot);
     if(hurt && !publish_injury_parts(hurt))failed|=hurt;
 #ifdef CORPS_DOMESTIC_HOOKS
-    if((parts&kCorps) && !corps_domestic::publish(kSearchRow,kCandidateRow))failed|=kCorps;
+    if(parts&kCorps)failed|=corps_domestic::publish(kSearchRow,kCandidateRow);
 #endif
     if((parts&kAwards) && !publish_awards(c.awards))failed|=kAwards;
     return failed;

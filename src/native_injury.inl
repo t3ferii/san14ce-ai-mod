@@ -79,7 +79,15 @@ static bool policy_effect_only(Obj person,unsigned effect) {
     for(unsigned i=0;i<8;++i) {const unsigned e=policy[0x98+i];if(e==effect)has=true;else if(e>=1 && e<=100)return false;}
     return has;
 }
-static bool policy_cap_combat_loaded() {return GetModuleHandleW(L"SAN14_CombatAI.dll")!=nullptr;}
+// indep1222-3: the combat module really has its hooks (or is still waiting for 통합패치's check); a loaded but refused one does not count.
+static bool policy_cap_combat_loaded() {
+#ifdef SPLIT_PACKAGE
+    void **owner=services::bridge_cell("combat.owner");
+    return owner && InterlockedCompareExchange(reinterpret_cast<volatile LONG *>(owner),0,0)!=2;   // combat_standin::kOurs
+#else
+    return false;
+#endif
+}
 static bool (*policy_cap_combat)()=&policy_cap_combat_loaded;   // fixture seam
 static unsigned policy_force_id(Obj force) {
     return valid(force)?(*reinterpret_cast<unsigned(__fastcall **)(Obj)>(pointer(force,0)+0x60))(force):0;

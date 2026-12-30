@@ -17,7 +17,7 @@ NOT_LIVE_OWNERS = {'terrain_edit', 'multiplay', 'tooltip_collab', 'fast_save'}
 FIELD_ALIAS = {'ccz.bands': 'ccz_bands', 'ccz.band_setting': 'ccz_bands',
                'game_flow.district_policy': 'district_intercept_block'}   # s65: new key, the old field
 # A number key with a value list may be live when its row rides the numbers (settings_live.h also_*).
-LIVE_NUMBERS = {'extensions.duel_relay', 'ccz.band_setting', 'domestic.population', 'personnel.merit', 'combat.ai_tactic_rate'}
+LIVE_NUMBERS = {'extensions.duel_relay', 'ccz.band_setting', 'domestic.population', 'personnel.merit', 'combat.ai_tactic_rate', 'battle_rules.adjacency_ramp'}
 gen = (ROOT / 'tools/gen_installer_catalog.py').read_text(encoding='utf-8')
 m = re.search(r'LIVE_KEYS = \{([^}]*)\}', gen, re.S)
 gen_keys = set(re.findall(r"'([a-z_]+\.[a-z0-9_]+)'", m.group(1))) if m else set()
@@ -79,6 +79,8 @@ groups |= core_rows   # core bundle rows: split_publish steps (prepare_link / pu
 if 'combat_live_sync' not in split or 'SAN14CombatLive' not in (ROOT / 'src' / 'native_adapter.cpp').read_text(encoding='utf-8'):
     fail.append('row "combat" without combat_live_sync / SAN14CombatLive')
 groups.add('combat')
+if split.count('if(!strcmp(name,"editor_reads"))return true;') == 2:   # map1224-57: a key the scenario editor reads itself, at every list; no hook
+    groups.add('editor_reads')
 # 2026-12-12 (user 「네가 놓친 문서화부분을 … 다른 세션을 새로 열었을때 모드 만드는데 이 규칙을 지킬 수 있도록」): every installer key that
 # is not retired is either live (LIVE_KEYS) or listed with its reason in development/not_live_keys.json (FEATURE_RULES 2절). A new key
 # that is neither fails here, so a session that skipped the rule learns it before the install.
@@ -158,11 +160,15 @@ for _r in json.loads((ROOT / 'development/module_registry.json').read_text(encod
 # jump_patch = prepare_bytes + publish_link (native_drag_learn.inl); layout_patch_row = Layout block / span registrations (remember()).
 # compat1212-09: prepare_message_link / prepare_picture_link (native_advisor_briefing.inl) = relay page + prepare_link, published by publish_link.
 JOURNALED = {'call_prepare', 'prepare_link', 'patch_pointer', 'prepare_bytes', 'layout_rows', 'jump_patch', 'layout_patch_row',
-             'prepare_message_link', 'prepare_picture_link'}
+             'prepare_message_link', 'prepare_picture_link',
+             'prepare_call', 'link_call'}   # manifest1223-1: path_fast / route_display wrappers, call_prepare (+ call_publish) with the same arguments
+# A row that registers through the Layout client itself: span()/bytes() remember their handle (native_layout_client.inl), and every hook_call of its file stands inside
+# remember(), so rollback_to(mark) and the switch reach all of them (traits1227-5). row -> (methods, file); checked below, not only written here.
+REMEMBERED = {'extra_traits': ({'layout_owner_rows', 'layout_api'}, 'src/native_extra_traits.inl'),
+              'extra_tactics': ({'layout_owner_rows', 'layout_api'}, 'src/native_extra_tactics.inl')}
 # Hook map owners of a row whose owner names differ from the row name.
-ROW_OWNERS = {'auto_commands': ['auto_buttons'], 'face_keep': ['face_keep', 'face_keep_portrait'], 'ccz_combat': ['ccz_bridge']}
+ROW_OWNERS = {'encircle': ['encircle_button', 'encircle_ground'], 'auto_commands': ['auto_buttons'], 'face_keep': ['face_keep', 'face_keep_portrait'], 'ccz_combat': ['ccz_bridge']}
 HAND_READ = {'route_display': ('src/native_route_display.inl', 'call_prepare(l,site,relay) || !call_publish(l)'),
-             'encircle': ('src/native_encircle.inl', 'bool install() {log_event('),   # encircle1218: no hook, only Host extension entries
              'ambush': ('src/native_ambush.inl', 'static bool usable() {return mod_features.ambush && shared;}'),   # bridge row: no game write
              'strategy_chain': ('src/native_progress.inl', 'static bool install() {'),   # owner 'progress' in the hook map
              'tactic_priority': ('src/native_tactic_priority.inl', 'layout_client::')}
@@ -174,6 +180,12 @@ for row in live_rows:
         continue
     sites = [x for x in hook_map['sites'] if x['owner'] in ROW_OWNERS.get(row, [row])]
     bad = sorted({x['method'] for x in sites if x['method'] not in JOURNALED})
+    if bad and row in REMEMBERED and set(bad) <= REMEMBERED[row][0]:
+        text = (ROOT / REMEMBERED[row][1]).read_text(encoding='utf-8')
+        client = (ROOT / 'src/native_layout_client.inl').read_text(encoding='utf-8')
+        loose = [h for h in re.findall(r'(\S*)api->hook_(?!state\()\w+\(', text) if not h.endswith('layout_client::remember(')]
+        if not loose and all('return api?remember(api->hook_%s(' % k in client for k in ('span', 'bytes')):
+            bad = []
     if bad:
         fail.append('%s: hook writers outside the journal: %s' % (row, bad))
     if not sites:
@@ -230,7 +242,7 @@ if hook_map is not None:
 # SAN14_CCZ.dll the route labels never showed.
 _table = (ROOT / 'src/module_table_convenience.inl').read_text(encoding='utf-8')
 for _row in ('route_display', 'auto_commands', 'encircle'):
-    _m = re.search(r'\{"%s",0,.*\n' % _row, _table)
+    _m = re.search(r'\{"%s",\d+,.*\n' % _row, _table)
     if not _m or 'unified_overlay::install()' not in _m.group(0):
         fail.append('%s: install row must call unified_overlay::install() (labels/input without SAN14_CCZ.dll)' % _row)
 for line in fail:

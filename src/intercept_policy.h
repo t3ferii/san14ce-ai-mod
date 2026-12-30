@@ -101,6 +101,31 @@ inline unsigned ranked(unsigned center,const unsigned *attackers,unsigned attack
     for(unsigned j=0;out && j<count && j<limit;++j)out[j]=hex[j];
     return count<limit || !out?count:limit;
 }
+// Where a troop whose formation attacks other cells than the original's stands (formrules1228-17, 19; user 2026-12-29 「한칸 물러나면 공격할 수 있는데 … 병목이 생기네」): stands = the ranked()
+// ones, touching the gate. The first of them it can attack from, `now` before the others; when there is none, a free hex one step behind a stand - farther from every attacker than the gate's
+// middle is, next to none of them. taken = the hexes its siblings hold. none = it can attack from nowhere here: it stands as before.
+template<class Open,class Strikes>
+inline unsigned reaching(unsigned center,const unsigned *attackers,unsigned attacker_count,const unsigned *stands,unsigned listed,const unsigned *taken,unsigned taken_count,unsigned now,
+                         Open open,Strikes strikes) {
+    const auto free=[&](unsigned h) {for(unsigned j=0;j<taken_count;++j)if(taken[j]==h)return false;return true;};
+    unsigned best=none;
+    for(unsigned k=0;k<listed;++k)if(free(stands[k]) && strikes(stands[k])) {if(stands[k]==now)return now;if(best==none)best=stands[k];}
+    if(best!=none)return best;
+    for(unsigned k=0;k<listed;++k) {
+        const int x=static_cast<int>(stands[k]%width),y=static_cast<int>(stands[k]/width);
+        for(int dy=-1;dy<=1;++dy)for(int dx=-1;dx<=1;++dx) {
+            if(x+dx<0 || y+dy<0 || x+dx>=static_cast<int>(width) || y+dy>=static_cast<int>(width))continue;
+            const unsigned h=static_cast<unsigned>((y+dy)*static_cast<int>(width)+x+dx);
+            if(distance(h,stands[k])!=1 || h==center || !free(h))continue;
+            bool behind_all=true;
+            for(unsigned i=0;i<attacker_count && behind_all;++i)if(attackers[i]<none)behind_all=distance(h,attackers[i])>1 && distance(h,attackers[i])>distance(center,attackers[i]);
+            if(!behind_all || !open(h) || !strikes(h))continue;
+            if(h==now)return now;
+            if(best==none)best=h;
+        }
+    }
+    return best;
+}
 inline unsigned pick(unsigned center,const unsigned *attackers,unsigned attacker_count,const unsigned *open,unsigned open_count) {
     if(center>=none || !attackers || !attacker_count || !open)return none;
     unsigned nearest=none;int range=0;
