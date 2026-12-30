@@ -21,7 +21,7 @@
     },
     {
       "path": "README.md",
-      "sha256": "0ead24ce8d66e8cc34ffd888772a7466e574a3ddbd9b11348492d2a9ad85b2d5"
+      "sha256": "191a5e48ffd2314994797c4a3fbb5c8625c50c29212cee83135e10ae3b41e886"
     },
     {
       "path": "SplitManage.ps1",
@@ -981,7 +981,7 @@
     },
     {
       "path": "docs/CHANGES_ALL.md",
-      "sha256": "fb0e396e9a2fa81e3cc1f801321d01d326568a51ffde80d88708b55df8965537"
+      "sha256": "58f6074339e41c78a4b9753cd8396e80cd7922bbe6356b6ca032d890fbd6e390"
     },
     {
       "path": "docs/CHECKS.md",
@@ -1237,7 +1237,7 @@
     },
     {
       "path": "docs/RELEASE_NOTES.md",
-      "sha256": "766a418c4f9503459c54342e517218410c5c0576a2ca22c20a5fee0a7a5fba17"
+      "sha256": "90089eaee20c68eaa50fa2ef1afef62a15a64bef52e066117908f3bb89f9629b"
     },
     {
       "path": "docs/ROADS1228_HANDOFF.md",
