@@ -10,7 +10,7 @@
 
 ## 설치
 
-1. [최신판](https://github.com/t3ferii/san14ce-ai-mod/releases/latest)의 Assets에서 **`SAN14_AI_v21_integrated.zip`** 하나만 받으세요. Source code는 개발자용이라 받지 않으셔도 됩니다.
+1. [최신판](https://github.com/t3ferii/san14ce-ai-mod/releases/latest)의 Assets에서 **`SAN14_AI_v21.0.1_integrated.zip`** 하나만 받으세요. Source code는 개발자용이라 받지 않으셔도 됩니다.
 2. 게임을 끄고 ZIP 압축을 모두 푸세요.
 3. `AI모드_설치관리자.exe`를 열고 기능을 고른 뒤 **설치 / 적용**을 누르세요.
 
