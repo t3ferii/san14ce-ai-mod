@@ -21,7 +21,7 @@
     },
     {
       "path": "README.md",
-      "sha256": "72e345a885dcba066626cec564e768aa9a286c805bd62cfcd33ab31bf5bbefc6"
+      "sha256": "ba490894ff66a44609020492673c9d03ee37c8ddbb340044fff71511da725548"
     },
     {
       "path": "SplitManage.ps1",
@@ -881,7 +881,7 @@
     },
     {
       "path": "development/t3ferii.ai-mod.san14mod.json",
-      "sha256": "52e4a20657f1b17b95bf85664b205f887cfba00256460a96a55bd04738d091e1"
+      "sha256": "30229aa84457f2cbf2353ded8e4e4ad22518969a46f336a44920d6f1fe7e226a"
     },
     {
       "path": "distribution/Diagnose.ps1",
@@ -981,7 +981,7 @@
     },
     {
       "path": "docs/CHANGES_ALL.md",
-      "sha256": "5ec24ecabc7c0bdb277d0c24a9a4f51921558d5fd02210cc352d7bd2cde15a04"
+      "sha256": "a16611e893388470b6be03aaf060acdae99ce73915a801a7e5cb3ccf1e9408b8"
     },
     {
       "path": "docs/CHECKS.md",
@@ -1237,7 +1237,7 @@
     },
     {
       "path": "docs/RELEASE_NOTES.md",
-      "sha256": "fc90eafffebc5b95d11ba50b5864a9da01e1656a23c6b1e164da60d419e30622"
+      "sha256": "999c391f5b13ad2687c3c819743a4fa4b71227dbbf794acac59d1ba1fb2bc3ea"
     },
     {
       "path": "docs/ROADS1228_HANDOFF.md",
